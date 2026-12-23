@@ -152,8 +152,8 @@ beforeEach(() => {
   sandbox.current = {
     available: true,
     reason: '',
-    networkAvailable: true,
-    networkReason: '',
+    fullNetworkAvailable: true,
+    fullNetworkReason: '',
     failed: false,
     retry: vi.fn(),
   };

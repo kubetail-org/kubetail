@@ -159,3 +159,4 @@ What differs here:
 | 2026-12-22 | [A sandbox is one stored record of a switch and its capabilities](2026-12-22-a-sandbox-is-one-stored-record-of-a-switch-and-its-capabilities.md) | cross-cutting | Accepted |
 | 2026-12-22 | [A run holds the settings it started with](2026-12-22-a-run-holds-the-settings-it-started-with.md) | cross-cutting | Accepted |
 | 2026-12-22 | [A sandbox's capabilities start at their scope's default](2026-12-22-a-sandboxs-capabilities-start-at-their-scopes-default.md) | cross-cutting | Accepted |
+| 2026-12-23 | [The network switch is full network access](2026-12-23-the-network-switch-is-full-network-access.md) | cross-cutting | Accepted |

@@ -17,18 +17,18 @@ import { describe, expect, it } from 'vitest';
 import { patchSandbox } from './sandbox-settings';
 
 describe('patchSandbox', () => {
-  const record = { enabled: true, capabilities: { network: true } };
+  const record = { enabled: true, capabilities: { fullNetwork: true } };
 
   it('changes what the patch names and leaves the rest', () => {
-    expect(patchSandbox(record, { enabled: false })).toEqual({ enabled: false, capabilities: { network: true } });
-    expect(patchSandbox(record, { capabilities: { network: false } })).toEqual({
+    expect(patchSandbox(record, { enabled: false })).toEqual({ enabled: false, capabilities: { fullNetwork: true } });
+    expect(patchSandbox(record, { capabilities: { fullNetwork: false } })).toEqual({
       enabled: true,
-      capabilities: { network: false },
+      capabilities: { fullNetwork: false },
     });
-    const withAWS = { enabled: true, capabilities: { network: true, aws: true } };
+    const withAWS = { enabled: true, capabilities: { fullNetwork: true, aws: true } };
     expect(patchSandbox(withAWS, { capabilities: { aws: false } })).toEqual({
       enabled: true,
-      capabilities: { network: true, aws: false },
+      capabilities: { fullNetwork: true, aws: false },
     });
     expect(patchSandbox(record, { capabilities: {} })).toEqual(record);
     expect(patchSandbox(record, {})).toEqual(record);
@@ -36,12 +36,12 @@ describe('patchSandbox', () => {
 
   it('joins two patches into one that names what either does', () => {
     expect(patchSandbox({}, { enabled: false })).toEqual({ enabled: false });
-    expect(patchSandbox({ capabilities: { network: true } }, { enabled: false })).toEqual({
+    expect(patchSandbox({ capabilities: { fullNetwork: true } }, { enabled: false })).toEqual({
       enabled: false,
-      capabilities: { network: true },
+      capabilities: { fullNetwork: true },
     });
-    expect(patchSandbox({ capabilities: { network: true } }, { capabilities: {} })).toEqual({
-      capabilities: { network: true },
+    expect(patchSandbox({ capabilities: { fullNetwork: true } }, { capabilities: {} })).toEqual({
+      capabilities: { fullNetwork: true },
     });
   });
 });

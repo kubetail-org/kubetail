@@ -16,7 +16,7 @@
 // cluster and on one, picked as Memory's scope is. Every cluster's switch is the
 // status card's, so its group holds the capabilities alone. A new chat's composer
 // starts there, so a change leaves every chat that exists alone. Any change that
-// starts new chats outside the sandbox or with network on, a reset included, is
+// starts new chats outside the sandbox or with full network access, a reset included, is
 // said in a dialog first; no other is.
 import { Button } from '@kubetail/ui/elements/button';
 import { Switch } from '@kubetail/ui/elements/switch';
@@ -56,32 +56,35 @@ const SWITCH: Setting = {
   widens: { to: false, confirm: CONFIRM_OUTSIDE },
 };
 
-// Where the machine has no network the default is kept, and a new chat starts with it off.
-const NO_NETWORK = 'This computer cannot give commands network, so new chats start with it off.';
+// Where the machine has no full network access the default is kept, and a new chat starts with it off.
+const NO_FULL_NETWORK = 'This computer cannot give commands full network access, so new chats start with it off.';
 
-const networkSetting = (networkAvailable: boolean | undefined): Setting => ({
-  label: 'Start new chats with network on',
+const fullNetworkSetting = (fullNetworkAvailable: boolean | undefined): Setting => ({
+  label: 'Start new chats with full network access',
   line: (on) => {
-    if (!on) return "New chats' sandboxed commands cannot reach the internet.";
-    return networkAvailable === false ? NO_NETWORK : "New chats' sandboxed commands can reach the internet.";
+    if (!on) return "New chats' sandboxed commands can reach only your cluster and the cloud platforms you allow.";
+    return fullNetworkAvailable === false
+      ? NO_FULL_NETWORK
+      : "New chats' sandboxed commands can reach any server on the internet or your local network, but not services on this computer.";
   },
-  of: (defaults) => defaults.capabilities.network,
-  patch: (network) => ({ capabilities: { network } }),
+  of: (defaults) => defaults.capabilities.fullNetwork,
+  patch: (fullNetwork) => ({ capabilities: { fullNetwork } }),
   widens: {
     to: true,
     confirm: {
-      title: 'Start new chats with network on?',
+      title: 'Start new chats with full network access?',
       description: (scope) => {
-        const starts = `new chat ${scope} starts with network on.`;
+        const starts = `new chat ${scope} starts with full network access.`;
         return (
-          'Commands in these chats can reach any server on the internet, and send it what they read: ' +
+          'Commands in these chats can reach any server on the internet or your local network, but not services on this computer. ' +
+          'They can send a server what they read: ' +
           'cluster data, your workspace and any folder you have granted. ' +
           'They still hold no credential and cannot read your other private files. ' +
-          `${networkAvailable === false ? `${NO_NETWORK} Once it can, every ${starts}` : `Every ${starts}`} ` +
+          `${fullNetworkAvailable === false ? `${NO_FULL_NETWORK} Once it can, every ${starts}` : `Every ${starts}`} ` +
           'Chats that exist keep their own setting.'
         );
       },
-      action: 'Start with network on',
+      action: 'Start with full network access',
     },
   },
 });
@@ -97,12 +100,12 @@ const CLOUD: Setting[] = CLOUD_CAPABILITIES.map(({ capability, name }) => ({
 type SandboxNewChatsProps = {
   /** Every cluster's default, undefined until its watch answers. */
   everyCluster: SandboxDefault | undefined;
-  /** Whether the machine can give a sandboxed command the internet. Undefined until Local-Server says. */
-  networkAvailable: boolean | undefined;
+  /** Whether the machine can give a sandboxed command full network access. Undefined until Local-Server says. */
+  fullNetworkAvailable: boolean | undefined;
 };
 
 /** Every cluster's capabilities. */
-export function SandboxNewChatsEverywhere({ everyCluster, networkAvailable }: SandboxNewChatsProps) {
+export function SandboxNewChatsEverywhere({ everyCluster, fullNetworkAvailable }: SandboxNewChatsProps) {
   return (
     <Group
       title="New chats"
@@ -112,13 +115,13 @@ export function SandboxNewChatsEverywhere({ everyCluster, networkAvailable }: Sa
         clusterID={null}
         own={everyCluster}
         every={everyCluster}
-        settings={[networkSetting(networkAvailable), ...CLOUD]}
+        settings={[fullNetworkSetting(fullNetworkAvailable), ...CLOUD]}
       />
     </Group>
   );
 }
 
-export function SandboxNewChats({ everyCluster, networkAvailable }: SandboxNewChatsProps) {
+export function SandboxNewChats({ everyCluster, fullNetworkAvailable }: SandboxNewChatsProps) {
   const [picked, setPicked] = useState('');
   const scope = useScope(picked);
   // Until one is picked, the first cluster listed.
@@ -137,7 +140,7 @@ export function SandboxNewChats({ everyCluster, networkAvailable }: SandboxNewCh
         clusterID={cluster.id}
         own={own}
         every={everyCluster}
-        settings={[SWITCH, networkSetting(networkAvailable), ...CLOUD]}
+        settings={[SWITCH, fullNetworkSetting(fullNetworkAvailable), ...CLOUD]}
       />
     </Group>
   );

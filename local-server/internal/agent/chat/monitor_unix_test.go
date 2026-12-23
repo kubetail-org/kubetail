@@ -314,7 +314,7 @@ func TestAMonitorHasNoNetwork(t *testing.T) {
 		hits.Unlock()
 	}))
 	t.Cleanup(outside.Close)
-	asks, err := json.Marshal(map[string]any{"command": "echo hi", "network": true})
+	asks, err := json.Marshal(map[string]any{"command": "echo hi", "full_network": true})
 	require.NoError(t, err)
 
 	rows := r.monitorRuns(t, "7",
@@ -324,9 +324,9 @@ func TestAMonitorHasNoNetwork(t *testing.T) {
 	assert.Equal(t, "failed", rows[0].status)
 	assert.False(t, rows[0].hasStarted)
 	if available, _ := r.sb.NetworkStatus(); available {
-		assert.Equal(t, "This session never has network.", rows[0].result)
+		assert.Equal(t, "This session never has full network access.", rows[0].result)
 	} else {
-		assert.Contains(t, rows[0].result, "This machine cannot give a sandboxed command the internet")
+		assert.Contains(t, rows[0].result, "This machine cannot give a sandboxed command full network access")
 	}
 	assert.NotContains(t, rows[1].result, "reached")
 	hits.Lock()

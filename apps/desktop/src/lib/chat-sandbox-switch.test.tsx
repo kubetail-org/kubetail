@@ -29,9 +29,9 @@ const wrapper = ({ children }: { children: ReactNode }) => <ChatSwitchProvider>{
 
 type Chat = NonNullable<Parameters<typeof useChatSandboxSwitch>[1]>;
 
-const chat = (revision: number, enabled: boolean, network: boolean): Chat => ({
+const chat = (revision: number, enabled: boolean, fullNetwork: boolean): Chat => ({
   revision,
-  sandbox: { enabled, capabilities: capabilitiesOf(network) },
+  sandbox: { enabled, capabilities: capabilitiesOf(fullNetwork) },
 });
 const committed = (revision: number) => ({ data: { chatSandboxSet: { id: 'c1', revision } } });
 const failed = { error: { networkError: new Error('server unreachable'), graphQLErrors: [] } };
@@ -92,7 +92,7 @@ describe('useChatSandboxSwitch', () => {
     const { result, rerender } = renderSwitch(chat(1, false, false));
 
     act(() => result.current.setSandbox({ enabled: true }));
-    act(() => result.current.setSandbox({ capabilities: { network: true } }));
+    act(() => result.current.setSandbox({ capabilities: { fullNetwork: true } }));
     expect(setMock).toHaveBeenCalledOnce();
     expect(result.current).toMatchObject({
       switching: true,
@@ -100,7 +100,7 @@ describe('useChatSandboxSwitch', () => {
     });
 
     await answer(committed(2));
-    expect(setMock).toHaveBeenLastCalledWith({ id: 'c1', patch: { capabilities: { network: true } } });
+    expect(setMock).toHaveBeenLastCalledWith({ id: 'c1', patch: { capabilities: { fullNetwork: true } } });
     rerender({ watched: chat(2, true, false) });
     expect(result.current).toMatchObject({
       switching: true,
@@ -132,13 +132,16 @@ describe('useChatSandboxSwitch', () => {
     setMock.mockResolvedValueOnce(committed(3));
     const { result } = renderSwitch(chat(1, true, false));
 
-    act(() => result.current.setSandbox({ capabilities: { network: true } }));
+    act(() => result.current.setSandbox({ capabilities: { fullNetwork: true } }));
     act(() => result.current.setSandbox({ enabled: false }));
-    act(() => result.current.setSandbox({ capabilities: { network: false } }));
+    act(() => result.current.setSandbox({ capabilities: { fullNetwork: false } }));
     await answer(committed(2));
 
     expect(setMock).toHaveBeenCalledTimes(2);
-    expect(setMock).toHaveBeenLastCalledWith({ id: 'c1', patch: { enabled: false, capabilities: { network: false } } });
+    expect(setMock).toHaveBeenLastCalledWith({
+      id: 'c1',
+      patch: { enabled: false, capabilities: { fullNetwork: false } },
+    });
   });
 
   it('draws the set that held when the one after it fails', async () => {
@@ -147,7 +150,7 @@ describe('useChatSandboxSwitch', () => {
     const { result, rerender } = renderSwitch(chat(1, false, false));
 
     act(() => result.current.setSandbox({ enabled: true }));
-    act(() => result.current.setSandbox({ capabilities: { network: true } }));
+    act(() => result.current.setSandbox({ capabilities: { fullNetwork: true } }));
     await answer(committed(2));
     expect(result.current).toMatchObject({
       switching: true,

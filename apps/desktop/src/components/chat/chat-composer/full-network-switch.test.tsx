@@ -16,10 +16,10 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { NetworkSwitch } from './network-switch';
+import { FullNetworkSwitch } from './full-network-switch';
 
-const networkSwitch = () => screen.getByRole('switch', { name: "Give this chat's commands the internet" });
-const DIALOG = "Give this chat's commands the internet?";
+const networkSwitch = () => screen.getByRole('switch', { name: "Give this chat's commands full network access" });
+const DIALOG = "Give this chat's commands full network access?";
 const onSwitch = vi.fn();
 const props = { available: true, disabled: false, onSwitch };
 
@@ -27,14 +27,14 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
-describe('NetworkSwitch', () => {
+describe('FullNetworkSwitch', () => {
   it("draws the chat's network, off until the chat is known", () => {
-    const view = render(<NetworkSwitch network {...props} />);
+    const view = render(<FullNetworkSwitch fullNetwork {...props} />);
     expect(networkSwitch()).toBeChecked();
-    view.rerender(<NetworkSwitch network={false} {...props} />);
+    view.rerender(<FullNetworkSwitch fullNetwork={false} {...props} />);
     expect(networkSwitch()).not.toBeChecked();
     expect(networkSwitch()).not.toHaveAttribute('aria-disabled');
-    view.rerender(<NetworkSwitch network={undefined} {...props} />);
+    view.rerender(<FullNetworkSwitch fullNetwork={undefined} {...props} />);
     expect(networkSwitch()).not.toBeChecked();
     expect(networkSwitch()).toHaveAttribute('aria-disabled', 'true');
   });
@@ -42,16 +42,16 @@ describe('NetworkSwitch', () => {
   // Widening what a command can reach is said before it is done.
   it('turns network on only once the dialog is confirmed, which says how far it reaches', async () => {
     const user = userEvent.setup();
-    render(<NetworkSwitch network={false} {...props} />);
+    render(<FullNetworkSwitch fullNetwork={false} {...props} />);
 
     await user.click(networkSwitch());
     expect(screen.getByText(DIALOG)).toBeInTheDocument();
     expect(
       screen.getByText(
-        'Commands in this chat can reach any server on the internet, and send it what they read: ' +
+        'Commands in this chat can reach any server on the internet or your local network, but not services on this computer. They can send a server what they read: ' +
           'cluster data, your workspace and any folder you have granted. ' +
           'They still hold no credential and cannot read your other private files. ' +
-          'This chat remembers its network setting. If you turn the sandbox off and on again, network comes back on by itself. ' +
+          'This chat remembers this setting. If you turn the sandbox off and on again, full network access comes back on by itself. ' +
           'This applies from your next message, or sooner if background work finishes and the agent replies. ' +
           'Work already running keeps the settings it started with.',
       ),
@@ -60,13 +60,13 @@ describe('NetworkSwitch', () => {
     expect(onSwitch).not.toHaveBeenCalled();
 
     await user.click(networkSwitch());
-    await user.click(screen.getByRole('button', { name: 'Turn network on' }));
+    await user.click(screen.getByRole('button', { name: 'Turn on full network access' }));
     expect(onSwitch).toHaveBeenCalledExactlyOnceWith(true);
   });
 
   it('leaves network off when the dialog is dismissed', async () => {
     const user = userEvent.setup();
-    render(<NetworkSwitch network={false} {...props} />);
+    render(<FullNetworkSwitch fullNetwork={false} {...props} />);
 
     await user.click(networkSwitch());
     await user.keyboard('{Escape}');
@@ -77,7 +77,7 @@ describe('NetworkSwitch', () => {
   // Narrowing needs no warning.
   it('turns network off at once', async () => {
     const user = userEvent.setup();
-    render(<NetworkSwitch network {...props} />);
+    render(<FullNetworkSwitch fullNetwork {...props} />);
 
     await user.click(networkSwitch());
     expect(onSwitch).toHaveBeenCalledExactlyOnceWith(false);
@@ -85,16 +85,16 @@ describe('NetworkSwitch', () => {
   });
 
   it('is held where its caller holds it, with its value', () => {
-    render(<NetworkSwitch network {...props} disabled />);
+    render(<FullNetworkSwitch fullNetwork {...props} disabled />);
     expect(networkSwitch()).toBeChecked();
     expect(networkSwitch()).toHaveAttribute('aria-disabled', 'true');
   });
 
   // A switch left on can still be turned off.
   it.each([false, undefined])('cannot be turned on where network available is %s', (available) => {
-    const view = render(<NetworkSwitch network={false} {...props} available={available} />);
+    const view = render(<FullNetworkSwitch fullNetwork={false} {...props} available={available} />);
     expect(networkSwitch()).toHaveAttribute('aria-disabled', 'true');
-    view.rerender(<NetworkSwitch network {...props} available={available} />);
+    view.rerender(<FullNetworkSwitch fullNetwork {...props} available={available} />);
     expect(networkSwitch()).not.toHaveAttribute('aria-disabled');
   });
 });

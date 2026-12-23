@@ -563,12 +563,12 @@ type ComplexityRoot struct {
 	}
 
 	CommandAction struct {
-		Background func(childComplexity int) int
-		Cwd        func(childComplexity int) int
-		Env        func(childComplexity int) int
-		Network    func(childComplexity int) int
-		Sandboxed  func(childComplexity int) int
-		Text       func(childComplexity int) int
+		Background  func(childComplexity int) int
+		Cwd         func(childComplexity int) int
+		Env         func(childComplexity int) int
+		FullNetwork func(childComplexity int) int
+		Sandboxed   func(childComplexity int) int
+		Text        func(childComplexity int) int
 	}
 
 	Condition struct {
@@ -1028,7 +1028,7 @@ type ComplexityRoot struct {
 		PermissionRuleRemove            func(childComplexity int, id string) int
 		PermissionRuleUpdate            func(childComplexity int, id string, input model.PermissionRuleInput) int
 		SandboxCloudAccessSet           func(childComplexity int, target permissions.Target, enabled bool) int
-		SandboxConsoleRun               func(childComplexity int, command string, clusterID *apimeta.ClusterID, network bool) int
+		SandboxConsoleRun               func(childComplexity int, command string, clusterID *apimeta.ClusterID, fullNetwork bool) int
 		SandboxConsoleStop              func(childComplexity int, number *int) int
 		SandboxDefaultClear             func(childComplexity int, clusterID apimeta.ClusterID, expected chat.SandboxSettingsPatch) int
 		SandboxDefaultSet               func(childComplexity int, clusterID *apimeta.ClusterID, patch chat.SandboxSettingsPatch) int
@@ -1186,19 +1186,19 @@ type ComplexityRoot struct {
 	}
 
 	SandboxCapabilities struct {
-		AWS     func(childComplexity int) int
-		Azure   func(childComplexity int) int
-		GCP     func(childComplexity int) int
-		Github  func(childComplexity int) int
-		Network func(childComplexity int) int
+		AWS         func(childComplexity int) int
+		Azure       func(childComplexity int) int
+		FullNetwork func(childComplexity int) int
+		GCP         func(childComplexity int) int
+		Github      func(childComplexity int) int
 	}
 
 	SandboxCapabilityDefaults struct {
-		AWS     func(childComplexity int) int
-		Azure   func(childComplexity int) int
-		GCP     func(childComplexity int) int
-		Github  func(childComplexity int) int
-		Network func(childComplexity int) int
+		AWS         func(childComplexity int) int
+		Azure       func(childComplexity int) int
+		FullNetwork func(childComplexity int) int
+		GCP         func(childComplexity int) int
+		Github      func(childComplexity int) int
 	}
 
 	SandboxConsole struct {
@@ -1206,16 +1206,16 @@ type ComplexityRoot struct {
 	}
 
 	SandboxConsoleRun struct {
-		ClusterID  func(childComplexity int) int
-		Command    func(childComplexity int) int
-		Discarded  func(childComplexity int) int
-		DurationMs func(childComplexity int) int
-		ExitCode   func(childComplexity int) int
-		Network    func(childComplexity int) int
-		Notice     func(childComplexity int) int
-		Number     func(childComplexity int) int
-		Output     func(childComplexity int) int
-		Running    func(childComplexity int) int
+		ClusterID   func(childComplexity int) int
+		Command     func(childComplexity int) int
+		Discarded   func(childComplexity int) int
+		DurationMs  func(childComplexity int) int
+		ExitCode    func(childComplexity int) int
+		FullNetwork func(childComplexity int) int
+		Notice      func(childComplexity int) int
+		Number      func(childComplexity int) int
+		Output      func(childComplexity int) int
+		Running     func(childComplexity int) int
 	}
 
 	SandboxDefault struct {
@@ -1551,7 +1551,7 @@ type MutationResolver interface {
 	SandboxPathSet(ctx context.Context, value string) (*model.SandboxPath, error)
 	SandboxPathRefresh(ctx context.Context) (*model.SandboxPath, error)
 	SandboxExecutablesProbe(ctx context.Context) ([]*model.SandboxExecutable, error)
-	SandboxConsoleRun(ctx context.Context, command string, clusterID *apimeta.ClusterID, network bool) (int, error)
+	SandboxConsoleRun(ctx context.Context, command string, clusterID *apimeta.ClusterID, fullNetwork bool) (int, error)
 	SandboxConsoleStop(ctx context.Context, number *int) (bool, error)
 	SandboxExecutableRegister(ctx context.Context, name string, invocation *string) ([]*model.SandboxExecutable, error)
 	SandboxExecutableRemove(ctx context.Context, name string) ([]*model.SandboxExecutable, error)
@@ -3628,12 +3628,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.CommandAction.Env(childComplexity), true
-	case "CommandAction.network":
-		if e.ComplexityRoot.CommandAction.Network == nil {
+	case "CommandAction.fullNetwork":
+		if e.ComplexityRoot.CommandAction.FullNetwork == nil {
 			break
 		}
 
-		return e.ComplexityRoot.CommandAction.Network(childComplexity), true
+		return e.ComplexityRoot.CommandAction.FullNetwork(childComplexity), true
 	case "CommandAction.sandboxed":
 		if e.ComplexityRoot.CommandAction.Sandboxed == nil {
 			break
@@ -5815,7 +5815,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Mutation.SandboxConsoleRun(childComplexity, args["command"].(string), args["clusterID"].(*apimeta.ClusterID), args["network"].(bool)), true
+		return e.ComplexityRoot.Mutation.SandboxConsoleRun(childComplexity, args["command"].(string), args["clusterID"].(*apimeta.ClusterID), args["fullNetwork"].(bool)), true
 	case "Mutation.sandboxConsoleStop":
 		if e.ComplexityRoot.Mutation.SandboxConsoleStop == nil {
 			break
@@ -6533,6 +6533,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.SandboxCapabilities.Azure(childComplexity), true
+	case "SandboxCapabilities.fullNetwork":
+		if e.ComplexityRoot.SandboxCapabilities.FullNetwork == nil {
+			break
+		}
+
+		return e.ComplexityRoot.SandboxCapabilities.FullNetwork(childComplexity), true
 	case "SandboxCapabilities.gcp":
 		if e.ComplexityRoot.SandboxCapabilities.GCP == nil {
 			break
@@ -6545,12 +6551,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.SandboxCapabilities.Github(childComplexity), true
-	case "SandboxCapabilities.network":
-		if e.ComplexityRoot.SandboxCapabilities.Network == nil {
-			break
-		}
-
-		return e.ComplexityRoot.SandboxCapabilities.Network(childComplexity), true
 
 	case "SandboxCapabilityDefaults.aws":
 		if e.ComplexityRoot.SandboxCapabilityDefaults.AWS == nil {
@@ -6564,6 +6564,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.SandboxCapabilityDefaults.Azure(childComplexity), true
+	case "SandboxCapabilityDefaults.fullNetwork":
+		if e.ComplexityRoot.SandboxCapabilityDefaults.FullNetwork == nil {
+			break
+		}
+
+		return e.ComplexityRoot.SandboxCapabilityDefaults.FullNetwork(childComplexity), true
 	case "SandboxCapabilityDefaults.gcp":
 		if e.ComplexityRoot.SandboxCapabilityDefaults.GCP == nil {
 			break
@@ -6576,12 +6582,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.SandboxCapabilityDefaults.Github(childComplexity), true
-	case "SandboxCapabilityDefaults.network":
-		if e.ComplexityRoot.SandboxCapabilityDefaults.Network == nil {
-			break
-		}
-
-		return e.ComplexityRoot.SandboxCapabilityDefaults.Network(childComplexity), true
 
 	case "SandboxConsole.run":
 		if e.ComplexityRoot.SandboxConsole.Run == nil {
@@ -6620,12 +6620,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.SandboxConsoleRun.ExitCode(childComplexity), true
-	case "SandboxConsoleRun.network":
-		if e.ComplexityRoot.SandboxConsoleRun.Network == nil {
+	case "SandboxConsoleRun.fullNetwork":
+		if e.ComplexityRoot.SandboxConsoleRun.FullNetwork == nil {
 			break
 		}
 
-		return e.ComplexityRoot.SandboxConsoleRun.Network(childComplexity), true
+		return e.ComplexityRoot.SandboxConsoleRun.FullNetwork(childComplexity), true
 	case "SandboxConsoleRun.notice":
 		if e.ComplexityRoot.SandboxConsoleRun.Notice == nil {
 			break
@@ -6844,13 +6844,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.SandboxState.Available(childComplexity), true
-	case "SandboxState.networkAvailable":
+	case "SandboxState.fullNetworkAvailable":
 		if e.ComplexityRoot.SandboxState.NetworkAvailable == nil {
 			break
 		}
 
 		return e.ComplexityRoot.SandboxState.NetworkAvailable(childComplexity), true
-	case "SandboxState.networkReason":
+	case "SandboxState.fullNetworkReason":
 		if e.ComplexityRoot.SandboxState.NetworkReason == nil {
 			break
 		}
@@ -8626,8 +8626,8 @@ func (ec *executionContext) childFields_CommandAction(ctx context.Context, field
 		return ec.fieldContext_CommandAction_background(ctx, field)
 	case "sandboxed":
 		return ec.fieldContext_CommandAction_sandboxed(ctx, field)
-	case "network":
-		return ec.fieldContext_CommandAction_network(ctx, field)
+	case "fullNetwork":
+		return ec.fieldContext_CommandAction_fullNetwork(ctx, field)
 	case "env":
 		return ec.fieldContext_CommandAction_env(ctx, field)
 	}
@@ -9650,8 +9650,8 @@ func (ec *executionContext) childFields_SandboxAction(ctx context.Context, field
 
 func (ec *executionContext) childFields_SandboxCapabilities(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
-	case "network":
-		return ec.fieldContext_SandboxCapabilities_network(ctx, field)
+	case "fullNetwork":
+		return ec.fieldContext_SandboxCapabilities_fullNetwork(ctx, field)
 	case "aws":
 		return ec.fieldContext_SandboxCapabilities_aws(ctx, field)
 	case "github":
@@ -9666,8 +9666,8 @@ func (ec *executionContext) childFields_SandboxCapabilities(ctx context.Context,
 
 func (ec *executionContext) childFields_SandboxCapabilityDefaults(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
-	case "network":
-		return ec.fieldContext_SandboxCapabilityDefaults_network(ctx, field)
+	case "fullNetwork":
+		return ec.fieldContext_SandboxCapabilityDefaults_fullNetwork(ctx, field)
 	case "aws":
 		return ec.fieldContext_SandboxCapabilityDefaults_aws(ctx, field)
 	case "github":
@@ -9696,8 +9696,8 @@ func (ec *executionContext) childFields_SandboxConsoleRun(ctx context.Context, f
 		return ec.fieldContext_SandboxConsoleRun_command(ctx, field)
 	case "clusterID":
 		return ec.fieldContext_SandboxConsoleRun_clusterID(ctx, field)
-	case "network":
-		return ec.fieldContext_SandboxConsoleRun_network(ctx, field)
+	case "fullNetwork":
+		return ec.fieldContext_SandboxConsoleRun_fullNetwork(ctx, field)
 	case "running":
 		return ec.fieldContext_SandboxConsoleRun_running(ctx, field)
 	case "output":
@@ -9822,10 +9822,10 @@ func (ec *executionContext) childFields_SandboxState(ctx context.Context, field 
 		return ec.fieldContext_SandboxState_available(ctx, field)
 	case "reason":
 		return ec.fieldContext_SandboxState_reason(ctx, field)
-	case "networkAvailable":
-		return ec.fieldContext_SandboxState_networkAvailable(ctx, field)
-	case "networkReason":
-		return ec.fieldContext_SandboxState_networkReason(ctx, field)
+	case "fullNetworkAvailable":
+		return ec.fieldContext_SandboxState_fullNetworkAvailable(ctx, field)
+	case "fullNetworkReason":
+		return ec.fieldContext_SandboxState_fullNetworkReason(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type SandboxState", field.Name)
 }
@@ -11407,14 +11407,14 @@ func (ec *executionContext) field_Mutation_sandboxConsoleRun_args(ctx context.Co
 		return nil, err
 	}
 	args["clusterID"] = arg1
-	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "network",
+	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "fullNetwork",
 		func(ctx context.Context, v any) (bool, error) {
 			return ec.unmarshalNBoolean2bool(ctx, v)
 		})
 	if err != nil {
 		return nil, err
 	}
-	args["network"] = arg2
+	args["fullNetwork"] = arg2
 	return args, nil
 }
 
@@ -19863,16 +19863,16 @@ func (ec *executionContext) fieldContext_CommandAction_sandboxed(_ context.Conte
 	return graphql.NewScalarFieldContext("CommandAction", field, false, false, "Boolean")
 }
 
-func (ec *executionContext) _CommandAction_network(ctx context.Context, field graphql.CollectedField, obj *tools.CommandAction) (ret graphql.Marshaler) {
+func (ec *executionContext) _CommandAction_fullNetwork(ctx context.Context, field graphql.CollectedField, obj *tools.CommandAction) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
 		ec.OperationContext,
 		field,
 		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_CommandAction_network(ctx, field)
+			return ec.fieldContext_CommandAction_fullNetwork(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
-			return obj.Network, nil
+			return obj.FullNetwork, nil
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
@@ -19882,7 +19882,7 @@ func (ec *executionContext) _CommandAction_network(ctx context.Context, field gr
 		true,
 	)
 }
-func (ec *executionContext) fieldContext_CommandAction_network(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+func (ec *executionContext) fieldContext_CommandAction_fullNetwork(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("CommandAction", field, false, false, "Boolean")
 }
 
@@ -27072,7 +27072,7 @@ func (ec *executionContext) _Mutation_sandboxConsoleRun(ctx context.Context, fie
 		},
 		func(ctx context.Context) (any, error) {
 			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Mutation().SandboxConsoleRun(ctx, fc.Args["command"].(string), fc.Args["clusterID"].(*apimeta.ClusterID), fc.Args["network"].(bool))
+			return ec.Resolvers.Mutation().SandboxConsoleRun(ctx, fc.Args["command"].(string), fc.Args["clusterID"].(*apimeta.ClusterID), fc.Args["fullNetwork"].(bool))
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
@@ -31341,16 +31341,16 @@ func (ec *executionContext) fieldContext_SandboxAction_reason(_ context.Context,
 	return graphql.NewScalarFieldContext("SandboxAction", field, false, false, "String")
 }
 
-func (ec *executionContext) _SandboxCapabilities_network(ctx context.Context, field graphql.CollectedField, obj *chat.SandboxCapabilities) (ret graphql.Marshaler) {
+func (ec *executionContext) _SandboxCapabilities_fullNetwork(ctx context.Context, field graphql.CollectedField, obj *chat.SandboxCapabilities) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
 		ec.OperationContext,
 		field,
 		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_SandboxCapabilities_network(ctx, field)
+			return ec.fieldContext_SandboxCapabilities_fullNetwork(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
-			return obj.Network, nil
+			return obj.FullNetwork, nil
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
@@ -31360,7 +31360,7 @@ func (ec *executionContext) _SandboxCapabilities_network(ctx context.Context, fi
 		true,
 	)
 }
-func (ec *executionContext) fieldContext_SandboxCapabilities_network(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+func (ec *executionContext) fieldContext_SandboxCapabilities_fullNetwork(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("SandboxCapabilities", field, false, false, "Boolean")
 }
 
@@ -31456,16 +31456,16 @@ func (ec *executionContext) fieldContext_SandboxCapabilities_azure(_ context.Con
 	return graphql.NewScalarFieldContext("SandboxCapabilities", field, true, true, "Boolean")
 }
 
-func (ec *executionContext) _SandboxCapabilityDefaults_network(ctx context.Context, field graphql.CollectedField, obj *model.SandboxCapabilityDefaults) (ret graphql.Marshaler) {
+func (ec *executionContext) _SandboxCapabilityDefaults_fullNetwork(ctx context.Context, field graphql.CollectedField, obj *model.SandboxCapabilityDefaults) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
 		ec.OperationContext,
 		field,
 		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_SandboxCapabilityDefaults_network(ctx, field)
+			return ec.fieldContext_SandboxCapabilityDefaults_fullNetwork(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
-			return obj.Network, nil
+			return obj.FullNetwork, nil
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v *settings.SettingDefault) graphql.Marshaler {
@@ -31475,7 +31475,7 @@ func (ec *executionContext) _SandboxCapabilityDefaults_network(ctx context.Conte
 		true,
 	)
 }
-func (ec *executionContext) fieldContext_SandboxCapabilityDefaults_network(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+func (ec *executionContext) fieldContext_SandboxCapabilityDefaults_fullNetwork(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	fc = &graphql.FieldContext{
 		Object:     "SandboxCapabilityDefaults",
 		Field:      field,
@@ -31717,16 +31717,16 @@ func (ec *executionContext) fieldContext_SandboxConsoleRun_clusterID(_ context.C
 	return graphql.NewScalarFieldContext("SandboxConsoleRun", field, false, false, "ClusterID")
 }
 
-func (ec *executionContext) _SandboxConsoleRun_network(ctx context.Context, field graphql.CollectedField, obj *model.SandboxConsoleRun) (ret graphql.Marshaler) {
+func (ec *executionContext) _SandboxConsoleRun_fullNetwork(ctx context.Context, field graphql.CollectedField, obj *model.SandboxConsoleRun) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
 		ec.OperationContext,
 		field,
 		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_SandboxConsoleRun_network(ctx, field)
+			return ec.fieldContext_SandboxConsoleRun_fullNetwork(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
-			return obj.Network, nil
+			return obj.FullNetwork, nil
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
@@ -31736,7 +31736,7 @@ func (ec *executionContext) _SandboxConsoleRun_network(ctx context.Context, fiel
 		true,
 	)
 }
-func (ec *executionContext) fieldContext_SandboxConsoleRun_network(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+func (ec *executionContext) fieldContext_SandboxConsoleRun_fullNetwork(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("SandboxConsoleRun", field, false, false, "Boolean")
 }
 
@@ -32668,13 +32668,13 @@ func (ec *executionContext) fieldContext_SandboxState_reason(_ context.Context, 
 	return graphql.NewScalarFieldContext("SandboxState", field, false, false, "String")
 }
 
-func (ec *executionContext) _SandboxState_networkAvailable(ctx context.Context, field graphql.CollectedField, obj *sandbox.State) (ret graphql.Marshaler) {
+func (ec *executionContext) _SandboxState_fullNetworkAvailable(ctx context.Context, field graphql.CollectedField, obj *sandbox.State) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
 		ec.OperationContext,
 		field,
 		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_SandboxState_networkAvailable(ctx, field)
+			return ec.fieldContext_SandboxState_fullNetworkAvailable(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
 			return obj.NetworkAvailable, nil
@@ -32687,17 +32687,17 @@ func (ec *executionContext) _SandboxState_networkAvailable(ctx context.Context, 
 		true,
 	)
 }
-func (ec *executionContext) fieldContext_SandboxState_networkAvailable(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+func (ec *executionContext) fieldContext_SandboxState_fullNetworkAvailable(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("SandboxState", field, false, false, "Boolean")
 }
 
-func (ec *executionContext) _SandboxState_networkReason(ctx context.Context, field graphql.CollectedField, obj *sandbox.State) (ret graphql.Marshaler) {
+func (ec *executionContext) _SandboxState_fullNetworkReason(ctx context.Context, field graphql.CollectedField, obj *sandbox.State) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
 		ec.OperationContext,
 		field,
 		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_SandboxState_networkReason(ctx, field)
+			return ec.fieldContext_SandboxState_fullNetworkReason(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
 			return obj.NetworkReason, nil
@@ -32710,7 +32710,7 @@ func (ec *executionContext) _SandboxState_networkReason(ctx context.Context, fie
 		true,
 	)
 }
-func (ec *executionContext) fieldContext_SandboxState_networkReason(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+func (ec *executionContext) fieldContext_SandboxState_fullNetworkReason(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("SandboxState", field, false, false, "String")
 }
 
@@ -37922,20 +37922,20 @@ func (ec *executionContext) unmarshalInputSandboxCapabilitiesExpected(ctx contex
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"network", "aws", "github", "gcp", "azure"}
+	fieldsInOrder := [...]string{"fullNetwork", "aws", "github", "gcp", "azure"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
 			continue
 		}
 		switch k {
-		case "network":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("network"))
+		case "fullNetwork":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("fullNetwork"))
 			data, err := ec.unmarshalOBoolean2ᚖbool(ctx, v)
 			if err != nil {
 				return it, err
 			}
-			it.Network = data
+			it.FullNetwork = data
 		case "aws":
 			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("aws"))
 			data, err := ec.unmarshalOBoolean2ᚖbool(ctx, v)
@@ -37992,20 +37992,20 @@ func (ec *executionContext) unmarshalInputSandboxCapabilitiesInput(ctx context.C
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"network", "aws", "github", "gcp", "azure"}
+	fieldsInOrder := [...]string{"fullNetwork", "aws", "github", "gcp", "azure"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
 			continue
 		}
 		switch k {
-		case "network":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("network"))
+		case "fullNetwork":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("fullNetwork"))
 			data, err := ec.unmarshalNBoolean2ᚖbool(ctx, v)
 			if err != nil {
 				return it, err
 			}
-			it.Network = data
+			it.FullNetwork = data
 		case "aws":
 			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("aws"))
 			data, err := ec.unmarshalOBoolean2ᚖbool(ctx, v)
@@ -38062,20 +38062,20 @@ func (ec *executionContext) unmarshalInputSandboxCapabilitiesPatch(ctx context.C
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"network", "aws", "github", "gcp", "azure"}
+	fieldsInOrder := [...]string{"fullNetwork", "aws", "github", "gcp", "azure"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
 			continue
 		}
 		switch k {
-		case "network":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("network"))
+		case "fullNetwork":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("fullNetwork"))
 			data, err := ec.unmarshalOBoolean2ᚖbool(ctx, v)
 			if err != nil {
 				return it, err
 			}
-			it.Network = data
+			it.FullNetwork = data
 		case "aws":
 			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("aws"))
 			data, err := ec.unmarshalOBoolean2ᚖbool(ctx, v)
@@ -41484,8 +41484,8 @@ func (ec *executionContext) _CommandAction(ctx context.Context, sel ast.Selectio
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
-		case "network":
-			out.Values[i] = ec._CommandAction_network(ctx, field, obj)
+		case "fullNetwork":
+			out.Values[i] = ec._CommandAction_fullNetwork(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -45721,8 +45721,8 @@ func (ec *executionContext) _SandboxCapabilities(ctx context.Context, sel ast.Se
 		switch field.Name {
 		case "__typename":
 			out.Values[i] = graphql.MarshalString("SandboxCapabilities")
-		case "network":
-			out.Values[i] = ec._SandboxCapabilities_network(ctx, field, obj)
+		case "fullNetwork":
+			out.Values[i] = ec._SandboxCapabilities_fullNetwork(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				atomic.AddUint32(&out.Invalids, 1)
 			}
@@ -45778,8 +45778,8 @@ func (ec *executionContext) _SandboxCapabilityDefaults(ctx context.Context, sel 
 		switch field.Name {
 		case "__typename":
 			out.Values[i] = graphql.MarshalString("SandboxCapabilityDefaults")
-		case "network":
-			out.Values[i] = ec._SandboxCapabilityDefaults_network(ctx, field, obj)
+		case "fullNetwork":
+			out.Values[i] = ec._SandboxCapabilityDefaults_fullNetwork(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -45879,8 +45879,8 @@ func (ec *executionContext) _SandboxConsoleRun(ctx context.Context, sel ast.Sele
 			if out.Values[i] == graphql.RequiredNull {
 				out.Invalids++
 			}
-		case "network":
-			out.Values[i] = ec._SandboxConsoleRun_network(ctx, field, obj)
+		case "fullNetwork":
+			out.Values[i] = ec._SandboxConsoleRun_fullNetwork(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -46298,13 +46298,13 @@ func (ec *executionContext) _SandboxState(ctx context.Context, sel ast.Selection
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
-		case "networkAvailable":
-			out.Values[i] = ec._SandboxState_networkAvailable(ctx, field, obj)
+		case "fullNetworkAvailable":
+			out.Values[i] = ec._SandboxState_fullNetworkAvailable(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
-		case "networkReason":
-			out.Values[i] = ec._SandboxState_networkReason(ctx, field, obj)
+		case "fullNetworkReason":
+			out.Values[i] = ec._SandboxState_fullNetworkReason(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}

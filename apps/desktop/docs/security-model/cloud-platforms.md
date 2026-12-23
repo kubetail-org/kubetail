@@ -55,9 +55,9 @@ Each platform's proxy has its review: [a sandboxed command reaches AWS](../secur
 | CLOUD-43 | The run's door answers TLS for Azure's route alone. | **Enforced** | — |
 | CLOUD-44 | The run's door's certificate names `127.0.0.1` alone, and its key stays in Local-Server's memory. | **Enforced** | — |
 | CLOUD-45 | Local-Server runs the user's `az` from `PATH`, outside the sandbox, with fixed arguments, and holds the user's Resource Manager tokens in memory until five minutes before they expire. | **By decision** | Whoever controls `PATH` controls what runs, as with a kubeconfig's `exec` plugin. |
-| CLOUD-46 | A run with Azure trusts a certificate Kubetail made through `REQUESTS_CA_BUNDLE`. With network on, every tool that reads it verifies public hosts against the system's bundle in place of its own. | **By decision** | — |
-| CLOUD-47 | On macOS a run's `ca.pem` carries `/etc/ssl/cert.pem`, which holds no root added to the Keychain alone. With network on, a tool behind a TLS-inspecting proxy whose root lives only there fails to verify public hosts. | **By decision** | — |
-| CLOUD-48 | Every Azure SDK in a run with Azure believes it has a managed identity. With network on, one that calls the real Resource Manager sends it the grant's token. | **By decision** | — |
+| CLOUD-46 | A run with Azure trusts a certificate Kubetail made through `REQUESTS_CA_BUNDLE`. With full network access on, every tool that reads it verifies public hosts against the system's bundle in place of its own. | **By decision** | — |
+| CLOUD-47 | On macOS a run's `ca.pem` carries `/etc/ssl/cert.pem`, which holds no root added to the Keychain alone. With full network access on, a tool behind a TLS-inspecting proxy whose root lives only there fails to verify public hosts. | **By decision** | — |
+| CLOUD-48 | Every Azure SDK in a run with Azure believes it has a managed identity. With full network access on, one that calls the real Resource Manager sends it the grant's token. | **By decision** | — |
 | CLOUD-49 | An Azure `POST` that only reads asks as a change. One that answers a secret under a name the credential and list/get rules miss is a write off `ordinary`, asked each time and refused to the monitor. | **By decision** | — |
 | CLOUD-50 | An Azure change that runs code on a machine (a VM extension, a deployment script) is a write off `ordinary`, which asks each time, and rests on the user's eye. | **By decision** | — |
 | CLOUD-51 | A long `az … create` asks once per request. | **By decision** | — |

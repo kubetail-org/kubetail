@@ -22,11 +22,11 @@ import { Group, NoteRow } from './group';
 const list = new Intl.ListFormat('en', { type: 'conjunction' });
 
 export function SandboxNetwork({
-  networkAvailable,
-  networkReason,
+  fullNetworkAvailable,
+  fullNetworkReason,
 }: {
-  networkAvailable: boolean | undefined;
-  networkReason: string;
+  fullNetworkAvailable: boolean | undefined;
+  fullNetworkReason: string;
 }) {
   const { platforms, readFailed } = useSandboxCloudAccess();
   const cloud = platforms?.filter((p) => p.enabled);
@@ -42,11 +42,11 @@ export function SandboxNetwork({
               : 'None. Every cloud platform is off.')}
         </NoteRow>
         <NoteRow label="Everything else">
-          {networkAvailable ? (
-            'The internet, for a chat with network on or a command you allow it to.'
+          {fullNetworkAvailable ? (
+            'Any server on the internet or your local network, but not services on this computer, for a chat or a command you give full network access.'
           ) : (
-            <span className="break-all whitespace-pre-wrap" data-testid="network-reason">
-              <VisibleText text={networkReason} trailing="end" />
+            <span className="break-all whitespace-pre-wrap" data-testid="full-network-reason">
+              <VisibleText text={fullNetworkReason} trailing="end" />
             </span>
           )}
         </NoteRow>

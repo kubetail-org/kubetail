@@ -33,7 +33,7 @@ const { SandboxConsole } = await import('./sandbox-console');
 
 function renderConsole(props: Partial<Parameters<typeof SandboxConsole>[0]> = {}) {
   const onOpenChange = vi.fn();
-  const view = render(<SandboxConsole open onOpenChange={onOpenChange} networkAvailable {...props} />);
+  const view = render(<SandboxConsole open onOpenChange={onOpenChange} fullNetworkAvailable {...props} />);
   return { ...view, onOpenChange };
 }
 
@@ -45,7 +45,7 @@ const ended = (over: Partial<ConsoleRun>): ConsoleRun => ({
   number: 1,
   command: 'true',
   clusterID: null,
-  network: false,
+  fullNetwork: false,
   running: false,
   output: '',
   discarded: 0,
@@ -85,7 +85,7 @@ describe('SandboxConsole', () => {
     await userEvent.click(screen.getByRole('combobox', { name: 'Cluster' }));
     await userEvent.click(await screen.findByRole('option', { name: 'kind-kubetail' }));
     expect(screen.getByRole('combobox', { name: 'Cluster' })).toHaveTextContent('kind-kubetail');
-    await userEvent.click(screen.getByRole('checkbox', { name: 'Network' }));
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Full network access' }));
     await userEvent.type(box, 'kubectl get ns{Enter}');
 
     expect(state.current!.run).toHaveBeenCalledWith('kubectl get ns', 'c-1', true);
@@ -134,7 +134,7 @@ describe('SandboxConsole', () => {
     expect(box).toHaveValue('ls');
 
     state.current = consoleState({ error: 'a console command is already running' });
-    rerender(<SandboxConsole open onOpenChange={vi.fn()} networkAvailable />);
+    rerender(<SandboxConsole open onOpenChange={vi.fn()} fullNetworkAvailable />);
     expect(screen.getByRole('alert')).toHaveTextContent('a console command is already running');
   });
 
@@ -164,7 +164,7 @@ describe('SandboxConsole', () => {
     await userEvent.click(await screen.findByRole('combobox', { name: 'Cluster' }));
     await userEvent.click(await screen.findByRole('option', { name: 'kind-kubetail' }));
     present.current = [];
-    rerender(<SandboxConsole open onOpenChange={vi.fn()} networkAvailable />);
+    rerender(<SandboxConsole open onOpenChange={vi.fn()} fullNetworkAvailable />);
     expect(screen.getByRole('combobox', { name: 'Cluster' })).toHaveTextContent('c-1');
 
     await userEvent.type(screen.getByRole('textbox', { name: 'Command' }), 'ls{Enter}');
@@ -174,10 +174,13 @@ describe('SandboxConsole', () => {
 
   it('offers the network only where the machine can give it, and never sends it where it cannot', async () => {
     const { unmount } = renderConsole();
-    expect(await screen.findByRole('checkbox', { name: 'Network' })).not.toHaveAttribute('aria-disabled');
+    expect(await screen.findByRole('checkbox', { name: 'Full network access' })).not.toHaveAttribute('aria-disabled');
     unmount();
-    renderConsole({ networkAvailable: false });
-    expect(await screen.findByRole('checkbox', { name: 'Network' })).toHaveAttribute('aria-disabled', 'true');
+    renderConsole({ fullNetworkAvailable: false });
+    expect(await screen.findByRole('checkbox', { name: 'Full network access' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
     await userEvent.type(screen.getByRole('textbox', { name: 'Command' }), 'ls{Enter}');
     expect(state.current!.run).toHaveBeenCalledWith('ls', null, false);
   });

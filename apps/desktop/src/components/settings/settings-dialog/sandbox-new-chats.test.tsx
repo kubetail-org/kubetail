@@ -61,11 +61,11 @@ vi.mock('./scope-picker', () => ({
 const { SandboxNewChats, SandboxNewChatsEverywhere } = await import('./sandbox-new-chats');
 
 const toggle = () => screen.getByRole('switch', { name: 'Start new chats in the sandbox' });
-const networkToggle = () => screen.getByRole('switch', { name: 'Start new chats with network on' });
+const networkToggle = () => screen.getByRole('switch', { name: 'Start new chats with full network access' });
 const cloudToggle = (name: string) => screen.getByRole('switch', { name: `Start new chats with ${name} on` });
 const RESET_SWITCH = "Use every cluster's: Start new chats in the sandbox";
-const RESET_NETWORK = "Use every cluster's: Start new chats with network on";
-const NETWORK_DIALOG = 'Start new chats with network on?';
+const RESET_NETWORK = "Use every cluster's: Start new chats with full network access";
+const NETWORK_DIALOG = 'Start new chats with full network access?';
 const SANDBOXED = sandboxDefaultOf();
 const OUTSIDE = sandboxDefaultOf({ enabled: { value: false, source: 'Global' } });
 const OWN_SANDBOXED = sandboxDefaultOf({ enabled: { value: true, source: 'Cluster' } });
@@ -84,7 +84,7 @@ describe('SandboxNewChats', () => {
   it('picks among the clusters alone, the first listed until one is picked', async () => {
     const user = userEvent.setup();
     defaults.byScope = { '': SANDBOXED, dev: SANDBOXED, prod: OWN_OUTSIDE };
-    render(<SandboxNewChats everyCluster={defaults.byScope['']} networkAvailable />);
+    render(<SandboxNewChats everyCluster={defaults.byScope['']} fullNetworkAvailable />);
     expect(screen.getByRole('button', { name: 'pick prod' })).toHaveAttribute('data-every-cluster', 'false');
     expect(toggle()).toBeChecked();
 
@@ -94,19 +94,19 @@ describe('SandboxNewChats', () => {
 
   it('draws nothing with no cluster', () => {
     clusters.present = [];
-    render(<SandboxNewChats everyCluster={defaults.byScope['']} networkAvailable />);
+    render(<SandboxNewChats everyCluster={defaults.byScope['']} fullNetworkAvailable />);
     expect(screen.queryByRole('switch')).toBeNull();
     expect(screen.queryByText('New chats on a cluster')).toBeNull();
   });
 
   it('draws nothing until the default arrives', () => {
     defaults.byScope = {};
-    render(<SandboxNewChats everyCluster={defaults.byScope['']} networkAvailable />);
+    render(<SandboxNewChats everyCluster={defaults.byScope['']} fullNetworkAvailable />);
     expect(screen.queryByRole('switch')).toBeNull();
   });
 
   it("draws a cluster's default, worded as what new chats start with", () => {
-    render(<SandboxNewChats everyCluster={defaults.byScope['']} networkAvailable />);
+    render(<SandboxNewChats everyCluster={defaults.byScope['']} fullNetworkAvailable />);
     expect(toggle()).toBeChecked();
     expect(screen.getByText(/Chats that exist keep their own settings/)).toBeInTheDocument();
     expect(toggle().closest('li')).toHaveTextContent(/Follows every cluster's setting/);
@@ -116,7 +116,7 @@ describe('SandboxNewChats', () => {
   // Widening what a new chat's commands reach is said before it is done.
   it('starts new chats outside only once the dialog is confirmed', async () => {
     const user = userEvent.setup();
-    render(<SandboxNewChats everyCluster={defaults.byScope['']} networkAvailable />);
+    render(<SandboxNewChats everyCluster={defaults.byScope['']} fullNetworkAvailable />);
 
     await user.click(toggle());
     let dialog = await screen.findByRole('dialog', { name: 'Start new chats outside the sandbox?' });
@@ -131,7 +131,7 @@ describe('SandboxNewChats', () => {
 
   it('keeps new chats in the sandbox when the dialog is dismissed', async () => {
     const user = userEvent.setup();
-    render(<SandboxNewChats everyCluster={defaults.byScope['']} networkAvailable />);
+    render(<SandboxNewChats everyCluster={defaults.byScope['']} fullNetworkAvailable />);
     await user.click(toggle());
     await screen.findByRole('dialog');
     await user.keyboard('{Escape}');
@@ -143,7 +143,7 @@ describe('SandboxNewChats', () => {
   it('starts new chats in the sandbox again at once', async () => {
     defaults.byScope = { '': OUTSIDE, dev: OUTSIDE };
     const user = userEvent.setup();
-    render(<SandboxNewChats everyCluster={defaults.byScope['']} networkAvailable />);
+    render(<SandboxNewChats everyCluster={defaults.byScope['']} fullNetworkAvailable />);
     expect(toggle()).not.toBeChecked();
 
     await user.click(toggle());
@@ -153,14 +153,14 @@ describe('SandboxNewChats', () => {
 
   it('holds the switch while a change is in flight', () => {
     defaults.switching = true;
-    render(<SandboxNewChats everyCluster={defaults.byScope['']} networkAvailable />);
+    render(<SandboxNewChats everyCluster={defaults.byScope['']} fullNetworkAvailable />);
     expect(toggle()).toHaveAttribute('aria-disabled', 'true');
   });
 
   it("takes a cluster back to every cluster's at once when that keeps it in the sandbox", async () => {
     defaults.byScope = { '': SANDBOXED, dev: OWN_OUTSIDE };
     const user = userEvent.setup();
-    render(<SandboxNewChats everyCluster={defaults.byScope['']} networkAvailable />);
+    render(<SandboxNewChats everyCluster={defaults.byScope['']} fullNetworkAvailable />);
 
     await user.click(screen.getByRole('button', { name: RESET_SWITCH }));
     expect(clearMock).toHaveBeenCalledWith('dev', { enabled: true });
@@ -170,7 +170,7 @@ describe('SandboxNewChats', () => {
   // Whether a reset confirms rests on every cluster's value, so it waits for it.
   it("holds the reset until every cluster's default arrives", () => {
     defaults.byScope = { dev: OWN_SANDBOXED };
-    render(<SandboxNewChats everyCluster={defaults.byScope['']} networkAvailable />);
+    render(<SandboxNewChats everyCluster={defaults.byScope['']} fullNetworkAvailable />);
     expect(screen.getByRole('button', { name: RESET_SWITCH })).toBeDisabled();
   });
 
@@ -178,7 +178,7 @@ describe('SandboxNewChats', () => {
   it('confirms a reset that takes a cluster outside', async () => {
     defaults.byScope = { '': OUTSIDE, dev: OWN_SANDBOXED };
     const user = userEvent.setup();
-    render(<SandboxNewChats everyCluster={defaults.byScope['']} networkAvailable />);
+    render(<SandboxNewChats everyCluster={defaults.byScope['']} fullNetworkAvailable />);
 
     await user.click(screen.getByRole('button', { name: RESET_SWITCH }));
     const dialog = await screen.findByRole('dialog', { name: 'Start new chats outside the sandbox?' });
@@ -192,7 +192,7 @@ describe('SandboxNewChats', () => {
   it('confirms a reset that lands outside from a cluster already outside', async () => {
     defaults.byScope = { '': OUTSIDE, dev: OWN_OUTSIDE };
     const user = userEvent.setup();
-    render(<SandboxNewChats everyCluster={defaults.byScope['']} networkAvailable />);
+    render(<SandboxNewChats everyCluster={defaults.byScope['']} fullNetworkAvailable />);
 
     await user.click(screen.getByRole('button', { name: RESET_SWITCH }));
     expect(await screen.findByRole('dialog', { name: 'Start new chats outside the sandbox?' })).toBeInTheDocument();
@@ -200,18 +200,18 @@ describe('SandboxNewChats', () => {
   });
 
   it("says when a reset was refused because every cluster's default changed", () => {
-    render(<SandboxNewChats everyCluster={defaults.byScope['']} networkAvailable />);
+    render(<SandboxNewChats everyCluster={defaults.byScope['']} fullNetworkAvailable />);
     expect(screen.queryByText(/default changed/)).toBeNull();
     cleanup();
 
     defaults.everyClusterChanged = true;
-    render(<SandboxNewChats everyCluster={defaults.byScope['']} networkAvailable />);
+    render(<SandboxNewChats everyCluster={defaults.byScope['']} fullNetworkAvailable />);
     expect(screen.getByText("Every cluster's default changed. Check it, then try again.")).toBeInTheDocument();
   });
 
   it("draws each of the build's capabilities, one of the cluster's own with its reset", () => {
     defaults.byScope.dev = sandboxDefaultOf({ aws: { value: false, source: 'Cluster' } });
-    render(<SandboxNewChats everyCluster={defaults.byScope['']} networkAvailable />);
+    render(<SandboxNewChats everyCluster={defaults.byScope['']} fullNetworkAvailable />);
     expect(screen.getAllByRole('switch')).toEqual([toggle(), networkToggle(), cloudToggle('AWS')]);
     expect(networkToggle()).not.toBeChecked();
     expect(cloudToggle('AWS')).not.toBeChecked();
@@ -224,7 +224,7 @@ describe('SandboxNewChats', () => {
   it('sets a cloud platform, and takes it back, at once', async () => {
     const user = userEvent.setup();
     defaults.byScope.dev = sandboxDefaultOf({ aws: { value: false, source: 'Cluster' } });
-    render(<SandboxNewChats everyCluster={defaults.byScope['']} networkAvailable />);
+    render(<SandboxNewChats everyCluster={defaults.byScope['']} fullNetworkAvailable />);
     await user.click(cloudToggle('AWS'));
     expect(setMock).toHaveBeenCalledExactlyOnceWith('dev', { capabilities: { aws: true } });
     await user.click(screen.getByRole('button', { name: "Use every cluster's: Start new chats with AWS on" }));
@@ -234,39 +234,39 @@ describe('SandboxNewChats', () => {
 
   it('starts new chats with network on only once the dialog is confirmed, and off at once', async () => {
     const user = userEvent.setup();
-    const { unmount } = render(<SandboxNewChats everyCluster={defaults.byScope['']} networkAvailable />);
+    const { unmount } = render(<SandboxNewChats everyCluster={defaults.byScope['']} fullNetworkAvailable />);
     await user.click(networkToggle());
     const dialog = await screen.findByRole('dialog', { name: NETWORK_DIALOG });
     expect(dialog).toHaveTextContent(
-      /any server on the internet.*any folder you have granted.*Every new chat on this cluster starts with network on/,
+      /any server on the internet.*any folder you have granted.*Every new chat on this cluster starts with full network access/,
     );
     expect(setMock).not.toHaveBeenCalled();
-    await user.click(within(dialog).getByRole('button', { name: 'Start with network on' }));
-    expect(setMock).toHaveBeenCalledExactlyOnceWith('dev', { capabilities: { network: true } });
+    await user.click(within(dialog).getByRole('button', { name: 'Start with full network access' }));
+    expect(setMock).toHaveBeenCalledExactlyOnceWith('dev', { capabilities: { fullNetwork: true } });
 
-    defaults.byScope.dev = sandboxDefaultOf({ network: { value: true, source: 'Cluster' } });
+    defaults.byScope.dev = sandboxDefaultOf({ fullNetwork: { value: true, source: 'Cluster' } });
     unmount();
-    render(<SandboxNewChats everyCluster={defaults.byScope['']} networkAvailable />);
+    render(<SandboxNewChats everyCluster={defaults.byScope['']} fullNetworkAvailable />);
     await user.click(networkToggle());
-    expect(setMock).toHaveBeenLastCalledWith('dev', { capabilities: { network: false } });
+    expect(setMock).toHaveBeenLastCalledWith('dev', { capabilities: { fullNetwork: false } });
   });
 
   it('confirms a reset that lands on network on, and no other', async () => {
     const user = userEvent.setup();
-    defaults.byScope[''] = sandboxDefaultOf({ network: { value: true, source: 'Global' } });
-    defaults.byScope.dev = sandboxDefaultOf({ network: { value: false, source: 'Cluster' } });
-    const { unmount } = render(<SandboxNewChats everyCluster={defaults.byScope['']} networkAvailable />);
+    defaults.byScope[''] = sandboxDefaultOf({ fullNetwork: { value: true, source: 'Global' } });
+    defaults.byScope.dev = sandboxDefaultOf({ fullNetwork: { value: false, source: 'Cluster' } });
+    const { unmount } = render(<SandboxNewChats everyCluster={defaults.byScope['']} fullNetworkAvailable />);
     await user.click(screen.getByRole('button', { name: RESET_NETWORK }));
     const dialog = await screen.findByRole('dialog', { name: NETWORK_DIALOG });
     expect(clearMock).not.toHaveBeenCalled();
-    await user.click(within(dialog).getByRole('button', { name: 'Start with network on' }));
-    expect(clearMock).toHaveBeenLastCalledWith('dev', { capabilities: { network: true } });
+    await user.click(within(dialog).getByRole('button', { name: 'Start with full network access' }));
+    expect(clearMock).toHaveBeenLastCalledWith('dev', { capabilities: { fullNetwork: true } });
 
     defaults.byScope[''] = SANDBOXED;
     unmount();
-    render(<SandboxNewChats everyCluster={defaults.byScope['']} networkAvailable />);
+    render(<SandboxNewChats everyCluster={defaults.byScope['']} fullNetworkAvailable />);
     await user.click(screen.getByRole('button', { name: RESET_NETWORK }));
-    expect(clearMock).toHaveBeenLastCalledWith('dev', { capabilities: { network: false } });
+    expect(clearMock).toHaveBeenLastCalledWith('dev', { capabilities: { fullNetwork: false } });
   });
 });
 
@@ -274,19 +274,19 @@ describe('SandboxNewChatsEverywhere', () => {
   // The default is kept, but a new chat starts with network off there.
   it('promises no network where the machine has none', async () => {
     const user = userEvent.setup();
-    const off = 'This computer cannot give commands network, so new chats start with it off.';
+    const off = 'This computer cannot give commands full network access, so new chats start with it off.';
     const { unmount } = render(
-      <SandboxNewChatsEverywhere everyCluster={defaults.byScope['']} networkAvailable={false} />,
+      <SandboxNewChatsEverywhere everyCluster={defaults.byScope['']} fullNetworkAvailable={false} />,
     );
     await user.click(networkToggle());
     const dialog = await screen.findByRole('dialog', { name: NETWORK_DIALOG });
     expect(dialog).toHaveTextContent(`${off} Once it can, every new chat`);
-    await user.click(within(dialog).getByRole('button', { name: 'Start with network on' }));
-    expect(setMock).toHaveBeenCalledExactlyOnceWith(null, { capabilities: { network: true } });
+    await user.click(within(dialog).getByRole('button', { name: 'Start with full network access' }));
+    expect(setMock).toHaveBeenCalledExactlyOnceWith(null, { capabilities: { fullNetwork: true } });
     unmount();
 
-    const on = sandboxDefaultOf({ network: { value: true, source: 'Global' } });
-    render(<SandboxNewChatsEverywhere everyCluster={on} networkAvailable={false} />);
+    const on = sandboxDefaultOf({ fullNetwork: { value: true, source: 'Global' } });
+    render(<SandboxNewChatsEverywhere everyCluster={on} fullNetworkAvailable={false} />);
     expect(networkToggle()).toBeChecked();
     expect(networkToggle().closest('li')).toHaveTextContent(off);
   });
@@ -295,7 +295,7 @@ describe('SandboxNewChatsEverywhere', () => {
   it("draws every cluster's capabilities, with no switch and nothing to go back to", async () => {
     const user = userEvent.setup();
     defaults.byScope[''] = sandboxDefaultOf({ aws: { value: false, source: 'Global' } });
-    render(<SandboxNewChatsEverywhere everyCluster={defaults.byScope['']} networkAvailable />);
+    render(<SandboxNewChatsEverywhere everyCluster={defaults.byScope['']} fullNetworkAvailable />);
     expect(screen.getAllByRole('switch')).toEqual([networkToggle(), cloudToggle('AWS')]);
     expect(screen.queryByRole('button')).toBeNull();
     expect(screen.queryByText(/Follows every cluster's setting/)).toBeNull();
@@ -306,11 +306,13 @@ describe('SandboxNewChatsEverywhere', () => {
 
   it('confirms network on for every cluster', async () => {
     const user = userEvent.setup();
-    render(<SandboxNewChatsEverywhere everyCluster={defaults.byScope['']} networkAvailable />);
+    render(<SandboxNewChatsEverywhere everyCluster={defaults.byScope['']} fullNetworkAvailable />);
     await user.click(networkToggle());
     const dialog = await screen.findByRole('dialog', { name: NETWORK_DIALOG });
-    expect(dialog).toHaveTextContent('Every new chat on a cluster without its own setting starts with network on.');
-    await user.click(within(dialog).getByRole('button', { name: 'Start with network on' }));
-    expect(setMock).toHaveBeenCalledExactlyOnceWith(null, { capabilities: { network: true } });
+    expect(dialog).toHaveTextContent(
+      'Every new chat on a cluster without its own setting starts with full network access.',
+    );
+    await user.click(within(dialog).getByRole('button', { name: 'Start with full network access' }));
+    expect(setMock).toHaveBeenCalledExactlyOnceWith(null, { capabilities: { fullNetwork: true } });
   });
 });

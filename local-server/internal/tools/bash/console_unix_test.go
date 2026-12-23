@@ -149,15 +149,15 @@ func TestAConsoleCommandOnAClusterReadsItsFolders(t *testing.T) {
 	assert.Contains(t, fake.seen()[0].Policy.Files.Read, granted)
 }
 
-// A command with Network ticked has the internet where the machine gives it.
+// A command with Full network access ticked has the internet where the machine gives it.
 func TestAConsoleCommandWithNetworkHasTheInternet(t *testing.T) {
 	t.Parallel()
 
 	tl, fake := consoleTool(t)
 
-	end, _ := consoleEnd(t, tl, ConsoleRequest{Command: "true", Network: true})
+	end, _ := consoleEnd(t, tl, ConsoleRequest{Command: "true", FullNetwork: true})
 
-	assert.True(t, end.Network)
+	assert.True(t, end.FullNetwork)
 	require.Len(t, fake.seen(), 1)
 	assert.True(t, fake.seen()[0].Policy.Network.Internet)
 }
