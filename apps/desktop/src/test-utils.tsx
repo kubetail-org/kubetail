@@ -521,13 +521,17 @@ export function capabilitiesOf(fullNetwork: boolean, platforms: Partial<Capabili
   return { fullNetwork, aws: null, github: null, gcp: null, azure: null, ...platforms };
 }
 
-/** A scope's sandbox defaults: Kubetail's own, in a build with AWS alone, but those named. */
+/** A scope's sandbox defaults: Kubetail's own, in a build with AWS alone, at revision 0, but those named. */
 export function sandboxDefaultsOf({
   enabled = { value: true, source: 'BuiltIn' },
+  revision = 0,
   ...capabilities
-}: { enabled?: SandboxDefaults['enabled'] } & Partial<SandboxDefaults['capabilities']> = {}): SandboxDefaults {
+}: { enabled?: SandboxDefaults['enabled']; revision?: number } & Partial<
+  SandboxDefaults['capabilities']
+> = {}): SandboxDefaults {
   return {
     enabled,
+    revision,
     capabilities: {
       fullNetwork: { value: false, source: 'BuiltIn' },
       aws: { value: true, source: 'BuiltIn' },

@@ -106,7 +106,9 @@ vi.mock('@/lib/sandbox-defaults', async (importOriginal) => ({
     readFailed: sandboxDefaults.readFailed,
     retry: sandboxDefaults.retry,
   }),
-  useSandboxDefaultsChanging: () => sandboxDefaults.changing,
+  // Changing only while the composer's watch has yet to reach revision 9.
+  useSandboxDefaultsChanging: (watchedRevision: number | undefined) =>
+    sandboxDefaults.changing && watchedRevision !== 9,
 }));
 // The outbox's mutation, so a send can be accepted before a pane opens.
 const { sendMock } = vi.hoisted(() => ({ sendMock: vi.fn() }));
@@ -408,6 +410,11 @@ describe('NewChatPane, the sandbox default', () => {
       sandboxPending: false,
       switching: true,
     });
+
+    // The hold ends with the revision the composer's own watch shows.
+    sandboxDefaults.value = { ...sandboxDefaults.value, revision: 9 };
+    panes.fresh();
+    expect(props('composer')).toMatchObject({ switching: false });
 
     // One held through a reconnect is drawn, and may be out of date.
     sandboxDefaults.live = false;

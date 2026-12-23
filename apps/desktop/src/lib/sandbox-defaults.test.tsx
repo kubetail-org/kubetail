@@ -155,6 +155,49 @@ describe('useActiveClusterSandboxDefaults', () => {
     expect(watch.args?.pause).toBe(true);
   });
 
+  // The window's watch is the composer's: Send waits until it shows the change
+  // Settings made, however late it delivers it after the mutation answered.
+  it("holds a new chat's Send until the window's watch shows the change", async () => {
+    watch.frames = [{ sandboxDefaultsStateWatch: sandboxDefaultsOf({ revision: 6 }) }];
+    watch.phase = 'live';
+    let answer!: (value: unknown) => void;
+    setMock.mockReturnValueOnce(
+      new Promise((r) => {
+        answer = r;
+      }),
+    );
+    const useComposer = () => {
+      const { sandboxDefaults } = useActiveClusterSandboxDefaults();
+      return {
+        sandboxDefaults,
+        changing: useSandboxDefaultsChanging(sandboxDefaults?.revision),
+        settings: useSandboxDefaultsSwitch(null),
+      };
+    };
+    const { result, rerender } = renderHook(useComposer, {
+      wrapper: ({ children }) => (
+        <ChatSwitchProvider>
+          <SandboxDefaultsProvider>{children}</SandboxDefaultsProvider>
+        </ChatSwitchProvider>
+      ),
+    });
+    expect(result.current.changing).toBe(false);
+
+    act(() => result.current.settings.set({ enabled: false }));
+    await act(async () => answer({ data: { sandboxDefaultsSet: { revision: 7 } } }));
+    rerender();
+    expect(result.current.sandboxDefaults?.enabled.value).toBe(true);
+    expect(result.current.changing).toBe(true);
+
+    watch.frames = [
+      ...watch.frames,
+      { sandboxDefaultsStateWatch: sandboxDefaultsOf({ enabled: { value: false, source: 'Global' }, revision: 7 }) },
+    ];
+    rerender();
+    expect(result.current.sandboxDefaults?.enabled.value).toBe(false);
+    expect(result.current.changing).toBe(false);
+  });
+
   it('opens one watch however many read it', () => {
     renderHook(() => [useActiveClusterSandboxDefaults(), useActiveClusterSandboxDefaults()], { wrapper: inWindow });
     expect(watch.opened).toBe(1);
@@ -194,30 +237,33 @@ describe('useSandboxDefaultsSwitch', () => {
     return (value: unknown) => act(async () => resolve(value));
   }
 
+  // `watched` is the revision the composer's watch shows.
   const renderSwitch = (clusterID: string | null = 'c1') =>
     renderHook(
-      () => ({
+      ({ watched }) => ({
         change: useSandboxDefaultsSwitch(clusterID),
-        changing: useSandboxDefaultsChanging('c1'),
-        other: useSandboxDefaultsChanging('c2'),
-        none: useSandboxDefaultsChanging(undefined),
+        changing: useSandboxDefaultsChanging(watched),
       }),
-      { wrapper },
+      { wrapper, initialProps: { watched: 3 } },
     );
 
-  it('writes the default, and is changing until the mutation answers', async () => {
+  // The answer can come before the composer's watch delivers the change: a send
+  // then would create the chat with the old default.
+  it('writes the default, and is changing until the watch shows the revision it committed', async () => {
     const answer = deferred(setMock);
-    const { result } = renderSwitch();
+    const { result, rerender } = renderSwitch();
 
     act(() => result.current.change.set({ enabled: false }));
     expect(setMock).toHaveBeenCalledWith({ clusterID: 'c1', patch: { enabled: false } });
     expect(result.current.change.switching).toBe(true);
     expect(result.current.changing).toBe(true);
-    // Another cluster's default does not move with this one.
-    expect(result.current.other).toBe(false);
 
-    await answer({ data: {} });
+    await answer({ data: { sandboxDefaultsSet: { revision: 4 } } });
+    // Settings reads its own watch, so its control is back.
     expect(result.current.change.switching).toBe(false);
+    expect(result.current.changing).toBe(true);
+
+    rerender({ watched: 4 });
     expect(result.current.changing).toBe(false);
   });
 
@@ -232,7 +278,7 @@ describe('useSandboxDefaultsSwitch', () => {
     });
     expect(result.current.changing).toBe(true);
 
-    await answer({ data: {} });
+    await answer({ data: { sandboxDefaultsClear: { revision: 3 } } });
     expect(result.current.changing).toBe(false);
   });
 
@@ -247,16 +293,18 @@ describe('useSandboxDefaultsSwitch', () => {
     expect(result.current.changing).toBe(false);
   });
 
-  // Every cluster's default moves a window with no cluster yet, and every other.
-  it("holds every scope while every cluster's default changes", async () => {
+  // Local-Server refuses a create past any scope's change, so a composer on one
+  // cluster waits for a change to every cluster's defaults or to another's.
+  it.each([null, 'c2'])('holds a composer on any cluster while scope %s changes', async (clusterID) => {
     const answer = deferred(setMock);
-    const { result } = renderSwitch(null);
+    const { result, rerender } = renderSwitch(clusterID);
 
     act(() => result.current.change.set({ enabled: false }));
-    expect(result.current.none).toBe(true);
     expect(result.current.changing).toBe(true);
-    expect(result.current.other).toBe(true);
-    await answer({ data: {} });
+    await answer({ data: { sandboxDefaultsSet: { revision: 4 } } });
+    expect(result.current.changing).toBe(true);
+    rerender({ watched: 4 });
+    expect(result.current.changing).toBe(false);
   });
 
   // Local-Server refuses a clear that would land elsewhere than its caller saw.
@@ -271,13 +319,13 @@ describe('useSandboxDefaultsSwitch', () => {
     expect(result.current.change.everyClusterChanged).toBe(true);
     expect(result.current.changing).toBe(false);
 
-    setMock.mockResolvedValue({ data: {} });
+    setMock.mockResolvedValue({ data: { sandboxDefaultsSet: { revision: 1 } } });
     await act(async () => {
       result.current.change.set({ enabled: true });
     });
     expect(result.current.change.everyClusterChanged).toBe(false);
 
-    clearMock.mockResolvedValue({ data: {} });
+    clearMock.mockResolvedValue({ data: { sandboxDefaultsClear: { revision: 2 } } });
     await act(async () => {
       result.current.change.clear({ enabled: true });
     });

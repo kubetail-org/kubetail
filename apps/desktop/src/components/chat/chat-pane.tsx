@@ -71,7 +71,7 @@ export function NewChatPane({ mode, empty, stacked = false, below, onCreated, on
     readFailed: defaultReadFailed,
     retry: retryDefault,
   } = useActiveClusterSandboxDefaults();
-  const defaultChanging = useSandboxDefaultsChanging(clusterID);
+  const defaultChanging = useSandboxDefaultsChanging(sandboxDefaults?.revision);
 
   const composer = (
     <ChatComposer

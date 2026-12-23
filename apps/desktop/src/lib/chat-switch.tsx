@@ -15,7 +15,8 @@
 // A switch in flight: a chat's sandbox, its permission mode and its model, and
 // the sandbox default a new chat starts with. A message sent after a press runs
 // under it, so Send and Ask again hold off from the press until the watch shows
-// the chat at the revision the mutation committed, or a later one. The mutation's
+// the chat, or the defaults, at the revision the mutation committed, or a later
+// one. The mutation's
 // answer is not enough: the watch's frame is a separate stream, and a send names
 // the model the watch shows. A later revision may hold another window's switch
 // over this one's.
@@ -171,35 +172,67 @@ export function useChatSwitch<T>(
 }
 
 /**
- * A change named by `key` held only while its mutation is in flight. Whoever
- * waits on it reads its own watch, which no one else can see land, so the
- * hold ends with the answer whether or not the pane that started it is still
- * mounted.
- *
- * So a waiter's watch can still show the old value for a moment after the
- * answer. The one change held this way is a sandbox default, made in Settings,
- * a dialog over the composer that waits on it, so that window cannot send in
- * the moment. Another window's composer can: its new chat starts with the default
- * it drew.
+ * A change named by `key` whose waiters read it back on watches of their own,
+ * which `useSwitchingUntilWatched` compares. `run`'s mutation answers the revision it
+ * committed, or undefined when it failed; `pending` holds only while it is out,
+ * since the control that drew it reads its own watch.
  */
-export function usePendingSwitch(key: string): { pending: boolean; run: (mutation: () => Promise<unknown>) => void } {
+export function useWatchedSwitch(key: string): {
+  pending: boolean;
+  run: (mutation: () => Promise<number | undefined>) => void;
+} {
   const ctx = useContext(ChatSwitchContext);
-  if (!ctx) throw new Error('usePendingSwitch must be used within a ChatSwitchProvider');
+  if (!ctx) throw new Error('useWatchedSwitch must be used within a ChatSwitchProvider');
   const { inFlight, setInFlight } = ctx;
-  const run = (mutation: () => Promise<unknown>) => {
-    setInFlight((current) => ({ ...current, [key]: { out: true } }));
-    const done = () => setInFlight((current) => without(current, key));
-    void mutation().then(done, done);
+  const run = (mutation: () => Promise<number | undefined>) => {
+    setInFlight((current) => ({ ...current, [key]: { ...current[key], out: true } }));
+    // A change that fails leaves the one before it still to be watched.
+    const answer = (revision: number | undefined) =>
+      setInFlight((current) => {
+        const newest = revision ?? current[key]?.revision;
+        return newest === undefined ? without(current, key) : { ...current, [key]: { out: false, revision: newest } };
+      });
+    void mutation().then(answer, () => answer(undefined));
   };
-  return { pending: key in inFlight, run };
+  return { pending: inFlight[key]?.out ?? false, run };
+}
+
+// Whether a change has answered and a watch at `watchedRevision` shows it.
+function watchedAt(entry: Switch | undefined, watchedRevision: number | undefined): boolean {
+  return (
+    entry !== undefined &&
+    !entry.out &&
+    entry.revision !== undefined &&
+    watchedRevision !== undefined &&
+    watchedRevision >= entry.revision
+  );
 }
 
 /**
- * Whether any of the switches named by `keys` is in flight, or committed and
- * not yet watched, wherever its control is drawn.
+ * Whether any change whose key starts with `prefix` is in flight, or committed
+ * at a revision past `watchedRevision`, the one the waiter's own watch shows. The
+ * changes share one revision, so any watch of them shows each. A change goes once
+ * a watch shows its revision, so a waiter that closes or reconnects meanwhile
+ * leaves nothing held: the next snapshot is at or past it.
  */
-export function useSwitchingAny(keys: string[]): boolean {
+export function useSwitchingUntilWatched(prefix: string, watchedRevision: number | undefined): boolean {
   const ctx = useContext(ChatSwitchContext);
-  if (!ctx) throw new Error('useSwitchingAny must be used within a ChatSwitchProvider');
-  return keys.some((key) => key in ctx.inFlight);
+  if (!ctx) throw new Error('useSwitchingUntilWatched must be used within a ChatSwitchProvider');
+  const { inFlight, setInFlight } = ctx;
+  const keys = Object.keys(inFlight).filter((key) => key.startsWith(prefix));
+  const settledKeys = keys.filter((key) => watchedAt(inFlight[key], watchedRevision)).join('\n');
+
+  useEffect(() => {
+    if (settledKeys === '') return;
+    // A change pressed meanwhile is out again, and keeps its entry.
+    setInFlight((current) => {
+      let next = current;
+      for (const key of settledKeys.split('\n')) {
+        if (watchedAt(next[key], watchedRevision)) next = without(next, key);
+      }
+      return next;
+    });
+  }, [settledKeys, watchedRevision, setInFlight]);
+
+  return keys.some((key) => !watchedAt(inFlight[key], watchedRevision));
 }

@@ -17,7 +17,7 @@ import { useEffect } from 'react';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ChatSwitchProvider, useChatSwitch, usePendingSwitch, useSwitchingAny } from './chat-switch';
+import { ChatSwitchProvider, useChatSwitch, useSwitchingUntilWatched, useWatchedSwitch } from './chat-switch';
 
 const commit = vi.fn<(value: boolean) => Promise<number | undefined>>();
 
@@ -324,7 +324,7 @@ describe('useChatSwitch', () => {
     }
     let held = false;
     function Held() {
-      held = useSwitchingAny(['sandbox:c1']);
+      held = useSwitchingUntilWatched('sandbox:', undefined);
       return null;
     }
     const tree = (pane: ReactNode) => (
@@ -388,53 +388,101 @@ describe('useChatSwitch', () => {
   });
 });
 
-describe('useSwitchingAny', () => {
-  it('is whether any switch it names is in flight', async () => {
-    const release = deferred();
-    const { result } = renderHook(
-      () => ({
-        change: useChatSwitch('default:c1', 1, commit),
-        named: useSwitchingAny(['default:', 'default:c1']),
-        other: useSwitchingAny(['default:c2']),
+describe('useSwitchingUntilWatched', () => {
+  // A change whose answer is held until the test lets it go.
+  function heldAnswer() {
+    let resolve!: (revision: number | undefined) => void;
+    const mutation = () =>
+      new Promise<number | undefined>((r) => {
+        resolve = r;
+      });
+    return { mutation, answer: (revision: number | undefined) => act(async () => resolve(revision)) };
+  }
+
+  const renderWait = (initialWatched: number | undefined) =>
+    renderHook(
+      ({ watched, mounted }) => ({
+        change: mounted ? useWatchedSwitch('default:c1') : null,
+        held: useSwitchingUntilWatched('default:', watched),
+        other: useSwitchingUntilWatched('model:', watched),
       }),
-      { wrapper },
+      { wrapper, initialProps: { watched: initialWatched, mounted: true } },
     );
-    expect(result.current.named).toBe(false);
-    act(() => result.current.change.switchTo(true));
-    expect(result.current.named).toBe(true);
+
+  // The mutation answers before the waiter's watch delivers the change: a send
+  // then would name the old default.
+  it('holds from the press until the watch shows the revision the change committed', async () => {
+    const { mutation, answer } = heldAnswer();
+    const { result, rerender } = renderWait(4);
+    expect(result.current.held).toBe(false);
+
+    act(() => result.current.change?.run(mutation));
+    expect(result.current.change?.pending).toBe(true);
+    expect(result.current.held).toBe(true);
     expect(result.current.other).toBe(false);
-    await release(undefined);
-    expect(result.current.named).toBe(false);
+
+    await answer(5);
+    expect(result.current.change?.pending).toBe(false);
+    expect(result.current.held).toBe(true);
+
+    rerender({ watched: 5, mounted: true });
+    expect(result.current.held).toBe(false);
+    // Settled: the watch going back, as a reconnect's replay can, holds nothing.
+    rerender({ watched: 4, mounted: true });
+    expect(result.current.held).toBe(false);
   });
 
-  // A pending switch is held until its mutation answers, even once the hook
-  // that started it has gone.
-  it('holds a pending switch until its mutation answers', async () => {
-    let answer!: () => void;
-    const mutation = () =>
-      new Promise<void>((resolve) => {
-        answer = resolve;
-      });
-    const { result, rerender } = renderHook(
-      ({ mounted }) => ({
-        started: mounted ? usePendingSwitch('default:c1') : null,
-        held: useSwitchingAny(['default:c1']),
-      }),
-      { wrapper, initialProps: { mounted: true } },
-    );
-    act(() => result.current.started?.run(mutation));
-    expect(result.current.started?.pending).toBe(true);
-    rerender({ mounted: false });
+  it('ends at a later revision too, and once the control that started it is gone', async () => {
+    const { mutation, answer } = heldAnswer();
+    const { result, rerender } = renderWait(undefined);
+    act(() => result.current.change?.run(mutation));
+    rerender({ watched: undefined, mounted: false });
+    await answer(5);
     expect(result.current.held).toBe(true);
-    await act(async () => answer());
+    rerender({ watched: 9, mounted: false });
+    expect(result.current.held).toBe(false);
+  });
+
+  // Two composers, as the dashboard's chat and chat mode's, settle it once.
+  it('ends for every waiter whose watch shows it', async () => {
+    const { result, rerender } = renderHook(
+      ({ watched }) => ({
+        change: useWatchedSwitch('default:c1'),
+        first: useSwitchingUntilWatched('default:', watched),
+        second: useSwitchingUntilWatched('default:', watched),
+      }),
+      { wrapper, initialProps: { watched: 4 } },
+    );
+    await act(async () => result.current.change.run(() => Promise.resolve(5)));
+    expect(result.current).toMatchObject({ first: true, second: true });
+    rerender({ watched: 5 });
+    expect(result.current).toMatchObject({ first: false, second: false });
+  });
+
+  // A change that fails sends nothing to wait for.
+  it('ends when the change fails or is refused', async () => {
+    const { result } = renderWait(4);
+    await act(async () => result.current.change?.run(() => Promise.reject(new Error('unreachable'))));
+    expect(result.current.held).toBe(false);
+    await act(async () => result.current.change?.run(() => Promise.resolve(undefined)));
+    expect(result.current.held).toBe(false);
+  });
+
+  // A change that fails after one that committed leaves the first to be watched.
+  it('keeps waiting for an earlier change when a later one fails', async () => {
+    const { result, rerender } = renderWait(4);
+    await act(async () => result.current.change?.run(() => Promise.resolve(5)));
+    await act(async () => result.current.change?.run(() => Promise.resolve(undefined)));
+    expect(result.current.held).toBe(true);
+    rerender({ watched: 5, mounted: true });
     expect(result.current.held).toBe(false);
   });
 
   it('refuses to work outside its provider', () => {
     // React reports the throw on the console as well.
     const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
-    expect(() => renderHook(() => useSwitchingAny(['default:']))).toThrow(/ChatSwitchProvider/);
-    expect(() => renderHook(() => usePendingSwitch('default:'))).toThrow(/ChatSwitchProvider/);
+    expect(() => renderHook(() => useSwitchingUntilWatched('default:', 0))).toThrow(/ChatSwitchProvider/);
+    expect(() => renderHook(() => useWatchedSwitch('default:'))).toThrow(/ChatSwitchProvider/);
     quiet.mockRestore();
   });
 });

@@ -13,9 +13,9 @@
 // limitations under the License.
 
 // Where a new chat's sandbox starts, its switch and each capability: the one
-// reader of its state watch and its mutations. A new chat's Send waits while a
-// change is in flight, so the sandbox it sends with shows the default the change
-// landed on.
+// reader of its state watch and its mutations. A new chat's Send waits from a
+// change's press until the composer's watch shows the revision it committed, so
+// the sandbox it sends with is the default the change landed on or a later one.
 import { createContext, useContext, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useMutation } from 'urql';
@@ -23,7 +23,7 @@ import { useMutation } from 'urql';
 import { graphql } from '@/gql';
 import type { SandboxDefaultsStateWatchSubscription } from '@/gql/graphql';
 import { useActiveCluster } from '@/lib/active-cluster';
-import { usePendingSwitch, useSwitchingAny } from '@/lib/chat-switch';
+import { useSwitchingUntilWatched, useWatchedSwitch } from '@/lib/chat-switch';
 import { stateWatchReducer } from '@/lib/graphql/state-watch';
 import { useFoldedSubscription } from '@/lib/graphql/use-folded-subscription';
 import type { SandboxSettings, SandboxSettingsPatch } from '@/lib/sandbox-settings';
@@ -57,17 +57,16 @@ const SandboxDefaultsStateWatchDocument = graphql(`
           source
         }
       }
+      revision
     }
   }
 `);
 
-// Each change's answer is the value the watch then delivers, so none is read here.
+// Each change's values reach the watch, so only the revision that waits for it is read.
 const SandboxDefaultsSetMutation = graphql(`
   mutation SandboxDefaultsSet($clusterID: ClusterID, $patch: SandboxSettingsPatch!) {
     sandboxDefaultsSet(clusterID: $clusterID, patch: $patch) {
-      enabled {
-        value
-      }
+      revision
     }
   }
 `);
@@ -75,9 +74,7 @@ const SandboxDefaultsSetMutation = graphql(`
 const SandboxDefaultsClearMutation = graphql(`
   mutation SandboxDefaultsClear($clusterID: ClusterID!, $expected: SandboxDefaultsExpected!) {
     sandboxDefaultsClear(clusterID: $clusterID, expected: $expected) {
-      enabled {
-        value
-      }
+      revision
     }
   }
 `);
@@ -98,8 +95,10 @@ export function startingSandbox({ enabled, capabilities }: SandboxDefaults): San
   };
 }
 
-// The in-flight key of a scope's change: null for every cluster.
-const switchKey = (clusterID: string | null) => `sandbox-default:${clusterID ?? ''}`;
+// The in-flight key of a scope's change: null for every cluster. Every scope's
+// shares the prefix, as they share the revision a create names.
+const SWITCH_PREFIX = 'sandbox-defaults:';
+const switchKey = (clusterID: string | null) => `${SWITCH_PREFIX}${clusterID ?? ''}`;
 
 export type SandboxDefaultsRead = {
   /** Undefined until the watch answers, and while there is no cluster; the last answer is held through a reconnect. */
@@ -165,13 +164,13 @@ export type SandboxDefaultsSwitching = {
 export function useSandboxDefaultsSwitch(clusterID: string | null): SandboxDefaultsSwitching {
   const [, set] = useMutation(SandboxDefaultsSetMutation);
   const [, clear] = useMutation(SandboxDefaultsClearMutation);
-  const { pending, run } = usePendingSwitch(switchKey(clusterID));
+  const { pending, run } = useWatchedSwitch(switchKey(clusterID));
   const [everyClusterChanged, setEveryClusterChanged] = useState(false);
   return {
     switching: pending,
     set: (patch) => {
       setEveryClusterChanged(false);
-      run(() => set({ clusterID, patch }));
+      run(async () => (await set({ clusterID, patch })).data?.sandboxDefaultsSet.revision);
     },
     // Every cluster's default has nothing to go back to.
     clear: (expected) => {
@@ -180,6 +179,7 @@ export function useSandboxDefaultsSwitch(clusterID: string | null): SandboxDefau
       run(async () => {
         const result = await clear({ clusterID, expected });
         setEveryClusterChanged(result.error?.graphQLErrors[0]?.extensions?.code === 'KUBETAIL_CONFLICT');
+        return result.data?.sandboxDefaultsClear.revision;
       });
     },
     everyClusterChanged,
@@ -187,9 +187,10 @@ export function useSandboxDefaultsSwitch(clusterID: string | null): SandboxDefau
 }
 
 /**
- * Whether a change that can move `clusterID`'s default is in flight, from
- * whichever window drew it: its own, or every cluster's.
+ * Whether a change this window made to any scope's defaults is in flight or past
+ * `watchedRevision`, the revision the composer's watch shows. Local-Server
+ * refuses a create past any scope's change, another cluster's included.
  */
-export function useSandboxDefaultsChanging(clusterID: string | undefined): boolean {
-  return useSwitchingAny(clusterID ? [switchKey(null), switchKey(clusterID)] : [switchKey(null)]);
+export function useSandboxDefaultsChanging(watchedRevision: number | undefined): boolean {
+  return useSwitchingUntilWatched(SWITCH_PREFIX, watchedRevision);
 }
