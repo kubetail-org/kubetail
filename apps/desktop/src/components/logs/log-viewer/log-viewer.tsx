@@ -18,12 +18,10 @@
 // submits, lands at `openAt`, starts pinned as `pinToEnd` says, draws each line as a row,
 // and writes what is on screen and what is selected into `viewport` for whoever pulls it.
 // Given a `toolbarSlot`, it portals its toolbar into that element, a log window's bar.
-// Told not to take the wheel, it covers its lines, so the page around it scrolls instead.
 import { Button } from '@kubetail/ui/elements/button';
 import { Spinner } from '@kubetail/ui/elements/spinner';
 import { cn } from '@kubetail/ui/lib/utils';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useClient } from 'urql';
 
@@ -65,7 +63,7 @@ export type LogViewerProps = {
   pinToEnd: boolean;
   viewport: LogViewportHandle;
   /** Called with each grep the toolbar submits and Local-Server accepts. */
-  onGrepApplied?: (grep: string) => void;
+  onGrepApplied: (grep: string) => void;
   /** The timestamp settings chosen for this view, over the saved ones. */
   timestampChoices: TimestampChoices;
   onTimestampChoicesChange: (choices: TimestampChoices) => void;
@@ -74,13 +72,6 @@ export type LogViewerProps = {
    * toolbar draws as a row over the lines.
    */
   toolbarSlot?: HTMLElement | null;
-  /** The caller's own control, at the toolbar's end. */
-  toolbarEnd?: ReactNode;
-  /**
-   * For a viewer in a page that scrolls: whether a wheel over the lines is theirs, both ends
-   * included, or the page's. Left out, nothing around the viewer scrolls.
-   */
-  takesWheel?: boolean;
   /** Called with the feed whenever it changes. */
   onFeed?: (feed: LogFeed) => void;
 };
@@ -336,8 +327,6 @@ export function LogViewer({
   timestampChoices,
   onTimestampChoicesChange,
   toolbarSlot,
-  toolbarEnd,
-  takesWheel,
   onFeed,
 }: LogViewerProps) {
   // Built once per mount, and again per accepted grep; it opens nothing until the core asks.
@@ -368,17 +357,6 @@ export function LogViewer({
     persistWrap(on);
     core.current?.measure();
   };
-
-  // `overscroll-contain` keeps a wheel at either end of the lines from scrolling the page, but
-  // not one over lines too few to scroll, which some engines hand on.
-  useEffect(() => {
-    if (!scroller || !takesWheel) return undefined;
-    const onWheel = (ev: WheelEvent) => {
-      if (scroller.scrollHeight <= scroller.clientHeight && ev.deltaX === 0 && !ev.ctrlKey) ev.preventDefault();
-    };
-    scroller.addEventListener('wheel', onWheel, { passive: false });
-    return () => scroller.removeEventListener('wheel', onWheel);
-  }, [scroller, takesWheel]);
 
   // The range moves with the store, the selection with the rows, and the pause and the
   // grep with the toolbar; each write carries all four.
@@ -433,7 +411,7 @@ export function LogViewer({
         setGrep(next);
         setGrepError(null);
         setClient(watchClient(candidate, setError));
-        onGrepApplied?.(next);
+        onGrepApplied(next);
         // The landing writes the viewport as it publishes, so no write pairs the old
         // lines with the new grep. It mounts a fresh selection.
         grepNow.current = next;
@@ -476,13 +454,14 @@ export function LogViewer({
   const toolbar = (
     <LogViewerToolbar
       layout={inBar ? 'bar' : 'panel'}
+      grepErrorId={grepErrorId}
       loading={state.loading}
       paused={paused}
       columnChoices={columnChoices}
       timestamps={timestamps}
       wrap={wrap}
       grep={grep}
-      grepErrorId={grepError === null ? undefined : grepErrorId}
+      grepError={grepError}
       onJumpTo={(at) => core.current?.jumpTo({ kind: 'At', at })}
       onStart={() => core.current?.jumpTo({ kind: 'Head', at: null })}
       onEnd={() => core.current?.jumpTo({ kind: 'Tail', at: null })}
@@ -490,7 +469,6 @@ export function LogViewer({
       onColumnChoicesChange={setColumnChoices}
       onWrapChange={setWrap}
       onGrepChange={onGrepChange}
-      end={toolbarEnd}
     />
   );
 
@@ -498,8 +476,8 @@ export function LogViewer({
   return (
     <TimestampStyleProvider style={timestampStyle}>
       {inBar ? toolbarSlot && createPortal(toolbar, toolbarSlot) : toolbar}
-      {/* Under the toolbar, whose row may have no room for it. */}
-      {grepError !== null && (
+      {/* Under the bar, so the box's refusal is said where the `panel` layout would. */}
+      {inBar && grepError !== null && (
         <p id={grepErrorId} className="border-b px-3 py-1 text-xs text-destructive">
           <VisibleText text={grepError} />
         </p>
@@ -545,7 +523,7 @@ export function LogViewer({
           edgeRowHeight={LOG_ROW_PX}
           estimateRowHeight={wrap ? wrapped : estimateRowHeight}
           measureElement={wrap ? measureHeight : undefined}
-          className="relative min-h-0 w-full flex-1 overscroll-contain font-mono text-xs/6"
+          className="relative min-h-0 w-full flex-1 font-mono text-xs/6 "
         >
           {(rows) => (
             <Rows
@@ -560,8 +538,6 @@ export function LogViewer({
             />
           )}
         </LogViewerCore>
-        {/* Beside the scroller, so neither a wheel nor a press on it reaches the core. */}
-        {takesWheel === false && <div aria-hidden data-testid="log-lines-cover" className="absolute inset-0 z-40" />}
       </div>
     </TimestampStyleProvider>
   );

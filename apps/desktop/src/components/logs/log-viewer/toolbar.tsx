@@ -14,8 +14,7 @@
 
 // The log viewer's controls: jump to a time, to the start or to the end, pause and play, a grep
 // box, and a View popover for the columns, their order, how times are written, and wrap. The pin has no button: scrolling pins and unpins.
-// The `panel` layout is a row of its own, whose grep box gives up width in a narrow one so
-// every control stays in reach; the `bar` layout is portaled into a log window's
+// The `panel` layout is a row of its own; the `bar` layout is portaled into a log window's
 // three-column bar: the playback controls in the first column, the grep box and View at the
 // end of the last.
 import { Button } from '@kubetail/ui/elements/button';
@@ -24,11 +23,12 @@ import { Label } from '@kubetail/ui/elements/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@kubetail/ui/elements/popover';
 import { cn } from '@kubetail/ui/lib/utils';
 import { Columns3, Pause, Play, Search, SkipBack, SkipForward } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { ChangeEvent, ComponentProps, KeyboardEvent, ReactNode } from 'react';
 
 import { ColumnList } from '@/components/primitives/column-list';
 import { Input } from '@/components/primitives/text-entry';
+import { VisibleText } from '@/components/primitives/visible-text';
 import { APP_BAR_HOVER_CLASS } from '@/lib/control-style';
 import { isMacOS } from '@/lib/platform';
 import { runsAsGrep, smartCaseGrep, smartCaseText } from '@/lib/smart-case';
@@ -42,6 +42,8 @@ import { TimestampOptions } from './timestamp-options';
 export type LogViewerToolbarProps = {
   /** `panel` by default. */
   layout?: 'panel' | 'bar';
+  /** The id of the line that says why a grep was refused, which the caller draws in the `bar` layout. */
+  grepErrorId?: string;
   loading: boolean;
   paused: boolean;
   columnChoices: ColumnChoices;
@@ -49,8 +51,8 @@ export type LogViewerToolbarProps = {
   wrap: boolean;
   /** The grep in effect; it seeds the box, as its smart-case text. */
   grep: string;
-  /** The id of the line that says why the last grep was refused, while the caller draws one. */
-  grepErrorId?: string;
+  /** Why the last submitted grep was refused, null while none is. */
+  grepError: string | null;
   onJumpTo: (at: string) => void;
   onStart: () => void;
   onEnd: () => void;
@@ -59,8 +61,6 @@ export type LogViewerToolbarProps = {
   onWrapChange: (wrap: boolean) => void;
   /** The grep the box's text submits on Enter; empty clears the grep. */
   onGrepChange: (grep: string) => void;
-  /** The caller's own control, after View. */
-  end?: ReactNode;
 };
 
 // A button on the log window's bar: round, and washed as the app bar's are, since the
@@ -71,27 +71,31 @@ const hasInvisible = (text: string) => visibleSegments(text).some((segment) => s
 
 // The draft stays as typed after a refusal, so the user can fix it. The box is smart-case, so
 // its text is not the grep: `lib/smart-case` turns one into the other. In the bar the box is a
-// rounded search field (`BarSearch`).
+// rounded search field (`BarSearch`), and the caller draws the refusal.
 function GrepBox({
   layout,
   grep,
-  errorId,
+  error,
+  errorId: callerErrorId,
   onSubmit,
 }: {
   layout: 'panel' | 'bar';
   grep: string;
-  errorId: string | undefined;
+  error: string | null;
+  errorId?: string;
   onSubmit: (grep: string) => void;
 }) {
   const [draft, setDraft] = useState(() => smartCaseText(grep));
-  const invalid = errorId !== undefined;
+  const ownErrorId = useId();
+  const errorId = callerErrorId ?? ownErrorId;
+  const invalid = error !== null;
   // Text that runs as the grep in effect submits that grep, so Enter on `(?-i)panic` over
   // `panic` starts no new search.
   const submit = () => onSubmit(runsAsGrep(draft, grep) ? grep : smartCaseGrep(draft));
   const input = {
-    'aria-label': 'Search',
+    'aria-label': 'Grep',
     'aria-invalid': invalid,
-    'aria-describedby': errorId,
+    'aria-describedby': invalid ? errorId : undefined,
     // The box cannot show an invisible character, so the tooltip spells the grep in effect.
     title: hasInvisible(grep)
       ? `Searching for /${visibleTitle(grep)}/`
@@ -103,7 +107,16 @@ function GrepBox({
   if (layout === 'bar') {
     return <BarSearch input={input} holds={draft !== '' || grep !== '' || invalid} />;
   }
-  return <Input {...input} placeholder="Search" className="ml-2 h-7 w-48 min-w-0 shrink font-mono text-xs" />;
+  return (
+    <>
+      <Input {...input} placeholder="Grep" className="ml-2 h-7 w-48 font-mono text-xs" />
+      {invalid && (
+        <p id={errorId} className="min-w-0 truncate text-xs text-destructive">
+          <VisibleText text={error} />
+        </p>
+      )}
+    </>
+  );
 }
 
 // Folded to a magnifying glass while it holds nothing (no draft, no grep in effect, no
@@ -214,13 +227,14 @@ function BarPart({ className, children }: { className: string; children: ReactNo
 
 export function LogViewerToolbar({
   layout = 'panel',
+  grepErrorId,
   loading,
   paused,
   columnChoices,
   timestamps,
   wrap,
   grep,
-  grepErrorId,
+  grepError,
   onJumpTo,
   onStart,
   onEnd,
@@ -228,7 +242,6 @@ export function LogViewerToolbar({
   onColumnChoicesChange,
   onWrapChange,
   onGrepChange,
-  end,
 }: LogViewerToolbarProps) {
   const { order, shown } = columnChoices;
   const toggle = (key: string, on: boolean) => {
@@ -288,7 +301,9 @@ export function LogViewerToolbar({
       </Button>
     </>
   );
-  const grepBox = <GrepBox layout={layout} grep={grep} errorId={grepErrorId} onSubmit={onGrepChange} />;
+  const grepBox = (
+    <GrepBox layout={layout} grep={grep} error={grepError} errorId={grepErrorId} onSubmit={onGrepChange} />
+  );
   const view = (
     <Popover>
       <PopoverTrigger
@@ -326,7 +341,6 @@ export function LogViewerToolbar({
         <BarPart className="col-start-3 row-start-1 justify-self-end gap-1">
           {grepBox}
           {view}
-          {end}
         </BarPart>
       </>
     );
@@ -337,7 +351,6 @@ export function LogViewerToolbar({
       {playback}
       {grepBox}
       {view}
-      {end}
     </div>
   );
 }

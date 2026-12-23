@@ -23,7 +23,7 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 
 import { ModelDescription } from '@/components/chat/model-description';
-import { SourcesLine } from '@/components/logs/log-source-line';
+import { SourceLine } from '@/components/logs/log-source-line';
 import { AbsoluteTime } from '@/components/primitives/absolute-time';
 import { VisibleText } from '@/components/primitives/visible-text';
 import type { AppMode } from '@/lib/app-mode';
@@ -119,6 +119,8 @@ export function LogsWatchCard({
 }) {
   const place = useViewPlace(chatID, call.id, mode);
   const [all, setAll] = useState(false);
+  const [first] = action.sources;
+  const more = action.sources.length - 1;
   const line = descriptionLine(call.action?.description ?? '');
   const held = task?.matched ?? [];
   const lines = all ? held : held.slice(0, INLINE_LINES);
@@ -131,7 +133,8 @@ export function LogsWatchCard({
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
           <p className="font-semibold text-foreground">
-            Watch: <SourcesLine sources={action.sources} />
+            Watch: <SourceLine source={first} />
+            {more > 0 && ` and ${more} more`}
           </p>
           <Waits action={action} />
           {line !== '' && <ModelDescription line={line} />}

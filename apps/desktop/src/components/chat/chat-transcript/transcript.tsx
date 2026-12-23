@@ -70,8 +70,6 @@ import { useHeldStill } from '@/lib/held-still';
 import { humanDuration } from '@/lib/human-duration';
 import { modelOf, useModels } from '@/lib/models';
 import type { ModelPick } from '@/lib/models';
-import { CardResizedContext, heldTop } from '@/lib/transcript-scroll';
-import type { ReadingPlace } from '@/lib/transcript-scroll';
 import { cutText, descriptionLine } from '@/lib/visible-text';
 
 import { DiffBlock } from './diff-block';
@@ -1784,33 +1782,21 @@ export function ChatTranscript({
     [openRewindOn],
   );
   const scroller = useRef<HTMLDivElement>(null);
-  // Where the reader is, sampled as they scroll. Starts at the end so opening a chat
-  // lands at the bottom.
-  const place = useRef<ReadingPlace>({ top: 0, following: true });
+  // Whether the reader is at the end, sampled as they scroll. Starts true so opening
+  // a chat lands at the bottom.
+  const following = useRef(true);
 
   // After every commit, follow the answer down — but only for a reader who was
   // already there.
   useEffect(() => {
     const el = scroller.current;
-    if (el && place.current.following) el.scrollTop = el.scrollHeight;
+    if (el && following.current) el.scrollTop = el.scrollHeight;
   });
 
-  const onScroll = ({ currentTarget: el }: UIEvent<HTMLDivElement>) => {
-    place.current = {
-      top: el.scrollTop,
-      following: el.scrollHeight - el.scrollTop - el.clientHeight <= PIN_SLACK_PX,
-    };
-  };
-
-  // Stable, so no card runs its effect again for it.
-  const onCardResized = useCallback((card: HTMLElement, grewBy: number) => {
+  const onScroll = () => {
     const el = scroller.current;
-    /* v8 ignore next -- a card resizes only after its first commit, which mounts the scroller */
-    if (!el) return;
-    el.scrollTop = heldTop(el, place.current, card, grewBy);
-    // Two cards can resize in one commit, before the scroll event says where the first left it.
-    place.current.top = el.scrollTop;
-  }, []);
+    if (el) following.current = el.scrollHeight - el.scrollTop - el.clientHeight <= PIN_SLACK_PX;
+  };
 
   // A model's name: the catalog's display name, or the stored id where a key has
   // since been taken away.
@@ -1930,9 +1916,7 @@ export function ChatTranscript({
     >
       <div className={`flex w-full grow flex-col ${COLUMN[mode]}`}>
         {/* Capped, so the answer keeps a readable line length. */}
-        <div className="mx-auto flex w-full max-w-163.5 grow flex-col gap-3 p-4">
-          <CardResizedContext.Provider value={onCardResized}>{body}</CardResizedContext.Provider>
-        </div>
+        <div className="mx-auto flex w-full max-w-163.5 grow flex-col gap-3 p-4">{body}</div>
         {footer && (
           <div className={`sticky bottom-0 ${FOOTER[mode]}`}>
             <AskAgainOffer failedID={onAskAgain ? last!.id : null} question={question}>
