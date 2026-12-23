@@ -38,6 +38,17 @@ its run is on, and a waiting answer is decided again under its run's policy.
 **A run is active while a background task it started still runs**, since that command works under
 the run's record after the answer is written.
 
+**The user acts on one run by its id.** `chatRunCollectionWatch` serves every run of a chat with its
+status, its settings and whether it is active. `chatRunPermissionModeSet` and `chatRunSandboxSet` set
+an active one and answer the run their transaction left. `chatRunCancel` stops one, and leaves the
+background tasks it started.
+
+**A cancel and the run's own end claim its outcome under one lock, and the first decides it.** A run
+fixes its outcome before the write lands, so its row can say running after it has ended. The cancel
+answers whether it claimed, not whether the end is written. A subagent's start makes the same choice
+just before its loop launches: its own cancel keeps the run, cancelled, and its parent's takes the
+start back.
+
 Rules, folder grants, cloud accounts' modes and the cloud platforms' switches stay live for every
 run: none is a setting of a chat.
 
@@ -54,15 +65,20 @@ run: none is a setting of a chat.
 - **Have a change that tightens reach active runs.** The composer would then mean two things,
   depending on the direction. Stopping or setting a run is an act on that run.
 
+- **Answer a cancel from the run's row.** The row trails the outcome, so a late cancel would answer
+  true for a run that then ends succeeded.
+- **Let a parent's cancel always take back a subagent's start.** A cancel of the subagent that had
+  answered true would then leave no run to show.
+
 ## Consequences
 
 - Turning the sandbox on, or picking Read-only, holds the next message to it and no work already
-  running. The dialogs and both popovers say so. Until the run controls exist, the user stops that
-  work to hold it back.
+  running. The dialogs and both popovers say so. Until the run controls have a UI, the user stops
+  that work to hold it back.
 - A subagent can end up looser than its parent, when the parent is tightened after it started.
 - A run's row says what it works under now, not what each of its past calls ran under. A call's own
   row says where it ran.
 
 ## Revisit when
 
-The run controls ship, and users still expect the composer to reach running work.
+The run controls' UI ships, and users still expect the composer to reach running work.

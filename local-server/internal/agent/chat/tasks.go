@@ -52,6 +52,9 @@ type task struct {
 	toolCallID ToolCallID
 	// runID is the run whose call started it.
 	runID RunID
+	// agent is the journal of the subagent's run the task is; nil for a command
+	// and a watch.
+	agent *runJournal
 	// end names how it ended, off its own record; nil for a command, whose end
 	// is its exit's (endCommand).
 	end func(by string, at time.Time) taskEnd
@@ -93,7 +96,7 @@ func (c chatTasks) Start(start func(*os.File) (tools.Task, error)) (string, stri
 	if c.run == nil || c.run.openTool == nil {
 		return "", "", errNoOpenCall
 	}
-	return c.s.startTask(c.id, c.run.runID, c.run.openTool.ID, taskRecord{}, start)
+	return c.s.startTask(c.id, c.run.runID, c.run.openTool.ID, taskRecord{}, func(_ *task, f *os.File) (tools.Task, error) { return start(f) })
 }
 
 // Stop stops one of the chat's tasks on the model's word, with the grace. A
@@ -120,23 +123,24 @@ func (c chatTasks) Stop(id string) bool {
 }
 
 // taskRecord is what a task's start writes beside its own row, in the same
-// transaction, how a start that failed takes it back, and how the task names its
-// end when its exit does not; zero for a command.
+// transaction, how a start that failed takes it back, how the task names its end
+// when its exit does not, and the subagent's run it is; zero for a command.
 type taskRecord struct {
 	write, takeBack func(context.Context, stmts) error
 	end             func(by string, at time.Time) taskEnd
+	agent           *runJournal
 }
 
 // startTask takes a slot for a task the run's call toolCallID starts, makes the
 // task's file, writes its row with rec, starts the task and hands it to a
 // watcher; a step that fails undoes the ones before it. The slot is one of wg's,
 // taken through enter, so stop waits for the watcher that releases it.
-func (s *service) startTask(chatID ChatID, runID RunID, toolCallID ToolCallID, rec taskRecord, start func(*os.File) (tools.Task, error)) (string, string, error) {
+func (s *service) startTask(chatID ChatID, runID RunID, toolCallID ToolCallID, rec taskRecord, start func(*task, *os.File) (tools.Task, error)) (string, string, error) {
 	if err := s.enter(); err != nil {
 		return "", "", err
 	}
 	dir := s.chatDir(chatID)
-	tk := &task{id: newTaskID(), chatID: chatID, runID: runID, toolCallID: toolCallID, end: rec.end, done: make(chan struct{})}
+	tk := &task{id: newTaskID(), chatID: chatID, runID: runID, toolCallID: toolCallID, agent: rec.agent, end: rec.end, done: make(chan struct{})}
 	if err := s.registerTask(tk); err != nil {
 		s.wg.Done()
 		return "", "", err
@@ -155,9 +159,9 @@ func (s *service) startTask(chatID ChatID, runID RunID, toolCallID ToolCallID, r
 	}
 
 	s.turnsMu.Lock()
-	tk.proc = proc
-	if tk.stopPending {
-		proc.Stop(tk.stopNow)
+	// A subagent's start has given it already.
+	if tk.proc == nil {
+		tk.setProcLocked(proc)
 	}
 	s.turnsMu.Unlock()
 	go s.watchTask(tk, f)
@@ -165,10 +169,19 @@ func (s *service) startTask(chatID ChatID, runID RunID, toolCallID ToolCallID, r
 	return string(tk.id), path, nil
 }
 
+// setProcLocked gives the task its process and applies a stop that came before it.
+// Under turnsMu.
+func (tk *task) setProcLocked(proc tools.Task) {
+	tk.proc = proc
+	if tk.stopPending {
+		proc.Stop(tk.stopNow)
+	}
+}
+
 // recordAndStart writes the task's row running, with rec's in the same
 // transaction, and starts the task. A start that fails takes the rows back, so
 // no row stands for a task that never ran.
-func (s *service) recordAndStart(tk *task, path string, f *os.File, rec taskRecord, start func(*os.File) (tools.Task, error)) (tools.Task, error) {
+func (s *service) recordAndStart(tk *task, path string, f *os.File, rec taskRecord, start func(*task, *os.File) (tools.Task, error)) (tools.Task, error) {
 	ctx := s.ctx
 	err := s.store.InTx(ctx, func(st stmts) error {
 		if rec.write != nil {
@@ -181,10 +194,14 @@ func (s *service) recordAndStart(tk *task, path string, f *os.File, rec taskReco
 	if err != nil {
 		return nil, err
 	}
+	// A subagent's run landed with its task's row.
+	if tk.agent != nil {
+		s.notify(runsKey(tk.chatID))
+	}
 	if s.onRecorded != nil {
 		s.onRecorded()
 	}
-	proc, err := start(f)
+	proc, err := start(tk, f)
 	if err != nil {
 		wctx := context.WithoutCancel(ctx)
 		derr := s.store.InTx(wctx, func(st stmts) error {
@@ -197,6 +214,10 @@ func (s *service) recordAndStart(tk *task, path string, f *os.File, rec taskReco
 		})
 		if derr != nil {
 			slog.Warn("could not remove a task that never started; the next start marks it lost", "err", derr)
+		}
+		// The run went with the row, unless the delete failed.
+		if tk.agent != nil {
+			s.notify(runsKey(tk.chatID))
 		}
 		return nil, err
 	}
@@ -312,8 +333,8 @@ func (s *service) watchTask(tk *task, f *os.File) {
 	}
 	s.unregisterTask(tk)
 	s.notify(messagesKey(tk.chatID))
-	// An agent's run may have ended waiting on the user, which the list marks.
-	s.notify(chatsKey)
+	// An agent's run ended, and a finished run may have lost its last task.
+	s.notifyRunMoved(tk.chatID)
 	// Before done closes, so whoever waits on the task sees its kick through.
 	// startsTurn decides whether the end starts one.
 	s.kick(tk.chatID)
@@ -403,6 +424,11 @@ func (s *service) stopTaskOf(id ToolCallID, by string) bool {
 				if tk.reaped {
 					return false
 				}
+				// Before a subagent's process exists, a stop is the claim its start
+				// decides by.
+				if tk.proc == nil && tk.agent != nil && !tk.agent.claimCancelLocked() {
+					return false
+				}
 				s.stopLocked(tk, by, false)
 				return true
 			}
@@ -440,9 +466,11 @@ func (s *service) stopAllTasks() {
 }
 
 // stopLocked records who stopped tk, the first alone, and stops it, or leaves
-// the stop for the start to apply when there is no process yet. Under turnsMu.
+// the stop for the start to apply when there is no process yet. A subagent that
+// has ended by itself was stopped by nobody. Under turnsMu.
 func (s *service) stopLocked(tk *task, by string, now bool) {
-	if tk.stoppedBy == "" {
+	ended := tk.agent != nil && tk.agent.outcome == outcomeEnded
+	if tk.stoppedBy == "" && !ended {
 		tk.stoppedBy = by
 	}
 	if tk.proc == nil {

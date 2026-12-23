@@ -141,6 +141,8 @@ const chatsKey = appdb.KeyChats
 
 func messagesKey(id ChatID) string { return appdb.MessagesKey(string(id)) }
 
+func runsKey(id ChatID) string { return appdb.RunsKey(string(id)) }
+
 func grantsKey(id ChatID) string { return appdb.GrantsKey(string(id)) }
 
 // GrantChangeNotifications pings after each write or revoke of a chat's rules commits,
@@ -230,12 +232,18 @@ type Service interface {
 	// from its next command. The run's commands waiting on the user for the side
 	// it leaves are withdrawn. ErrRunGone for a monitor's run and one that does
 	// not exist, ErrRunNotActive for one that has ended, its tasks included, and
-	// ErrBadRequest as SetSandbox.
-	SetRunSandbox(ctx context.Context, id RunID, patch SandboxSettingsPatch) (RunSettings, error)
+	// ErrBadRequest as SetSandbox. It returns the run as its transaction left it.
+	SetRunSandbox(ctx context.Context, id RunID, patch SandboxSettingsPatch) (ChatRun, error)
 	// SetRunPermissionMode sets one active run's permission mode from its next
 	// decision. It refuses a run as SetRunSandbox does, and a mode as
 	// SetPermissionMode.
-	SetRunPermissionMode(ctx context.Context, id RunID, mode permissions.Mode) (RunSettings, error)
+	SetRunPermissionMode(ctx context.Context, id RunID, mode permissions.Mode) (ChatRun, error)
+	// CancelRun stops one run, a turn's as Cancel does and a subagent's as
+	// StopBackgroundTask does. true when the cancel decided how the run ends, which
+	// its row then says unless that write fails; false, changing nothing, when the
+	// run's own end was fixed first. The tasks the run started keep running.
+	// ErrRunGone for a monitor's run and one that does not exist.
+	CancelRun(ctx context.Context, id RunID) (bool, error)
 	// SetModel sets the chat's model, what its next notice turn runs on; a send
 	// names its own. It is not activity, so UpdatedAt stays. llm's refusal for
 	// a model the catalog cannot run.
@@ -250,6 +258,9 @@ type Service interface {
 
 	WatchCollection(ctx context.Context) (*Stream[ChatCollectionWatchFrame], error)
 	WatchMessageCollection(ctx context.Context, chatID ChatID) (*Stream[ChatMessageCollectionWatchFrame], error)
+	// WatchRunCollection is every run of the chat, finished ones and subagents'
+	// included.
+	WatchRunCollection(ctx context.Context, chatID ChatID) (*Stream[ChatRunCollectionWatchFrame], error)
 
 	// Approve decides a command a turn is waiting on. true when a turn was
 	// waiting on it; a decision nothing waits on returns false and changes nothing.
@@ -380,6 +391,7 @@ type service struct {
 	// Hooks a test sets to see or step into a moment; nil in production.
 	onSwept       chan struct{} // receives after every sweep
 	onRecorded    func()        // runs once a task's rows land, before it starts
+	onLaunching   func(RunID)   // runs once a subagent's start has decided to launch, before its loop
 	onFoldersRead func()        // runs once a turn is past its folder read, before its transaction
 	onSlotsCopied func()        // runs once a monitor sweep has copied the slots, before it reads the live clusters
 	onLiveRead    func()        // runs once a monitor sweep has read the live clusters
@@ -502,6 +514,7 @@ func (s *service) Start(ctx context.Context) (func(context.Context) error, error
 	// bring it the failed answers and the lost tasks.
 	for _, id := range slices.Compact(slices.Sorted(slices.Values(append(stranded, lost...)))) {
 		s.notify(messagesKey(id))
+		s.notify(runsKey(id))
 	}
 	// A stranded run may have been waiting on the user, which the list marks.
 	if len(stranded) > 0 {
@@ -551,6 +564,13 @@ func (s *service) Close() error {
 // notify tells the watchers of key to re-read. Called after a commit, never inside
 // the transaction.
 func (s *service) notify(key string) { s.db.Notify(key) }
+
+// notifyRunMoved tells of a run whose row came, went or changed status: the
+// chat's runs, and the list, which marks a chat by its runs.
+func (s *service) notifyRunMoved(chatID ChatID) {
+	s.notify(runsKey(chatID))
+	s.notify(chatsKey)
+}
 
 // Send saves the question and starts its answer. The key is looked up before every
 // other check, so a retry of the send that started the running turn is answered
@@ -798,7 +818,7 @@ func (s *service) send(ctx context.Context, chatID *ChatID, mode Mode, clusterID
 
 	s.startTurn(t, assistant)
 	s.notify(messagesKey(assistant.ChatID))
-	s.notify(chatsKey)
+	s.notifyRunMoved(assistant.ChatID)
 	return assistant, nil
 }
 
@@ -1097,8 +1117,8 @@ func (s *service) Delete(ctx context.Context, chatID ChatID) error {
 	// Local-Server's writes to the directory after.
 	s.chatDir(chatID).remove()
 	s.dropStamps(chatID)
-	s.notify(chatsKey)
 	s.notify(messagesKey(chatID))
+	s.notifyRunMoved(chatID)
 	// The chat's folder grants went by cascade, which notifies no grant key.
 	s.notify(appdb.FolderGrantsKey(string(chatID)))
 	// The mirror removes a marked cluster's row only once its chats are gone, and
@@ -1120,32 +1140,7 @@ func (s *service) List(ctx context.Context) ([]Chat, error) {
 // WatchCollection streams every chat, newest activity first, then every change to the list.
 func (s *service) WatchCollection(ctx context.Context) (*Stream[ChatCollectionWatchFrame], error) {
 	return newStream(s, ctx, func(ctx context.Context, out chan<- ChatCollectionWatchFrame) error {
-		// Listen, then read: a snapshot taken first would miss a commit in between.
-		rx := s.db.ListenForChanges(chatsKey)
-		defer rx.Close()
-
-		f := newChatFold()
-		chats, err := listChats(ctx, s.store.Stmts())
-		if err != nil {
-			return err
-		}
-		if !f.Snapshot(ctx, out, chats) {
-			return nil
-		}
-		for {
-			// RecvContext, not Chan: the hub closes only after stop has joined the
-			// pumps, so a pump on the channel alone would outlive its consumer.
-			if _, err := rx.RecvContext(ctx); err != nil {
-				return nil
-			}
-			chats, err := listChats(ctx, s.store.Stmts())
-			if err != nil {
-				return err
-			}
-			if !f.Diff(ctx, out, chats) {
-				return nil
-			}
-		}
+		return pumpCollection(ctx, s, out, chatsKey, newChatFold(), s.List)
 	}), nil
 }
 

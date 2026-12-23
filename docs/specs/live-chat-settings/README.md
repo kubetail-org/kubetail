@@ -4,11 +4,10 @@ This sequence covers [issue #2723](https://github.com/kubetail-org/kubetail/issu
 
 The draft PR from `wip/live-chat-settings` into `main` shows the integrated change, is where the integrated review happens, and lands the sequence.
 
-Steps 1 to 5 have landed on the branch.
+Steps 1 to 6 have landed on the branch.
 
 | Step | Spec | Builds |
 | --- | --- | --- |
-| 6 | [Run controls, the backend](6-run-controls.md) | The read of a chat's runs, the set of one active run's mode or sandbox, and the cancel of one run |
 | 7 | [Cloud platforms and defaults](7-cloud-platforms-and-defaults.md) | Each cloud platform as a capability of the sandbox record, and every capability starting at its scope's default |
 
 **The sequence ignores migration.** The app has no real users yet, so `0001_init.sql` changes in place, and no step converts or reads data in an older shape.
@@ -51,7 +50,7 @@ For example, a chat on `prod` is at **Manual**. The user asks the agent to roll 
 
 ## After this sequence
 
-- **The run controls' UI**: seeing a chat's active runs, and stopping or setting each ([Discussion #2722](https://github.com/orgs/kubetail-org/discussions/2722)). Step 6 is its backend. It is next.
+- **The run controls' UI**: seeing a chat's active runs, and stopping or setting each ([Discussion #2722](https://github.com/orgs/kubetail-org/discussions/2722)). Its backend has landed: `chatRunCollectionWatch`, `chatRunPermissionModeSet`, `chatRunSandboxSet` and `chatRunCancel`. It is next.
 - **Cloud accounts' modes and cloud platforms' switches.** Both still reach every run live from the Settings panel, unlike a cluster's mode and the sandbox defaults. Decide whether each should start chats and runs as the other settings do, and what then stops a platform everywhere at once.
 
 The PR that lands the sequence moves these to `apps/desktop/docs/TODO.md`.

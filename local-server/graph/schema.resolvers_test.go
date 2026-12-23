@@ -2153,6 +2153,8 @@ func TestChatRefusalsCarryTheirCode(t *testing.T) {
 		{chat.ErrBadRequest, "KUBETAIL_VALIDATION_ERROR"},
 		{chat.ErrChatGone, "KUBETAIL_RECORD_NOT_FOUND"},
 		{chat.ErrClusterGone, "KUBETAIL_RECORD_NOT_FOUND"},
+		{chat.ErrRunGone, "KUBETAIL_RECORD_NOT_FOUND"},
+		{chat.ErrRunNotActive, "KUBETAIL_CONFLICT"},
 		{chat.ErrTurnInFlight, "KUBETAIL_CONFLICT"},
 		{chat.ErrRequestInFlight, "KUBETAIL_CONFLICT"},
 		{chat.ErrStopping, "KUBETAIL_SERVICE_UNAVAILABLE"},
@@ -2194,6 +2196,9 @@ func TestChatMutationRefusalsCarryTheirCode(t *testing.T) {
 		`chatCancel(chatID: \"` + appdb.NewID() + `\")`,
 		`approvalDecide(id: \"` + appdb.NewID() + `\", decision: Once)`,
 		`backgroundTaskStop(id: \"` + appdb.NewID() + `\")`,
+		`chatRunCancel(runID: \"` + appdb.NewID() + `\")`,
+		`chatRunPermissionModeSet(runID: \"` + appdb.NewID() + `\", mode: ReadOnly) { id }`,
+		`chatRunSandboxSet(runID: \"` + appdb.NewID() + `\", patch: { enabled: true }) { id }`,
 		`chatResend(chatID: \"c\", fromID: \"u\", providerID: \"fake\", modelID: \"fake\", effort: \"high\", requestID: \"` + appdb.NewID() + `\", content: \"hi\") { id }`,
 	} {
 		raw := postGQL(t, srv.URL, `{"query":"mutation { `+mutation+` }"}`)
@@ -2217,7 +2222,7 @@ func TestApprovalDecideCarriesARuleRefusal(t *testing.T) {
 }
 
 // The chat's reads map their refusals through the same table: the rules query, and
-// both watches at the subscribe.
+// the watches at the subscribe.
 func TestChatReadRefusalsCarryTheirCode(t *testing.T) {
 	srv := httptest.NewServer(graph.NewServer(context.Background(), &graph.Resolver{ChatSvc: refusingChat{err: chat.ErrChatGone}}))
 	defer srv.Close()
@@ -2228,6 +2233,7 @@ func TestChatReadRefusalsCarryTheirCode(t *testing.T) {
 	for _, query := range []string{
 		`subscription { chatCollectionWatch { type } }`,
 		`subscription { chatMessageCollectionWatch(chatID: "` + appdb.NewID() + `") { type } }`,
+		`subscription { chatRunCollectionWatch(chatID: "` + appdb.NewID() + `") { type } }`,
 	} {
 		resp, events := chatFrames(t, srv, query)
 		assert.Contains(t, testutil.Recv(t, events, "the refusal").data, `"code":"KUBETAIL_RECORD_NOT_FOUND"`, query)
@@ -2983,6 +2989,122 @@ func TestChatPermissionModeSetServesTheChat(t *testing.T) {
 	assert.Contains(t, string(raw), `"errors"`, "a null mode")
 	raw = postGQL(t, srv.URL, `{"query":"mutation { chatPermissionModeSet(chatID: \"`+appdb.NewID()+`\", mode: ReadOnly) { id } }"}`)
 	assert.Contains(t, string(raw), `"code":"KUBETAIL_RECORD_NOT_FOUND"`)
+}
+
+// chatRunSelection is every field of a run.
+const chatRunSelection = `{ id chatID parentRunID parentToolCallID status active model { providerID modelID effort }
+	permissionMode sandbox { enabled capabilities { network } } createdAt startedAt finishedAt }`
+
+// sentRun sends a message on a new chat and waits for its answer, returning the
+// chat's id, its run's id and the run as the run watch serves it.
+func sentRun(t *testing.T, srv *httptest.Server) (chatID, runID string, run map[string]any) {
+	t.Helper()
+	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { network: false } }, permissionMode: Manual,
+		providerID: "fake", modelID: "fake", effort: "high", requestID: "`+appdb.NewID()+`", content: "hi") { chatID } }`)
+	chatID = sent["chatSend"].(map[string]any)["chatID"].(string)
+	resp, events := chatFrames(t, srv, `subscription { chatRunCollectionWatch(chatID: "`+chatID+`") { type id run `+chatRunSelection+` } }`)
+	defer resp.Body.Close()
+	frame := awaitChatFrame(t, events, func(f map[string]any) bool {
+		r, ok := f["run"].(map[string]any)
+		return ok && r["status"] == "Succeeded"
+	})
+	run = frame["run"].(map[string]any)
+	assert.Equal(t, frame["id"], run["id"])
+	return chatID, run["id"].(string), run
+}
+
+// The run watch serves each run whole.
+func TestChatRunCollectionWatchServesTheRun(t *testing.T) {
+	chatID, runID, run := sentRun(t, newChatServer(t))
+
+	for _, at := range []string{"createdAt", "startedAt", "finishedAt"} {
+		assert.NotNil(t, run[at], at)
+		delete(run, at)
+	}
+	assert.Equal(t, map[string]any{
+		"id": runID, "chatID": chatID, "parentRunID": nil, "parentToolCallID": nil, "status": "Succeeded", "active": false,
+		"model":          map[string]any{"providerID": "fake", "modelID": "fake", "effort": "high"},
+		"permissionMode": "Manual", "sandbox": map[string]any{"enabled": true, "capabilities": map[string]any{"network": false}},
+	}, run)
+}
+
+// The run watch's nullable fields: a queued run has neither started nor finished, a
+// subagent's names its parent and its Agent call, and the Bookmark carries no run.
+func TestChatRunCollectionWatchServesWhatIsNull(t *testing.T) {
+	run := chat.ChatRun{ID: "r2", ChatID: "c1", ParentID: "r1", AgentCallID: "call", Status: chat.RunQueued, CreatedAt: time.UnixMilli(1_000).UTC(),
+		PermissionMode: permissions.ModeReadOnly}
+	srv := resolverServer(t, &graph.Resolver{ChatSvc: watchingChat{runs: []chat.ChatRunCollectionWatchFrame{
+		{Type: chat.CollectionWatchFrameAdded, Run: &run}, {Type: chat.CollectionWatchFrameBookmark},
+	}}})
+	resp := openSSESubscription(t, srv, "", `subscription { chatRunCollectionWatch(chatID: "c1") { type id run { status parentRunID parentToolCallID startedAt finishedAt } } }`)
+	defer resp.Body.Close()
+	events := sseEvents(t, resp)
+
+	assert.Equal(t, map[string]any{"type": "Added", "id": "r2", "run": map[string]any{
+		"status": "Queued", "parentRunID": "r1", "parentToolCallID": "call", "startedAt": nil, "finishedAt": nil,
+	}}, nextChatFrame(t, events))
+	assert.Equal(t, map[string]any{"type": "Bookmark", "id": nil, "run": nil}, nextChatFrame(t, events))
+}
+
+// The run sets answer the whole run they committed, leave the chat's settings
+// alone, and refuse a run that is not active, one that is gone and what the
+// chat's sets refuse.
+func TestChatRunSetsServeTheRun(t *testing.T) {
+	srv, db, _ := newChatServerWith(t, sandbox.State{Available: true, NetworkAvailable: true})
+	chatID, runID, run := sentRun(t, srv)
+	mode := func(id, mode string) string {
+		return `mutation { chatRunPermissionModeSet(runID: "` + id + `", mode: ` + mode + `) ` + chatRunSelection + ` }`
+	}
+	patch := func(id, patch string) string {
+		return `mutation { chatRunSandboxSet(runID: "` + id + `", patch: ` + patch + `) ` + chatRunSelection + ` }`
+	}
+
+	for _, set := range []string{mode(runID, "ReadOnly"), patch(runID, "{ enabled: false }")} {
+		_, code := refusalOf(t, srv, set)
+		assert.Equal(t, "KUBETAIL_CONFLICT", code, set)
+	}
+
+	_, err := db.Write.Exec(`UPDATE agent_runs SET status = 'running', finished_at = NULL WHERE id = ?`, runID)
+	require.NoError(t, err)
+	run["status"], run["active"], run["finishedAt"], run["permissionMode"] = "Running", true, nil, "ReadOnly"
+	assert.Equal(t, run, mutate(t, srv, mode(runID, "ReadOnly"))["chatRunPermissionModeSet"])
+	run["sandbox"] = map[string]any{"enabled": false, "capabilities": map[string]any{"network": true}}
+	assert.Equal(t, run, mutate(t, srv, patch(runID, "{ enabled: false, capabilities: { network: true } }"))["chatRunSandboxSet"])
+
+	for _, set := range []string{mode(runID, "Auto"), patch(runID, "{}")} {
+		_, code := refusalOf(t, srv, set)
+		assert.Equal(t, "KUBETAIL_VALIDATION_ERROR", code, set)
+	}
+	for _, set := range []string{mode(appdb.NewID(), "ReadOnly"), patch(appdb.NewID(), "{ enabled: false }")} {
+		_, code := refusalOf(t, srv, set)
+		assert.Equal(t, "KUBETAIL_RECORD_NOT_FOUND", code, set)
+	}
+	var chatMode string
+	require.NoError(t, db.Read.QueryRow(`SELECT permission_mode FROM chats WHERE id = ?`, chatID).Scan(&chatMode))
+	assert.Equal(t, "manual", chatMode)
+}
+
+// A set of a run refuses what the machine cannot do.
+func TestChatRunSandboxSetRefusesWhatTheMachineLacks(t *testing.T) {
+	srv := newChatServer(t)
+	_, runID, _ := sentRun(t, srv)
+
+	for _, patch := range []string{"{ enabled: false }", "{ capabilities: { network: true } }"} {
+		_, code := refusalOf(t, srv, `mutation { chatRunSandboxSet(runID: "`+runID+`", patch: `+patch+`) { id } }`)
+		assert.Equal(t, "KUBETAIL_VALIDATION_ERROR", code, patch)
+	}
+}
+
+// The run cancel answers what the service did: true for a run it stopped, and
+// false for one that had ended.
+func TestChatRunCancelAnswersWhetherItStoppedTheRun(t *testing.T) {
+	stopping := httptest.NewServer(graph.NewServer(context.Background(), &graph.Resolver{ChatSvc: cancellingChat{}}))
+	defer stopping.Close()
+	assert.Equal(t, map[string]any{"chatRunCancel": true}, mutate(t, stopping, `mutation { chatRunCancel(runID: "r1") }`))
+
+	srv := newChatServer(t)
+	_, runID, _ := sentRun(t, srv)
+	assert.Equal(t, map[string]any{"chatRunCancel": false}, mutate(t, srv, `mutation { chatRunCancel(runID: "`+runID+`") }`))
 }
 
 // The model set answers the chat it committed, its model and revision moved,
