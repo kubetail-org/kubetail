@@ -117,7 +117,9 @@ as `cursor-invalid`.
     page. Each container resumes from its own last line, so a container whose clock runs behind
     loses nothing.
 14. A container that fails to read on one page is skipped and named in a notice. The page is
-    still served. That container resumes where it stopped on the next `Next`. A container whose
+    still served. That container resumes where it stopped on the next `Next`. One whose read fails
+    part way is named too, and the page is cut at its last line read: other containers'
+    lines past it wait for the next page, which reads on from there. A container whose
     pod is gone (the API server answers NotFound for the pod) is finished, not skipped: no
     notice names it. A previous run whose log cannot be read is always named, unless it finished before
     the page's start: the page serves what the file holds of it. Once a page goes on with the current run past one skipped on a failure that may

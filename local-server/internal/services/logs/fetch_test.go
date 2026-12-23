@@ -3349,6 +3349,94 @@ func TestAPreviousLogThatBreaksOffPartWayIsNamedOnItsPage(t *testing.T) {
 	}
 }
 
+// breaksOnce serves s, but answers the first request for the previous log with sent
+// alone, in a body that ends short of its length: io.ErrUnexpectedEOF on every run.
+func breaksOnce(s *logstest.Server, sent string) http.Handler {
+	var broke atomic.Bool
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("previous") != "true" || broke.Swap(true) {
+			s.ServeHTTP(w, r)
+			return
+		}
+		w.Header().Set("Content-Length", strconv.Itoa(len(sent)+2))
+		_, _ = w.Write([]byte(sent + "\n"))
+	})
+}
+
+// A read whose connection drops part way names its stream, and the page is cut at
+// the last line read: the current run's lines wait for the ones still owed, and the
+// next page has every line left, once.
+func TestAReadThatFailsPartWayIsNamedAndCutsThePage(t *testing.T) {
+	t.Parallel()
+	s := newLogServer()
+	a1 := logstest.Stamped(time.Minute, "a1")
+	s.Add(web1Previous, a1, logstest.Stamped(2*time.Minute, "a2"))
+	s.Add(web1Log, logstest.Stamped(3*time.Minute, "b1"))
+	svc, _ := serviceOver(t, newMirror(t, append([]map[string]any{web1At(1)}, webNodes()...)...), breaksOnce(s, a1))
+
+	page := fetch(t, svc, FetchRequest{Scope: web1Scope, PageFrom: PageFromFirst, PageSize: 10})
+	assert.Equal(t, []string{"a1"}, messages(page.Records))
+	assert.Equal(t, []string{"web-1/app: " + io.ErrUnexpectedEOF.Error()}, skippedOf(page))
+
+	next := goOn(t, svc, page.Page.Next, 10)
+	assert.Equal(t, []string{"a2", "b1"}, messages(next.Records))
+	assert.Empty(t, next.Notices)
+}
+
+// A read that fails past the lines its page needs is not named: the page has them.
+func TestAReadThatFailsPastWhatThePageNeedsIsNotNamed(t *testing.T) {
+	t.Parallel()
+	backend := newFakeBackend()
+	// A page needs one line past its size, to tell that it was cut.
+	backend.set("web-1/app", fakeRead{lines: web1Lines(time.Second, 2*time.Second), err: errors.New("connection reset")})
+	svc, _ := serviceOn(t, backend)
+
+	page := fetch(t, svc, FetchRequest{Scope: web1Scope, PageFrom: PageFromFirst, PageSize: 1})
+	assert.Equal(t, []string{"1"}, messages(page.Records))
+	assert.Empty(t, page.Notices)
+}
+
+// A read that fails part way, none of whose lines pass the grep, leaves the page
+// empty but not refused: it moved on, so its Next reads the rest.
+func TestAReadThatFailsPartWayWithNoMatchIsNotRefused(t *testing.T) {
+	t.Parallel()
+	s := newLogServer()
+	a1 := logstest.Stamped(time.Minute, "a1")
+	s.Add(web1Previous, a1, logstest.Stamped(2*time.Minute, "a2"))
+	svc, _ := serviceOver(t, newMirror(t, append([]map[string]any{web1At(1)}, webNodes()...)...), breaksOnce(s, a1))
+	scope := podSource("web-1", true)
+	scope.Grep = "a2"
+
+	page := fetch(t, svc, FetchRequest{Scope: scope, PageFrom: PageFromFirst, PageSize: 10})
+	assert.Empty(t, page.Records)
+	assert.Equal(t, []string{"web-1/app: " + io.ErrUnexpectedEOF.Error()}, skippedOf(page))
+
+	assert.Equal(t, []string{"a2"}, messages(goOn(t, svc, page.Page.Next, 10).Records))
+}
+
+// A page read newest first names a stream whose read fails between its windows too,
+// and its Prev reads on from the last window that completed.
+func TestABackwardReadThatFailsAfterAWindowIsNamed(t *testing.T) {
+	t.Parallel()
+	s := newLogServer()
+	s.Add(web1Log, logstest.LineEvery(60)...)
+	// The request that finds the log's first line, the first window, then the one that breaks.
+	s.OnRequest = func(n int) {
+		if n == 2 {
+			s.BreakNext(0)
+		}
+	}
+	svc, _ := serviceOver(t, webMirror(t), s)
+	scope := web1Scope
+	scope.Grep = "5$"
+
+	page := fetch(t, svc, FetchRequest{Scope: scope, PageFrom: PageFromLast, PageSize: 5})
+	assert.Equal(t, []string{"55"}, messages(page.Records))
+	assert.Len(t, skippedOf(page), 1)
+
+	assert.Equal(t, []string{"5", "15", "25", "35", "45"}, messages(goOn(t, svc, page.Page.Prev, 5).Records))
+}
+
 // A poll past a previous run the caller is done with reads on, though that run's log
 // fails for a moment: an empty page with Follow, or the current run's next line with
 // nothing owed.
