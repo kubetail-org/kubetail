@@ -487,9 +487,80 @@ func TestATailPastATrimGoesOnInAChunkOfItsOwn(t *testing.T) {
 	require.NoError(t, otherTail.Close(t.Context(), nil))
 }
 
+// A tail that followed the next instance's log under a finished stream's id writes none
+// of it once the file holds that instance, though the chunk it was extending is gone.
+func TestATailPastARestartInsideTheFinishSecondWritesNothing(t *testing.T) {
+	t.Parallel()
+	s, tick := newWriterStore(t, testRetention)
+	id := streamOf(t, s)
+	pings := subscribe(t, s, id)
+	tail := openTail(t, s, id, nil, true)
+	require.NoError(t, tail.Write(t.Context(), lines(halfPast(5, 0))))
+	fire(t, tick)
+	testutil.Recv(t, pings, "the first batch's ping")
+	_, err := s.PutStreams(t.Context(), restarted(5))
+	require.NoError(t, err)
+
+	require.NoError(t, tail.Close(t.Context(), lines(halfPast(5, 1), at(9, 0))))
+
+	assert.Equal(t, new(halfPast(5, 0)), tail.Committed(), "a line that did not land is not counted as written")
+	assert.Empty(t, positions(t, s, id))
+	assert.Empty(t, chunksOfStream(t, s, id))
+}
+
+// A tailer still following the next instance takes nothing a read of the previous log
+// brought back in the finish second.
+func TestATailPastARestartInsideTheFinishSecondKeepsWhatAFillRead(t *testing.T) {
+	t.Parallel()
+	s := newTestStore(t)
+	ids, err := s.PutStreams(t.Context(), restarted(5))
+	require.NoError(t, err)
+	id := ids[0]
+	write(t, s, Fill{Stream: id, Backend: "kubelet", Lines: lines(at(5, 0)), AtEnd: true})
+	tail := openTail(t, s, id, nil, false)
+
+	require.NoError(t, tail.Close(t.Context(), lines(halfPast(5, 0), at(9, 0))))
+
+	assert.Nil(t, tail.Committed())
+	assert.Equal(t, []Pos{at(5, 0)}, positions(t, s, id))
+	assert.Equal(t, []Chunk{ended(chunk(at(5, 0), at(5, 0)))}, chunksOfStream(t, s, id))
+}
+
+// A refused batch counts for nothing beside one that lands: no ping, and no bytes toward
+// the janitor's next sweep.
+func TestARefusedBatchIsNotCountedAsWritten(t *testing.T) {
+	t.Parallel()
+	s, tick := newWriterStore(t, testRetention)
+	f, done, err := s.use()
+	require.NoError(t, err)
+	defer done()
+	f.sweepBytes = 1 << 20 // as the janitor, which this file runs without, has it count
+	ids, err := s.PutStreams(t.Context(), restarted(5))
+	require.NoError(t, err)
+	refused, landed := subscribe(t, s, ids[0]), subscribe(t, s, ids[1])
+	stale, live := openTail(t, s, ids[0], nil, false), openTail(t, s, ids[1], nil, true)
+	batch := lines(halfPast(5, 0))
+
+	require.NoError(t, stale.Write(t.Context(), batch))
+	require.NoError(t, live.Write(t.Context(), batch))
+	fire(t, tick)
+	testutil.Recv(t, landed, "the ping of the batch that landed")
+	require.NoError(t, stale.Close(t.Context(), nil))
+	require.NoError(t, live.Close(t.Context(), nil))
+
+	// Every write has been answered, so a ping would be here by now.
+	select {
+	case <-refused:
+		t.Error("a refused batch was pinged")
+	default:
+	}
+	assert.Equal(t, messageBytes(batch), f.written.Load())
+}
+
 // A tail's write the file refuses or cannot run fails the tail and lands no line: the
 // read of the chunk it continues, its chunk's insert, the close of a chunk it ends, the
-// trim of its finished stream, or the close of the chunk that trim cut.
+// trim of its finished stream, the read of the instance after it, or the close of the
+// chunk that trim cut.
 func TestATailsWriteTheFileRefusesFailsTheTail(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
@@ -503,6 +574,7 @@ func TestATailsWriteTheFileRefusesFailsTheTail(t *testing.T) {
 		"its chunk's insert":     {breakFile: func(t *testing.T, s *Store) { refuse(t, s, "INSERT", "chunks") }},
 		"its chunk's close":      {breakFile: refuseClose, last: true},
 		"the trim":               {breakFile: func(t *testing.T, s *Store) { refuse(t, s, "DELETE", "lines") }, finished: true},
+		"the next instance":      {breakFile: func(t *testing.T, s *Store) { alter(t, s, `ALTER TABLE streams RENAME COLUMN started_at TO gone`) }, want: "no such column"},
 		"the trimmed close":      {breakFile: refuseClose, finished: true},
 	} {
 		t.Run(name, func(t *testing.T) {

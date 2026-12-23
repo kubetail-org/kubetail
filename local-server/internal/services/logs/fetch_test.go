@@ -3762,6 +3762,72 @@ func TestALateRestartIsTrimmedByThePageThatLearnsOfIt(t *testing.T) {
 	assert.Equal(t, []string{a, a, b, b}, idsOf(page.Records))
 }
 
+// restartInsideASecond has web-1's app container finish a0 to a2 at 10:00:05.1 and its
+// next instance write b1 at 10:00:05.8, then b2. The mirror holds lagging while a page
+// is read, which files the new instance's lines under the old one, and then catches up.
+func restartInsideASecond(t *testing.T, lagging map[string]any) (*Service, *logstest.Server) {
+	t.Helper()
+	s := newLogServer()
+	s.Add(web1Log, logstest.Stamped(0, "a0"), logstest.Stamped(5*time.Second, "a1"), logstest.Stamped(5100*time.Millisecond, "a2"))
+	svc, f := serviceOver(t, webMirror(t), s)
+	f.store.Apply(t, lagging)
+	s.Restart(web1Log, logstest.Stamped(5800*time.Millisecond, "b1"), logstest.Stamped(6*time.Second, "b2"))
+	page := fetch(t, svc, FetchRequest{Scope: web1Scope, PageFrom: PageFromFirst, PageSize: 10})
+	require.Contains(t, messages(page.Records), "b1", "filed under the instance the mirror still names")
+
+	caughtUp := restartedWeb1()
+	appStatus(caughtUp)["state"] = map[string]any{"running": map[string]any{"startedAt": "2026-10-08T10:00:05Z"}}
+	f.store.Apply(t, caughtUp)
+	return svc, s
+}
+
+// laggingWeb1 is web-1 as a mirror behind a restart may hold it, by the old instance's
+// state: running, or terminated at 10:00:05. Each call builds a body of its own, since
+// applying one writes to it.
+var laggingWeb1 = map[string]func() map[string]any{
+	"running": func() map[string]any { return web1At(0) },
+	"terminated": func() map[string]any {
+		body := finished(web1At(0))
+		appStatus(body)["state"].(map[string]any)["terminated"].(map[string]any)["finishedAt"] = "2026-10-08T10:00:05Z"
+		return body
+	},
+}
+
+// A line the next instance wrote in the second the one before it finished in, filed
+// under the old one by a lagging mirror, arrives once, under its own instance, and hides
+// no line of the old one.
+func TestARestartInsideTheFinishSecondRepeatsNoLine(t *testing.T) {
+	t.Parallel()
+	a, b := containerID("uid-web-1", "app", 0), containerID("uid-web-1", "app", 1)
+	for name, lagging := range laggingWeb1 {
+		for _, from := range []PageFrom{PageFromFirst, PageFromLast} {
+			t.Run(name+" "+string(from), func(t *testing.T) {
+				t.Parallel()
+				svc, _ := restartInsideASecond(t, lagging())
+
+				got := pages(t, svc, web1Scope, from, 2)
+
+				assert.Equal(t, []string{"a0", "a1", "a2", "b1", "b2"}, recordsOf(got, from))
+				page := fetch(t, svc, FetchRequest{Scope: web1Scope, PageFrom: from, PageSize: 10})
+				assert.Equal(t, []string{a, a, a, b, b}, idsOf(page.Records))
+			})
+		}
+	}
+}
+
+// With the previous log unreadable, the next instance's line still arrives once, and
+// the page names the log it could not read.
+func TestARestartInsideTheFinishSecondIsSettledWithNoPreviousLog(t *testing.T) {
+	t.Parallel()
+	svc, s := restartInsideASecond(t, laggingWeb1["running"]())
+	s.SetRefusal(web1Previous, &logstest.Denial{Code: http.StatusBadRequest, Message: "previous terminated container not found"})
+
+	page := fetch(t, svc, FetchRequest{Scope: web1Scope, PageFrom: PageFromFirst, PageSize: 10})
+
+	assert.Equal(t, []string{"b1", "b2"}, messages(page.Records))
+	assert.Len(t, skippedOf(page), 1)
+}
+
 // A line's previous flag says whether a plain request would serve its instance, on a
 // page and on a tail alike, whichever source led to it.
 func TestPreviousSaysWhetherAPlainRequestServesTheInstance(t *testing.T) {

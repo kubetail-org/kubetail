@@ -38,6 +38,9 @@ cache](../../../docs/adr/2026-10-17-the-log-cache.md).
   budget](../../../docs/adr/2026-12-22-saved-logs-leave-the-file-only-through-the-byte-budget.md).
 - **Coverage is a pure function** (`CoverageOf`). **A `Fill` is one read of one gap.** **The trim**
   cuts a finished stream at the end of `finished_at`'s second (container times are whole seconds).
+  A next run that started in that second, once known, drops the chunks that start there
+  (`dropUnproven`). →
+  [ADR](../../../docs/adr/2026-12-22-drop-what-a-restart-leaves-unproven.md).
 
 ## The line (`logline`)
 

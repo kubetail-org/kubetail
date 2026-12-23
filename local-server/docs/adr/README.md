@@ -179,3 +179,4 @@ What differs here:
 | 2026-12-22 | [A tail reads by instance, in restart order](2026-12-22-a-tail-reads-by-instance-in-restart-order.md) | local-server | Accepted |
 | 2026-12-22 | [Show the previous and current runs of living pods](2026-12-22-show-the-previous-and-current-runs-of-living-pods.md) | local-server | Accepted |
 | 2026-12-22 | [Saved logs leave the file only through the byte budget](2026-12-22-saved-logs-leave-the-file-only-through-the-byte-budget.md) | local-server | Accepted |
+| 2026-12-22 | [Drop what a restart leaves unproven](2026-12-22-drop-what-a-restart-leaves-unproven.md) | local-server | Accepted |
