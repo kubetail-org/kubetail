@@ -654,16 +654,16 @@ describe('ChatComposer', () => {
 
   it('says the default could not be read while a new chat waits on it, and reads it again', async () => {
     const line = 'The sandbox settings for new chats could not be read.';
-    const onRetrySandboxDefault = vi.fn();
-    const props = { chatID: null, sandboxDefaultReadFailed: true, onRetrySandboxDefault };
+    const onRetrySandboxDefaults = vi.fn();
+    const props = { chatID: null, sandboxDefaultsReadFailed: true, onRetrySandboxDefaults };
     const view = renderComposer({ ...props, sandbox: undefined });
     type('hello');
     expect(button('Send')).toBeDisabled();
     expect(screen.getByText(line)).toBeInTheDocument();
     await click('Try again');
-    expect(onRetrySandboxDefault).toHaveBeenCalledOnce();
+    expect(onRetrySandboxDefaults).toHaveBeenCalledOnce();
 
-    view.rerender({ ...props, sandboxDefaultReadFailed: false, sandbox: IN });
+    view.rerender({ ...props, sandboxDefaultsReadFailed: false, sandbox: IN });
     expect(screen.queryByText(line)).toBeNull();
     expect(button('Send')).toBeEnabled();
   });

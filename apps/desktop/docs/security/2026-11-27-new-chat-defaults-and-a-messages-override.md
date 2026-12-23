@@ -14,16 +14,16 @@ Until now every chat started sandboxed, and no control in the app drew its switc
 
 - **A new chat starts with its default.** The cluster's `sandbox.disabled` row, else every
   cluster's, else sandboxed, read in the transaction that creates the chat
-  (`TestANewChatStartsWithItsDefault`, `TestScanSandboxDefaultReadsAClustersValue`). A value
+  (`TestANewChatStartsWithItsDefault`, `TestScanSandboxDefaultsReadsAClustersValue`). A value
   Kubetail cannot read is sandboxed (`TestASandboxDefaultKubetailCannotUseIsConfined`), and a
-  read that fails is an error, never a default (`TestASandboxDefaultReadThatFailsIsAnError`).
+  read that fails is an error, never a default (`TestASandboxDefaultsReadThatFailsIsAnError`).
 - **A default reaches new chats alone.** Changing one leaves every chat that exists as it was
   (`TestADefaultChangeLeavesExistingChatsAlone`).
 - **A create runs where its sender saw it would.** The send carries the default its composer
   showed, and the transaction refuses one that differs from the default it resolves
   (`TestACreateThatSawAnotherDefaultIsRefused`). The composer holds Send until it knows the
   default and while any default's change is in flight (`composer.test.tsx`, `chat-pane.test.tsx`,
-  `sandbox-default.test.tsx`).
+  `sandbox-defaults.test.tsx`).
 - **A message's override is its turn's alone.** It runs that turn outside, never moves the chat's
   switch, and the next turn runs where the chat does
   (`TestAMessagesOverrideRunsThatTurnAloneOutside`). Its subagents run outside too
@@ -37,8 +37,8 @@ Until now every chat started sandboxed, and no control in the app drew its switc
   (`TestAnOverrideIsRefusedWithoutASandboxOrWithNetwork`). Setting either toggle turns the other off
   (`chat-outbox.test.tsx`).
 - **No sandbox, no defaults.** A stored default is ignored and a write is refused
-  (`TestASandboxDefaultWithoutASandbox`, `TestANewChatIgnoresItsDefaultWithoutASandbox`,
-  `TestSandboxDefaultSetRefusals`), and the composer draws no sandbox control.
+  (`TestTheSandboxDefaultsWithoutASandbox`, `TestANewChatIgnoresItsDefaultWithoutASandbox`,
+  `TestSandboxDefaultsSetRefusals`), and the composer draws no sandbox control.
 - **Every move outside confirms.** The chat's switch (`sandbox-switch.test.tsx`,
   `sandbox-popover.test.tsx`), the message's toggle (`message-sandbox-switch.test.tsx`) and each
   default, every cluster's on the status card (`sandbox-card.test.tsx`, `sandbox.test.tsx`) and every
@@ -46,7 +46,7 @@ Until now every chat started sandboxed, and no control in the app drew its switc
   dialog, and only its confirm calls the mutation or sets the toggle. Moving back in is immediate.
   A reset names every cluster's default as the user saw it, and Local-Server refuses one that would
   land elsewhere, so a change made in another window cannot skip the confirm
-  (`TestASandboxDefaultClearThatLandsElsewhereIsRefused`).
+  (`TestASandboxDefaultsClearThatLandsElsewhereIsRefused`).
 
 ## The bound
 

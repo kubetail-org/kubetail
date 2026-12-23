@@ -21,7 +21,7 @@ code and the stored record said `network`, which is also why a call had access
 
 **The switch is Full network access in the app and `fullNetwork` in the code**: the GraphQL sandbox
 types, the Go capability structs, the stored record, the default
-`sandbox.default.capabilities.fullNetwork` and the `## Sandbox` section the model reads. Bash's
+`sandbox.defaults.capabilities.fullNetwork` and the `## Sandbox` section the model reads. Bash's
 argument is `full_network`, in that tool's own spelling.
 
 **Each place that turns it on says how far it reaches**: any server on the internet or the local

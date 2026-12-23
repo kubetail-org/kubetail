@@ -4220,9 +4220,9 @@ func switches(t *testing.T, cfg *settings.Store) settings.CloudPlatformSwitches 
 	return sw
 }
 
-// newSandboxDefaultServer is a server over a fresh app.db holding the cluster
+// newSandboxDefaultsServer is a server over a fresh app.db holding the cluster
 // dev, on a machine with a sandbox unless none, in a build with AWS alone.
-func newSandboxDefaultServer(t *testing.T, none bool) (*httptest.Server, *settings.Store) {
+func newSandboxDefaultsServer(t *testing.T, none bool) (*httptest.Server, *settings.Store) {
 	t.Helper()
 	db := appdbtest.Open(t)
 	_, err := db.Write.Exec(`INSERT INTO clusters (id, source, source_key, created_at, updated_at) VALUES ('dev', 'kubeconfig', 'dev', 0, 0)`)
@@ -4242,10 +4242,10 @@ func newSandboxDefaultServer(t *testing.T, none bool) (*httptest.Server, *settin
 	return srv, cfg
 }
 
-// sandboxDefaultSet writes each default its patch names in one scope and answers
+// sandboxDefaultsSet writes each default its patch names in one scope and answers
 // the scope's, each with its source; a clear takes a cluster's back.
-func TestSandboxDefaultSetAnswersTheScopesDefault(t *testing.T) {
-	srv, cfg := newSandboxDefaultServer(t, false)
+func TestSandboxDefaultsSetAnswersTheScopesDefault(t *testing.T) {
+	srv, cfg := newSandboxDefaultsServer(t, false)
 	const answer = `{ enabled { value source } capabilities { fullNetwork { value source } aws { value source } gcp { value source } } }`
 	is := func(enabled, network, aws map[string]any) map[string]any {
 		return map[string]any{"enabled": enabled, "capabilities": map[string]any{"fullNetwork": network, "aws": aws, "gcp": nil}}
@@ -4254,68 +4254,68 @@ func TestSandboxDefaultSetAnswersTheScopesDefault(t *testing.T) {
 		return map[string]any{"value": value, "source": source}
 	}
 
-	data := mutate(t, srv, `mutation { sandboxDefaultSet(patch: { enabled: false, capabilities: { fullNetwork: true } }) `+answer+` }`)
-	assert.Equal(t, is(of(false, "Global"), of(true, "Global"), of(true, "BuiltIn")), data["sandboxDefaultSet"])
-	data = mutate(t, srv, `mutation { sandboxDefaultSet(clusterID: "dev", patch: { enabled: true, capabilities: { aws: false } }) `+answer+` }`)
-	assert.Equal(t, is(of(true, "Cluster"), of(true, "Global"), of(false, "Cluster")), data["sandboxDefaultSet"])
-	data = mutate(t, srv, `mutation { sandboxDefaultClear(clusterID: "dev", expected: { enabled: false, capabilities: { aws: true } }) `+answer+` }`)
-	assert.Equal(t, is(of(false, "Global"), of(true, "Global"), of(true, "BuiltIn")), data["sandboxDefaultClear"])
+	data := mutate(t, srv, `mutation { sandboxDefaultsSet(patch: { enabled: false, capabilities: { fullNetwork: true } }) `+answer+` }`)
+	assert.Equal(t, is(of(false, "Global"), of(true, "Global"), of(true, "BuiltIn")), data["sandboxDefaultsSet"])
+	data = mutate(t, srv, `mutation { sandboxDefaultsSet(clusterID: "dev", patch: { enabled: true, capabilities: { aws: false } }) `+answer+` }`)
+	assert.Equal(t, is(of(true, "Cluster"), of(true, "Global"), of(false, "Cluster")), data["sandboxDefaultsSet"])
+	data = mutate(t, srv, `mutation { sandboxDefaultsClear(clusterID: "dev", expected: { enabled: false, capabilities: { aws: true } }) `+answer+` }`)
+	assert.Equal(t, is(of(false, "Global"), of(true, "Global"), of(true, "BuiltIn")), data["sandboxDefaultsClear"])
 
-	d, err := cfg.GetSandboxDefault(t.Context(), "dev")
+	d, err := cfg.GetSandboxDefaults(t.Context(), "dev")
 	require.NoError(t, err)
-	assert.Equal(t, settings.SettingDefault{Value: false, Source: settings.SourceGlobal}, d.Enabled)
+	assert.Equal(t, settings.ResolvedSetting{Value: false, Source: settings.SourceGlobal}, d.Enabled)
 }
 
 // A gone cluster is not found, a machine with no sandbox has no default to write,
 // and a set or a clear names something the build has.
-func TestSandboxDefaultSetRefusals(t *testing.T) {
-	srv, cfg := newSandboxDefaultServer(t, false)
+func TestSandboxDefaultsSetRefusals(t *testing.T) {
+	srv, cfg := newSandboxDefaultsServer(t, false)
 	for q, want := range map[string]string{
-		`sandboxDefaultSet(clusterID: "gone", patch: { enabled: false })`:     "KUBETAIL_RECORD_NOT_FOUND",
-		`sandboxDefaultClear(clusterID: "gone", expected: { enabled: true })`: "KUBETAIL_RECORD_NOT_FOUND",
+		`sandboxDefaultsSet(clusterID: "gone", patch: { enabled: false })`:     "KUBETAIL_RECORD_NOT_FOUND",
+		`sandboxDefaultsClear(clusterID: "gone", expected: { enabled: true })`: "KUBETAIL_RECORD_NOT_FOUND",
 		// An empty id would name every cluster's scope, which only a null one does.
-		`sandboxDefaultSet(clusterID: "", patch: { enabled: false })`:                      "KUBETAIL_VALIDATION_ERROR",
-		`sandboxDefaultClear(clusterID: "", expected: { enabled: true })`:                  "KUBETAIL_VALIDATION_ERROR",
-		`sandboxDefaultSet(patch: { capabilities: {} })`:                                   "KUBETAIL_VALIDATION_ERROR",
-		`sandboxDefaultClear(clusterID: "dev", expected: {})`:                              "KUBETAIL_VALIDATION_ERROR",
-		`sandboxDefaultSet(patch: { enabled: false, capabilities: { gcp: false } })`:       "KUBETAIL_VALIDATION_ERROR",
-		`sandboxDefaultClear(clusterID: "dev", expected: { capabilities: { gcp: true } })`: "KUBETAIL_VALIDATION_ERROR",
+		`sandboxDefaultsSet(clusterID: "", patch: { enabled: false })`:                      "KUBETAIL_VALIDATION_ERROR",
+		`sandboxDefaultsClear(clusterID: "", expected: { enabled: true })`:                  "KUBETAIL_VALIDATION_ERROR",
+		`sandboxDefaultsSet(patch: { capabilities: {} })`:                                   "KUBETAIL_VALIDATION_ERROR",
+		`sandboxDefaultsClear(clusterID: "dev", expected: {})`:                              "KUBETAIL_VALIDATION_ERROR",
+		`sandboxDefaultsSet(patch: { enabled: false, capabilities: { gcp: false } })`:       "KUBETAIL_VALIDATION_ERROR",
+		`sandboxDefaultsClear(clusterID: "dev", expected: { capabilities: { gcp: true } })`: "KUBETAIL_VALIDATION_ERROR",
 	} {
 		_, code := refusalOf(t, srv, `mutation { `+q+` { enabled { value } } }`)
 		assert.Equal(t, want, code, q)
 	}
-	d, err := cfg.GetSandboxDefault(t.Context(), "")
+	d, err := cfg.GetSandboxDefaults(t.Context(), "")
 	require.NoError(t, err)
 	assert.Equal(t, settings.SourceBuiltIn, d.Enabled.Source, "a refused set writes nothing it names")
 
 	// A clear that would land elsewhere than the caller saw writes nothing.
-	mutate(t, srv, `mutation { sandboxDefaultSet(clusterID: "dev", patch: { enabled: true }) { enabled { value } } }`)
-	mutate(t, srv, `mutation { sandboxDefaultSet(patch: { enabled: false }) { enabled { value } } }`)
-	_, code := refusalOf(t, srv, `mutation { sandboxDefaultClear(clusterID: "dev", expected: { enabled: true }) { enabled { value } } }`)
+	mutate(t, srv, `mutation { sandboxDefaultsSet(clusterID: "dev", patch: { enabled: true }) { enabled { value } } }`)
+	mutate(t, srv, `mutation { sandboxDefaultsSet(patch: { enabled: false }) { enabled { value } } }`)
+	_, code := refusalOf(t, srv, `mutation { sandboxDefaultsClear(clusterID: "dev", expected: { enabled: true }) { enabled { value } } }`)
 	assert.Equal(t, "KUBETAIL_CONFLICT", code)
 
-	none, _ := newSandboxDefaultServer(t, true)
-	message, code := refusalOf(t, none, `mutation { sandboxDefaultSet(patch: { enabled: false }) { enabled { value } } }`)
+	none, _ := newSandboxDefaultsServer(t, true)
+	message, code := refusalOf(t, none, `mutation { sandboxDefaultsSet(patch: { enabled: false }) { enabled { value } } }`)
 	assert.Equal(t, "KUBETAIL_VALIDATION_ERROR", code)
 	assert.Equal(t, settings.ErrNoSandbox.Error(), message)
 }
 
 // The watch sends the scope's defaults on subscribe, then again after a write in
 // any scope that changes them, one frame for all a write changed.
-func TestSandboxDefaultStateWatchFollowsEveryScope(t *testing.T) {
-	srv, _ := newSandboxDefaultServer(t, false)
-	resp := openSSESubscription(t, srv.URL, "", `subscription { sandboxDefaultStateWatch(clusterID: "dev") { enabled { value source } capabilities { fullNetwork { value source } } } }`)
+func TestSandboxDefaultsStateWatchFollowsEveryScope(t *testing.T) {
+	srv, _ := newSandboxDefaultsServer(t, false)
+	resp := openSSESubscription(t, srv.URL, "", `subscription { sandboxDefaultsStateWatch(clusterID: "dev") { enabled { value source } capabilities { fullNetwork { value source } } } }`)
 	defer resp.Body.Close()
 	events := sseEvents(t, resp)
 	assert.Contains(t, nextSSE(t, events).data, `{"enabled":{"value":true,"source":"BuiltIn"},"capabilities":{"fullNetwork":{"value":false,"source":"BuiltIn"}}}`)
 
-	const outside = `mutation { sandboxDefaultSet(patch: { enabled: false, capabilities: { fullNetwork: true } }) { enabled { value } } }`
+	const outside = `mutation { sandboxDefaultsSet(patch: { enabled: false, capabilities: { fullNetwork: true } }) { enabled { value } } }`
 	mutate(t, srv, outside)
 	assert.Contains(t, nextSSE(t, events).data, `{"enabled":{"value":false,"source":"Global"},"capabilities":{"fullNetwork":{"value":true,"source":"Global"}}}`)
 	// A write that leaves the scope's values as they were sends nothing: the next
 	// frame is the change after it.
 	mutate(t, srv, outside)
-	mutate(t, srv, `mutation { sandboxDefaultSet(clusterID: "dev", patch: { enabled: true }) { enabled { value } } }`)
+	mutate(t, srv, `mutation { sandboxDefaultsSet(clusterID: "dev", patch: { enabled: true }) { enabled { value } } }`)
 	assert.Contains(t, nextSSE(t, events).data, `{"enabled":{"value":true,"source":"Cluster"},"capabilities":{"fullNetwork":{"value":true,"source":"Global"}}}`)
 }
 
@@ -4365,14 +4365,14 @@ func TestTimestampSettingsStateWatchFollowsTheSystemTimezone(t *testing.T) {
 
 // A store that cannot be read fails the watch with its reason and the
 // mutation with an error, never a default.
-func TestSandboxDefaultReportsAStoreItCannotRead(t *testing.T) {
-	srv, cfg := newSandboxDefaultServer(t, false)
+func TestTheSandboxDefaultsReportAStoreTheyCannotRead(t *testing.T) {
+	srv, cfg := newSandboxDefaultsServer(t, false)
 	require.NoError(t, cfg.Close())
 
-	resp := openSSESubscription(t, srv.URL, "", `subscription { sandboxDefaultStateWatch { enabled { value } } }`)
+	resp := openSSESubscription(t, srv.URL, "", `subscription { sandboxDefaultsStateWatch { enabled { value } } }`)
 	defer resp.Body.Close()
 	assert.Contains(t, nextSSE(t, sseEvents(t, resp)).data, `"subscriptionFailed":"stream"`)
-	message, _ := refusalOf(t, srv, `mutation { sandboxDefaultSet(patch: { enabled: false }) { enabled { value } } }`)
+	message, _ := refusalOf(t, srv, `mutation { sandboxDefaultsSet(patch: { enabled: false }) { enabled { value } } }`)
 	assert.NotEmpty(t, message)
 }
 

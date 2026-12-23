@@ -1341,24 +1341,24 @@ type ChatModel {
 }
 
 "Where a new chat's sandbox starts, in one scope. The new-chat composer starts there, and the user can move each setting before the first send; changing a default leaves every chat that exists alone."
-type SandboxDefault {
+type SandboxDefaults {
   "Whether commands run in the sandbox. Always `true` on a machine with no sandbox."
-  enabled: SettingDefault!
+  enabled: ResolvedSetting!
   capabilities: SandboxCapabilityDefaults!
 }
 
 "Where each capability of a new chat's sandbox starts. Each cloud platform is null where the build has none."
 type SandboxCapabilityDefaults {
   "Kept as stored where full network access is unavailable; the composer starts it off there."
-  fullNetwork: SettingDefault!
-  aws: SettingDefault
-  github: SettingDefault
-  gcp: SettingDefault
-  azure: SettingDefault
+  fullNetwork: ResolvedSetting!
+  aws: ResolvedSetting
+  github: ResolvedSetting
+  gcp: ResolvedSetting
+  azure: ResolvedSetting
 }
 
 "A setting's value in one scope, and the scope it comes from. A stored value Kubetail cannot use reads as the confined one: the sandbox on, a capability off."
-type SettingDefault {
+type ResolvedSetting {
   value: Boolean!
   source: SettingSource!
 }
@@ -1374,12 +1374,12 @@ enum SettingSource {
 }
 
 "The value each named default lands on once its cluster's own is cleared, as the caller saw it."
-input SandboxDefaultExpected {
+input SandboxDefaultsExpected {
   enabled: Boolean
   capabilities: SandboxCapabilitiesExpected
 }
 
-"The capabilities of a `SandboxDefaultExpected`."
+"The capabilities of a `SandboxDefaultsExpected`."
 input SandboxCapabilitiesExpected {
   fullNetwork: Boolean
   aws: Boolean
@@ -3327,9 +3327,9 @@ type Mutation {
 
   # --- Sandbox ---
   "Write each default `patch` names, for new chats on `clusterID` or, with none, on every cluster, and answer the scope's defaults. Chats that exist keep their own sandbox. Refused with `KUBETAIL_VALIDATION_ERROR` on a machine with no sandbox, for an empty `clusterID`, for a patch naming nothing or for a cloud platform the build lacks, and with `KUBETAIL_RECORD_NOT_FOUND` for a cluster that is gone or awaiting deletion. Full network access on is stored where it is unavailable."
-  sandboxDefaultSet(clusterID: ClusterID, patch: SandboxSettingsPatch!): SandboxDefault!
-  "Take `clusterID` back to every cluster's value of each default `expected` names, and answer the cluster's defaults. A clear that would land on another value than `expected` names is refused with `KUBETAIL_CONFLICT` and writes nothing. Refused otherwise as `sandboxDefaultSet` is."
-  sandboxDefaultClear(clusterID: ClusterID!, expected: SandboxDefaultExpected!): SandboxDefault!
+  sandboxDefaultsSet(clusterID: ClusterID, patch: SandboxSettingsPatch!): SandboxDefaults!
+  "Take `clusterID` back to every cluster's value of each default `expected` names, and answer the cluster's defaults. A clear that would land on another value than `expected` names is refused with `KUBETAIL_CONFLICT` and writes nothing. Refused otherwise as `sandboxDefaultsSet` is."
+  sandboxDefaultsClear(clusterID: ClusterID!, expected: SandboxDefaultsExpected!): SandboxDefaults!
   "Turns a cloud platform's switch on or off, and answers the list as `sandboxCloudAccessStateWatch` then delivers it. Refuses `Kubernetes`, and a cloud platform this build lacks, with `KUBETAIL_VALIDATION_ERROR`. A switch that cannot be written or read back is an error."
   sandboxCloudAccessSet(target: PermissionTarget!, enabled: Boolean!): [CloudAccess!]!
   "Save the PATH of every sandboxed command, and answer it. Refused KUBETAIL_VALIDATION_ERROR with the refusal of a value that does not parse, naming the element, or on a machine with no sandbox. A save that took but cannot be read back is KUBETAIL_SAVED_UNREAD."
@@ -3647,7 +3647,7 @@ type Subscription {
   "A state watch of one row per cloud platform this build has, in a fixed order, each with whether its switch lets sandboxed commands reach it as the user: the whole list on subscribe, then again on each write of a switch. On by default. A read of the switches that fails ends the watch with its reason."
   sandboxCloudAccessStateWatch: [CloudAccess!]!
   "A state watch of where a new chat's sandbox starts, its switch and each capability, for `clusterID` or, with none, for every cluster: the value on subscribe, then a fresh value on each write of a default in any scope. A read that fails ends the watch with its reason."
-  sandboxDefaultStateWatch(clusterID: ClusterID): SandboxDefault!
+  sandboxDefaultsStateWatch(clusterID: ClusterID): SandboxDefaults!
   "A state watch of the Sandbox console's last command: a fresh value as it starts, about every quarter second while it writes, and as it ends."
   sandboxConsoleStateWatch: SandboxConsole!
 

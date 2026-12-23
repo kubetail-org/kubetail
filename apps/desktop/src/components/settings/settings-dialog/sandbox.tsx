@@ -24,8 +24,8 @@ import { useState } from 'react';
 import { Input } from '@/components/primitives/text-entry';
 import { VisibleText } from '@/components/primitives/visible-text';
 import { useSandbox } from '@/lib/sandbox';
-import { useSandboxDefault, useSandboxDefaultSwitch } from '@/lib/sandbox-default';
-import type { SandboxDefault } from '@/lib/sandbox-default';
+import { useSandboxDefaults, useSandboxDefaultsSwitch } from '@/lib/sandbox-defaults';
+import type { SandboxDefaults } from '@/lib/sandbox-defaults';
 import { useSandboxExecutables } from '@/lib/sandbox-executables';
 import type { SandboxExecutable, SandboxExecutables } from '@/lib/sandbox-executables';
 import { useSandboxPath } from '@/lib/sandbox-path';
@@ -188,7 +188,7 @@ function SandboxSections({
   fullNetworkAvailable,
   fullNetworkReason,
 }: {
-  everyCluster: SandboxDefault | undefined;
+  everyCluster: SandboxDefaults | undefined;
   fullNetworkAvailable: boolean | undefined;
   fullNetworkReason: string;
 }) {
@@ -209,10 +209,10 @@ function SandboxSections({
 
 export function SandboxSettings() {
   const sandbox = useSandbox();
-  const { sandboxDefault, live } = useSandboxDefault(null);
+  const { sandboxDefaults, live } = useSandboxDefaults(null);
   // Edited only while current: a change made in another window meanwhile would not be drawn.
-  const everyCluster = live ? sandboxDefault : undefined;
-  const { switching, set } = useSandboxDefaultSwitch(null);
+  const everyCluster = live ? sandboxDefaults : undefined;
+  const { switching, set } = useSandboxDefaultsSwitch(null);
   const [consoleOpen, setConsoleOpen] = useState(false);
   return (
     <>

@@ -319,7 +319,7 @@ func TestSend_CreateStoresItsSandbox(t *testing.T) {
 
 	s := newTestService(t)
 	s.sandboxState = withNetwork
-	setSandboxDefault(t, s, "1", false)
+	setSandboxDefaults(t, s, "1", false)
 	s.cloudTargets = buildPlatforms
 	for key, tc := range map[string]struct {
 		named SandboxCapabilitiesPatch

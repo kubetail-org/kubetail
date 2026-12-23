@@ -71,7 +71,7 @@ request: a change of variables or a pause holds nothing, and `reopen()` keeps it
   undefined through a replay: `useSandboxCloudAccess`, `useFolderBoundariesStateWatch`,
   `AuthProvider`.
 - **A read drawn while out of date, but not acted on, answers `live` beside its value**:
-  `usePermissionModes`, `useSandboxDefault`. The composer draws it disabled, and Send waits.
+  `usePermissionModes`, `useSandboxDefaults`. The composer draws it disabled, and Send waits.
 - **A replay Local-Server refuses holds nothing**: the phase is `failed`. A stream that was
   whole and then died keeps its result as last-known. `keepRefused` keeps a refused one too,
   for a view that draws `error` over what it holds (`usePermissionSettings`).

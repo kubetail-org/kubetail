@@ -36,7 +36,7 @@ import { snapshotState } from '@/lib/graphql/use-folded-subscription';
 import { usePermissionModeSwitch } from '@/lib/permission-mode-switch';
 import { useReportRoutedChat } from '@/lib/routed-chat';
 import { useSandbox } from '@/lib/sandbox';
-import { startingSandbox, useSandboxDefaultChanging, useActiveClusterSandboxDefault } from '@/lib/sandbox-default';
+import { startingSandbox, useSandboxDefaultsChanging, useActiveClusterSandboxDefaults } from '@/lib/sandbox-defaults';
 
 type NewChatPaneProps = {
   mode: AppMode;
@@ -66,12 +66,12 @@ export function NewChatPane({ mode, empty, stacked = false, below, onCreated, on
   // The chat is created with its cluster's defaults, so a send names the ones shown
   // and waits for a change of any default to reach the watch.
   const {
-    sandboxDefault,
+    sandboxDefaults,
     live: defaultLive,
     readFailed: defaultReadFailed,
     retry: retryDefault,
-  } = useActiveClusterSandboxDefault();
-  const defaultChanging = useSandboxDefaultChanging(clusterID);
+  } = useActiveClusterSandboxDefaults();
+  const defaultChanging = useSandboxDefaultsChanging(clusterID);
 
   const composer = (
     <ChatComposer
@@ -82,9 +82,9 @@ export function NewChatPane({ mode, empty, stacked = false, below, onCreated, on
       messages={[]}
       onCreated={onCreated}
       sandboxState={sandboxState}
-      sandbox={sandboxDefault && startingSandbox(sandboxDefault)}
-      sandboxDefaultReadFailed={defaultReadFailed}
-      onRetrySandboxDefault={retryDefault}
+      sandbox={sandboxDefaults && startingSandbox(sandboxDefaults)}
+      sandboxDefaultsReadFailed={defaultReadFailed}
+      onRetrySandboxDefaults={retryDefault}
       sandboxPending={!defaultLive}
       switching={defaultChanging}
       oneLine={oneLine}

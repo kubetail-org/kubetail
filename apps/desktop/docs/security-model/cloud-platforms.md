@@ -90,7 +90,7 @@ Each platform's proxy has its review: [a sandboxed command reaches AWS](../secur
 - **Where:** `local-server/internal/services/settings/cloudplatform.go`, `local-server/internal/tools/bash/cloud.go`
 - **Records:** [every cloud platform is on until the user turns it off](../../../../local-server/docs/adr/2026-11-18-every-cloud-platform-is-on-until-the-user-turns-it-off.md), [record](../security/2026-11-18-cloud-platforms-are-on-by-default.md), [a sandbox's capabilities start at their scope's default](../security/2026-12-22-a-sandboxs-capabilities-start-at-their-scopes-default.md)
 - `TestEachCloudPlatformStartsOn`, `TestSetCloudPlatformSwitchWritesOneSwitch` — the switch's default and the off.
-- `TestANewChatStartsAtTheDeclaredDefaults`, `TestAClustersSandboxDefaultOverridesEveryClusters` — where a new chat starts.
+- `TestANewChatStartsAtTheDeclaredDefaults`, `TestAClustersSandboxDefaultsOverrideEveryClusters` — where a new chat starts.
 - `TestACommandKeepsThePlatformsItsApprovalRead`, `TestAnyStoredSandboxRecordReadsWhole` — a run mounts only the platforms its record has on, and a record that lacks one's key has it on.
 - Note: Settings draws no switch yet, so off is a `sandbox.<platform>.enabled` row with value 0, inserted into `app.db`'s `settings`.
 

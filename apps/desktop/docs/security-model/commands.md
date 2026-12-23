@@ -138,7 +138,7 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 - `TestSetSandbox_IsWrittenAndWatched`, `sandbox-switch.test.tsx`, `sandbox-popover.test.tsx` — only the user switches a chat, open or new, from the composer, after a dialog.
 - `TestSend_CreateStoresItsSandbox`, `composer.test.tsx` — a new chat starts where its switch says, and the next new chat follows the default again.
 - `sandbox-card.test.tsx`, `sandbox-new-chats.test.tsx` — every cluster's default and a cluster's go outside, a reset included, only through their dialog.
-- `TestASandboxDefaultClearThatLandsElsewhereIsRefused` — a clear lands only on the default its caller saw, so no reset skips the confirm.
+- `TestASandboxDefaultsClearThatLandsElsewhereIsRefused` — a clear lands only on the default its caller saw, so no reset skips the confirm.
 
 ### CMD-5
 
@@ -696,11 +696,11 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 
 ### CMD-89
 
-- **Where:** `local-server/internal/services/settings/sandboxdefault.go`, `local-server/internal/agent/chat/service.go`
+- **Where:** `local-server/internal/services/settings/sandboxdefaults.go`, `local-server/internal/agent/chat/service.go`
 - **Records:** [new-chat defaults and a message's override](../security/2026-11-27-new-chat-defaults-and-a-messages-override.md), [a new chat starts where its switch says](../security/2026-12-19-a-new-chat-starts-where-its-switch-says.md), [a sandbox's capabilities start at their scope's default](../security/2026-12-22-a-sandboxs-capabilities-start-at-their-scopes-default.md)
-- `sandbox-default.test.tsx` — the default is where a new chat's switch starts: its cluster's, else every cluster's, else the sandbox.
+- `sandbox-defaults.test.tsx` — the default is where a new chat's switch starts: its cluster's, else every cluster's, else the sandbox.
 - `TestASandboxDefaultKubetailCannotUseIsConfined` — a value Kubetail cannot read is sandboxed.
-- `TestSend_CreateRefusesItsSandbox`, `TestASandboxDefaultWithoutASandbox` — a machine with no sandbox refuses a create outside and a default's write.
+- `TestSend_CreateRefusesItsSandbox`, `TestTheSandboxDefaultsWithoutASandbox` — a machine with no sandbox refuses a create outside and a default's write.
 
 ### CMD-91
 

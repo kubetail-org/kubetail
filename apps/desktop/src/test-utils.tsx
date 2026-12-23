@@ -23,7 +23,7 @@ import type { Incident, IncidentOccurrence, MonitorTarget } from '@/lib/incident
 import type { CallSource, LogWindow } from '@/lib/log-windows';
 import type { Notification } from '@/lib/notifications';
 import type { SandboxState } from '@/lib/sandbox';
-import type { SandboxDefault } from '@/lib/sandbox-default';
+import type { SandboxDefaults } from '@/lib/sandbox-defaults';
 import type { SandboxSettings } from '@/lib/sandbox-settings';
 
 export type FakeChannel = { onmessage?: (raw: string) => void };
@@ -522,10 +522,10 @@ export function capabilitiesOf(fullNetwork: boolean, platforms: Partial<Capabili
 }
 
 /** A scope's sandbox defaults: Kubetail's own, in a build with AWS alone, but those named. */
-export function sandboxDefaultOf({
+export function sandboxDefaultsOf({
   enabled = { value: true, source: 'BuiltIn' },
   ...capabilities
-}: { enabled?: SandboxDefault['enabled'] } & Partial<SandboxDefault['capabilities']> = {}): SandboxDefault {
+}: { enabled?: SandboxDefaults['enabled'] } & Partial<SandboxDefaults['capabilities']> = {}): SandboxDefaults {
   return {
     enabled,
     capabilities: {

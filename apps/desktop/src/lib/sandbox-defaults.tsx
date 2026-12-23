@@ -21,16 +21,16 @@ import type { ReactNode } from 'react';
 import { useMutation } from 'urql';
 
 import { graphql } from '@/gql';
-import type { SandboxDefaultStateWatchSubscription } from '@/gql/graphql';
+import type { SandboxDefaultsStateWatchSubscription } from '@/gql/graphql';
 import { useActiveCluster } from '@/lib/active-cluster';
 import { usePendingSwitch, useSwitchingAny } from '@/lib/chat-switch';
 import { stateWatchReducer } from '@/lib/graphql/state-watch';
 import { useFoldedSubscription } from '@/lib/graphql/use-folded-subscription';
 import type { SandboxSettings, SandboxSettingsPatch } from '@/lib/sandbox-settings';
 
-const SandboxDefaultStateWatchDocument = graphql(`
-  subscription SandboxDefaultStateWatch($clusterID: ClusterID) {
-    sandboxDefaultStateWatch(clusterID: $clusterID) {
+const SandboxDefaultsStateWatchDocument = graphql(`
+  subscription SandboxDefaultsStateWatch($clusterID: ClusterID) {
+    sandboxDefaultsStateWatch(clusterID: $clusterID) {
       enabled {
         value
         source
@@ -62,9 +62,9 @@ const SandboxDefaultStateWatchDocument = graphql(`
 `);
 
 // Each change's answer is the value the watch then delivers, so none is read here.
-const SandboxDefaultSetMutation = graphql(`
-  mutation SandboxDefaultSet($clusterID: ClusterID, $patch: SandboxSettingsPatch!) {
-    sandboxDefaultSet(clusterID: $clusterID, patch: $patch) {
+const SandboxDefaultsSetMutation = graphql(`
+  mutation SandboxDefaultsSet($clusterID: ClusterID, $patch: SandboxSettingsPatch!) {
+    sandboxDefaultsSet(clusterID: $clusterID, patch: $patch) {
       enabled {
         value
       }
@@ -72,9 +72,9 @@ const SandboxDefaultSetMutation = graphql(`
   }
 `);
 
-const SandboxDefaultClearMutation = graphql(`
-  mutation SandboxDefaultClear($clusterID: ClusterID!, $expected: SandboxDefaultExpected!) {
-    sandboxDefaultClear(clusterID: $clusterID, expected: $expected) {
+const SandboxDefaultsClearMutation = graphql(`
+  mutation SandboxDefaultsClear($clusterID: ClusterID!, $expected: SandboxDefaultsExpected!) {
+    sandboxDefaultsClear(clusterID: $clusterID, expected: $expected) {
       enabled {
         value
       }
@@ -82,10 +82,10 @@ const SandboxDefaultClearMutation = graphql(`
   }
 `);
 
-export type SandboxDefault = SandboxDefaultStateWatchSubscription['sandboxDefaultStateWatch'];
+export type SandboxDefaults = SandboxDefaultsStateWatchSubscription['sandboxDefaultsStateWatch'];
 
 /** The sandbox a new chat starts with under a scope's defaults: each capability's value, null where the build has none. */
-export function startingSandbox({ enabled, capabilities }: SandboxDefault): SandboxSettings {
+export function startingSandbox({ enabled, capabilities }: SandboxDefaults): SandboxSettings {
   return {
     enabled: enabled.value,
     capabilities: {
@@ -101,10 +101,10 @@ export function startingSandbox({ enabled, capabilities }: SandboxDefault): Sand
 // The in-flight key of a scope's change: null for every cluster.
 const switchKey = (clusterID: string | null) => `sandbox-default:${clusterID ?? ''}`;
 
-export type SandboxDefaultRead = {
+export type SandboxDefaultsRead = {
   /** Undefined until the watch answers, and while there is no cluster; the last answer is held through a reconnect. */
-  sandboxDefault: SandboxDefault | undefined;
-  /** Whether `sandboxDefault` is current: while it is not, a change made meanwhile is not in it. */
+  sandboxDefaults: SandboxDefaults | undefined;
+  /** Whether `sandboxDefaults` is current: while it is not, a change made meanwhile is not in it. */
   live: boolean;
   /** Whether the watch is failing. */
   readFailed: boolean;
@@ -112,41 +112,41 @@ export type SandboxDefaultRead = {
 };
 
 /** The default for `clusterID`'s new chats, or every cluster's with null. */
-export function useSandboxDefault(clusterID: string | null | undefined): SandboxDefaultRead {
-  // Unshared: Settings mounts late into the stream `SandboxDefaultProvider` holds.
-  const { data, phase, error, reopen } = useFoldedSubscription<SandboxDefaultStateWatchSubscription, SandboxDefault>(
+export function useSandboxDefaults(clusterID: string | null | undefined): SandboxDefaultsRead {
+  // Unshared: Settings mounts late into the stream `SandboxDefaultsProvider` holds.
+  const { data, phase, error, reopen } = useFoldedSubscription<SandboxDefaultsStateWatchSubscription, SandboxDefaults>(
     {
-      query: SandboxDefaultStateWatchDocument,
+      query: SandboxDefaultsStateWatchDocument,
       variables: { clusterID: clusterID ?? null },
       pause: clusterID === undefined,
     },
-    stateWatchReducer((next) => next.sandboxDefaultStateWatch),
+    stateWatchReducer((next) => next.sandboxDefaultsStateWatch),
     { unshared: true },
   );
   const live = phase === 'live';
   const readFailed = !live && error !== undefined;
-  return useMemo(() => ({ sandboxDefault: data, live, readFailed, retry: reopen }), [data, live, readFailed, reopen]);
+  return useMemo(() => ({ sandboxDefaults: data, live, readFailed, retry: reopen }), [data, live, readFailed, reopen]);
 }
 
-const SandboxDefaultContext = createContext<SandboxDefaultRead | null>(null);
+const SandboxDefaultsContext = createContext<SandboxDefaultsRead | null>(null);
 
 /** Holds the default of the window's cluster, so a new chat's composer has it at once. */
-export function SandboxDefaultProvider({ children }: { children: ReactNode }) {
+export function SandboxDefaultsProvider({ children }: { children: ReactNode }) {
   const { clusterID } = useActiveCluster();
-  const value = useSandboxDefault(clusterID);
-  return <SandboxDefaultContext.Provider value={value}>{children}</SandboxDefaultContext.Provider>;
+  const value = useSandboxDefaults(clusterID);
+  return <SandboxDefaultsContext.Provider value={value}>{children}</SandboxDefaultsContext.Provider>;
 }
 
 /** Where a new chat of the window's cluster starts its sandbox. */
-export function useActiveClusterSandboxDefault(): SandboxDefaultRead {
-  const ctx = useContext(SandboxDefaultContext);
+export function useActiveClusterSandboxDefaults(): SandboxDefaultsRead {
+  const ctx = useContext(SandboxDefaultsContext);
   if (!ctx) {
-    throw new Error('useActiveClusterSandboxDefault must be used inside <SandboxDefaultProvider>');
+    throw new Error('useActiveClusterSandboxDefaults must be used inside <SandboxDefaultsProvider>');
   }
   return ctx;
 }
 
-export type SandboxDefaultSwitching = {
+export type SandboxDefaultsSwitching = {
   /** Whether a change of this scope's default is in flight. */
   switching: boolean;
   /** Writes each default `patch` names in the scope. */
@@ -162,9 +162,9 @@ export type SandboxDefaultSwitching = {
 };
 
 /** One scope's default: null for every cluster. */
-export function useSandboxDefaultSwitch(clusterID: string | null): SandboxDefaultSwitching {
-  const [, set] = useMutation(SandboxDefaultSetMutation);
-  const [, clear] = useMutation(SandboxDefaultClearMutation);
+export function useSandboxDefaultsSwitch(clusterID: string | null): SandboxDefaultsSwitching {
+  const [, set] = useMutation(SandboxDefaultsSetMutation);
+  const [, clear] = useMutation(SandboxDefaultsClearMutation);
   const { pending, run } = usePendingSwitch(switchKey(clusterID));
   const [everyClusterChanged, setEveryClusterChanged] = useState(false);
   return {
@@ -190,6 +190,6 @@ export function useSandboxDefaultSwitch(clusterID: string | null): SandboxDefaul
  * Whether a change that can move `clusterID`'s default is in flight, from
  * whichever window drew it: its own, or every cluster's.
  */
-export function useSandboxDefaultChanging(clusterID: string | undefined): boolean {
+export function useSandboxDefaultsChanging(clusterID: string | undefined): boolean {
   return useSwitchingAny(clusterID ? [switchKey(null), switchKey(clusterID)] : [switchKey(null)]);
 }

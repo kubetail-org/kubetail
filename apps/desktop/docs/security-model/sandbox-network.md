@@ -47,7 +47,7 @@ A sandboxed command reaches no network but the chat's cluster through its forwar
 
 - **Where:** `local-server/internal/run/sandbox`, `local-server/internal/tools/bash/bash.go`, `local-server/internal/agent/chat`, `src/components/chat/chat-composer/full-network-switch.tsx`, `src/components/chat/chat-composer/composer.tsx`, `src/lib/chat-outbox.tsx`
 - **Records:** [Network is the user's switch](../security/2026-10-04-network-is-the-users-switch.md), [a chat's sandbox is one live record](../security/2026-12-22-a-chats-sandbox-is-one-live-record.md), [a sandbox is one stored record](../security/2026-12-22-a-sandbox-is-one-stored-record.md), [a run holds the settings it started with](../security/2026-12-22-a-run-holds-the-settings-it-started-with.md), [a sandbox's capabilities start at their scope's default](../security/2026-12-22-a-sandboxs-capabilities-start-at-their-scopes-default.md), [the network switch is full network access](../security/2026-12-23-the-network-switch-is-full-network-access.md)
-- `sandbox-new-chats.test.tsx`, `TestASandboxDefaultClearThatLandsElsewhereIsRefused` — a default of full network access on confirms, a clear that lands on it included.
+- `sandbox-new-chats.test.tsx`, `TestASandboxDefaultsClearThatLandsElsewhereIsRefused` — a default of full network access on confirms, a clear that lands on it included.
 - `TestASandboxDefaultKubetailCannotUseIsConfined` — a stored default Kubetail cannot use is off.
 - `TestAChatsChangeReachesNoActiveRun` — a run keeps the network it started with.
 - `TestSetSandbox_LeavesTheOtherFieldAlone`, `TestAChatBackInTheSandboxHasItsNetworkAgain` — leaving the sandbox keeps the switch, and back in the next command has network.

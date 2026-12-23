@@ -92,8 +92,8 @@ NoWrite folders.
 never probed, and removable. A stored name is `ErrExecutableListed` before any check. A write
 notifies `appdb.KeyExecutables`.
 
-**Where a new chat's sandbox starts is `sandbox.default.enabled` and
-`sandbox.default.capabilities.<key>`** (`sandboxDefaultEntries`), per cluster. The composer alone
+**Where a new chat's sandbox starts is `sandbox.defaults.enabled` and
+`sandbox.defaults.capabilities.<key>`** (`sandboxDefaultsEntries`), per cluster. The composer alone
 reads them. With no sandbox `Service` reads the declared ones and refuses writes. →
 [ADR](../../../../apps/desktop/docs/adr/2026-12-22-a-sandboxs-capabilities-start-at-their-scopes-default.md).
 

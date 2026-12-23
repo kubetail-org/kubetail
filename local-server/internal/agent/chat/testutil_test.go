@@ -968,11 +968,11 @@ func settingsStore(t *testing.T, db *appdb.DB) *settings.Store {
 	return store
 }
 
-// setSandboxDefault writes the sandbox switch a new chat on cluster ("" for
+// setSandboxDefaults writes the sandbox switch a new chat on cluster ("" for
 // every cluster) starts with, as Settings does.
-func setSandboxDefault(t *testing.T, s *service, cluster apimeta.ClusterID, enabled bool) {
+func setSandboxDefaults(t *testing.T, s *service, cluster apimeta.ClusterID, enabled bool) {
 	t.Helper()
-	_, err := settingsStore(t, s.db).SetSandboxDefault(t.Context(), cluster, settings.SandboxDefaultPatch{Enabled: &enabled})
+	_, err := settingsStore(t, s.db).SetSandboxDefaults(t.Context(), cluster, settings.SandboxDefaultsPatch{Enabled: &enabled})
 	require.NoError(t, err)
 }
 

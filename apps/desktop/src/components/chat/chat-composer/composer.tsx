@@ -121,9 +121,9 @@ type ChatComposerProps = {
    */
   sandbox?: SandboxSettings;
   /** Whether the read of the default a new chat's sandbox starts at failed. */
-  sandboxDefaultReadFailed?: boolean;
+  sandboxDefaultsReadFailed?: boolean;
   /** Reads it again. */
-  onRetrySandboxDefault?: () => void;
+  onRetrySandboxDefaults?: () => void;
   /**
    * Which side the open chat's stored sandbox is on, without a press still out: the
    * mode button keeps it until the press is confirmed.
@@ -203,8 +203,8 @@ export function ChatComposer({
   onCreated,
   sandboxState,
   sandbox,
-  sandboxDefaultReadFailed = false,
-  onRetrySandboxDefault = noop,
+  sandboxDefaultsReadFailed = false,
+  onRetrySandboxDefaults = noop,
   storedSandboxEnabled,
   sandboxPending = false,
   permissionMode,
@@ -507,8 +507,10 @@ export function ChatComposer({
       {startModePending && clusterModeReadError !== null && (
         <ReadFailure onRetry={retryClusterMode}>The cluster&apos;s permission mode could not be read.</ReadFailure>
       )}
-      {!openChat && sandboxDefaultReadFailed && (
-        <ReadFailure onRetry={onRetrySandboxDefault}>The sandbox settings for new chats could not be read.</ReadFailure>
+      {!openChat && sandboxDefaultsReadFailed && (
+        <ReadFailure onRetry={onRetrySandboxDefaults}>
+          The sandbox settings for new chats could not be read.
+        </ReadFailure>
       )}
       {!openChat && fullNetworkUnsettled && sandboxState.failed && (
         <ReadFailure onRetry={sandboxState.retry}>
