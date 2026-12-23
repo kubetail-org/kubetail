@@ -11,8 +11,8 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { Profiler, StrictMode, useEffect, useState, useSyncExternalStore } from 'react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { Profiler, StrictMode, useEffect, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -260,7 +260,7 @@ describe('LogWindowsProvider: the subscription', () => {
   });
 });
 
-// Reads the view `shownViewOf` picks for a chat, and its viewport, as the composer
+// Reads the window `shownWindowOf` picks for a chat, and its mirror, as the composer
 // does. `held` keeps each mirror it was handed, and `renders` counts its commits.
 const held: LogViewportHandle[] = [];
 const none = createLogViewportHandle();
@@ -269,13 +269,13 @@ const counted = () => {
   renders += 1;
 };
 function ShownReader({ chatId }: { chatId: string }) {
-  const shown = useLogWindows().shownViewOf(chatId);
+  const shown = useLogWindows().shownWindowOf(chatId);
   useEffect(() => {
     if (shown && held.at(-1) !== shown.viewport) held.push(shown.viewport);
   });
   const viewport = shown?.viewport ?? none;
   const count = useSyncExternalStore(viewport.subscribe, () => viewport.get().selectedCount);
-  return <output data-testid="shown">{shown ? `${shown.callId}:${count}` : 'none'}</output>;
+  return <output data-testid="shown">{shown ? `${shown.window.label}:${count}` : 'none'}</output>;
 }
 function Shown({ chatId = 'chat-1' }: { chatId?: string }) {
   return (
@@ -295,20 +295,20 @@ describe('LogWindowsProvider: the mirrors', () => {
     render(wrap(<Shown />));
     await flush();
     frame({ snapshot: { windows: [windowOn('logs-1', 'c-a', 'call-1', { push: pushOf(1) })] } });
-    expect(screen.getByTestId('shown')).toHaveTextContent('call-1:1');
+    expect(screen.getByTestId('shown')).toHaveTextContent('logs-1:1');
     frame({ opened: { window: windowOn('logs-2', 'c-a', 'call-2', { focusSeq: 2, push: pushOf(2) }) } });
-    expect(screen.getByTestId('shown')).toHaveTextContent('call-2:2');
+    expect(screen.getByTestId('shown')).toHaveTextContent('logs-2:2');
     frame({ closed: { label: 'logs-2' } });
-    expect(screen.getByTestId('shown')).toHaveTextContent('call-1:1');
+    expect(screen.getByTestId('shown')).toHaveTextContent('logs-1:1');
   });
 
   it('folds a later snapshot into the mirror a reader holds, and drops one a snapshot lacks', async () => {
     render(wrap(<Shown />));
     await flush();
     frame({ snapshot: { windows: [windowOn('logs-1', 'c-a')] } });
-    expect(screen.getByTestId('shown')).toHaveTextContent('call-1:0');
+    expect(screen.getByTestId('shown')).toHaveTextContent('logs-1:0');
     frame({ snapshot: { windows: [windowOn('logs-1', 'c-a', 'call-1', { push: pushOf(3) })] } });
-    expect(screen.getByTestId('shown')).toHaveTextContent('call-1:3');
+    expect(screen.getByTestId('shown')).toHaveTextContent('logs-1:3');
     expect(held).toHaveLength(1);
 
     frame({ snapshot: { windows: [] } });
@@ -347,9 +347,9 @@ describe('LogWindowsProvider: the mirrors', () => {
   it('answers none from a value held across a closed frame, whose mirror is gone', async () => {
     let latest: (chatId: string) => unknown = () => null;
     function Hold() {
-      const { shownViewOf } = useLogWindows();
+      const { shownWindowOf } = useLogWindows();
       useEffect(() => {
-        latest = shownViewOf;
+        latest = shownWindowOf;
       });
       return null;
     }
@@ -377,7 +377,7 @@ describe('LogWindowsProvider: the mirrors', () => {
     expect(screen.getByTestId('shown')).toHaveTextContent('none');
     frame({ opened: { window: windowOn('logs-2', 'c-a') } });
     expect(screen.getByTestId('window')).toHaveTextContent('logs-2');
-    expect(screen.getByTestId('shown')).toHaveTextContent('call-1');
+    expect(screen.getByTestId('shown')).toHaveTextContent('logs-2');
   });
 
   it('picks the window focused last, as focused frames say, and none for a chat with none', async () => {
@@ -400,112 +400,12 @@ describe('LogWindowsProvider: the mirrors', () => {
       },
     });
     const [one, two] = screen.getAllByTestId('shown');
-    expect(one).toHaveTextContent('call-2');
+    expect(one).toHaveTextContent('logs-2');
     expect(two).toHaveTextContent('none');
     frame({ focused: { label: 'logs-1', focusSeq: 3 } });
-    expect(one).toHaveTextContent('call-1');
+    expect(one).toHaveTextContent('logs-1');
     frame({ focused: { label: 'logs-9', focusSeq: 4 } });
-    expect(one).toHaveTextContent('call-1');
-  });
-});
-
-// A live card of a chat, entered by its button, with `lines` selected in its viewer.
-function Card({ chatId = 'chat-1', callId = 'card', lines = 7 }: { chatId?: string; callId?: string; lines?: number }) {
-  const { claimView, releaseView } = useLogWindows();
-  const [viewport] = useState(() => {
-    const handle = createLogViewportHandle();
-    handle.set({ ...EMPTY_LOG_VIEWPORT, selectedCount: lines });
-    return handle;
-  });
-  useEffect(() => () => releaseView(viewport), [releaseView, viewport]);
-  return (
-    <button type="button" onClick={() => claimView({ chatId, callId, viewport })}>
-      enter {callId}
-    </button>
-  );
-}
-
-describe('LogWindowsProvider: the live card', () => {
-  const shown = () => screen.getByTestId('shown');
-  const enter = (callId = 'card') => fireEvent.click(screen.getByText(`enter ${callId}`));
-  const withCard = (card: ReactNode = <Card />) =>
-    wrap(
-      <>
-        <Shown />
-        {card}
-      </>,
-    );
-
-  it('shows a card only once the user has entered it', async () => {
-    render(withCard());
-    await flush();
-    expect(shown()).toHaveTextContent('none');
-    enter();
-    expect(shown()).toHaveTextContent('card:7');
-  });
-
-  it('shows whichever of the card and the windows the user was in last', async () => {
-    render(withCard());
-    await flush();
-    frame({ snapshot: { windows: [windowOn('logs-1', 'c-a', 'call-1', { focusSeq: 4 })] } });
-    expect(shown()).toHaveTextContent('call-1');
-    enter();
-    expect(shown()).toHaveTextContent('card');
-    frame({ focused: { label: 'logs-1', focusSeq: 5 } });
-    expect(shown()).toHaveTextContent('call-1');
-    enter();
-    expect(shown()).toHaveTextContent('card');
-    frame({ opened: { window: windowOn('logs-2', 'c-a', 'call-2', { focusSeq: 6 }) } });
-    expect(shown()).toHaveTextContent('call-2');
-  });
-
-  it("holds a card against another chat's window, and shows it for its own chat alone", async () => {
-    render(withCard(<Card chatId="chat-2" />));
-    await flush();
-    enter();
-    expect(shown()).toHaveTextContent('none');
-    cleanup();
-
-    render(withCard());
-    await flush();
-    enter();
-    frame({ opened: { window: windowOn('logs-1', 'c-a', 'call-1', { focusSeq: 9, chatId: 'chat-2' }) } });
-    expect(shown()).toHaveTextContent('card');
-  });
-
-  it('drops a card whose viewer is gone, for the window it had passed', async () => {
-    const view = render(withCard());
-    await flush();
-    frame({ snapshot: { windows: [windowOn('logs-1', 'c-a')] } });
-    enter();
-    view.rerender(withCard(null));
-    expect(shown()).toHaveTextContent('call-1');
-  });
-
-  it("keeps the newer card's claim as the older card goes", async () => {
-    const newer = <Card key="new" callId="new" />;
-    const view = render(
-      withCard(
-        <>
-          <Card key="old" callId="old" />
-          {newer}
-        </>,
-      ),
-    );
-    await flush();
-    enter('old');
-    enter('new');
-    view.rerender(withCard(<>{newer}</>));
-    expect(shown()).toHaveTextContent('new');
-  });
-
-  it('draws no reader again for a press that changes nothing', async () => {
-    render(withCard());
-    await flush();
-    enter();
-    const before = renders;
-    enter();
-    expect(renders).toBe(before);
+    expect(one).toHaveTextContent('logs-1');
   });
 });
 

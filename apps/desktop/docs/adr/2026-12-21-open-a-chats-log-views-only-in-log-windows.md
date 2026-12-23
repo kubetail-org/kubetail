@@ -3,7 +3,6 @@ title: Open a chat's log views only in log windows
 date: 2026-12-21
 scope: cross-cutting
 status: Accepted
-amended_by: 2026-12-23-draw-the-log-viewer-in-a-chats-newest-live-card.md
 ---
 
 # Open a chat's log views only in log windows

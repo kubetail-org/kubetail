@@ -1120,10 +1120,6 @@
         {
           "path": "src/components/chat/log-cards/view-card.tsx",
           "blob": "efe26ec4d7d286f73c07a989a8853d74d1b4a61d"
-        },
-        {
-          "path": "src/components/chat/log-cards/live.tsx",
-          "blob": "282f76cb8e79de334d55e1d8da0bbdac72c555af"
         }
       ],
       "security": true
