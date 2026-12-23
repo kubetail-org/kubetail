@@ -30,7 +30,7 @@ The chat panes, composer, transcript and list. Also owns `src/lib/`'s `chats.tsx
 - **A refusal the composer draws is remembered** (`refusalOf`), with what the send named; `no-model` is the webview's own, a `submit` with no pick. The next send clears it. `refusedAskAgain` is what Ask again sent; the line names it if `AskAgainOfferedContext` matches.
 - **An open chat's model is `Chat.model`**, and a pick sets it through `useChatModelSwitch` (`src/lib/chat-model-switch.tsx`), a chat switch. A new chat's entry takes the composer's `seed` (the first provider's `isDefault` model, else its first) once the catalog has answered; its first text pins the seed (`pickFromSeed`), an emptied draft drops it, and the pick lives in the entry. A picked model takes its default effort.
 
-`useModels` (`src/lib/models.tsx`) reads the one `modelsStateWatch`, held by the root's `ModelsProvider`; the file owns `seedPick`/`modelOf`. `snapshotComplete` is its first frame: after it an empty catalog is a Local-Server with no provider.
+`useModels` (`src/lib/models.tsx`) reads the one `modelsStateWatch`, held by `_app`'s `ModelsProvider`; the file owns `seedPick`/`modelOf`. `snapshotComplete` is its first frame: after it an empty catalog is a Local-Server with no provider.
 
 ## The composer
 

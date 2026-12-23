@@ -900,7 +900,7 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
 
 - **Consider holding the window's watches in Jotai atoms.** `ClustersProvider` (`src/lib/clusters.tsx`)
   and `ModelsProvider` (`src/lib/models.tsx`) each hold watches for the whole window in a provider
-  mounted in `__root.tsx`, and each window-wide watch adds another provider to that stack. Each
+  mounted in `__root.tsx` or `_app.tsx`, and each window-wide watch adds another provider to those stacks. Each
   provider's value is one context, so a reader re-renders on any change to that value. **Explore:**
   one atom per watch, opened the first time something reads it, with derived atoms for the joins
   (caches onto clusters, the health keyed state watch onto caches) so a reader re-renders only for what it reads.

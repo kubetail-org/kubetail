@@ -32,6 +32,9 @@ vi.mock('@/components/shell/onboarding', () => ({
   OnboardingGate: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 // The providers of what a new chat starts with subscribe; each has a suite of its own.
+vi.mock('@/lib/models', () => ({
+  ModelsProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}));
 vi.mock('@/lib/permission-settings', () => ({
   PermissionModesProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));

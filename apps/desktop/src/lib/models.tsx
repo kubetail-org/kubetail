@@ -14,7 +14,7 @@
 
 // What Local-Server can answer with: a state watch, since the ChatGPT plan's models come
 // and go with its connection, and every window's picker follows them. The one reader
-// of it is `ModelsProvider`, mounted once per window at the root.
+// of it is `ModelsProvider`, mounted once per app window by the `_app` route.
 import { createContext, useContext, useMemo } from 'react';
 
 import { graphql } from '@/gql';

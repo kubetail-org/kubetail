@@ -27,7 +27,6 @@ import { ClustersProvider } from '@/lib/clusters';
 import { createGraphqlClient } from '@/lib/graphql/client';
 import { KubeConfigProvider } from '@/lib/kube-config';
 import { LOGS_WINDOW_PATH } from '@/lib/log-windows';
-import { ModelsProvider } from '@/lib/models';
 import { ThemeProvider } from '@/lib/theme';
 import { TimestampSettingsProvider } from '@/lib/timestamp-settings';
 
@@ -84,14 +83,12 @@ function RootComponent() {
                 <TimestampSettingsProvider>
                   <AuthProvider>
                     <ClustersProvider>
-                      <ModelsProvider>
-                        <KubeConfigProvider>
-                          <Outlet />
-                          <Suspense>
-                            <TanStackRouterDevtools />
-                          </Suspense>
-                        </KubeConfigProvider>
-                      </ModelsProvider>
+                      <KubeConfigProvider>
+                        <Outlet />
+                        <Suspense>
+                          <TanStackRouterDevtools />
+                        </Suspense>
+                      </KubeConfigProvider>
                     </ClustersProvider>
                   </AuthProvider>
                 </TimestampSettingsProvider>
