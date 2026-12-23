@@ -35,6 +35,7 @@ function line(i: number, second = i, container = 'app'): LogLine {
   };
 }
 
+const notice = (code: string, message = code) => ({ code, message, stream: null });
 const range = (from: number, to: number) => Array.from({ length: to - from }, (_, k) => line(from + k));
 
 type PageOver = { edges?: Partial<Page['edges']>; anchor?: number | null; notices?: Page['notices'] };
@@ -80,6 +81,7 @@ const cursors = (w: LogWindow) => {
 };
 
 const lineFrame = (i: number): TailFrame => ({ kind: 'Line', line: line(i) });
+const endedFrame = (reason: string, code = 'finished'): TailFrame => ({ kind: 'Ended', code, reason, stream: null });
 
 describe('before any event', () => {
   it('answers the initial snapshot', () => {
@@ -158,7 +160,7 @@ describe('landing', () => {
   });
 
   it('publishes what it landed', () => {
-    const gone = { code: 'stream-skipped', message: 'ns/q/app: gone' };
+    const gone = notice('stream-skipped', 'ns/q/app: gone');
     const w = landed(HEAD, page(0, 3, { notices: [gone] }), { pinToEnd: false });
     expect(w.getSnapshot()).toMatchObject({ loading: true, failed: false, length: 3, notices: [gone] });
     w.loadingEnded();
@@ -452,8 +454,6 @@ describe('reaching the bottom', () => {
 });
 
 describe('notices', () => {
-  const notice = (code: string, message = code) => ({ code, message });
-
   it('gathers each page’s notices once per code and message, first seen first, and a landing starts over', () => {
     const w = landed(HEAD, page(0, 10, { notices: [notice('a')] }), { pinToEnd: false });
     w.paged(w.startPage('after') as number, page(10, 12, { notices: [notice('b'), notice('a')] }));
@@ -554,15 +554,15 @@ describe('followed', () => {
 
   it('never moves resume on a frame', () => {
     const w = landed(TAIL, page(0, 10, { edges: END }));
-    w.followed([lineFrame(10), { kind: 'Notice', notice: { code: 'n', message: 'n' } }]);
+    w.followed([lineFrame(10), { kind: 'Notice', notice: notice('n') }]);
     expect(w.followFrom().cursor).toBe('live-end');
   });
 
   it('tells no one about notices or lines it holds', () => {
-    const w = landed(TAIL, page(0, 10, { edges: END, notices: [{ code: 'n', message: 'n' }] }));
+    const w = landed(TAIL, page(0, 10, { edges: END, notices: [notice('n')] }));
     const listener = vi.fn();
     w.subscribe(listener);
-    w.followed([{ kind: 'Notice', notice: { code: 'n', message: 'n' } }, lineFrame(9)]);
+    w.followed([{ kind: 'Notice', notice: notice('n') }, lineFrame(9)]);
     expect(listener).not.toHaveBeenCalled();
     w.followed([lineFrame(10)]);
     expect(listener).toHaveBeenCalledOnce();
@@ -573,12 +573,12 @@ describe('followed', () => {
     const paused = landed(TAIL, page(0, 10, { edges: END }));
     paused.setPaused(true);
     const ended = landed(TAIL, page(0, 10, { edges: END }));
-    ended.followed([{ kind: 'Ended', reason: 'gone' }]);
+    ended.followed([endedFrame('gone')]);
     const notLanded = make();
 
     [unpinned, paused, ended, notLanded].forEach((w) => {
       const before = w.getSnapshot();
-      expect(w.followed([lineFrame(10), { kind: 'Notice', notice: { code: 'n', message: 'n' } }])).toEqual({
+      expect(w.followed([lineFrame(10), { kind: 'Notice', notice: notice('n') }])).toEqual({
         kind: 'none',
       });
       expect(w.getSnapshot()).toBe(before);
@@ -590,7 +590,7 @@ describe('followed', () => {
 describe('an Ended frame', () => {
   it('closes the follow, ignores what comes after it, and opens the after edge', () => {
     const w = landed(TAIL, page(0, 10, { edges: END }));
-    w.followed([lineFrame(10), { kind: 'Ended', reason: 'the pod went away' }, lineFrame(11)]);
+    w.followed([lineFrame(10), endedFrame('the pod went away'), lineFrame(11)]);
     expect(w.getSnapshot()).toMatchObject({
       ended: 'the pod went away',
       following: false,
@@ -601,6 +601,18 @@ describe('an Ended frame', () => {
 
     w.landed(page(0, 3, { edges: END }), TAIL);
     expect(w.getSnapshot()).toMatchObject({ ended: null, following: true });
+  });
+});
+
+describe('an Ended frame on a container that could not be read', () => {
+  it('unpins and ends nothing, so a page from the bottom follows again', () => {
+    const w = landed(TAIL, page(0, 10, { edges: END }));
+    w.followed([lineFrame(10), endedFrame('busy', 'read-failed'), lineFrame(11)]);
+    expect(w.getSnapshot()).toMatchObject({ ended: null, following: false, pinnedToEnd: false, length: 11 });
+
+    expect(w.reachedBottom()).toBe(true);
+    w.paged(w.startPage('after') as number, page(11, 12, { edges: END }));
+    expect(w.getSnapshot()).toMatchObject({ following: true, pinnedToEnd: true, length: 12 });
   });
 });
 
@@ -1184,7 +1196,7 @@ async function walk(seed: number) {
           fake.append(1);
           break;
         case 9:
-          fake.endFollows('ended by the walk');
+          fake.endFollows('ended by the walk', rand.chance(0.5) ? 'read-failed' : 'finished');
           break;
         case 10:
           if (rand.chance(0.25)) fake.failNext('follow');

@@ -83,7 +83,7 @@ func (w *watch) Wait() {
 			w.hold(*f.Record)
 		case f.Notice != nil:
 			// A day-long tail raises a stream-skipped notice each time a stream
-			// restarts, and nothing but the notices' budget bounds them.
+			// fails, and nothing but the notices' budget bounds them.
 			w.notices.Add(*f.Notice)
 		case f.Ended != nil:
 			w.reason = strings.TrimSpace(logline.ForModel(f.Ended.Reason))

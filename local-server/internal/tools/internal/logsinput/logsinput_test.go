@@ -35,6 +35,9 @@ func TestAServiceRefusalKeepsItsCodeAndReason(t *testing.T) {
 		Refusal(refusal.New(refusal.CodeBadPadding, "pod web \x1b[31msk-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\x1b[0m gone")))
 	assert.Equal(t, `{"error":"no-nodes","message":"no nodes"}`,
 		Refusal(refusal.NoNodes{Refusal: refusal.New(refusal.CodeNoNodes, "no nodes")}))
+	failed := refusal.New(refusal.CodeReadFailed, "busy")
+	failed.Stream = &refusal.Stream{Namespace: "prod", PodName: "web-1", ContainerName: "app", Previous: true}
+	assert.Equal(t, `{"container":"prod/web-1/app (previous)","error":"read-failed","message":"busy"}`, Refusal(failed))
 	assert.Equal(t, `{"error":"syncing","message":"`+logs.ErrSyncing.Error()+`"}`, Refusal(logs.ErrSyncing))
 }
 

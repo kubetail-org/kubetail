@@ -29,8 +29,8 @@ cache](../../../docs/adr/2026-10-17-the-log-cache.md).
   or creates its path until a retry has waited its pools out: SQLite's close of a file's last
   connection deletes the WAL by path, which would be a fresh file's.
 - Every knob is in `Retention`. Ids never come back (`AUTOINCREMENT`).
-- **Only the page engine stamps a chunk's `read_at`**; tailers and a tail's walks stamp
-  nothing. `Store.WriteHeld` holds a tail's gap fill from commit until its walk returns.
+- **Only a caller's page stamps a chunk's `read_at`**; a tail stamps nothing. `Store.WriteHeld`
+  holds what a tail fills or catches up on from commit until its walk returns.
 - **The janitor** protects open, recently read and held chunks, evicts over-share streams first
   and never-read before read, then removes chunkless streams whose pod `PodsGone` says is gone (at
   most `sweepPods` pods a sweep, round robin). Lines no view reads go by eviction alone. → [ADR:
@@ -79,11 +79,10 @@ words. The sentinels a scope raises (`ErrNoCache`, `ErrSyncing`, `ErrTooMany`) l
   the near one, and the filler passes the range to the read through `kubelet.Options`.
 - **`FailureKind` is the one classification of a failed read**: fatal (401, revoked) fails the
   page or tail; denied (403), gone (pod NotFound) and ended (other <500) end one stream;
-  transient (5xx, 408, 429, and any error with no status) is skipped by a page and retried by a
-  tail; limit (`LoudSecond`, checked first) stops the stream at a second too loud to read.
+  transient (5xx, 408, 429, no answer in `AnswerWait`, any error with no status) is tried
+  again; limit (`LoudSecond`, checked first) stops the stream at a second too loud to read.
 - **A backward read sizes its windows from nearby rates** (`sizing.go`) and **a page reads within
-  limits** (`limits.go`): the numbers and the reasoning are the ADR's. → [ADR: backward log reads
-  assume normal logs](../../../docs/adr/2026-10-18-backward-reads-assume-normal-logs.md).
+  limits** (`limits.go`): the numbers and the reasoning are the ADR's. → [ADR](../../../docs/adr/2026-10-18-backward-reads-assume-normal-logs.md).
   - A window counts each line as the body carried it, before cleaning; a rate from the file
     estimates that (`WireBytes`).
   - A reservation is charged, not enforced. A fill reads no gap past its stream's bytes or GETs,
@@ -119,13 +118,11 @@ owns the log store and is the cluster service's `CacheFileOwner`.
   goes on from its own last line passed (`edges`); going older, one position is exact.
 - **A source reads each container's previous and current instances of the pods the mirror holds,
   and nothing else the file has**: an older instance or a deleted pod can have a hole nobody could
-  see. A cursor's entries position streams and add none. **A previous log that cannot be read is always
-  named in a `stream-skipped` notice.** One the server answers it does not serve
-  (`stream.unserved`, by status alone, often at the end of a 200's body, `reader.lateFailure`)
-  is served from the file. A newer page is past a previous run that finished before its start
-  (`pageQuery.past`): its failure is no news, and it counts toward no refusal. →
-  [ADR: show the previous and current runs of living
-  pods](../../../docs/adr/2026-12-22-show-the-previous-and-current-runs-of-living-pods.md).
+  see. A cursor's entries position streams and add none. **A previous log the server does not serve
+  is always named in a notice**, and served from the file (`stream.unserved`, often at the end of a
+  200's body, `reader.lateFailure`). A newer page is past a previous run that finished before its
+  start (`pageQuery.past`): its failure is no news. →
+  [ADR](../../../docs/adr/2026-12-22-show-the-previous-and-current-runs-of-living-pods.md).
 - **A read is written a batch at a time as it arrives**, each batch checked against the mirror
   first and stamped.
   - A forward read is one window: its first batch links down, its last links up only when it read
@@ -138,13 +135,14 @@ owns the log store and is the cluster service's `CacheFileOwner`.
     (`streamFill.up`).
 - **A page never passes lines a stream did not read**: a short stop becomes the cut, and one with
   no edge is an internal error in `mergePage` unless the connection's retirement cut it
-  (`errReplaced`). A read that fails part way on a transient failure
-  (`streamFill.shortErr`) is such a stop, and the page names its stream.
+  (`errReplaced`).
+- **A page is complete or `read-failed`** (`stream.failed`), once `tryAgain`'s tries are spent. →
+  [ADR](../../../docs/adr/2026-12-23-a-log-page-is-complete-or-an-error.md).
 - **A change to a read path answers to `TestPagesJoinWithoutLossOrRepeat` and
-  `TestTheFileKeepsItsInvariant`** (seeded; fewer seeds under `-short`).
+  `TestTheFileKeepsItsInvariant`** (seeded; fewer under `-short`).
 - **A read that reaches its backend's beginning never links** (`rotatedAway`, shared by the filler
   and the tailer): it writes an `at_beginning` chunk with no link, so the hole is a lost gap. →
-  [ADR: a head read never links](../../../docs/adr/2026-10-17-a-head-read-never-links.md).
+  [ADR](../../../docs/adr/2026-10-17-a-head-read-never-links.md).
 - **A record carries the hole before it** (`Record.Gap`, `gaps.go`): every lost gap between it and
   its stream's last line the view passes, and one past a tailer's start once the tailer has
   committed past it. A walk gives a hole between two records to the later. Its older edge's
@@ -163,9 +161,12 @@ owns the log store and is the cluster service's `CacheFileOwner`.
   later instance sends a line, no earlier one does.
 - **A done reader stays done; a stopped one keeps its watermark** and reads on at another
   generation. One that holds up a later instance for `instanceWait` with no progress is retired.
-- A reader ended by an error sends one `stream-skipped` notice a generation, unless
-  waiting to start or gone. One whose instance no request serves sends what
-  the file holds up to its first gap, then leaves a `Gap` (`leave`).
+- **A tail catches up as pages** (`catchUp`) to just before it opened, then its readers go on.
+- **A failing reader is in an `outage`**: one notice, tries under the backoff, and the tail's end at
+  `outageLimit`.
+- A reader stopped by an answer sends one notice a generation, unless waiting to start or gone.
+  One whose instance no request serves sends what the file holds up to its first gap, then leaves
+  a `Gap` (`leave`).
 - **A tail walks the file from a watermark per reader.** One tailer per stream is shared through
   the file's registry and outlives its last tail by `TailGrace`. Tailers hand lines to the file's
   writer (`logstore/writer.go`) in batches; a tailer the writer cannot take from within

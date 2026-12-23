@@ -197,6 +197,8 @@ type instanceReader struct {
 	// clock is how long the reader may still hold up a later instance with no progress,
 	// nil while it holds up none.
 	clock *wait
+	// outage is the container's reads failing, nil while they work.
+	outage *outage
 	// stoppedAt is the generation a stopped or refused reader was answered at.
 	stoppedAt generation
 	// releaseRow lets go of the hold on the row, which keeps any sweep from taking it
@@ -303,9 +305,54 @@ func (rd *instanceReader) resetClock() {
 	rd.clock = nil
 }
 
+// outage is a container's reads failing one after another, until one works or the limit
+// runs out.
+type outage struct {
+	// failure is what the last try failed on.
+	failure error
+	// from is how far the reads had brought the log when they began to fail: a line past it
+	// is one a try brought.
+	from logstore.Pos
+	// limit is how long the tail still tries, and overdue whether it has run out.
+	limit   *wait
+	overdue bool
+	// opened closes once the try in flight is connected, and steady runs out once it has
+	// stayed so for the service's steady; both nil between tries.
+	opened <-chan struct{}
+	steady *wait
+}
+
+// connected is whether the try in flight is.
+func (o *outage) connected() bool {
+	select {
+	case <-o.opened:
+		return true
+	default:
+		return false
+	}
+}
+
+// recovered ends rd's outage, if it is in one: a read of it worked, or it is read no more.
+func (rd *instanceReader) recovered() {
+	if rd.outage != nil {
+		rd.endTry()
+		rd.outage.limit.stop()
+		rd.outage = nil
+	}
+}
+
+// endTry forgets the try in flight of rd's outage, if there is one.
+func (rd *instanceReader) endTry() {
+	if rd.outage != nil {
+		rd.outage.steady.stop()
+		rd.outage.opened, rd.outage.steady = nil, nil
+	}
+}
+
 // detach lets go of rd's tailer, if it holds one.
 func (rd *instanceReader) detach() {
 	if rd.h != nil {
+		rd.endTry()
 		rd.unwatch()
 		rd.h.Release()
 		rd.h, rd.unwatch = nil, nil
@@ -316,6 +363,9 @@ func (rd *instanceReader) detach() {
 func (rd *instanceReader) dropFill() {
 	if rd.fill != nil {
 		rd.fill.cancel()
+		if rd.fill.try {
+			rd.endTry()
+		}
 		rd.fill = nil
 	}
 }
@@ -328,13 +378,14 @@ func (rd *instanceReader) releaseFill() {
 	}
 }
 
-// letGo lets go of the tailer, the fill and what it brought, and both waits.
+// letGo lets go of the tailer, the fill and what it brought, both waits and any outage.
 func (rd *instanceReader) letGo() {
 	rd.detach()
 	rd.dropFill()
 	rd.releaseFill()
 	rd.endBackoff()
 	rd.resetClock()
+	rd.recovered()
 }
 
 // tailedStretch is what a tailer that dropped had read, from its start to the last
@@ -393,13 +444,13 @@ func (rd *instanceReader) record(l logstore.Line) logline.Record {
 // wait is a timer of rd's, compared by identity: one its reader has let go of may
 // still fire, and is then nothing.
 type wait struct {
-	rd    *instanceReader
-	timer *time.Timer
+	rd  *instanceReader
+	end func()
 }
 
 // stop stops w; a nil wait is stopped already.
 func (w *wait) stop() {
-	if w != nil && w.timer != nil {
-		w.timer.Stop()
+	if w != nil && w.end != nil {
+		w.end()
 	}
 }

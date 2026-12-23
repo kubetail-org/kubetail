@@ -198,7 +198,7 @@ export class FakeClient implements Client {
   skip(stream: LogLine['stream']): void {
     const { namespace, podName, containerName, previous } = stream;
     const name = `${namespace}/${podName}/${containerName}${previous ? ' (previous)' : ''}`;
-    this.skipped.set(streamKey(stream), { code: 'stream-skipped', message: `${name}: the fake skipped it` });
+    this.skipped.set(streamKey(stream), { code: 'stream-skipped', message: `${name}: the fake skipped it`, stream });
   }
 
   unskip(stream: LogLine['stream']): void {
@@ -206,9 +206,9 @@ export class FakeClient implements Client {
   }
 
   /** Sends `Ended` to every open follow, and nothing after it. */
-  endFollows(reason: string): void {
+  endFollows(reason: string, code = 'finished'): void {
     this.followers.forEach((follower) => {
-      follower.send({ kind: 'Ended', reason });
+      follower.send({ kind: 'Ended', code, reason, stream: null });
       follower.close();
     });
     this.followers.clear();

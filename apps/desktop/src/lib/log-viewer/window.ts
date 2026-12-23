@@ -13,6 +13,7 @@
 // limitations under the License.
 
 import { Lines, compareTimestamps, containerKey } from './lines';
+import { READ_FAILED } from './types';
 import type { Anchor, Cursor, FetchQuery, TailFrame, LogLine, Notice, Page } from './types';
 
 // A window of a log, with no React in it. It holds the lines, both edges, the pin, the pause,
@@ -333,7 +334,8 @@ export class LogWindow {
   /**
    * A batch the adapter flushes after the follow closed — the user scrolled up or paused before
    * the unsubscribe ran — must neither add a line behind the reader nor pull the scroller to
-   * the end; the page after that comes next reads those lines again from `resume`.
+   * the end; the page after that comes next reads those lines again from `resume`. A follow
+   * ended by `READ_FAILED` unpins, so the user's next scroll to the bottom reads on.
    */
   followed(frames: readonly TailFrame[]): Effect {
     if (!this.following()) return NONE;
@@ -344,6 +346,7 @@ export class LogWindow {
     taken.forEach((frame) => {
       if (frame.kind === 'Line') lines.push(frame.line);
       else if (frame.kind === 'Notice') this.joinNotices([frame.notice]);
+      else if (frame.code === READ_FAILED) this.unpin();
       else this.ended = frame.reason;
     });
     this.lines.append(lines);
@@ -355,15 +358,18 @@ export class LogWindow {
 
   /** The client refused to open the follow, so the window is behind until a page pins it again. The adapter reports the error. */
   followFailed(): void {
-    this.pinned = false;
-    this.wantsPin = false;
+    this.unpin();
     this.emit();
   }
 
   scrolledUp(): void {
-    this.wantsPin = false;
-    this.pinned = false;
+    this.unpin();
     this.emit();
+  }
+
+  private unpin(): void {
+    this.pinned = false;
+    this.wantsPin = false;
   }
 
   /**

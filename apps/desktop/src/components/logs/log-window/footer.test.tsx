@@ -49,6 +49,15 @@ describe('LogsWindowFooter', () => {
     expect(dot()).toHaveClass('bg-muted-foreground');
   });
 
+  it("hands the viewer a slot for its notices, between the feed and the chat's link", () => {
+    const slotRef = vi.fn();
+    render(<LogsWindowFooter feed={feed()} chatTitle="Debug worker crash" noticesSlotRef={slotRef} />);
+    const slot = screen.getByTestId('logs-window-notices');
+    expect(slotRef).toHaveBeenCalledWith(slot);
+    expect(slot.previousElementSibling).toBe(screen.getByTestId('logs-window-feed'));
+    expect(slot.nextElementSibling).toContainElement(screen.getByRole('button', { name: 'Debug worker crash' }));
+  });
+
   it('draws no feed while no viewer draws', () => {
     render(<LogsWindowFooter feed={null} />);
     expect(screen.getByTestId('logs-window-feed')).toBeEmptyDOMElement();
@@ -84,10 +93,11 @@ describe('LogsWindowFooter', () => {
     expect(screen.getByTestId('logs-window-feed')).toHaveTextContent(new RegExp(`^${label}$`));
   });
 
-  it('lets a long chat title shrink and truncate', () => {
+  it('lets a long chat title shrink and truncate within a third of the footer', () => {
     render(<LogsWindowFooter feed={null} chatTitle={'W'.repeat(80)} />);
     const link = screen.getByRole('button', { name: 'W'.repeat(80) });
     expect(link).toHaveClass('min-w-0', 'shrink');
+    expect(screen.getByTestId('logs-window-chat')).toHaveClass('max-w-1/3', 'min-w-0');
   });
 
   it('reports a show the host refuses', async () => {

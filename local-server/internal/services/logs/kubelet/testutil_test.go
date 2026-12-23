@@ -37,7 +37,7 @@ import (
 func newLogServer() *logstest.Server {
 	s := logstest.New()
 	s.Refused = func(d logstest.Denial) error {
-		return &StatusError{Code: d.Code, Message: d.Message, PodGone: d.PodGone}
+		return &StatusError{Code: d.Code, Message: d.Message, PodGone: d.PodGone, RetryAfter: d.RetryAfter}
 	}
 	return s
 }

@@ -725,7 +725,7 @@ func TestEveryRefusalCarriesItsCode(t *testing.T) {
 		refusal.CodeFinished:     {errStopped},
 		refusal.CodeBadGrep:      {badGrep, longGrep},
 		refusal.CodeBadScope:     {checkFilters([]ScopeFilter{{Field: "color"}}), badKind},
-		refusal.CodeReadFailed:   {everyStreamFailed(unreadStreams{all: []string{"web-1/app: refused"}})},
+		refusal.CodeReadFailed:   {readFailed(web1Key(), errors.New("refused"))},
 		refusal.CodeUnauthorized: {unauthorized},
 		refusal.CodeTooLoud:      {kubelet.LoudAt(time.Time{}).Refusal},
 	} {

@@ -3,6 +3,7 @@ title: Show the previous and current runs of living pods
 date: 2026-12-22
 scope: local-server
 status: Accepted
+amended_by: [A log page is complete or an error, and a tail gives up after a limit](2026-12-23-a-log-page-is-complete-or-an-error.md)
 ---
 
 # Show the previous and current runs of living pods

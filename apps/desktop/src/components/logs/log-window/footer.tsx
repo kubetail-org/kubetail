@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// A log window's footer: the viewer's feed on the left (live, paused or ended), and on a call's
-// window the chat it came from, a link that shows that chat.
+// A log window's footer: the viewer's feed on the left (live, paused or ended), its notices
+// beside it, and on a call's window the chat it came from, a link that shows that chat.
 import { Button } from '@kubetail/ui/elements/button';
 import { cn } from '@kubetail/ui/lib/utils';
 import { invoke } from '@tauri-apps/api/core';
@@ -41,7 +41,7 @@ function Feed({ feed }: { feed: LogFeed }) {
         aria-hidden
         className={cn('size-1.5 shrink-0 rounded-full', feed.state === 'live' ? 'bg-success' : 'bg-muted-foreground')}
       />
-      <span className="truncate text-foreground">{STATE_LABELS[feed.state]}</span>
+      <span className="text-foreground">{STATE_LABELS[feed.state]}</span>
     </>
   );
 }
@@ -54,19 +54,23 @@ type LogsWindowFooterProps = {
    * chat to show.
    */
   chatTitle?: string | null;
+  /** Takes the element the viewer draws its notices into. */
+  noticesSlotRef?: (el: HTMLDivElement | null) => void;
 };
 
-export function LogsWindowFooter({ feed, chatTitle }: LogsWindowFooterProps) {
+export function LogsWindowFooter({ feed, chatTitle, noticesSlotRef }: LogsWindowFooterProps) {
   return (
     <div
       data-testid="logs-window-footer"
-      className="flex h-6 shrink-0 items-center justify-between gap-4 border-t bg-app-bar px-3 text-[11px] font-medium"
+      className="flex min-h-6 shrink-0 items-center gap-4 border-t bg-app-bar px-3 text-[11px] font-medium"
     >
-      <div data-testid="logs-window-feed" className="flex min-w-0 items-center gap-1.5">
+      <div data-testid="logs-window-feed" className="flex shrink-0 items-center gap-1.5">
         {feed && <Feed feed={feed} />}
       </div>
+      <div ref={noticesSlotRef} data-testid="logs-window-notices" className="min-w-0 flex-1" />
       {chatTitle !== undefined && (
-        <div className="flex min-w-0 items-center gap-1">
+        // At most a third of the footer, so a long title leaves the notices room.
+        <div data-testid="logs-window-chat" className="flex max-w-1/3 min-w-0 items-center gap-1">
           {chatTitle !== null && <span className="shrink-0 text-muted-foreground">From chat:</span>}
           <Button
             variant="link"

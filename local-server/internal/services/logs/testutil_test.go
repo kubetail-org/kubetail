@@ -745,6 +745,7 @@ func serviceIn(t testing.TB, f *fakeService, h http.Handler, dir string, ret log
 	t.Cleanup(func() { assert.NoError(t, svc.Close()) })
 	svc.now, svc.settle = func() time.Time { return at(time.Hour) }, 0
 	svc.retry, svc.retryCap = time.Millisecond, 8*time.Millisecond
+	svc.pageWaits = []time.Duration{time.Millisecond, time.Millisecond}
 	return svc, f
 }
 
@@ -908,6 +909,17 @@ func prevFrom(scope Scope, pod, container string, d time.Duration, size int) Fet
 	return FetchRequest{Cursor: encoded(c), PageSize: size}
 }
 
+// unavailable is a log server's failure that may pass.
+var unavailable = logstest.Denial{Code: http.StatusServiceUnavailable, Message: "unavailable"}
+
+// twoPods is web-1's app writing a0 and a5 and web-2's b3 and b12, each at its second.
+func twoPods() *logstest.Server {
+	s := newLogServer()
+	s.Add(web1Log, logstest.Stamped(0, "a0"), logstest.Stamped(5*time.Second, "a5"))
+	s.Add("prod/web-2/app", logstest.Stamped(3*time.Second, "b3"), logstest.Stamped(12*time.Second, "b12"))
+	return s
+}
+
 // previousLost is the kubelet's answer for web-1's previous log once the node holds none.
 var previousLost = logstest.Denial{Code: http.StatusBadRequest, Message: `previous terminated container "app" in pod "web-1" not found`}
 
@@ -1030,7 +1042,7 @@ func randomCaps(rng *rand.Rand) kubelet.Quota {
 func newLogServer() *logstest.Server {
 	s := logstest.New()
 	s.Refused = func(d logstest.Denial) error {
-		return &kubelet.StatusError{Code: d.Code, Message: d.Message, PodGone: d.PodGone}
+		return &kubelet.StatusError{Code: d.Code, Message: d.Message, PodGone: d.PodGone, RetryAfter: d.RetryAfter}
 	}
 	return s
 }

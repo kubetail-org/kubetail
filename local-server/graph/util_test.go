@@ -16,6 +16,7 @@ package graph
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -183,6 +184,19 @@ func TestLogsErrCarriesTheRefusalsCode(t *testing.T) {
 	if err := errors.New("db closed"); logsErr(err) != err {
 		t.Error("logsErr changed an error that is no refusal")
 	}
+}
+
+// A refusal about one container names it as data beside its rule.
+func TestLogsErrNamesTheContainer(t *testing.T) {
+	r := refusal.New(refusal.CodeReadFailed, "busy")
+	r.Stream = &refusal.Stream{Namespace: "prod", PodName: "web-1", ContainerName: "app", Previous: true}
+
+	var e *gqlerror.Error
+	require.ErrorAs(t, logsErr(r), &e)
+
+	wire, err := json.Marshal(e.Extensions["stream"])
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"namespace":"prod","podName":"web-1","containerName":"app","previous":true}`, string(wire))
 }
 
 // scope is a scope as the wire hands it over.

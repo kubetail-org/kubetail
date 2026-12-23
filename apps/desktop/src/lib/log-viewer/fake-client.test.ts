@@ -545,8 +545,8 @@ describe('the knobs', () => {
     const waiting = record(fake, head.edges.next as Cursor);
 
     fake.endFollows('the pod went away');
-    expect(live.frames).toEqual([{ kind: 'Ended', reason: 'the pod went away' }]);
-    expect(waiting.frames).toEqual([{ kind: 'Ended', reason: 'the pod went away' }]);
+    expect(live.frames).toEqual([{ kind: 'Ended', code: 'finished', reason: 'the pod went away', stream: null }]);
+    expect(waiting.frames).toEqual([{ kind: 'Ended', code: 'finished', reason: 'the pod went away', stream: null }]);
 
     fake.append(3);
     await vi.advanceTimersByTimeAsync(10);

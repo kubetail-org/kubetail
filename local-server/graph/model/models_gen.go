@@ -199,8 +199,9 @@ type LogsPaddingInput struct {
 }
 
 // One frame of a tail: a line, a notice, or the last frame, saying why the tail ended.
-// Tailing again after `Ended` would end the same way. Detect each frame by `type`, never by
-// which field is missing.
+// After an `Ended` of `read-failed`, tailing again from the same start, with `seen`, can work:
+// the container may be back. After any other it would end the same way. Detect each frame by
+// `type`, never by which field is missing.
 type LogsTailFrame struct {
 	Type LogsTailFrameType `json:"type"`
 	// The line, cut at `maxMessageBytes`. Set on `Line`.

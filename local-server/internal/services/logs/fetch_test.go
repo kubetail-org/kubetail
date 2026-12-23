@@ -24,6 +24,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"math/rand"
 	"net/http"
@@ -120,13 +121,16 @@ func TestAFetchForOneServerReadsNothingOfAnothersCache(t *testing.T) {
 	}
 }
 
-// A pinned page's stream that reached another server refuses the page ahead of
-// whatever cancelled the rest; a page for any server answers the cancel.
+// A pinned page's stream that reached another server, at once or after a read it kept,
+// refuses the page ahead of whatever cancelled the rest; a page for any server answers
+// the cancel.
 func TestAStreamOnAnotherServerOutranksTheCancel(t *testing.T) {
-	moved := []streamFill{{}, {err: fmt.Errorf("%w: another cluster", cluster.ErrIdentityMismatch)}}
+	mismatch := fmt.Errorf("%w: another cluster", cluster.ErrIdentityMismatch)
+	moved := []streamFill{{}, {err: mismatch}}
 	cancelled := context.DeadlineExceeded
 
 	assert.ErrorIs(t, fillsErr("uid-1", moved, cancelled), cluster.ErrIdentityMismatch)
+	assert.ErrorIs(t, fillsErr("uid-1", []streamFill{{shortErr: mismatch}}, cancelled), cluster.ErrIdentityMismatch)
 	assert.ErrorIs(t, fillsErr("", moved, cancelled), cancelled)
 	assert.ErrorIs(t, fillsErr("uid-1", []streamFill{{}}, cancelled), cancelled)
 	assert.NoError(t, fillsErr("uid-1", []streamFill{{}}, nil))
@@ -261,7 +265,7 @@ func TestPagesJoinWithoutLossOrRepeat(t *testing.T) {
 			got, skipped, firsts := walkPages(t, svc, FetchRequest{Scope: view, PageFrom: PageFromFirst, PageSize: limit}, sizes)
 			joins(want, got, "first")
 			for _, key := range loud {
-				assert.Contains(t, skipped, key.PodName+"/"+key.ContainerName, "a loud second is named")
+				assert.Contains(t, skipped, key.String(), "a loud second is named")
 			}
 			got, _, lasts := walkPages(t, svc, FetchRequest{Scope: view, PageFrom: PageFromLast, PageSize: limit}, sizes)
 			joins(want, got, "last")
@@ -312,6 +316,82 @@ func TestPagesJoinWithoutLossOrRepeat(t *testing.T) {
 			for _, from := range []PageFrom{PageFromFirst, PageFromLast} {
 				got, _, _ := walkPages(t, svc, FetchRequest{Scope: view, Window: w, PageFrom: from, PageSize: limit}, sizes)
 				joins(expected(w), got, fmt.Sprintf("%s of %+v", from, w))
+			}
+		})
+	}
+}
+
+// Pages over streams that fail for a moment join: with random containers refused or
+// broken off as each page is read, a refused page is asked for again and the pages
+// hold every line of the range and its counted After once, each page in order.
+func TestPagesOverStreamsThatFailForAMomentJoin(t *testing.T) {
+	t.Parallel()
+	seeds := 100
+	if testing.Short() {
+		seeds = 25
+	}
+	for seed := range seeds {
+		t.Run(strconv.Itoa(seed), func(t *testing.T) {
+			t.Parallel()
+			rng := rand.New(rand.NewSource(int64(seed)))
+			s, objects, all := randomLogs(rng)
+			if len(all) == 0 {
+				return
+			}
+			keys := slices.Sorted(maps.Keys(s.Logs))
+			view := Scope{Sources: []ScopeSource{{Namespace: "prod", Kind: SourceDeployment, Name: "web", AllContainers: true}}}
+			from, to := all[rng.Intn(len(all))].Timestamp, all[rng.Intn(len(all))].Timestamp
+			if to.Before(from) {
+				from, to = to, from
+			}
+			w := Window{Since: &from, Until: &to, After: Padding{Lines: rng.Intn(6)}}
+			want := inWindow(all, w)
+			svc, _ := serviceOver(t, newMirror(t, objects...), s)
+
+			// failSome has some containers fail one to three requests of the next page, the
+			// last of which refuses it.
+			failSome := func() {
+				for _, key := range keys {
+					s.Mu.Lock()
+					delete(s.Faults, key)
+					s.Mu.Unlock()
+					for range max(0, rng.Intn(6)-2) {
+						fault := logstest.Fault{Denial: &unavailable}
+						if rng.Intn(2) == 0 {
+							fault = logstest.Fault{Lines: rng.Intn(8)}
+						}
+						s.Fail(key, fault)
+					}
+				}
+			}
+			for _, pageFrom := range []PageFrom{PageFromFirst, PageFromLast} {
+				var got []logline.Record
+				req := FetchRequest{Scope: view, Window: w, PageFrom: pageFrom, PageSize: 1 + rng.Intn(25)}
+				ended := false
+				for range 1000 {
+					failSome()
+					page, err := svc.Fetch(t.Context(), "7", req)
+					if codeOf(err) == refusal.CodeReadFailed {
+						continue
+					}
+					require.NoError(t, err)
+					assert.Empty(t, skippedOf(page))
+					assert.True(t, ordered(page.Records), "a page is in order")
+					next := page.Page.Next
+					if pageFrom == PageFromFirst {
+						got = append(got, page.Records...)
+					} else {
+						got, next = append(slices.Clone(page.Records), got...), page.Page.Prev
+					}
+					if next == nil {
+						ended = true
+						break
+					}
+					req = FetchRequest{Cursor: next, PageSize: 1 + rng.Intn(25)}
+				}
+				require.True(t, ended, "the pages end")
+				assert.True(t, ordered(got), "the pages are in order")
+				assert.Equal(t, messages(want), messages(got), "%s of %+v", pageFrom, w)
 			}
 		})
 	}
@@ -875,14 +955,14 @@ func TestAPageHoldsItsRows(t *testing.T) {
 	require.NoError(t, testutil.Recv(t, done, "the page"))
 }
 
-// A stream whose fill failed before any line is the page's skipped entry, and its
+// A stream the user may not read is the page's skipped entry, and its
 // walk still runs: the lines the file holds of it up to its first live gap answer,
 // and its stop at that gap does not move the cut.
 func TestASkippedStreamAnswersFromTheFile(t *testing.T) {
 	t.Parallel()
 	s := newLogServer()
 	s.Add("prod/web-2/app", logstest.Stamped(500*time.Millisecond, "b0"), logstest.Stamped(5*time.Second, "b5"))
-	s.SetRefusal("prod/web-1/app", &logstest.Denial{Code: 400, Message: `container "app" in pod "web-1" is not available`})
+	s.SetRefusal("prod/web-1/app", &logstest.Denial{Code: 403, Message: "forbidden"})
 	svc, f := serviceOver(t, webMirror(t), s)
 	seed(t, svc, f, rowOf("web-1", "app"), logstore.Fill{Lines: fileLines(0, time.Second), AtBeginning: true})
 
@@ -890,13 +970,13 @@ func TestASkippedStreamAnswersFromTheFile(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"0", "b0", "1", "b5"}, messages(page.Records))
-	assert.Equal(t, []string{`web-1/app: container "app" in pod "web-1" is not available`}, skippedOf(page))
+	assert.Equal(t, []string{"prod/web-1/app: forbidden"}, skippedOf(page))
 	assert.Nil(t, page.Page.Next)
 }
 
 // A skipped stream whose file span is denser than the page stops at limit plus one
 // lines, which hold the cut as any stream's do, so every line goes out once. Only a
-// page that reaches the stream's gap reads the kubelet, and is refused there.
+// page that reaches the stream's gap reads the kubelet, and is denied there.
 func TestADenseSkippedStreamHoldsTheCut(t *testing.T) {
 	t.Parallel()
 	s := newLogServer()
@@ -910,7 +990,7 @@ func TestADenseSkippedStreamHoldsTheCut(t *testing.T) {
 		s.Add("prod/web-2/app", logstest.Stamped(time.Duration(4*i)*time.Second+500*time.Millisecond, "b"+strconv.Itoa(4*i)))
 		want = slices.Insert(want, slices.Index(want, strconv.Itoa(4*i))+1, "b"+strconv.Itoa(4*i))
 	}
-	s.SetRefusal("prod/web-1/app", &logstest.Denial{Code: 400, Message: `container "app" in pod "web-1" is not available`})
+	s.SetRefusal("prod/web-1/app", &logstest.Denial{Code: 403, Message: "forbidden"})
 	svc, f := serviceOver(t, webMirror(t), s)
 	seed(t, svc, f, rowOf("web-1", "app"), logstore.Fill{Lines: fileLines(dense...), AtBeginning: true})
 
@@ -918,7 +998,7 @@ func TestADenseSkippedStreamHoldsTheCut(t *testing.T) {
 
 	assert.Equal(t, want, recordsOf(got, PageFromFirst))
 	assert.Empty(t, skippedOf(got[0]), "the file holds the first page")
-	assert.Equal(t, []string{`web-1/app: container "app" in pod "web-1" is not available`}, skippedOf(got[len(got)-1]))
+	assert.Equal(t, []string{"prod/web-1/app: forbidden"}, skippedOf(got[len(got)-1]))
 }
 
 // A grep matches as Go's regexp does, flags and all, over the stored text without
@@ -984,26 +1064,6 @@ func TestOneContainerOfALargePodIsRead(t *testing.T) {
 	page, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: elsewhere, PageFrom: PageFromFirst, PageSize: 10})
 	require.NoError(t, err, "a filter that leaves the pod out")
 	assert.Empty(t, page.Records)
-}
-
-// A last page whose only lines left to read are a skipped stream's refuses to go on
-// rather than answering an empty page at the cursor it was given, which would hand
-// back the same page forever.
-func TestATailPageThatCannotAdvanceIsRefused(t *testing.T) {
-	t.Parallel()
-	s := newLogServer()
-	s.Add("prod/web-2/app", logstest.Stamped(0, "b0"))
-	s.SetRefusal("prod/web-1/app", &logstest.Denial{Code: 503, Message: "unavailable"})
-	svc, _ := serviceOver(t, webMirror(t), s)
-
-	page, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, PageFrom: PageFromLast, PageSize: 5})
-	require.NoError(t, err)
-	assert.Equal(t, []string{"b0"}, messages(page.Records))
-	require.NotNil(t, page.Page.Prev, "web-1 is still to read")
-
-	_, err = svc.Fetch(t.Context(), "7", FetchRequest{Cursor: page.Page.Prev, PageSize: 5})
-	assert.EqualError(t, err, "Kubetail could not read older lines of this view: web-1/app: unavailable")
-	assert.Equal(t, refusal.CodeReadFailed, codeOf(err))
 }
 
 // A page cursor or a Seen entry the service did not write is refused as
@@ -1142,25 +1202,6 @@ func TestAPollKeepsALaterLineAtItsMoment(t *testing.T) {
 	page = goOn(t, svc, page.Page.Follow, 10)
 
 	assert.Equal(t, []string{"b"}, messages(page.Records))
-}
-
-// A first page over a stream skipped on a transient failure has not read every
-// stream to its end: its Next goes on rather than polling, and the page past it
-// is refused once nothing newer is left but that stream's.
-func TestAHeadPageThatCannotAdvanceIsRefused(t *testing.T) {
-	t.Parallel()
-	s := newLogServer()
-	s.Add("prod/web-2/app", logstest.Stamped(0, "b0"))
-	s.SetRefusal("prod/web-1/app", &logstest.Denial{Code: 503, Message: "unavailable"})
-	svc, _ := serviceOver(t, webMirror(t), s)
-
-	page, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, PageFrom: PageFromFirst, PageSize: 5})
-	require.NoError(t, err)
-	assert.Equal(t, []string{"b0"}, messages(page.Records))
-	require.NotNil(t, page.Page.Next, "web-1 is still to read")
-
-	_, err = svc.Fetch(t.Context(), "7", FetchRequest{Cursor: page.Page.Next, PageSize: 5})
-	assert.EqualError(t, err, "Kubetail could not read newer lines of this view: web-1/app: unavailable")
 }
 
 // A fill that fails the page ends the others rather than letting them read on: a
@@ -1333,25 +1374,12 @@ func TestAPageWhoseBatchWriteFailsFails(t *testing.T) {
 	}
 }
 
-// A page every stream of which failed, with no line to show, is refused naming the
-// first.
-func TestAPageEveryStreamFailedIsRefused(t *testing.T) {
-	t.Parallel()
-	s := newLogServer()
-	s.SetRefusal("prod/web-1/app", &logstest.Denial{Code: 404, Message: `pods "web-1" not found`})
-	s.SetRefusal("prod/web-2/app", &logstest.Denial{Code: 404, Message: `pods "web-2" not found`})
-	svc, _ := serviceOver(t, webMirror(t), s)
-
-	_, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, PageFrom: PageFromFirst, PageSize: 10})
-
-	assert.ErrorContains(t, err, "no container of this view could be read: ")
-}
-
-// A first page's two reads name a stream both skipped once.
+// A first page's two reads name a stream both left lines of out once.
 func TestAJoinedPageNamesASkippedStreamOnce(t *testing.T) {
 	t.Parallel()
-	page := joinReads(merge{records: make([]logline.Record, 3), skipped: []string{"a"}}, merge{skipped: []string{"a", "b"}}, true, 10)
-	assert.Equal(t, []string{"a", "b"}, page.skipped)
+	one, two := skippedNotice(logline.StreamKey{Namespace: "prod", PodName: "a", ContainerName: "app"}, kubelet.ErrRetired), skippedNotice(b, kubelet.ErrRetired)
+	page := joinReads(merge{records: make([]logline.Record, 3), skipped: []Notice{one}}, merge{skipped: []Notice{one, two}}, true, 10)
+	assert.Equal(t, []Notice{one, two}, page.skipped)
 	assert.Len(t, page.records, 3)
 }
 
@@ -1388,7 +1416,7 @@ func TestATooLoudSecondCutsATailPage(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"web-2 5", "web-1 6", "web-2 6", "web-1 7", "web-2 7", "web-1 8", "web-2 8"}, messages(page.Records))
-	assert.Equal(t, []string{"web-1/app: " + kubelet.LoudAt(at(5*time.Second)).Error()}, skippedOf(page))
+	assert.Equal(t, []string{"prod/web-1/app: " + kubelet.LoudAt(at(5*time.Second)).Error()}, skippedOf(page))
 	assert.Equal(t, *cursorOf(logline.MomentAt(at(5 * time.Second))), atOf(t, page.Page.Prev))
 
 	next := goOn(t, svc, page.Page.Prev, 100)
@@ -1410,7 +1438,7 @@ func TestATooLoudSecondCutsAHeadPage(t *testing.T) {
 	assert.Equal(t, []string{"web-2 3", "web-1 4", "web-2 4", "web-1 5"}, got[:4])
 	assert.Equal(t, "web-2 5", got[len(got)-1])
 	assert.Len(t, got, 5+7, "the loud lines that fit in the second beside web-1 5")
-	assert.Equal(t, []string{"web-1/app: " + kubelet.LoudAt(at(5*time.Second)).Error()}, skippedOf(page))
+	assert.Equal(t, []string{"prod/web-1/app: " + kubelet.LoudAt(at(5*time.Second)).Error()}, skippedOf(page))
 	assert.Equal(t, logline.RunPlace{Timestamp: at(6*time.Second - 1)}, cursorIn(t, page.Page.Next).seen[name("web-1", "app")], "web-1 goes on past the second")
 
 	next := goOn(t, svc, page.Page.Next, 500)
@@ -1430,7 +1458,7 @@ func TestAViewOfOneTooLoudStreamAnswersThePage(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Empty(t, page.Records)
-	assert.Equal(t, []string{"web-1/app: " + kubelet.LoudAt(at(5*time.Second)).Error()}, skippedOf(page))
+	assert.Equal(t, []string{"prod/web-1/app: " + kubelet.LoudAt(at(5*time.Second)).Error()}, skippedOf(page))
 	assert.NotNil(t, page.Page.Prev)
 
 	next := goOn(t, svc, page.Page.Prev, 100)
@@ -1949,7 +1977,7 @@ func TestACountedBeforeStartsAtItsFarthestLine(t *testing.T) {
 
 	page = fetch(t, svc, FetchRequest{Scope: webScope, Window: between(Padding{Lines: 30}, Padding{}), PageFrom: PageFromFirst})
 	assert.Equal(t, messages(linesOf(logstest.LineEvery(13))), messages(page.Records))
-	assert.Equal(t, []Notice{{refusal.CodePaddingShort, "the padding before since holds 10 of the 30 lines asked for"}}, page.Notices)
+	assert.Equal(t, []Notice{{Code: refusal.CodePaddingShort, Message: "the padding before since holds 10 of the 30 lines asked for"}}, page.Notices)
 }
 
 // The grep searches the range alone, and a count counts every line: the padding
@@ -2098,7 +2126,7 @@ func TestAPaddingReadStoppedAtALoudSecond(t *testing.T) {
 	page := fetch(t, svc, FetchRequest{Scope: webScope, Since: moment(9 * time.Second), Before: Padding{Lines: 100}, PageFrom: PageFromFirst})
 
 	assert.Equal(t, []string{"web-2 5", "web-1 6", "web-2 6", "web-1 7", "web-2 7", "web-1 8", "web-2 8", "web-1 9", "web-2 9"}, messages(page.Records))
-	assert.Contains(t, page.Notices, Notice{refusal.CodeStreamSkipped, "web-1/app: " + kubelet.LoudAt(at(5*time.Second)).Error()})
+	assert.Contains(t, page.Notices, skippedNotice(web1Key(), kubelet.LoudAt(at(5*time.Second))))
 	prev := cursorIn(t, page.Page.Prev)
 	assert.Equal(t, logline.MomentAt(at(5*time.Second)), prev.at)
 	assert.Equal(t, 7, prev.before)
@@ -2117,7 +2145,7 @@ func TestAnAfterReadStoppedAtALoudSecond(t *testing.T) {
 
 	assert.Equal(t, []string{"web-1 2", "web-2 2", "web-1 3"}, messages(page.Records[:3]))
 	assert.Equal(t, "web-2 5", page.Records[len(page.Records)-1].Message)
-	assert.Contains(t, page.Notices, Notice{refusal.CodeStreamSkipped, "web-1/app: " + kubelet.LoudAt(at(5*time.Second)).Error()})
+	assert.Contains(t, page.Notices, skippedNotice(web1Key(), kubelet.LoudAt(at(5*time.Second))))
 	assert.Nil(t, page.Page.Follow)
 	c := cursorIn(t, page.Page.Next)
 	assert.Equal(t, logline.MomentAt(at(6*time.Second-1)), c.at)
@@ -2133,7 +2161,7 @@ func TestAPaddingReadWithASkippedStream(t *testing.T) {
 	t.Parallel()
 	s := newLogServer()
 	s.Add("prod/web-2/app", logstest.LineEvery(6)...)
-	s.SetRefusal("prod/web-1/app", &logstest.Denial{Code: 400, Message: `container "app" in pod "web-1" is not available`})
+	s.SetRefusal("prod/web-1/app", &logstest.Denial{Code: 403, Message: "forbidden"})
 	svc, _ := serviceOver(t, webMirror(t), s)
 
 	page := fetch(t, svc, FetchRequest{Scope: webScope, Since: moment(4 * time.Second), Until: moment(5 * time.Second), Before: Padding{Lines: 10}, PageFrom: PageFromFirst})
@@ -2142,27 +2170,32 @@ func TestAPaddingReadWithASkippedStream(t *testing.T) {
 	assert.ElementsMatch(t, []refusal.Code{refusal.CodePaddingShort, refusal.CodeStreamSkipped}, codesOf(page.Notices))
 }
 
-// A padding read cut short by a stream skipped on a transient failure has not
-// reached the log's edge: the window's start stays to be found, and Prev reads on
-// from where the read stopped, finding the skipped stream's lines once it answers.
-func TestAPaddingReadCutByATransientFailureGoesOn(t *testing.T) {
+// A stream that fails under a counted padding refuses the page, never answering some of
+// the lines asked for, whichever side the padding is on. The same request sent again,
+// once the stream answers, has them all.
+func TestACountedPaddingIsWholeOrRefused(t *testing.T) {
 	t.Parallel()
-	s := newLogServer()
-	s.Add("prod/web-1/app", logstest.Stamped(0, "a0"))
-	s.Add("prod/web-2/app", logstest.LineEvery(6)...)
-	s.SetRefusal("prod/web-1/app", &logstest.Denial{Code: 503, Message: "unavailable"})
-	svc, _ := serviceOver(t, webMirror(t), s)
+	for name, tc := range map[string]struct {
+		window Window
+		want   []string
+	}{
+		"before": {Window{Since: moment(5 * time.Second), Until: moment(6 * time.Second), Before: Padding{Lines: 2}}, []string{"a0", "b3", "a5"}},
+		"after":  {Window{Until: moment(4 * time.Second), After: Padding{Lines: 2}}, []string{"a0", "b3", "a5", "b12"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := twoPods()
+			s.SetRefusal(web1Log, &unavailable)
+			svc, _ := serviceOver(t, webMirror(t), s)
+			req := FetchRequest{Scope: webScope, Window: tc.window, PageFrom: PageFromFirst, PageSize: 10}
 
-	page := fetch(t, svc, FetchRequest{Scope: webScope, Since: moment(4 * time.Second), Until: moment(5 * time.Second), Before: Padding{Lines: 10}, PageFrom: PageFromFirst})
+			_, err := svc.Fetch(t.Context(), "7", req)
+			assert.Equal(t, readFailed(web1Key(), errors.New(unavailable.Message)), err)
 
-	assert.Equal(t, messages(linesOf(logstest.LineEvery(6))), messages(page.Records))
-	assert.Equal(t, []refusal.Code{refusal.CodeStreamSkipped}, codesOf(page.Notices), "the log's edge is not reached")
-	require.NotNil(t, page.Page.Prev)
-	assert.True(t, cursorIn(t, page.Page.Prev).Start.IsZero(), "the window's start is still to be found")
-
-	s.SetRefusal("prod/web-1/app", nil)
-	prev := goOn(t, svc, page.Page.Prev, 10)
-	assert.Equal(t, []string{"a0"}, messages(prev.Records))
+			s.SetRefusal(web1Log, nil)
+			assert.Equal(t, tc.want, messages(fetch(t, svc, req).Records))
+		})
+	}
 }
 
 // codesOf is each notice's code.
@@ -2227,9 +2260,9 @@ func TestARecordsPlaceIsItsTimestamp(t *testing.T) {
 	assert.Equal(t, []string{"8", "9", "13"}, padding)
 }
 
-// A stream the page could not read is a stream-skipped notice of its own, a
-// 404 that does not say the pod is gone included.
-func TestASkippedStreamIsANotice(t *testing.T) {
+// An answer that explains nothing, a 404 that does not say the pod is gone included, is
+// a failure no new try mends: the page is refused after one, naming the container.
+func TestAnUnknownStatusRefusesThePageAtOnce(t *testing.T) {
 	t.Parallel()
 	for _, denial := range []logstest.Denial{
 		{Code: 400, Message: `container "app" in pod "web-1" is not available`},
@@ -2240,13 +2273,15 @@ func TestASkippedStreamIsANotice(t *testing.T) {
 		s.SetRefusal("prod/web-1/app", &denial)
 		svc, _ := serviceOver(t, webMirror(t), s)
 
-		page := fetch(t, svc, FetchRequest{Scope: webScope, PageFrom: PageFromFirst})
-		assert.Equal(t, []Notice{{refusal.CodeStreamSkipped, "web-1/app: " + denial.Message}}, page.Notices)
+		_, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, PageFrom: PageFromFirst})
+
+		assert.Equal(t, readFailed(web1Key(), errors.New(denial.Message)), err)
+		assert.Len(t, s.RequestsOf(web1Log), 1)
 	}
 }
 
-// A stream whose pod is gone is finished, so the page says nothing of it; with
-// every stream's pod gone and nothing read, the page is refused as read-failed.
+// A stream whose pod is gone is finished, so the page says nothing of it, and is
+// empty with every stream's pod gone.
 func TestAStreamWhosePodIsGoneIsNoNotice(t *testing.T) {
 	t.Parallel()
 	s := newLogServer()
@@ -2259,9 +2294,9 @@ func TestAStreamWhosePodIsGoneIsNoNotice(t *testing.T) {
 	assert.NotEmpty(t, page.Records)
 
 	s.SetRefusal("prod/web-2/app", &logstest.Denial{Code: 404, Message: `pods "web-2" not found`, PodGone: true})
-	_, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, Since: moment(time.Minute), PageFrom: PageFromFirst})
-	assert.Equal(t, refusal.CodeReadFailed, codeOf(err))
-	assert.ErrorContains(t, err, `web-1/app: pods "web-1" not found`)
+	page = fetch(t, svc, FetchRequest{Scope: webScope, Since: moment(time.Minute), PageFrom: PageFromFirst})
+	assert.Empty(t, page.Records)
+	assert.Empty(t, page.Notices)
 }
 
 // A first page's Seen reads the named stream past its line, and every other
@@ -3323,7 +3358,7 @@ func TestAPreviousLogThatCannotBeReadIsAlwaysNamed(t *testing.T) {
 				page := fetch(t, svc, FetchRequest{Scope: podSource("web-1", c.previous, "app"), PageFrom: from, PageSize: 10})
 
 				assert.Equal(t, c.want, messages(page.Records), from)
-				assert.Equal(t, []string{"web-1/app: " + c.refusal.Message}, skippedOf(page), from)
+				assert.Equal(t, []string{"prod/web-1/app (previous): " + c.refusal.Message}, skippedOf(page), from)
 				assert.Nil(t, page.Page.Prev, from)
 			}
 		})
@@ -3344,7 +3379,7 @@ func TestAPreviousLogThatBreaksOffPartWayIsNamedOnItsPage(t *testing.T) {
 
 		page := fetch(t, svc, FetchRequest{Scope: web1Scope, PageFrom: from, PageSize: 10})
 
-		assert.Equal(t, []string{"web-1/app: " + broken}, skippedOf(page), string(from))
+		assert.Equal(t, []string{"prod/web-1/app (previous): " + broken}, skippedOf(page), string(from))
 		assert.Subset(t, messages(page.Records), []string{"b1"}, string(from))
 	}
 }
@@ -3363,10 +3398,9 @@ func breaksOnce(s *logstest.Server, sent string) http.Handler {
 	})
 }
 
-// A read whose connection drops part way names its stream, and the page is cut at
-// the last line read: the current run's lines wait for the ones still owed, and the
-// next page has every line left, once.
-func TestAReadThatFailsPartWayIsNamedAndCutsThePage(t *testing.T) {
+// A read whose connection drops part way goes on from its last line: the page has
+// every line once and no notice.
+func TestAReadThatFailsPartWayGoesOn(t *testing.T) {
 	t.Parallel()
 	s := newLogServer()
 	a1 := logstest.Stamped(time.Minute, "a1")
@@ -3375,12 +3409,9 @@ func TestAReadThatFailsPartWayIsNamedAndCutsThePage(t *testing.T) {
 	svc, _ := serviceOver(t, newMirror(t, append([]map[string]any{web1At(1)}, webNodes()...)...), breaksOnce(s, a1))
 
 	page := fetch(t, svc, FetchRequest{Scope: web1Scope, PageFrom: PageFromFirst, PageSize: 10})
-	assert.Equal(t, []string{"a1"}, messages(page.Records))
-	assert.Equal(t, []string{"web-1/app: " + io.ErrUnexpectedEOF.Error()}, skippedOf(page))
 
-	next := goOn(t, svc, page.Page.Next, 10)
-	assert.Equal(t, []string{"a2", "b1"}, messages(next.Records))
-	assert.Empty(t, next.Notices)
+	assert.Equal(t, []string{"a1", "a2", "b1"}, messages(page.Records))
+	assert.Empty(t, page.Notices)
 }
 
 // A read that fails past the lines its page needs is not named: the page has them.
@@ -3396,27 +3427,9 @@ func TestAReadThatFailsPastWhatThePageNeedsIsNotNamed(t *testing.T) {
 	assert.Empty(t, page.Notices)
 }
 
-// A read that fails part way, none of whose lines pass the grep, leaves the page
-// empty but not refused: it moved on, so its Next reads the rest.
-func TestAReadThatFailsPartWayWithNoMatchIsNotRefused(t *testing.T) {
-	t.Parallel()
-	s := newLogServer()
-	a1 := logstest.Stamped(time.Minute, "a1")
-	s.Add(web1Previous, a1, logstest.Stamped(2*time.Minute, "a2"))
-	svc, _ := serviceOver(t, newMirror(t, append([]map[string]any{web1At(1)}, webNodes()...)...), breaksOnce(s, a1))
-	scope := podSource("web-1", true)
-	scope.Grep = "a2"
-
-	page := fetch(t, svc, FetchRequest{Scope: scope, PageFrom: PageFromFirst, PageSize: 10})
-	assert.Empty(t, page.Records)
-	assert.Equal(t, []string{"web-1/app: " + io.ErrUnexpectedEOF.Error()}, skippedOf(page))
-
-	assert.Equal(t, []string{"a2"}, messages(goOn(t, svc, page.Page.Next, 10).Records))
-}
-
-// A page read newest first names a stream whose read fails between its windows too,
-// and its Prev reads on from the last window that completed.
-func TestABackwardReadThatFailsAfterAWindowIsNamed(t *testing.T) {
+// A backward read whose later window breaks reads on from the last window that
+// completed: the page has every line once, and the first window is asked for once.
+func TestABackwardReadGoesOnFromItsLastWholeWindow(t *testing.T) {
 	t.Parallel()
 	s := newLogServer()
 	s.Add(web1Log, logstest.LineEvery(60)...)
@@ -3430,11 +3443,36 @@ func TestABackwardReadThatFailsAfterAWindowIsNamed(t *testing.T) {
 	scope := web1Scope
 	scope.Grep = "5$"
 
-	page := fetch(t, svc, FetchRequest{Scope: scope, PageFrom: PageFromLast, PageSize: 5})
-	assert.Equal(t, []string{"55"}, messages(page.Records))
-	assert.Len(t, skippedOf(page), 1)
+	page := fetch(t, svc, FetchRequest{Scope: scope, PageFrom: PageFromLast, PageSize: 10})
 
-	assert.Equal(t, []string{"5", "15", "25", "35", "45"}, messages(goOn(t, svc, page.Page.Prev, 5).Records))
+	assert.Equal(t, []string{"5", "15", "25", "35", "45", "55"}, messages(page.Records))
+	assert.Empty(t, page.Notices)
+	first := s.Requests()[1]
+	asked := 0
+	for _, q := range s.Requests() {
+		if q.Encode() == first.Encode() {
+			asked++
+		}
+	}
+	assert.Equal(t, 1, asked, "the first window")
+}
+
+// A backward read whose first window breaks reads that window again whole.
+func TestABackwardReadReadsABrokenWindowAgain(t *testing.T) {
+	t.Parallel()
+	s := newLogServer()
+	s.Add(web1Log, logstest.LineEvery(60)...)
+	s.OnRequest = func(n int) {
+		if n == 1 {
+			s.BreakNext(3)
+		}
+	}
+	svc, _ := serviceOver(t, webMirror(t), s)
+
+	page := fetch(t, svc, FetchRequest{Scope: web1Scope, PageFrom: PageFromLast, PageSize: 60})
+
+	assert.Equal(t, messages(linesOf(logstest.LineEvery(60))), messages(page.Records))
+	assert.Empty(t, page.Notices)
 }
 
 // A poll past a previous run the caller is done with reads on, though that run's log
@@ -3508,7 +3546,7 @@ func TestAPreviousRunThePageIsPastCountsTowardNoRefusal(t *testing.T) {
 	s.SetRefusal(web1Log, &logstest.Denial{Code: http.StatusForbidden, Message: "forbidden"})
 	from.Scope = web1Scope
 	_, err := svc.Fetch(t.Context(), "7", from)
-	assert.Equal(t, refusal.CodeReadFailed, codeOf(err), "the one run the page needs failed")
+	assert.Equal(t, refusal.CodeUnauthorized, codeOf(err), "the one run the page needs is denied")
 
 	s, svc = serve()
 	s.SetRefusal(web1Log, busy)
@@ -3530,12 +3568,45 @@ func TestAPreviousRunThePaddingReadsIsNotPast(t *testing.T) {
 	page := fetch(t, svc, FetchRequest{Scope: web1Scope, Since: moment(10 * time.Minute), Before: Padding{Lines: 1}, PageFrom: PageFromFirst, PageSize: 10})
 
 	assert.Equal(t, []string{"a1"}, messages(page.Records))
-	assert.Equal(t, []string{"web-1/app: forbidden"}, skippedOf(page))
+	assert.Equal(t, []string{"prod/web-1/app: forbidden"}, skippedOf(page))
+}
+
+// A first page's newer query is past a previous run its padding reads: the newer
+// query's failure of it is no news, when the padding reads it.
+func TestAPreviousRunIsJudgedByTheQueryThatFailedIt(t *testing.T) {
+	t.Parallel()
+	s := newLogServer()
+	s.Add(web1Previous, logstest.Stamped(time.Second, "a1"))
+	s.Add(web1Log, logstest.Stamped(3*time.Minute, "b1"))
+	// The newer query reads first, and is past the run, so it tries once.
+	s.Fail(web1Previous, logstest.Fault{Denial: &unavailable})
+	svc, _ := serviceOver(t, newMirror(t, append([]map[string]any{restartedWeb1()}, webNodes()...)...), s)
+
+	page := fetch(t, svc, FetchRequest{Scope: web1Scope, Since: moment(10 * time.Minute), Before: Padding{Lines: 2}, PageFrom: PageFromFirst, PageSize: 10})
+
+	assert.Equal(t, []string{"a1", "b1"}, messages(page.Records))
+	assert.Empty(t, page.Notices)
+}
+
+// A view of a previous run alone that the user may not read is refused as unauthorized,
+// though its first page's newer query is past the run.
+func TestAPastPreviousRunTheUserMayNotReadRefusesItsView(t *testing.T) {
+	t.Parallel()
+	s := newLogServer()
+	s.Add(web1Previous, logstest.Stamped(time.Second, "a1"))
+	s.SetRefusal(web1Previous, &logstest.Denial{Code: http.StatusForbidden, Message: "forbidden"})
+	svc, _ := serviceOver(t, newMirror(t, append([]map[string]any{restartedWeb1()}, webNodes()...)...), s)
+	previous := web1Scope
+	previous.Sources = []ScopeSource{{Namespace: "prod", Kind: SourcePod, Name: "web-1", Containers: []string{"app"}, Previous: true}}
+
+	_, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: previous, Since: moment(10 * time.Minute), Before: Padding{Lines: 1}, PageFrom: PageFromFirst, PageSize: 10})
+
+	assert.Equal(t, refusal.CodeUnauthorized, codeOf(err))
 }
 
 // A previous run whose finish the current run's lines do not pass, the node's clock set
-// back between them, is not past: its failure is named.
-func TestAPreviousRunAClockSetBackKeepsInRangeIsNamed(t *testing.T) {
+// back between them, is not past: its failure refuses the page.
+func TestAPreviousRunAClockSetBackKeepsInRangeIsRead(t *testing.T) {
 	t.Parallel()
 	s := newLogServer()
 	s.Add(web1Previous, logstest.Stamped(5*time.Second, "a1"))
@@ -3547,10 +3618,9 @@ func TestAPreviousRunAClockSetBackKeepsInRangeIsNamed(t *testing.T) {
 	s.SetRefusal(web1Previous, &logstest.Denial{Code: http.StatusServiceUnavailable, Message: "busy"})
 	svc, _ := serviceOver(t, newMirror(t, objects...), s)
 
-	next := goOn(t, svc, first.Page.Next, 10)
+	_, err := svc.Fetch(t.Context(), "7", FetchRequest{Cursor: first.Page.Next, PageSize: 10})
 
-	assert.Equal(t, []string{"b2"}, messages(next.Records))
-	assert.Equal(t, []string{"web-1/app: busy"}, skippedOf(next))
+	assert.EqualError(t, err, "Kubetail could not read prod/web-1/app (previous): busy")
 }
 
 // A previous run a caller's Seen puts behind its current one is not read again, though
@@ -3572,31 +3642,9 @@ func TestAPreviousRunBehindTheCallersLineIsNotReadAgain(t *testing.T) {
 	assert.Empty(t, goOn(t, svc, cmp.Or(page.Page.Next, page.Page.Follow), 10).Records)
 }
 
-// A page nothing of which could be read says why the current log could not, ahead of the
-// previous one the server only ended, whether or not the file holds part of it outside
-// the page.
-func TestARefusedPageNamesTheCurrentLogsFailureFirst(t *testing.T) {
-	t.Parallel()
-	for name, saved := range map[string]bool{"none saved": false, "part saved": true} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			s := newLogServer()
-			s.SetRefusal(web1Previous, &previousLost)
-			s.SetRefusal(web1Log, &logstest.Denial{Code: http.StatusForbidden, Message: "forbidden"})
-			svc, f := serviceOver(t, newMirror(t, append([]map[string]any{web1At(1)}, webNodes()...)...), s)
-			if saved {
-				seed(t, svc, f, rowOf("web-1", "app"), logstore.Fill{Lines: fileLines(time.Second)})
-			}
-
-			_, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: web1Scope, Since: moment(time.Minute), PageFrom: PageFromFirst})
-
-			assert.EqualError(t, err, "no container of this view could be read: web-1/app: forbidden")
-		})
-	}
-}
-
-// A page that cannot go on names every stream it could not read.
-func TestAPageThatCannotGoOnNamesEveryStreamItCouldNotRead(t *testing.T) {
+// A page two containers fail names the first in the page's order. A previous log the
+// server no longer serves is no failure.
+func TestARefusedPageNamesItsFirstFailedStream(t *testing.T) {
 	t.Parallel()
 	s := newLogServer()
 	s.SetRefusal(web1Previous, &previousLost)
@@ -3604,10 +3652,14 @@ func TestAPageThatCannotGoOnNamesEveryStreamItCouldNotRead(t *testing.T) {
 	f := webMirror(t)
 	f.store.Apply(t, web1At(1))
 	svc, _ := serviceOver(t, f, s)
+	req := FetchRequest{Scope: webScope, PageFrom: PageFromFirst}
 
-	_, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, PageFrom: PageFromFirst})
+	_, err := svc.Fetch(t.Context(), "7", req)
+	assert.EqualError(t, err, "Kubetail could not read prod/web-2/app: busy")
 
-	assert.EqualError(t, err, "Kubetail could not read newer lines of this view: web-1/app: "+previousLost.Message+"; web-2/app: busy")
+	s.SetRefusal(web1Log, &unavailable)
+	_, err = svc.Fetch(t.Context(), "7", req)
+	assert.EqualError(t, err, "Kubetail could not read prod/web-1/app: unavailable")
 }
 
 // A pod named plain and with previous reads the current and the last instance once
@@ -4040,8 +4092,8 @@ func TestTheFillRunsOutsideTheMirrorReading(t *testing.T) {
 }
 
 // A restart that lands between the resolve and the read files nothing under the
-// instance the resolve named, whose log the kubelet no longer serves: the page names
-// the stream as skipped, and the next page resolves and reads both instances.
+// instance the resolve named, whose log the kubelet no longer serves: the page resolves
+// again and reads both instances.
 func TestARestartBetweenTheResolveAndTheReadFilesNothing(t *testing.T) {
 	t.Parallel()
 	s := newLogServer()
@@ -4058,18 +4110,11 @@ func TestARestartBetweenTheResolveAndTheReadFilesNothing(t *testing.T) {
 		}
 	}
 
-	page, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, PageFrom: PageFromFirst, PageSize: 10})
+	page := fetch(t, svc, FetchRequest{Scope: webScope, PageFrom: PageFromFirst, PageSize: 10})
 
-	require.NoError(t, err)
-	assert.Empty(t, page.Records)
-	assert.Equal(t, []string{"web-1/app: restarted while reading"}, skippedOf(page))
-	assert.Empty(t, chunksOf(t, svc, f, "web-1", "app"))
-
-	page, err = svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, PageFrom: PageFromFirst, PageSize: 10})
-	require.NoError(t, err)
 	assert.Equal(t, []string{"old", "new"}, messages(page.Records))
 	assert.Equal(t, []string{containerID("uid-web-1", "app", 0), containerID("uid-web-1", "app", 1)}, idsOf(page.Records))
-	assert.Empty(t, skippedOf(page))
+	assert.Empty(t, page.Notices)
 }
 
 // A finished instance read to its end has its chunk marked at_end, and no page reads
@@ -4170,10 +4215,8 @@ func TestTheSecondBackendIsAskedOnlyPastTheFirstsBeginning(t *testing.T) {
 	archive.SetRefusal("prod/web-1/app", &logstest.Denial{Code: 503, Message: "archive down"})
 	svc, _ = serviceOver(t, webMirror(t), live)
 	svc.backends = append(svc.backends, namedBackend{"archive", func(kubelet.Getter) kubelet.Backend { return kubelet.New(archive.Get) }})
-	page, err = svc.Fetch(t.Context(), "7", FetchRequest{Scope: web1Scope, PageFrom: PageFromLast, PageSize: 100})
-	require.NoError(t, err)
-	assert.Equal(t, []string{"5", "6", "7", "8", "9"}, messages(page.Records))
-	assert.Equal(t, *lineCursorFor("web-1", "app", 5*time.Second, 0), atOf(t, page.Page.Prev))
+	_, err = svc.Fetch(t.Context(), "7", FetchRequest{Scope: web1Scope, PageFrom: PageFromLast, PageSize: 100})
+	assert.EqualError(t, err, "Kubetail could not read prod/web-1/app: archive down")
 }
 
 // A fill the page cut short, having read enough before it reached the chunk past its
@@ -4358,9 +4401,9 @@ func TestAFirstPagesSeamIsItsForwardReadsFirstLine(t *testing.T) {
 	assert.Equal(t, want, messages(walk(t, svc, FetchRequest{Scope: web1Scope, PageFrom: PageFromFirst, PageSize: 5})))
 }
 
-// A restart one read of a first page finds skips the stream in both reads, though
-// the other read's write found none: a page answers once for each stream.
-func TestARestartOnAFirstPageSkipsTheStreamInBothReads(t *testing.T) {
+// A restart one read of a first page finds has both reads run again, though the other
+// read's write found none.
+func TestARestartOnAFirstPageRunsBothReadsAgain(t *testing.T) {
 	t.Parallel()
 	s := newLogServer()
 	s.Add("prod/web-1/app", logstest.LineEvery(10)...)
@@ -4368,20 +4411,21 @@ func TestARestartOnAFirstPageSkipsTheStreamInBothReads(t *testing.T) {
 	svc, f := serviceOver(t, webMirror(t), s)
 	// The Head half's read of web-1, from the moment's second, which tails the Tail
 	// half's write.
+	var restart sync.Once
 	s.OnRequest = func(n int) {
 		s.Mu.Lock()
 		key, since := s.Keys[n], s.Queries[n].Get("sinceTime")
 		s.Mu.Unlock()
 		if key == "prod/web-1/app" && since == "2026-10-08T10:00:05Z" {
-			restartWeb1(t, f, s)
+			restart.Do(func() { restartWeb1(t, f, s) })
 		}
 	}
 
 	page, err := svc.Fetch(t.Context(), "7", aroundAt(webScope, 5*time.Second, 2))
 
 	require.NoError(t, err)
-	assert.Equal(t, []string{"web-2"}, messages(page.Records))
-	assert.Equal(t, []string{"web-1/app: restarted while reading"}, skippedOf(page))
+	assert.Equal(t, []string{"4", "web-2", "5", "6"}, messages(page.Records))
+	assert.Empty(t, page.Notices)
 }
 
 // A page whose check of the instances it read fails is the failure, and writes
@@ -4920,6 +4964,7 @@ func TestACutWindowIsAnIsland(t *testing.T) {
 			t.Parallel()
 			s, want := quarterly()
 			svc, f := serviceOver(t, webMirror(t), s)
+			svc.pageWaits = nil
 			seed(t, svc, f, rowOf("web-1", "app"), pointChunk())
 			// The first window's request, after the one that finds the first line.
 			var broke atomic.Bool
@@ -4930,7 +4975,7 @@ func TestACutWindowIsAnIsland(t *testing.T) {
 			}
 
 			_, err := svc.Fetch(t.Context(), "7", prevFrom(web1Scope, "web-1", "app", 10*time.Second, 4))
-			assert.ErrorContains(t, err, "no container of this view could be read: web-1/app")
+			assert.ErrorContains(t, err, "Kubetail could not read prod/web-1/app")
 			assert.Equal(t, []logstore.Span{{From: quarter(36), To: quarter(37)}, {From: sec(10), To: pointEnd}}, spansOf(t, svc, f))
 			gaps := logstore.CoverageOf(chunksOf(t, svc, f, "web-1", "app"), kubeletOnly, nil).Gaps
 			require.Len(t, gaps, 3)
@@ -4995,7 +5040,7 @@ func TestACutFirstWindowIsNotAtEnd(t *testing.T) {
 
 	_, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: web1Scope, PageFrom: PageFromLast, PageSize: 10})
 
-	assert.EqualError(t, err, "no container of this view could be read: web-1/app: unavailable")
+	assert.EqualError(t, err, "Kubetail could not read prod/web-1/app: unavailable")
 	chunks := chunksOf(t, svc, f, "web-1", "app")
 	require.Len(t, chunks, 1)
 	assert.Equal(t, sec(8), chunks[0].To)
@@ -5042,13 +5087,14 @@ func TestAReadOfSeveralWindowsToTheFirstLineIsAtTheBeginning(t *testing.T) {
 }
 
 // A restart the mirror shows between two windows stops the read: the window written
-// stays, the stream is skipped, here refusing a page of it alone, and no line of the
+// stays, the page is refused once it has no try left, and no line of the
 // read after it lands in the file.
 func TestARestartBetweenWindowsStopsTheRead(t *testing.T) {
 	t.Parallel()
 	gate := make(chan struct{})
 	backend := &scripted{items: windows(web1Lines(7*time.Second, 8*time.Second, 9*time.Second), web1Lines(4*time.Second, 5*time.Second, 6*time.Second)), hold: 5, gate: gate}
 	svc, f := serviceOn(t, backend)
+	svc.pageWaits = nil
 	row := seed(t, svc, f, rowOf("web-1", "app"))
 	committed := pinged(t, svc, f, row)
 	done := make(chan error, 1)
@@ -5061,7 +5107,7 @@ func TestARestartBetweenWindowsStopsTheRead(t *testing.T) {
 	f.store.Apply(t, pod("web-1", "uid-web-1", "node-a", webReplicaSet(), container{name: "app", restarted: true}, container{name: "istio-proxy"}))
 	close(gate)
 
-	assert.EqualError(t, testutil.Recv(t, done, "the page"), "no container of this view could be read: web-1/app: restarted while reading")
+	assert.EqualError(t, testutil.Recv(t, done, "the page"), "Kubetail could not read prod/web-1/app: restarted while reading")
 	chunks := chunksOf(t, svc, f, "web-1", "app")
 	require.Len(t, chunks, 1)
 	assert.Equal(t, sec(7), chunks[0].From)
@@ -5075,6 +5121,7 @@ func TestARestartAtAWindowsEndSendsNoMoreGets(t *testing.T) {
 	s := newLogServer()
 	s.Add("prod/web-1/app", logstest.LineEvery(30)...)
 	svc, f := serviceOver(t, webMirror(t), s)
+	svc.pageWaits = nil
 	// The first window's request, after the one that finds the first line.
 	s.OnRequest = func(n int) {
 		if n == 1 {
@@ -5086,7 +5133,7 @@ func TestARestartAtAWindowsEndSendsNoMoreGets(t *testing.T) {
 
 	_, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: view, PageFrom: PageFromLast, PageSize: 2})
 
-	assert.EqualError(t, err, "no container of this view could be read: web-1/app: restarted while reading")
+	assert.EqualError(t, err, "Kubetail could not read prod/web-1/app: restarted while reading")
 	assert.Len(t, s.Requests(), 2)
 }
 
@@ -5204,6 +5251,7 @@ func TestARestartAtAStoppedWindowStopsTheRead(t *testing.T) {
 	items[len(items)-1] = kubelet.Item{WindowCut: true}
 	items = append(items, windows(web1Lines(8*time.Second, 9*time.Second))...)
 	svc, f := serviceBatched(t, &scripted{items: items, hold: 2, gate: gate}, 1)
+	svc.pageWaits = nil
 	row := seed(t, svc, f, rowOf("web-1", "app"), logstore.Fill{Lines: fileLines(10 * time.Second)})
 	committed := pinged(t, svc, f, row)
 	done := make(chan error, 1)
@@ -5216,7 +5264,7 @@ func TestARestartAtAStoppedWindowStopsTheRead(t *testing.T) {
 	f.store.Apply(t, pod("web-1", "uid-web-1", "node-a", webReplicaSet(), container{name: "app", restarted: true}, container{name: "istio-proxy"}))
 	close(gate)
 
-	assert.EqualError(t, testutil.Recv(t, done, "the page"), "no container of this view could be read: web-1/app: restarted while reading")
+	assert.EqualError(t, testutil.Recv(t, done, "the page"), "Kubetail could not read prod/web-1/app: restarted while reading")
 	assert.Equal(t, []logstore.Span{{From: sec(1), To: sec(1)}, {From: sec(10), To: sec(10)}}, spansOf(t, svc, f))
 }
 
@@ -5854,78 +5902,15 @@ func TestAPageCutInsideAMomentNamesItsLine(t *testing.T) {
 	assert.Equal(t, *lineCursorFor("a", "app", 0, 1), logline.Encode(page.cut))
 }
 
-// failed is a reading of pod/container that ends with err and sends nothing.
-func failed(ctx context.Context, pod, container string, err error) *kubelet.Read {
-	return cannedFrom(ctx, logline.StreamKey{Namespace: "prod", PodName: pod, ContainerName: container}, nil, err, logline.Cursor{})
-}
-
-// A stream answering 400 is skipped and named, one whose pod is gone is finished
-// and not named, and the others fill the page.
-func TestAFailedStreamIsSkippedAndNamed(t *testing.T) {
+// A stream's transport error is named in a notice and in a page's error as safe
+// renders it, with its controls stripped.
+func TestAStreamsErrorIsCleaned(t *testing.T) {
 	t.Parallel()
-	ctx := t.Context()
-	page, err := mergePage(ctx, []*kubelet.Read{
-		canned(ctx, line("a", "app", 0, "ok")),
-		failed(ctx, "b", "istio-proxy", &kubelet.StatusError{Code: http.StatusBadRequest, Message: "container is waiting to start"}),
-		failed(ctx, "c", "app", &kubelet.StatusError{Code: http.StatusNotFound, Message: `pods "c" not found`, PodGone: true}),
-	}, logline.Newer, 10)
-
-	require.NoError(t, err)
-	assert.Equal(t, []string{"ok"}, messages(page.records))
-	assert.Equal(t, []string{"b/istio-proxy: container is waiting to start"}, page.skipped)
-}
-
-// A stream's transport error is named in skipped as safe renders it, with its
-// controls stripped.
-func TestASkippedStreamsErrorIsCleaned(t *testing.T) {
-	t.Parallel()
-	ctx := t.Context()
-	page, err := mergePage(ctx, []*kubelet.Read{
-		canned(ctx, line("a", "app", 0, "a0")),
-		failed(ctx, "b", "app", errors.New("Get \"https://me:hunter2@api/log\": reset\x1b[2J")),
-	}, logline.Newer, 10)
-
-	require.NoError(t, err)
-	require.Len(t, page.skipped, 1)
-	assert.NotContains(t, page.skipped[0], "hunter2")
-	assert.NotContains(t, page.skipped[0], "\x1b")
-}
-
-// Every stream failing fails the page, naming the first.
-func TestEveryStreamFailingFailsThePage(t *testing.T) {
-	t.Parallel()
-	ctx := t.Context()
-	_, err := mergePage(ctx, []*kubelet.Read{
-		failed(ctx, "a", "app", &kubelet.StatusError{Code: http.StatusNotFound, Message: "not found"}),
-	}, logline.Newer, 10)
-
-	assert.EqualError(t, err, "no container of this view could be read: a/app: not found")
-}
-
-// A 401 on any stream fails the page: the user's credentials, not a pod's state.
-func TestAnUnauthorizedStreamFailsThePage(t *testing.T) {
-	t.Parallel()
-	ctx := t.Context()
-	_, err := mergePage(ctx, []*kubelet.Read{
-		canned(ctx, line("a", "app", 0, "ok")),
-		failed(ctx, "b", "app", &kubelet.StatusError{Code: http.StatusUnauthorized, Message: "unauthorized"}),
-	}, logline.Newer, 10)
-
-	assert.EqualError(t, err, "the cluster refused to show this log: unauthorized")
-}
-
-// A 403 is one namespace's, so the page skips that stream and keeps the rest.
-func TestAForbiddenStreamIsSkipped(t *testing.T) {
-	t.Parallel()
-	ctx := t.Context()
-	page, err := mergePage(ctx, []*kubelet.Read{
-		canned(ctx, line("a", "app", 0, "ok")),
-		failed(ctx, "b", "app", &kubelet.StatusError{Code: http.StatusForbidden, Message: "forbidden"}),
-	}, logline.Newer, 10)
-
-	require.NoError(t, err)
-	assert.Equal(t, []string{"ok"}, messages(page.records))
-	assert.Equal(t, []string{"b/app: forbidden"}, page.skipped)
+	err := errors.New("Get \"https://me:hunter2@api/log\": reset\x1b[2J")
+	for _, text := range []string{skippedNotice(b, err).Message, readFailed(b, err).Reason} {
+		assert.NotContains(t, text, "hunter2")
+		assert.NotContains(t, text, "\x1b")
+	}
 }
 
 // A stream the connection's retirement cut ends the page where it stopped, so the
@@ -6167,29 +6152,364 @@ func TestAFatalReadFailsThePage(t *testing.T) {
 	assert.EqualError(t, err, "the cluster refused to show this log: Unauthorized")
 }
 
-// A denied or an ended read is the page's skipped entry, and the other streams'
-// lines merge as they would without it.
-func TestADeniedOrEndedReadIsSkipped(t *testing.T) {
+// A container the user may not read is asked for once and named in a notice, and one
+// waiting to start in none; the other streams' lines merge as they would without it.
+func TestADeniedOrWaitingStreamIsLeftOut(t *testing.T) {
 	t.Parallel()
-	for _, refused := range []*kubelet.StatusError{{Code: http.StatusForbidden, Message: "forbidden"}, {Code: http.StatusBadRequest, Message: "container is waiting to start"}} {
-		backend := newFakeBackend()
-		backend.set("web-1/app", fakeRead{err: refused})
-		backend.set("web-2/app", fakeRead{lines: []logline.Record{{Timestamp: at(0), Message: "a"}, {Timestamp: at(time.Second), Message: "b"}}})
-		svc, _ := serviceOn(t, backend)
+	for name, tc := range map[string]struct {
+		denial  logstest.Denial
+		waiting bool
+		skipped []string
+	}{
+		"denied":  {denial: logstest.Denial{Code: http.StatusForbidden, Message: "forbidden"}, skipped: []string{"prod/web-1/app: forbidden"}},
+		"waiting": {denial: logstest.Denial{Code: http.StatusBadRequest, Message: "container is waiting to start"}, waiting: true, skipped: []string{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := twoPods()
+			s.SetRefusal(web1Log, &tc.denial)
+			f := webMirror(t)
+			if tc.waiting {
+				f.store.Apply(t, waiting(webPod("web-1", "node-a", container{name: "app"})))
+			}
+			svc, _ := serviceOver(t, f, s)
 
-		page, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, PageFrom: PageFromFirst, PageSize: 10})
+			page := fetch(t, svc, FetchRequest{Scope: webScope, PageFrom: PageFromFirst, PageSize: 10})
 
-		require.NoError(t, err)
-		assert.Equal(t, []string{"a", "b"}, messages(page.Records))
-		assert.Equal(t, []string{"web-1/app: " + refused.Message}, skippedOf(page))
+			assert.Equal(t, []string{"b3", "b12"}, messages(page.Records))
+			assert.Equal(t, tc.skipped, skippedOf(page))
+			if !tc.waiting {
+				assert.Len(t, s.RequestsOf(web1Log), 1)
+			}
+		})
 	}
 }
 
-// A skipped stream's line names the stream and says why.
-func TestASkippedLineNamesItsStream(t *testing.T) {
+// A page tries a container that fails for a moment again, and has every line in order
+// with no notice.
+func TestAFailedStreamIsTriedAgain(t *testing.T) {
 	t.Parallel()
-	err := kubelet.LoudAt(at(2*time.Second + 300*time.Millisecond))
-	assert.Equal(t, "web-1/app: "+err.Error(), skippedLine(logline.StreamKey{Namespace: "prod", PodName: "web-1", ContainerName: "app"}, err))
+	refused := logstest.Fault{Denial: &unavailable}
+	want := []string{"a0", "b3", "a5", "b12"}
+	for _, from := range []PageFrom{PageFromFirst, PageFromLast} {
+		for name, faults := range map[string][]logstest.Fault{
+			"refused": {refused}, "refused twice": {refused, refused}, "broken": {{}, refused}, "broken past a line": {{Lines: 1}, {}},
+		} {
+			t.Run(string(from)+" "+name, func(t *testing.T) {
+				t.Parallel()
+				s := twoPods()
+				s.Fail(web1Log, faults...)
+				svc, _ := serviceOver(t, webMirror(t), s)
+
+				page := fetch(t, svc, FetchRequest{Scope: webScope, PageFrom: from, PageSize: 10})
+
+				assert.Equal(t, want, messages(page.Records))
+				assert.Empty(t, page.Notices)
+			})
+		}
+	}
+}
+
+// A container that fails on every try refuses the page, naming the container, and the
+// same request sent again has every line once, a line a try did read among them.
+func TestAStreamThatKeepsFailingRefusesThePage(t *testing.T) {
+	t.Parallel()
+	refused := logstest.Fault{Denial: &unavailable}
+	for name, tc := range map[string]struct {
+		from   PageFrom
+		faults []logstest.Fault
+	}{
+		"newer":             {PageFromFirst, []logstest.Fault{refused, refused, refused}},
+		"newer past a line": {PageFromFirst, []logstest.Fault{{Lines: 1}, refused, refused}},
+		// The read of the log's first line comes before the first window's.
+		"older": {PageFromLast, []logstest.Fault{refused, refused, refused, refused}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := twoPods()
+			s.Fail(web1Log, tc.faults...)
+			svc, _ := serviceOver(t, webMirror(t), s)
+			req := FetchRequest{Scope: webScope, PageFrom: tc.from, PageSize: 10}
+
+			_, err := svc.Fetch(t.Context(), "7", req)
+
+			assert.Equal(t, readFailed(web1Key(), errors.New(unavailable.Message)), err)
+			assert.Equal(t, []string{"a0", "b3", "a5", "b12"}, messages(fetch(t, svc, req).Records))
+		})
+	}
+}
+
+// A page the user may read no container of is unauthorized, and one a container fails
+// beside a denied one is that failure's.
+func TestADeniedPageIsUnauthorizedUnlessAStreamFails(t *testing.T) {
+	t.Parallel()
+	forbidden := logstest.Denial{Code: http.StatusForbidden, Message: "forbidden"}
+	s := twoPods()
+	s.SetRefusal(web1Log, &forbidden)
+	s.SetRefusal("prod/web-2/app", &forbidden)
+	svc, _ := serviceOver(t, webMirror(t), s)
+	req := FetchRequest{Scope: webScope, PageFrom: PageFromFirst, PageSize: 10}
+
+	_, err := svc.Fetch(t.Context(), "7", req)
+	assert.Equal(t, refusal.CodeUnauthorized, codeOf(err))
+
+	s.SetRefusal("prod/web-2/app", &unavailable)
+	_, err = svc.Fetch(t.Context(), "7", req)
+	assert.EqualError(t, err, "Kubetail could not read prod/web-2/app: unavailable")
+}
+
+// A server that asks for a wait the page has left is given it, and one that asks for a
+// longer one, or one past the request's deadline, fails the page at once. A wait it asks
+// for is taken from what is left of the page's waits.
+func TestAPageHonoursRetryAfter(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		after, deadline time.Duration
+		waits           []time.Duration
+		fails, tries    int
+	}{
+		"within the waits":  {after: time.Second, waits: []time.Duration{time.Second}, fails: 1, tries: 2},
+		"past the waits":    {after: 30 * time.Second, waits: []time.Duration{time.Second}, fails: 1, tries: 1},
+		"past the deadline": {waits: []time.Duration{time.Hour}, deadline: time.Minute, fails: 1, tries: 1},
+		"past what is left": {after: time.Second, waits: []time.Duration{100 * time.Millisecond, time.Second}, fails: 2, tries: 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := twoPods()
+			slowDown := logstest.Fault{Denial: &logstest.Denial{Code: http.StatusTooManyRequests, Message: "slow down", RetryAfter: tc.after}}
+			s.Fail(web1Log, slices.Repeat([]logstest.Fault{slowDown}, tc.fails)...)
+			svc, _ := serviceOver(t, webMirror(t), s)
+			svc.pageWaits = tc.waits
+			ctx := t.Context()
+			if tc.deadline > 0 {
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithTimeout(ctx, tc.deadline)
+				defer cancel()
+			}
+
+			_, err := svc.Fetch(ctx, "7", FetchRequest{Scope: webScope, PageFrom: PageFromFirst, PageSize: 10})
+
+			if tc.fails == tc.tries {
+				assert.EqualError(t, err, "Kubetail could not read prod/web-1/app: slow down")
+			} else {
+				assert.NoError(t, err)
+			}
+			assert.Len(t, s.RequestsOf(web1Log), tc.tries)
+		})
+	}
+}
+
+// A page whose context ends while it waits for a try ends with it, on the first try or one
+// that reads on from another's lines.
+func TestAPageWaitingForATryEndsWithItsContext(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		faults []logstest.Fault
+		waits  []time.Duration
+	}{
+		"first": {[]logstest.Fault{{Denial: &unavailable}}, []time.Duration{time.Hour}},
+		"later": {[]logstest.Fault{{Lines: 1}, {Denial: &unavailable}}, []time.Duration{time.Millisecond, time.Hour}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := twoPods()
+			s.Fail(web1Log, tc.faults...)
+			svc, _ := serviceOver(t, webMirror(t), s)
+			svc.pageWaits = tc.waits
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			s.OnRequest = func(int) {
+				if len(s.RequestsOf(web1Log)) == len(tc.faults) {
+					// A bounded wait: it lets the answer arrive, so the cancel meets the wait.
+					time.AfterFunc(50*time.Millisecond, cancel)
+				}
+			}
+
+			_, err := svc.Fetch(ctx, "7", FetchRequest{Scope: webScope, PageFrom: PageFromFirst, PageSize: 10})
+
+			assert.ErrorIs(t, err, context.Canceled)
+		})
+	}
+}
+
+// A stream's error names its container.
+func TestAStreamErrorNamesItsContainer(t *testing.T) {
+	t.Parallel()
+	assert.EqualError(t, streamError{web1Key(), errors.New("busy")}, "prod/web-1/app: busy")
+}
+
+// A stream whose limits run out while it is tried again cuts the page where its reads
+// got to, and the pages go on from there; with nothing read of it, the page is refused.
+func TestLimitsSpentOnTriesCutThePage(t *testing.T) {
+	t.Parallel()
+	quota := func(gets int) kubelet.Quota {
+		c := kubelet.DefaultQuota
+		c.Gets = gets
+		return c
+	}
+	t.Run("newer", func(t *testing.T) {
+		t.Parallel()
+		s := twoPods()
+		s.Add(web1Log, logstest.Stamped(20*time.Second, "a20"))
+		s.Fail(web1Log, logstest.Fault{Lines: 2})
+		svc, _ := serviceOver(t, webMirror(t), s)
+		svc.caps = quota(1)
+
+		page := fetch(t, svc, FetchRequest{Scope: webScope, PageFrom: PageFromFirst, PageSize: 10})
+		assert.Equal(t, []string{"a0", "b3", "a5"}, messages(page.Records))
+		assert.Empty(t, page.Notices)
+		assert.Equal(t, []string{"b12", "a20"}, messages(goOn(t, svc, page.Page.Next, 10).Records))
+	})
+	t.Run("newer with no line", func(t *testing.T) {
+		t.Parallel()
+		s := twoPods()
+		s.Fail(web1Log, logstest.Fault{Denial: &unavailable})
+		svc, _ := serviceOver(t, webMirror(t), s)
+		svc.caps = quota(1)
+
+		_, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, PageFrom: PageFromFirst, PageSize: 10})
+		assert.EqualError(t, err, "Kubetail could not read prod/web-1/app: unavailable")
+	})
+	t.Run("older", func(t *testing.T) {
+		t.Parallel()
+		s := newLogServer()
+		s.Add(web1Log, logstest.LineEvery(60)...)
+		s.Add("prod/web-2/app", logstest.Stamped(500*time.Millisecond, "b0"))
+		var asked atomic.Int64
+		s.OnRequest = func(n int) {
+			s.Mu.Lock()
+			key := s.Keys[n]
+			s.Mu.Unlock()
+			// web-1's first line, its first window, then the window that breaks.
+			if key == web1Log && asked.Add(1) == 3 {
+				s.Fail(web1Log, logstest.Fault{Lines: 1})
+			}
+		}
+		svc, _ := serviceOver(t, webMirror(t), s)
+		svc.caps = quota(3)
+		view := webScope
+		view.Grep = "[05]$"
+
+		page := fetch(t, svc, FetchRequest{Scope: view, PageFrom: PageFromLast, PageSize: 20})
+		got := messages(page.Records)
+		require.NotEmpty(t, got)
+		assert.NotContains(t, got, "b0")
+		assert.Empty(t, page.Notices)
+		require.NotNil(t, page.Page.Prev)
+		svc.caps = kubelet.DefaultQuota
+		rest := messages(goOn(t, svc, page.Page.Prev, 20).Records)
+		want := []string{"0", "b0"}
+		for i := 5; i < 60; i += 5 {
+			want = append(want, strconv.Itoa(i))
+		}
+		assert.Equal(t, want, append(rest, got...))
+	})
+	t.Run("older in the first window", func(t *testing.T) {
+		t.Parallel()
+		s := twoPods()
+		s.Fail(web1Log, logstest.Fault{Lines: 5}, logstest.Fault{Lines: 1})
+		svc, _ := serviceOver(t, webMirror(t), s)
+		svc.caps = quota(2)
+
+		_, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, PageFrom: PageFromLast, PageSize: 10})
+		assert.Equal(t, refusal.CodeReadFailed, codeOf(err))
+		assert.ErrorContains(t, err, "Kubetail could not read prod/web-1/app: ")
+	})
+}
+
+// A backward read that fails for good past an empty window refuses the page: the window
+// it completed is no line read.
+func TestABackwardReadThatFailsPastAnEmptyWindowRefusesThePage(t *testing.T) {
+	t.Parallel()
+	s := newLogServer()
+	s.Add(web1Log, logstest.LineEvery(10)...)
+	s.OnRequest = func(n int) {
+		s.Mu.Lock()
+		key, since := s.Keys[n], s.Queries[n].Get("sinceTime")
+		s.Mu.Unlock()
+		// Each try completes the empty windows past 10:50, then fails.
+		if key == web1Log && since != "" && since < at(50*time.Minute).Format(time.RFC3339) {
+			s.Fail(web1Log, logstest.Fault{Denial: &unavailable})
+		}
+	}
+	svc, _ := serviceOver(t, webMirror(t), s)
+
+	_, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: web1Scope, Window: until(time.Hour), PageFrom: PageFromLast, PageSize: 5})
+
+	assert.Equal(t, refusal.CodeReadFailed, codeOf(err))
+}
+
+// A server's answer that stops a backward read after a window it completed is taken as
+// one given at once: a denial is named beside the lines read, or refuses the page with
+// none, and any other answer refuses the page.
+func TestAnAnswerPastABackwardWindowIsKept(t *testing.T) {
+	t.Parallel()
+	forbidden := logstest.Denial{Code: http.StatusForbidden, Message: "forbidden"}
+	broken := logstest.Denial{Code: http.StatusBadRequest, Message: "broken"}
+	read := func(t *testing.T, last []string, denial logstest.Denial) (FetchResponse, error) {
+		s := newLogServer()
+		s.Add(web1Log, append(logstest.LineEvery(10), last...)...)
+		s.OnRequest = func(n int) {
+			s.Mu.Lock()
+			key, since := s.Keys[n], s.Queries[n].Get("sinceTime")
+			s.Mu.Unlock()
+			// Every window older than 10:50 fails, after the empty or late ones past it.
+			if key == web1Log && since != "" && since < at(50*time.Minute).Format(time.RFC3339) {
+				s.Fail(web1Log, logstest.Fault{Denial: &denial})
+			}
+		}
+		svc, _ := serviceOver(t, webMirror(t), s)
+		return svc.Fetch(t.Context(), "7", FetchRequest{Scope: web1Scope, Window: until(time.Hour), PageFrom: PageFromLast, PageSize: 5})
+	}
+	late := []string{logstest.Stamped(59*time.Minute+55*time.Second, "late")}
+
+	page, err := read(t, late, forbidden)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"late"}, messages(page.Records))
+	assert.Equal(t, []string{"prod/web-1/app: forbidden"}, skippedOf(page))
+
+	_, err = read(t, nil, forbidden)
+	assert.Equal(t, refusal.CodeUnauthorized, codeOf(err), "past an empty window")
+
+	for _, last := range [][]string{late, nil} {
+		_, err = read(t, last, broken)
+		assert.Equal(t, refusal.CodeReadFailed, codeOf(err), "%d lines read", len(last))
+	}
+}
+
+// A page whose reads of a container the server never answers is refused once its tries
+// are spent, naming the container.
+func TestAPageTheServerNeverAnswersIsRefused(t *testing.T) {
+	t.Parallel()
+	s := twoPods()
+	s.OnRequest = func(n int) {
+		s.Mu.Lock()
+		key := s.Keys[n]
+		s.Mu.Unlock()
+		if key == web1Log {
+			<-t.Context().Done()
+		}
+	}
+	svc, _ := serviceOver(t, webMirror(t), s)
+	svc.answerWait, svc.pageWaits = time.Millisecond, []time.Duration{time.Millisecond}
+
+	_, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, PageFrom: PageFromFirst, PageSize: 10})
+
+	assert.EqualError(t, err, "Kubetail could not read prod/web-1/app: logs: the server did not answer in time")
+}
+
+// A notice and a page's error name their container, in words and as data.
+func TestAFailedStreamIsNamed(t *testing.T) {
+	t.Parallel()
+	err := errors.New("503 Service Unavailable")
+	key := logline.StreamKey{Namespace: "default", PodName: "web-1", ContainerName: "app"}
+	previous := key
+	previous.Previous = true
+
+	stream := &refusal.Stream{Namespace: "default", PodName: "web-1", ContainerName: "app"}
+	assert.Equal(t, Notice{Code: refusal.CodeStreamSkipped, Message: "default/web-1/app: 503 Service Unavailable", Stream: stream}, skippedNotice(key, err))
+	assert.Equal(t, refusal.Refusal{Code: refusal.CodeReadFailed, Reason: "Kubetail could not read default/web-1/app: 503 Service Unavailable", Stream: stream}, readFailed(key, err))
+	assert.EqualError(t, readFailed(previous, err), "Kubetail could not read default/web-1/app (previous): 503 Service Unavailable")
 }
 
 // A waiting container's current and previous logs are one instance: a page of both

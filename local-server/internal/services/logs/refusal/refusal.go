@@ -57,12 +57,14 @@ const (
 	// CodeReplaced is a connection replaced while the page was read: the one refusal
 	// a caller sends again as it came.
 	CodeReplaced Code = "replaced"
-	// CodeUnauthorized is the cluster refusing to show a log.
+	// CodeUnauthorized is the cluster refusing the user's credentials, or refusing to
+	// show the user any log of the scope.
 	CodeUnauthorized Code = "unauthorized"
 	// CodeFinished is a scope whose every container stopped, or whose Pod sources
 	// are all gone.
 	CodeFinished Code = "finished"
-	// CodeReadFailed is a scope no container of which could be read.
+	// CodeReadFailed is a container of the scope that could not be read. The same
+	// request sent again can work.
 	CodeReadFailed Code = "read-failed"
 	// CodeTooLoud is a second of more than a mebibyte of log. It never refuses a
 	// page: it reaches a caller inside a stream-skipped notice.
@@ -74,16 +76,29 @@ const (
 	CodePaddingShort Code = "padding-short"
 	// CodePageByteLimitExceeded is a page whose first line alone is over MaxPageBytes.
 	CodePageByteLimitExceeded Code = "page-byte-limit-exceeded"
-	// CodeStreamSkipped is a stream of the scope the page could not read.
+	// CodeStreamSkipped is a stream some lines of which are left out: one the user may
+	// not read, one cut at a loud second, a previous log the cluster no longer serves, or
+	// one a tail is trying again.
 	CodeStreamSkipped Code = "stream-skipped"
 )
 
+// Stream is the container a refusal or a notice is about: logline.StreamKey, which
+// this package cannot import.
+type Stream struct {
+	Namespace     string
+	PodName       string
+	ContainerName string
+	Previous      bool
+}
+
 // Refusal is a read the service declines: its Code, which the wire and the tools
-// pass through unchanged, and its Reason, in words the user can act on. It is a
-// value, so a caller holding one cannot change the sentinels below.
+// pass through unchanged, its Reason, in words the user can act on, and Stream, the one
+// container that caused it, nil with none. It is a value, so a caller holding one
+// cannot change the sentinels below.
 type Refusal struct {
 	Code   Code
 	Reason string
+	Stream *Stream
 }
 
 func (r Refusal) Error() string { return r.Reason }

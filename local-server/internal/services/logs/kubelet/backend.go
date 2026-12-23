@@ -59,15 +59,16 @@ const (
 	// failDenied is a 403: access to pods/log is granted per namespace, so it is
 	// this stream's alone.
 	FailDenied
-	// failEnded is any other status under 500, the server's answer for this log
-	// now (a container waiting to start).
+	// failEnded is any other status under 500. For a container waiting to start and
+	// a previous log the node no longer holds it is the answer to expect; for any other
+	// log it is a failure that trying again does not mend.
 	FailEnded
 	// failGone is the API server's answer that the stream's pod is deleted, as a
 	// rollout's are, so its log is finished rather than failed.
 	FailGone
-	// failTransient is a 5xx, a 408, a 429 or a transport error, which a follow
-	// retries: a request the server timed out or throttled says nothing about
-	// the log.
+	// failTransient is a 5xx, a 408, a 429 or a transport error, which a page and a
+	// follow try again: a request the server timed out or throttled says nothing
+	// about the log.
 	FailTransient
 	// failLimit is a second too loud to read: the stream stops there, and the page
 	// is cut at it.

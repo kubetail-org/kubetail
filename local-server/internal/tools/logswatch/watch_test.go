@@ -315,6 +315,20 @@ func TestTheTailsEndEndsIt(t *testing.T) {
 	assert.Contains(t, got.Result.Text, "the watch ended because every container of this view has stopped.")
 }
 
+// A tail that gave up on a container ends the watch in words that name it.
+func TestAWatchSaysWhichContainerCouldNotBeRead(t *testing.T) {
+	t.Parallel()
+	r := refusal.New(refusal.CodeReadFailed, "Kubetail could not read prod/web-1/app: busy")
+	r.Stream = &refusal.Stream{Namespace: "prod", PodName: "web-1", ContainerName: "app"}
+
+	w := tailOver(t, webappIn(3, logsinput.SampleBudget), nil, logs.TailFrame{Ended: &r})
+	w.waited(t)
+
+	got := w.w.End("")
+	assert.Equal(t, tools.WatchFailed, got.Status)
+	assert.Contains(t, got.Result.Text, "Kubetail could not read prod/web-1/app: busy")
+}
+
 // A tail that ends on an error ends the watch with none of its text: failed
 // with no line held, matched with one.
 func TestATailErrorEndsItWithNoText(t *testing.T) {

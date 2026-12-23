@@ -167,7 +167,7 @@ func (s sample) action() tools.LogsReadAction {
 		read.Lines = append(read.Lines, logsinput.ReadLine(rec))
 	}
 	for _, n := range s.resp.Notices {
-		read.Notices = append(read.Notices, tools.LogsNotice{Code: string(n.Code), Message: logline.ForModel(n.Message)})
+		read.Notices = append(read.Notices, tools.LogsNotice{Code: string(n.Code), Message: logline.ForModel(n.Message), Stream: (*logline.StreamKey)(n.Stream)})
 	}
 	if len(s.records) > 0 {
 		read.ViewAround = logsinput.ViewAround(q.Scope, s.records[0].Timestamp, s.resp.ResolvedAt)

@@ -14,6 +14,7 @@
 
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { StrictMode, useState } from 'react';
+import type { Dispatch, SetStateAction } from 'react';
 import { Client as UrqlClient, Provider as UrqlProvider } from 'urql';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -27,7 +28,7 @@ import {
 import type { LogsViewAction } from '@/lib/logs-view';
 import type { TimestampChoices } from '@/lib/timestamp-settings';
 
-import type { LogViewerProps } from './log-viewer';
+import type { LogViewerProps, ReadErrors } from './log-viewer';
 
 // The seam: the client the viewer builds is the test's.
 const { built } = vi.hoisted(() => ({ built: { current: null as Client | null, calls: [] as unknown[][] } }));
@@ -45,7 +46,7 @@ const { reportError, reportHostActionError } = vi.hoisted(() => ({
 const onGrepApplied = vi.fn();
 vi.mock('@/lib/error-bus', () => ({ reportError, reportHostActionError, errorMessage: (e: Error) => e.message }));
 
-const { LogViewer } = await import('./log-viewer');
+const { LogViewer, watchClient } = await import('./log-viewer');
 const { LOG_ROW_PX } = await import('./row');
 
 // --- Layout. jsdom lays nothing out: the scroller is 200px tall, its content the sizer the
@@ -214,7 +215,9 @@ function Viewer({
   return <LogViewer {...props} timestampChoices={choices} onTimestampChoicesChange={setChoices} />;
 }
 
-type WindowProps = Pick<LogViewerProps, 'toolbarSlot' | 'takesWheel' | 'onFeed'> & { choices?: TimestampChoices };
+type WindowProps = Pick<LogViewerProps, 'toolbarSlot' | 'noticesSlot' | 'takesWheel' | 'onFeed'> & {
+  choices?: TimestampChoices;
+};
 
 function tree(query: LogsViewAction, viewport: LogViewportHandle, extra: WindowProps = {}) {
   return (
@@ -451,6 +454,39 @@ describe('LogViewer', { timeout: 30_000 }, () => {
   });
 
   describe('errors', () => {
+    // A seam's read-back reads lines dropped from the window, which reopens no follow.
+    it('keeps a follow’s error through every page but one that lands the view, failed or not', async () => {
+      let errors: ReadErrors = { page: null, follow: 'busy' };
+      const record: Dispatch<SetStateAction<ReadErrors>> = (next) => {
+        errors = typeof next === 'function' ? next(errors) : next;
+      };
+      let refusing = false;
+      const client = watchClient(
+        {
+          fetch: () => (refusing ? Promise.reject(new Error('timeout')) : Promise.resolve(page(0, 1))),
+          tail: () => () => {},
+        },
+        record,
+      );
+      const errorsAfter = async (query: FetchQuery, refused = false) => {
+        refusing = refused;
+        await client.fetch(query).catch(() => {});
+        return errors;
+      };
+      const continued: FetchQuery = { kind: 'Continue', cursor: 'c', seen: null, limit: 1 };
+      expect(await errorsAfter(continued, true)).toEqual({ page: 'timeout', follow: 'busy' });
+      expect(await errorsAfter(continued)).toEqual({ page: null, follow: 'busy' });
+      expect(await errorsAfter({ kind: 'Until', at: 'now', seen: [], limit: 1 })).toEqual({
+        page: null,
+        follow: 'busy',
+      });
+      expect(await errorsAfter({ kind: 'Since', at: 'now', seen: [], limit: 1 })).toEqual({
+        page: null,
+        follow: 'busy',
+      });
+      expect(await errorsAfter({ kind: 'Last', limit: 1 })).toEqual({ page: null, follow: null });
+    });
+
     it('keeps the rows when a page fails and says so, until a page lands', async () => {
       const s = scripted();
       mount(action({ pinToEnd: false }));
@@ -460,13 +496,13 @@ describe('LogViewer', { timeout: 30_000 }, () => {
       const [, before, after] = s.fetches;
 
       await refuse(before);
-      expect(screen.getByText('Could not load more lines.')).toBeInTheDocument();
+      expect(screen.getByText(/Could not load more lines/)).toBeInTheDocument();
       expect(rowTexts().length).toBeGreaterThan(0);
       // The operation's error reached the bus through `errorReportExchange`, not the viewer.
       expect(reportError).not.toHaveBeenCalled();
 
       await answer(after, page(120, 120, { edges: { next: null, follow: 'on' } }));
-      expect(screen.queryByText('Could not load more lines.')).not.toBeInTheDocument();
+      expect(screen.queryByText(/Could not load more lines/)).not.toBeInTheDocument();
     });
 
     it('draws a refused follow’s reason, spelled out', async () => {
@@ -492,12 +528,43 @@ describe('LogViewer', { timeout: 30_000 }, () => {
       expect(viewport.get().pinnedToEnd).toBe(false);
     });
 
+    // A container that kept failing may answer later, so the view stays usable.
+    it('stops following on a container it could not read, and follows again from the bottom', async () => {
+      const s = scripted();
+      const { viewport, container } = mount();
+      await answer(s.fetches[0], page(0, 20, { edges: { ...START, ...END } }));
+      const follow = s.follows.at(-1)!;
+      await act(async () => {
+        follow.onFrame({
+          kind: 'Ended',
+          code: 'read-failed',
+          reason: 'Kubetail could not read prod/web-1/app: busy',
+          stream: { namespace: 'prod', podName: 'web-1', containerName: 'app', previous: false },
+        });
+      });
+      await frame(2);
+      expect(screen.getByText('Kubetail could not read prod/web-1/app: busy')).toBeInTheDocument();
+      expect(screen.queryByText(/No new lines/)).not.toBeInTheDocument();
+      expect(follow.closed).toBe(true);
+      expect(viewport.get().pinnedToEnd).toBe(false);
+
+      // Behind now, it pages after by itself; the page pins once the user is at the bottom.
+      fireEvent.wheel(container.querySelector<HTMLElement>(SCROLLER)!, { deltaY: 10 });
+      await frame(2);
+      expect(screen.getByText(/could not read/)).toBeInTheDocument();
+      await answer(s.last(), page(20, 21, { edges: END }));
+      await frame(2);
+      expect(s.follows.at(-1)).not.toBe(follow);
+      expect(viewport.get().pinnedToEnd).toBe(true);
+      expect(screen.queryByText(/could not read/)).not.toBeInTheDocument();
+    });
+
     it('draws why the follow ended', async () => {
       const s = scripted();
       mount();
       await answer(s.fetches[0], page(0, 20, { edges: { ...START, ...END } }));
       await act(async () => {
-        s.follows.at(-1)!.onFrame({ kind: 'Ended', reason: 'the pod was deleted' });
+        s.follows.at(-1)!.onFrame({ kind: 'Ended', code: 'finished', stream: null, reason: 'the pod was deleted' });
       });
       await frame(2);
       expect(screen.getByText(/No new lines:/)).toHaveTextContent('No new lines: the pod was deleted');
@@ -508,18 +575,19 @@ describe('LogViewer', { timeout: 30_000 }, () => {
       const { viewport } = mount(action({ pinToEnd: false }));
       await refuse(s.fetches[0]);
       expect(screen.getByText('Could not load lines.')).toBeInTheDocument();
-      expect(screen.queryByText('Could not load more lines.')).not.toBeInTheDocument();
+      expect(screen.getByText('fetch refused')).toBeInTheDocument();
+      expect(screen.queryByText(/Could not load more lines/)).not.toBeInTheDocument();
 
       fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
       await frame();
       expect(s.last().query).toEqual({ kind: 'Last', limit: 300 });
-      expect(screen.queryByText('Could not load more lines.')).not.toBeInTheDocument();
+      expect(screen.queryByText(/Could not load more lines/)).not.toBeInTheDocument();
       expect(screen.queryByText('Could not load lines.')).not.toBeInTheDocument();
 
       await answer(s.last(), page(0, 20, { edges: { ...START, ...END } }));
       expect(rowTexts().length).toBeGreaterThan(0);
       expect(viewport.get().pinnedToEnd).toBe(false);
-      expect(screen.queryByText('Could not load more lines.')).not.toBeInTheDocument();
+      expect(screen.queryByText(/Could not load more lines/)).not.toBeInTheDocument();
     });
 
     it('says when a view has no lines', async () => {
@@ -565,7 +633,7 @@ describe('LogViewer', { timeout: 30_000 }, () => {
   it('draws what a page could not do, its code in a title', async () => {
     const s = scripted();
     mount();
-    const notices = [{ code: 'stream-skipped', message: 'prod/db-0/app: forbidden' }];
+    const notices = [{ code: 'stream-skipped', message: 'prod/db-0/app: forbidden', stream: null }];
     await answer(s.fetches[0], page(0, 20, { edges: { ...START, ...END }, notices }));
     expect(screen.getByText('prod/db-0/app: forbidden').closest('[title]')).toHaveAttribute('title', 'stream-skipped');
   });
@@ -573,21 +641,25 @@ describe('LogViewer', { timeout: 30_000 }, () => {
   it('caps its notices, so the lines keep their room, an error above them all', async () => {
     const s = scripted();
     mount(action({ pinToEnd: false }));
-    const notices = Array.from({ length: 30 }, (_, i) => ({ code: 'stream-skipped', message: `pod-${i}: forbidden` }));
+    const notices = Array.from({ length: 30 }, (_, i) => ({
+      code: 'stream-skipped',
+      message: `pod-${i}: forbidden`,
+      stream: null,
+    }));
     await answer(s.fetches[0], page(100, 120, { edges: END, notices }));
     await refuse(s.fetches[1]);
     const area = screen.getByTestId('log-notices');
     expect(area).toHaveClass('max-h-24', 'shrink-0', 'overflow-y-auto');
     expect(area).toHaveAttribute('tabindex', '0');
     expect(area.children).toHaveLength(31);
-    expect(area.firstElementChild).toHaveTextContent('Could not load more lines.');
+    expect(area.firstElementChild).toHaveTextContent('Could not load more lines: fetch refused');
   });
 
   it('leaves the wheel over its notices to the page too, and draws no area for none', async () => {
     const s = scripted();
     mount(action(), { takesWheel: false });
     expect(screen.queryByTestId('log-notices')).not.toBeInTheDocument();
-    const notices = [{ code: 'stream-skipped', message: 'forbidden' }];
+    const notices = [{ code: 'stream-skipped', message: 'forbidden', stream: null }];
     await answer(s.fetches[0], page(0, 20, { edges: { ...START, ...END }, notices }));
     expect(screen.getByTestId('log-notices')).toHaveClass('overflow-hidden');
   });
@@ -1232,6 +1304,30 @@ describe('LogViewer', { timeout: 30_000 }, () => {
       expect(within(slot).getByRole('button', { name: 'Jump to the start' })).toBeInTheDocument();
     });
 
+    it("draws its notices in the footer's slot, a line each, and none over the lines", async () => {
+      const s = scripted();
+      mount(action(), { noticesSlot: slot });
+      const notices = [{ code: 'stream-skipped', message: 'prod/db-0/app: forbidden', stream: null }];
+      await answer(s.fetches[0], page(0, 20, { edges: { ...START, ...END }, notices }));
+      await act(async () => {
+        s.follows.at(-1)!.onFrame({ kind: 'Ended', code: 'finished', stream: null, reason: 'the pod was deleted' });
+      });
+      await frame(2);
+      const area = within(slot).getByTestId('log-notices');
+      expect(area.children).toHaveLength(2);
+      expect(area.firstElementChild).toHaveTextContent('No new lines: the pod was deleted');
+      expect(area.firstElementChild).not.toHaveClass('border-b');
+      expect(screen.getAllByTestId('log-notices')).toEqual([area]);
+    });
+
+    it('draws no notices until their slot is mounted', async () => {
+      const s = scripted();
+      mount(action(), { noticesSlot: null });
+      const notices = [{ code: 'stream-skipped', message: 'prod/db-0/app: forbidden', stream: null }];
+      await answer(s.fetches[0], page(0, 20, { edges: { ...START, ...END }, notices }));
+      expect(screen.queryByTestId('log-notices')).not.toBeInTheDocument();
+    });
+
     it('draws no toolbar until the slot is mounted', () => {
       scripted();
       mount(action(), { toolbarSlot: null });
@@ -1270,7 +1366,7 @@ describe('LogViewer', { timeout: 30_000 }, () => {
       fireEvent.click(screen.getByRole('button', { name: 'Play' }));
       await frame();
       await act(async () => {
-        s.follows.at(-1)!.onFrame({ kind: 'Ended', reason: 'the pod was deleted' });
+        s.follows.at(-1)!.onFrame({ kind: 'Ended', code: 'finished', stream: null, reason: 'the pod was deleted' });
       });
       await frame(2);
       expect(onFeed).toHaveBeenLastCalledWith({ state: 'ended' });

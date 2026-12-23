@@ -14,8 +14,8 @@ here draws a row.
   before a moment, each container in `seen` strictly before its line, and `Since` the `limit`
   oldest at or after it, each container in `seen` strictly past its line; a container with no
   line reads from the moment, inclusive. A page is its lines oldest first, its
-  `edges` (`prev`, `next` and `follow`, each a cursor or null), and its `notices`, each a `code`
-  and a `message`.
+  `edges` (`prev`, `next` and `follow`, each a cursor or null), and its `notices`, each a `code`,
+  a `message` and the `stream` it is about, or null.
 - `tail(cursor, seen, onFrame)` sends a view's lines as they are written, from a page's `next`
   or `follow`: `Line`, `Notice`, and `Ended`, the last frame.
 
@@ -59,8 +59,8 @@ A page from it polls for lines written since, and a follow opens there.
   it, which the window drops by cursor.
 - A page going on from the after edge may hold a line stamped older than one held, from a stream
   whose clock runs behind. It is drawn where it lands, as a follow's out-of-order line is.
-- A follow's lines arrive per stream, not merged: two containers' lines can interleave out of
-  time order. A `Notice` frame shows as a page's notice does. Nothing comes after `Ended`.
+- A follow's lines written before it opened arrive in time order. Later ones arrive per stream,
+  not merged: two containers' lines can interleave out of time order. A `Notice` frame shows as a page's notice does. Nothing comes after `Ended`.
 
 ## The window
 
@@ -104,8 +104,9 @@ Its rules, one each:
   landing starts the list over.
 - **One page per edge is in flight**, named by a ticket. A stale ticket's page changes nothing.
   Each edge in the state reads `loading` while it has more and a page that way holds a ticket.
-- **A refused follow unpins**, whether `follow` throws or calls `onFailed` later, so the next
-  scroll to the bottom tries again through a page.
+- **A refused follow unpins**, whether `follow` throws or calls `onFailed` later, and so does one
+  `Ended` by `READ_FAILED`, so the next scroll to the bottom tries again through a page. Any other
+  `Ended` ends the follow until a landing.
 
 ## The core
 

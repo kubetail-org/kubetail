@@ -95,23 +95,14 @@ func PlaceOf(rec logline.Record, resp logs.FetchResponse) string {
 // saying the bytes the service cut from it. A message holds no newline, so every
 // line a record writes starts with Local-Server's [ or a timestamp.
 func LineText(rec logline.Record, place string) string {
-	line := Stamp(rec.Timestamp) + " " + streamOf(rec.Stream) + " " + place + rec.Message
+	line := Stamp(rec.Timestamp) + " " + rec.Stream.String() + " " + place + rec.Message
 	if rec.TruncatedBytes > 0 {
 		line += fmt.Sprintf(" … [%d bytes cut]", rec.TruncatedBytes)
 	}
 	if rec.Gap == nil {
 		return line
 	}
-	return "[lines may be missing from " + streamOf(rec.Stream) + " between " + Stamp(rec.Gap.After) + " and " + Stamp(rec.Gap.Before) + "]\n" + line
-}
-
-// streamOf is a stream as a line names it.
-func streamOf(k logline.StreamKey) string {
-	s := k.Namespace + "/" + k.PodName + "/" + k.ContainerName
-	if k.Previous {
-		s += " (previous)"
-	}
-	return s
+	return "[lines may be missing from " + rec.Stream.String() + " between " + Stamp(rec.Gap.After) + " and " + Stamp(rec.Gap.Before) + "]\n" + line
 }
 
 // stampLayout is RFC 3339 with nine fraction digits always, so a printed timestamp

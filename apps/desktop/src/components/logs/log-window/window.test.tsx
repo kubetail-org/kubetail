@@ -103,6 +103,7 @@ vi.mock('@/components/logs/log-viewer', async () => {
       onTimestampChoicesChange,
       toolbarSlot,
       toolbarEnd,
+      noticesSlot,
       onFeed,
     }: {
       clusterId: string;
@@ -113,6 +114,7 @@ vi.mock('@/components/logs/log-viewer', async () => {
       onTimestampChoicesChange: (choices: TimestampChoices) => void;
       toolbarSlot?: HTMLElement | null;
       toolbarEnd?: ReactNode;
+      noticesSlot?: HTMLElement | null;
       onFeed?: (feed: LogFeed) => void;
     }) => {
       useEffect(() => {
@@ -132,6 +134,7 @@ vi.mock('@/components/logs/log-viewer', async () => {
       return (
         <div data-testid="log-viewer" data-cluster={clusterId} data-grep={query.grep} data-uid={query.sources[0].uid}>
           {toolbarSlot && createPortal(<span data-testid="viewer-toolbar">{toolbarEnd}</span>, toolbarSlot)}
+          {noticesSlot && createPortal(<span data-testid="viewer-notices" />, noticesSlot)}
           <button type="button" onClick={() => onFeed?.({ state: 'live' })}>
             feed
           </button>
@@ -416,6 +419,13 @@ describe('LogsWindow', () => {
     render(<LogsWindow />);
     await screen.findByTestId('log-viewer');
     expect(screen.getByTestId('logs-window-toolbar')).toContainElement(await screen.findByTestId('viewer-toolbar'));
+  });
+
+  it("puts the viewer's notices in the footer", async () => {
+    live();
+    render(<LogsWindow />);
+    await screen.findByTestId('log-viewer');
+    expect(screen.getByTestId('logs-window-footer')).toContainElement(await screen.findByTestId('viewer-notices'));
   });
 
   it("draws the viewer's feed in the footer, with the chat it came from", async () => {

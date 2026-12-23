@@ -27,6 +27,7 @@ import (
 
 	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstest"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/refusal"
 	"github.com/kubetail-org/kubetail/local-server/internal/tools"
@@ -282,6 +283,23 @@ func TestNoticesStopAtTheirBudget(t *testing.T) {
 	assert.Equal(t, "notice: stream-skipped: prod/webapp-0/app: the server refused to read its log [redacted]", lines[0])
 	assert.Equal(t, fmt.Sprintf("notice: %d more notices left out", logs.MaxStreams-shown), lines[shown])
 	assert.LessOrEqual(t, len(strings.Join(lines[:shown], "\n")), logsinput.NoticesBudget)
+}
+
+// The action keeps the container a notice is about, and a failed read's error names it.
+func TestANoticeAndAnErrorNameTheirContainer(t *testing.T) {
+	t.Parallel()
+	web := refusal.Stream{Namespace: "prod", PodName: "web-1", ContainerName: "app"}
+	_, isError, action := runOn(t, echo(logs.Notice{Code: refusal.CodeStreamSkipped, Message: "web-1/app: forbidden", Stream: &web}), webapp+`}`)
+	require.False(t, isError)
+	key := logline.StreamKey(web)
+	assert.Equal(t, []tools.LogsNotice{{Code: "stream-skipped", Message: "web-1/app: forbidden", Stream: &key}}, action.LogsRead.Notices)
+
+	failed := refusal.New(refusal.CodeReadFailed, "Kubetail could not read prod/web-1/app: busy")
+	failed.Stream = &web
+	text, isError, _ := runOn(t, func(logs.FetchRequest) (logs.FetchResponse, error) { return logs.FetchResponse{}, failed }, webapp+`}`)
+	assert.True(t, isError)
+	assert.Contains(t, text, "read-failed")
+	assert.Contains(t, text, "prod/web-1/app")
 }
 
 // The notes on the sources stop at notesBudget, and the sources past it are

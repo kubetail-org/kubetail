@@ -242,6 +242,22 @@ func TestARetiredConnectionEndsTheBody(t *testing.T) {
 	assert.ErrorIs(t, err, ErrRetired)
 }
 
+// A GET the server does not answer within the claim's AnswerWait ends with ErrNoAnswer,
+// which is tried again.
+func TestAnUnansweredGetEndsWithErrNoAnswer(t *testing.T) {
+	t.Parallel()
+	svc := serving(t, http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() }))
+	c, err := Acquire(t.Context(), svc, "7", "uid-1")
+	require.NoError(t, err)
+	defer c.Close()
+	c.AnswerWait = time.Millisecond
+
+	_, err = c.Get(t.Context(), "/api/v1/namespaces/prod/pods/web/log", url.Values{"follow": {"true"}})
+
+	assert.ErrorIs(t, err, ErrNoAnswer)
+	assert.Equal(t, FailTransient, FailureKind(err))
+}
+
 // The watch's retry waits until its context ends, and a claim whose context ends
 // there is not revoked.
 func TestAWatchWaitingToReopenEndsWithItsContext(t *testing.T) {
@@ -410,4 +426,15 @@ func TestCloseReleasesTheLease(t *testing.T) {
 	c.Close()
 
 	assert.Equal(t, int32(1), svc.lease.released.Load())
+}
+
+// A refusal keeps the wait its Retry-After asks for, in seconds or as a date, bounded.
+func TestARefusalKeepsItsRetryAfter(t *testing.T) {
+	t.Parallel()
+	for header, want := range map[string]time.Duration{
+		"": 0, "30": 30 * time.Second, "-1": 0, "soon": 0, "4000000000": maxRetryAfter,
+		"Wed, 21 Oct 2015 07:28:00 GMT": 0, "Fri, 31 Dec 9999 23:59:59 GMT": maxRetryAfter,
+	} {
+		assert.Equal(t, want, retryAfter(header), header)
+	}
 }

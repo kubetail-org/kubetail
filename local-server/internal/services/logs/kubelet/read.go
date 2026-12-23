@@ -95,6 +95,8 @@ type Options struct {
 	// before any line of it goes out: a tail decides from it whether its first read
 	// returned its start's moment whole, and reads on.
 	OnOldest func(time.Time)
+	// OnOpen, when set, is called as each GET of lines is answered 200.
+	OnOpen func()
 	// more, when set, is asked at each window's end before a backward read sends its
 	// next GET, with the read's context, and ends the read clean when false.
 	More func(context.Context) bool
@@ -742,6 +744,9 @@ func (r *reader) lines(q url.Values, o Options, loud int64, each func(rec loglin
 		return read, err
 	}
 	defer body.Close()
+	if o.OnOpen != nil {
+		o.OnOpen()
+	}
 	br := bufio.NewReader(counted{body, o.Limits})
 	// moment and ordinal number the lines: the last line's moment and its ordinal
 	// in it, so ordinalAt is the ordinal a line at ts gets next.

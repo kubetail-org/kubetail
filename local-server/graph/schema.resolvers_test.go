@@ -4149,9 +4149,10 @@ func TestLogsTailStreamsUntilItEnds(t *testing.T) {
 	release := make(chan struct{})
 	fake := &fakeLogs{stream: cluster.NewStream(t.Context(), func(ctx context.Context, out chan<- logs.TailFrame) error {
 		out <- logs.TailFrame{Record: logsLine(stamp)}
-		out <- logs.TailFrame{Notice: &logs.Notice{Code: logsrefusal.CodeStreamSkipped, Message: "prod/web-2/app: forbidden"}}
+		out <- logs.TailFrame{Notice: &logs.Notice{Code: logsrefusal.CodeStreamSkipped, Message: "prod/web-2/app: forbidden", Stream: &logsrefusal.Stream{Namespace: "prod", PodName: "web-2", ContainerName: "app"}}}
 		<-release
-		ended := logsrefusal.New(logsrefusal.CodeFinished, "every container of this view has stopped")
+		ended := logsrefusal.New(logsrefusal.CodeReadFailed, "busy")
+		ended.Stream = &logsrefusal.Stream{Namespace: "prod", PodName: "web-1", ContainerName: "app"}
 		out <- logs.TailFrame{Ended: &ended}
 		return nil
 	})}
@@ -4159,17 +4160,17 @@ func TestLogsTailStreamsUntilItEnds(t *testing.T) {
 	defer srv.Close()
 
 	resp, events := chatFrames(t, srv, `subscription { logsTail(id: "7", request: {cursor: "c", seen: ["line-a"], maxMessageBytes: 100}) {
-		type record { message truncatedBytes stream { podName } } notice { code message } ended { code message } } }`)
+		type record { message truncatedBytes stream { podName } } notice { code message stream { podName } } ended { code message stream { podName previous } } } }`)
 	defer resp.Body.Close()
 
 	line := testutil.Recv(t, events, "the line").data
 	assert.Contains(t, line, `"type":"Line","record":{"message":"hello","truncatedBytes":3,"stream":{"podName":"web-1"}},"notice":null,"ended":null`)
 	cursor := "c"
 	assert.Equal(t, logs.TailRequest{Cursor: &cursor, Seen: []string{"line-a"}, MaxMessageBytes: 100}, fake.follow)
-	assert.Contains(t, testutil.Recv(t, events, "the notice").data, `"type":"Notice","record":null,"notice":{"code":"stream-skipped","message":"prod/web-2/app: forbidden"},"ended":null`)
+	assert.Contains(t, testutil.Recv(t, events, "the notice").data, `"type":"Notice","record":null,"notice":{"code":"stream-skipped","message":"prod/web-2/app: forbidden","stream":{"podName":"web-2"}},"ended":null`)
 	close(release)
 	ev := testutil.Recv(t, events, "the end")
-	assert.Contains(t, ev.data, `"type":"Ended","record":null,"notice":null,"ended":{"code":"finished","message":"every container of this view has stopped"}`)
+	assert.Contains(t, ev.data, `"type":"Ended","record":null,"notice":null,"ended":{"code":"read-failed","message":"busy","stream":{"podName":"web-1","previous":false}}`)
 	assert.NotContains(t, ev.data, `"subscriptionFailed"`)
 }
 

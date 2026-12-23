@@ -17,13 +17,14 @@
 // and a re-render of the same call moves nothing) and again for each grep the toolbar
 // submits, lands at `openAt`, starts pinned as `pinToEnd` says, draws each line as a row,
 // and writes what is on screen and what is selected into `viewport` for whoever pulls it.
-// Given a `toolbarSlot`, it portals its toolbar into that element, a log window's bar.
+// Given a `toolbarSlot`, it portals its toolbar into that element, a log window's bar, and
+// given a `noticesSlot`, its notices into that one, the window's footer.
 // Told not to take the wheel, it covers its lines, so the page around it scrolls instead.
 import { Button } from '@kubetail/ui/elements/button';
 import { Spinner } from '@kubetail/ui/elements/spinner';
 import { cn } from '@kubetail/ui/lib/utils';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { Dispatch, ReactNode, SetStateAction } from 'react';
 import { createPortal } from 'react-dom';
 import { useClient } from 'urql';
 
@@ -36,8 +37,10 @@ import {
   type CoreState,
   type Edge,
   type EdgeState,
+  type FetchQuery,
   type LogLine,
   LogViewerCore,
+  READ_FAILED,
   createCoreStore,
   useCoreFields,
 } from '@/lib/log-viewer';
@@ -78,6 +81,11 @@ export type LogViewerProps = {
   /** The caller's own control, at the toolbar's end. */
   toolbarEnd?: ReactNode;
   /**
+   * Where the notices go, a line each, null until it is mounted. Without it they draw as rows
+   * over the lines.
+   */
+  noticesSlot?: HTMLElement | null;
+  /**
    * For a viewer in a page that scrolls: whether a wheel over the lines is theirs, both ends
    * included, or the page's. Left out, nothing around the viewer scrolls.
    */
@@ -110,37 +118,53 @@ function feedState({
 
 const measureHeight = (el: Element) => el.getBoundingClientRect().height;
 
-const PAGE_FAILED = 'Could not load more lines.';
+/** Why the last page failed, and why the follow stopped, each null for none. */
+export type ReadErrors = { page: string | null; follow: string | null };
+
+const NO_ERRORS: ReadErrors = { page: null, follow: null };
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-// The client as the core sees it, recording the last failure for the viewer to draw: the
+// The reads that land the view: any other page reads on from lines already held.
+const LANDINGS: ReadonlySet<FetchQuery['kind']> = new Set(['First', 'Last', 'At']);
+
+// The client as the core sees it, recording the failures for the viewer to draw: the
 // core never says what failed, and nothing reports a success. `errorReportExchange` has
 // already reported the operation's error. A follow's error is passed on, so the core still
-// unpins.
-function watchClient(client: Client, record: (error: string | null) => void): Client {
+// unpins, as it does for a follow that ended on a container it could not read; its error
+// stays drawn until a follow opens or the view lands again, whatever other pages do.
+export function watchClient(client: Client, record: Dispatch<SetStateAction<ReadErrors>>): Client {
+  const followFailed = (text: string) => record((errors) => ({ ...errors, follow: text }));
   return {
     fetch: (query) =>
       client.fetch(query).then(
         (page) => {
-          record(null);
+          record((errors) => (LANDINGS.has(query.kind) ? NO_ERRORS : { ...errors, page: null }));
           return page;
         },
         (error: unknown) => {
-          record(PAGE_FAILED);
+          record((errors) => ({ ...errors, page: errorText(error) }));
           throw error;
         },
       ),
     tail: (cursor, seen, onFrame, onFailed) => {
       try {
-        const stop = client.tail(cursor, seen, onFrame, (error) => {
-          record(errorText(error));
-          onFailed(error);
-        });
-        record(null);
+        const stop = client.tail(
+          cursor,
+          seen,
+          (frame) => {
+            if (frame.kind === 'Ended' && frame.code === READ_FAILED) followFailed(frame.reason);
+            onFrame(frame);
+          },
+          (error) => {
+            followFailed(errorText(error));
+            onFailed(error);
+          },
+        );
+        record((errors) => ({ ...errors, follow: null }));
         return stop;
       } catch (error) {
-        record(errorText(error));
+        followFailed(errorText(error));
         throw error;
       }
     },
@@ -230,6 +254,8 @@ type RowsProps = {
   scroller: HTMLDivElement | null;
   onSelectionChange: (lines: LogLine[]) => void;
   onRetry: () => void;
+  /** Why the landing failed, null while unknown. */
+  error: string | null;
 };
 
 // Drawn by the core's render function under the landing's key, so a landing — whose keys
@@ -243,6 +269,7 @@ function Rows({
   scroller,
   onSelectionChange,
   onRetry,
+  error,
 }: RowsProps) {
   const {
     selectedKeys,
@@ -261,6 +288,11 @@ function Rows({
     status = (
       <>
         <p>Could not load lines.</p>
+        {error !== null && (
+          <p>
+            <VisibleText text={error} />
+          </p>
+        )}
         <Button variant="outline" size="sm" onClick={onRetry}>
           Try again
         </Button>
@@ -338,13 +370,14 @@ export function LogViewer({
   onTimestampChoicesChange,
   toolbarSlot,
   toolbarEnd,
+  noticesSlot,
   takesWheel,
   onFeed,
 }: LogViewerProps) {
   // Built once per mount, and again per accepted grep; it opens nothing until the core asks.
   const urql = useClient();
-  const [error, setError] = useState<string | null>(null);
-  const [client, setClient] = useState(() => watchClient(createLogsClient(urql, clusterId, query), setError));
+  const [errors, setErrors] = useState<ReadErrors>(NO_ERRORS);
+  const [client, setClient] = useState(() => watchClient(createLogsClient(urql, clusterId, query), setErrors));
 
   const [store] = useState(createCoreStore);
   const state = useCoreFields(store, VIEWER_FIELDS);
@@ -433,7 +466,7 @@ export function LogViewer({
         if (mine !== submissions.current) return;
         setGrep(next);
         setGrepError(null);
-        setClient(watchClient(candidate, setError));
+        setClient(watchClient(candidate, setErrors));
         onGrepApplied?.(next);
         // The landing writes the viewport as it publishes, so no write pairs the old
         // lines with the new grep. It mounts a fresh selection.
@@ -496,48 +529,62 @@ export function LogViewer({
   );
 
   // A failed landing says so over the rows, and the landing Try again starts shows the overlay alone.
-  const pageError = state.loading || state.failed ? null : error;
-  const hasNotices = grepError !== null || pageError !== null || state.ended !== null || state.notices.length > 0;
-  const muted = 'border-b px-3 py-1 text-xs text-muted-foreground';
+  const shown = state.loading || state.failed ? NO_ERRORS : errors;
+  const hasNotices =
+    grepError !== null ||
+    shown.page !== null ||
+    shown.follow !== null ||
+    state.ended !== null ||
+    state.notices.length > 0;
+  // A row each over the lines, or a line each in the slot, which draws its own rule and type.
+  const inSlot = noticesSlot !== undefined;
+  const line = inSlot ? 'py-0.5' : 'border-b px-3 py-1 text-xs';
+  const muted = cn(line, 'text-muted-foreground');
+  // Capped, so however many notices a read brings, the lines keep their room. An error comes
+  // first, above the notices that would hide it.
+  const notices = hasNotices ? (
+    <div
+      data-testid="log-notices"
+      role="group"
+      aria-label="Notices"
+      // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- WebKit leaves a scroller out of the tab order without it
+      tabIndex={0}
+      className={cn(
+        'max-h-24 shrink-0 -outline-offset-1',
+        takesWheel === false ? 'overflow-hidden' : 'overflow-y-auto overscroll-contain',
+      )}
+    >
+      {grepError !== null && (
+        <p id={grepErrorId} className={cn(line, 'text-destructive')}>
+          <VisibleText text={grepError} />
+        </p>
+      )}
+      {shown.follow !== null && (
+        <p className={muted}>
+          <VisibleText text={shown.follow} />
+        </p>
+      )}
+      {shown.page !== null && (
+        <p className={muted}>
+          Could not load more lines: <VisibleText text={shown.page} />
+        </p>
+      )}
+      {state.ended !== null && (
+        <p className={muted}>
+          No new lines: <VisibleText text={state.ended} />
+        </p>
+      )}
+      {state.notices.map(({ code, message }) => (
+        <p key={`${code}:${message}`} className={muted} title={code}>
+          <VisibleText text={message} />
+        </p>
+      ))}
+    </div>
+  ) : null;
   return (
     <TimestampStyleProvider style={timestampStyle}>
       {inBar ? toolbarSlot && createPortal(toolbar, toolbarSlot) : toolbar}
-      {/* Capped, so however many notices a read brings, the lines keep their room. An error comes
-          first, above the notices that would hide it. */}
-      {hasNotices && (
-        <div
-          data-testid="log-notices"
-          role="group"
-          aria-label="Notices"
-          // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- WebKit leaves a scroller out of the tab order without it
-          tabIndex={0}
-          className={cn(
-            'max-h-24 shrink-0 -outline-offset-1',
-            takesWheel === false ? 'overflow-hidden' : 'overflow-y-auto overscroll-contain',
-          )}
-        >
-          {grepError !== null && (
-            <p id={grepErrorId} className="border-b px-3 py-1 text-xs text-destructive">
-              <VisibleText text={grepError} />
-            </p>
-          )}
-          {pageError !== null && (
-            <p className={muted}>
-              <VisibleText text={pageError} />
-            </p>
-          )}
-          {state.ended !== null && (
-            <p className={muted}>
-              No new lines: <VisibleText text={state.ended} />
-            </p>
-          )}
-          {state.notices.map(({ code, message }) => (
-            <p key={`${code}:${message}`} className={muted} title={code}>
-              <VisibleText text={message} />
-            </p>
-          ))}
-        </div>
-      )}
+      {inSlot ? noticesSlot && createPortal(notices, noticesSlot) : notices}
       {/* `relative` anchors the loading overlay over the header and the lines. */}
       <div className="relative flex min-h-0 flex-1 flex-col">
         {state.loading && <LoadingOverlay />}
@@ -575,6 +622,7 @@ export function LogViewer({
               scroller={scroller}
               onSelectionChange={onSelectionChange}
               onRetry={() => core.current?.retry()}
+              error={errors.page}
             />
           )}
         </LogViewerCore>

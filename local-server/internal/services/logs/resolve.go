@@ -165,6 +165,25 @@ func (st stream) unserved(err error) bool {
 	return st.ask() == askPrevious && kubelet.FailureKind(err) == kubelet.FailEnded
 }
 
+// toStart is whether err, the end of a read of st, is the server's answer that st's
+// container has yet to start.
+func (st stream) toStart(err error) bool {
+	return st.gen.state == stateWaiting && kubelet.FailureKind(err) == kubelet.FailEnded
+}
+
+// failed is whether err ended a read of st on a failure: a page or a tail that left the
+// container out could show its lines out of order without a word. A denial, a deleted
+// pod, a container yet to start and a previous log no longer served are answers.
+func (st stream) failed(err error) bool {
+	switch kubelet.FailureKind(err) {
+	case kubelet.FailTransient:
+		return true
+	case kubelet.FailEnded:
+		return !st.unserved(err) && !st.toStart(err)
+	}
+	return false
+}
+
 // lineKey is st's key as a line carries it: with previous, as of st's resolve.
 func (st stream) lineKey() logline.StreamKey {
 	key := st.key
@@ -177,6 +196,13 @@ func (st stream) lineKey() logline.StreamKey {
 // instance's.
 func (st stream) finished() bool {
 	return st.previous() || st.gen.state == stateTerminated || st.gen.state == stateWaiting
+}
+
+// finishedBefore is whether st's instance finished before ts, in Unix nanoseconds: it
+// has no line from there on.
+func (st stream) finishedBefore(ts int64) bool {
+	// A finish time has whole seconds.
+	return st.finishedAt != 0 && st.finishedAt+int64(time.Second) <= ts
 }
 
 // log is st's log as a backend reads it.
