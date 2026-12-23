@@ -78,7 +78,7 @@ func TestMain(m *testing.M) {
 }
 
 // anyShell trusts every shell: a test's bash is in a temporary folder, which
-// no run reads.
+// no run reads, or is the machine's, which the user may be able to change.
 func anyShell(string) bool { return true }
 
 // Where the probe passes, Bash is offered through the sandbox, and its schema
@@ -434,7 +434,7 @@ func TestAnEmptyShellPathKeepsTheLastRow(t *testing.T) {
 	require.NoError(t, db.Close())
 
 	source := stubUserEnvSource(userenv.Result{}, &userenv.Fault{Reason: "bad output"})
-	a, err := New(t.Context(), withDirs(t, Config{Folders: layout.Folders{Data: data}, RunLoginShell: true, newUserEnvSource: always(source)}))
+	a, err := New(t.Context(), withDirs(t, Config{trustedShell: anyShell, Folders: layout.Folders{Data: data}, RunLoginShell: true, newUserEnvSource: always(source)}))
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, a.Close()) })
 	startApp(t, a)
