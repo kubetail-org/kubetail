@@ -1,6 +1,7 @@
-# Ordered log reads
+# Step 1: Ordered reads
 
-Answers [#2803](https://github.com/kubetail-org/kubetail/issues/2803).
+Step 1 of [ordered log reads](README.md). Answers
+[#2803](https://github.com/kubetail-org/kubetail/issues/2803).
 
 ## The problem
 
@@ -313,7 +314,8 @@ To settle in this spec's review. Each line says what the spec does now.
 ## When it lands
 
 - **`local-server/internal/services/logs/README.md`**: rewrite rules 3, 11 and 14, the
-  `read-failed` row and the Tail section.
+  `read-failed` row and the Tail section, so that it is true when this step lands.
+  [Step 2](2-guarantees-document.md) then rewrites the whole file.
 - **`local-server/internal/services/logs/CLAUDE.md`**: the `FailureKind` line, the lines about a
   skipped stream under *The service*, and the lines about retries under *Tails*.
 - **The doc comments of `Fetch` and `TailFromCursor`**: rules 2 and 10, and how a tail ends.
