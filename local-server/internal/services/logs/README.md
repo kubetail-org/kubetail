@@ -84,7 +84,9 @@ as `cursor-invalid`.
    or past it is padding.
 3. Padding by span widens a bound by that much time. Padding by count is a number of lines past
    the bound, which the pages share: as pages move away from the bound they deliver up to that
-   many, and no more.
+   many, and no more. A page delivers no line of a counted `After` while a container is
+   unread on a failure that may pass. It stops at the range, and the padding follows once
+   the container answers.
 4. With an open `Since` there is no padding before it, and the first page says so
    (`empty-padding`). With an open `Until`, padding after it is measured from the first page's
    clock.
@@ -143,7 +145,7 @@ caller can act on:
 | `cursor-invalid` | a cursor the service did not write |
 | `too-many` | more than 100 containers in scope |
 | `not-mirrored`, `no-cache`, `syncing` | the cluster cache cannot resolve the scope yet |
-| `read-failed` | every container failed to read and the page has nothing |
+| `read-failed` | the page has nothing: every container failed to read, or one did and only a counted `After` is left |
 
 ## Tail
 

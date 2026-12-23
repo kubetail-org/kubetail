@@ -151,10 +151,12 @@ type FetchResponse struct {
 //  2. Padding is measured from the range's bounds. A span widens a bound by that
 //     much time. A count is a distance the page cursor carries: a page moving
 //     away from a bound delivers at most Lines less the count past it, one moving
-//     toward it delivers the lines between. Only a first page whose own edge is
-//     counted reads to find its start; short of Lines, the window starts at the
-//     log's edge (padding-short), or where the read was cut, with the edge that
-//     way reading the rest.
+//     toward it delivers the lines between. A newer page delivers no line of a counted
+//     After while a transient failure leaves a stream unread: it is cut at its last
+//     line before them, or is read-failed with none. Only a first page whose own edge
+//     is counted reads to find its start; short of Lines, the window starts at the
+//     log's edge (padding-short), or where the read was cut, with the edge that way
+//     reading the rest.
 //  3. Padding past an open bound is measured from the log's edge: none before an
 //     open Since (empty-padding); past an open Until, from ResolvedAt, the first
 //     page's clock, and a first page reaching the window's end with no line at or
@@ -217,6 +219,9 @@ func (s *Service) Fetch(ctx context.Context, id cluster.ClusterID, q FetchReques
 		return FetchResponse{}, err
 	}
 	notices = append(notices, found...)
+	if err := c.holdAfter(&m); err != nil {
+		return FetchResponse{}, err
+	}
 	// The trim goes first: a line the caps then drop lies inside the window.
 	c.trim(&m)
 	notices = append(notices, c.capPage(&m, q)...)
@@ -657,7 +662,8 @@ func (p *page) answer(ctx context.Context, q pageQuery, fills []streamFill, done
 			if !done[i] {
 				needed++
 			}
-			left = left || walked.left && !done[i]
+			reaches[i].unread = walked.left && !done[i]
+			left = left || reaches[i].unread
 		}
 		return nil
 	})
@@ -705,7 +711,7 @@ func (p *page) answer(ctx context.Context, q pageQuery, fills []streamFill, done
 	// this one, so the page is refused instead.
 	if m.cut.IsZero() && left {
 		if len(m.records) == 0 {
-			return merge{}, refusal.New(refusal.CodeReadFailed, "Kubetail could not read "+string(q.mode)+" lines of this view: "+strings.Join(unread.skipped, "; "))
+			return merge{}, unreadRefusal(q.mode, unread.skipped)
 		}
 		m.cut = logline.CursorOf(m.records[len(m.records)-1])
 		if q.mode == logline.Older {
@@ -713,6 +719,12 @@ func (p *page) answer(ctx context.Context, q pageQuery, fills []streamFill, done
 		}
 	}
 	return m, nil
+}
+
+// unreadRefusal refuses a page read mode that has no line to go on from past the
+// streams it skipped.
+func unreadRefusal(mode logline.Direction, skipped []string) error {
+	return refusal.New(refusal.CodeReadFailed, "Kubetail could not read "+string(mode)+" lines of this view: "+strings.Join(skipped, "; "))
 }
 
 // past is whether a newer page is past ps, a previous run that finished before the
@@ -1001,6 +1013,27 @@ func (c pageCursor) trim(m *merge) {
 		m.records = m.records[drop:]
 	}
 	m.cut = logline.Cursor{}
+}
+
+// holdAfter drops the lines of a counted After from a newer page m that left a
+// stream unread, and cuts it at the last line before them. The count is spent only
+// once every stream is read up to it, so no page goes back into the range past it.
+// With no line before them, the next page would be this one, so the page is refused.
+func (c pageCursor) holdAfter(m *merge) error {
+	unread := func(r streamReach) bool { return r.unread }
+	if !c.newer || !c.counted(sideAfter) || !slices.ContainsFunc(m.reaches, unread) {
+		return nil
+	}
+	past := func(rec logline.Record) bool { return c.side(rec) == sideAfter }
+	switch i := slices.IndexFunc(m.records, past); i {
+	case -1:
+	case 0:
+		return unreadRefusal(c.dir(), m.skipped)
+	default:
+		m.records = m.records[:i]
+		m.cut = logline.CursorOf(m.records[i-1])
+	}
+	return nil
 }
 
 // closed is whether c sits at the window's edge on the side it moves away from:
@@ -2333,11 +2366,13 @@ type walked struct {
 // streamReach is how far one stream's walk read, in the page's direction: the
 // stream's run, its first and last rows, kept or rejected by the grep, zero with
 // none, and the stream's own moment its read stopped at, zero when it stopped at
-// none. A page cursor's entries are computed from it.
+// none. unread is whether a transient failure left lines of it for a later page. A page
+// cursor's entries are computed from it.
 type streamReach struct {
 	run         logline.Cursor
 	first, last logline.Cursor
 	stop        logline.Cursor
+	unread      bool
 }
 
 // walk reads the stream from key. A walk stopped by its budget, or by a live gap on
