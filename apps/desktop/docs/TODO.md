@@ -704,6 +704,12 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
 
 ## Frontend (webview)
 
+- **A chat's run controls.** Nothing shows a chat's active runs, or stops or sets one
+  ([Discussion #2722](https://github.com/orgs/kubetail-org/discussions/2722)). Local-Server serves
+  the reads and writes: `chatRunCollectionWatch`, `chatRunPermissionModeSet`, `chatRunSandboxSet`
+  and `chatRunCancel`. A subagent keeps the mode and sandbox its run started with, so until the
+  controls land, switching the chat does not reach it.
+
 - **`AppLogo` has no user.** No component renders `src/components/primitives/app-logo.tsx`,
   and `design/components.json` still maps it to its Figma component. Decide whether the shell shows the logo again; if not, delete the file and its
   manifest entry, and retire the Figma component.
@@ -1195,8 +1201,10 @@ risk stays distinguishable from an unnoticed one, and is not repeated here.
 - **An Azure cloud the user registered.** A run serves the three public clouds alone; a user on
   Azure Stack gets no account in the run.
 
-- **A cloud platform switch per chat.** `sandbox.<platform>` is global: a cloud platform on is on
-  for every chat. Network is the chat's; a chat about one cluster has no need of another cloud.
+- **Cloud accounts' modes and cloud platforms' switches reach every run live.** A cluster's mode
+  and the sandbox defaults in the Settings panel start new chats; a cloud account's mode and a
+  cloud platform's switch still cap every run at once. Decide whether each should start chats and
+  runs as the other settings do, and what then stops a platform everywhere at once.
 
 - **Build the cluster grant on `runproxy.Grant`.** `kubeproxy.Grant` keeps its own token, life,
   limits and write queue beside `runproxy`'s, so the two copies can drift.
