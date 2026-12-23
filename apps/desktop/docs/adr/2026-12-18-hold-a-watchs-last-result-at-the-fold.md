@@ -5,6 +5,7 @@ scope: frontend
 status: Accepted
 amended_by:
   - [A window names its cluster by ID in the URL](2026-12-19-a-window-names-its-cluster-by-id-in-the-url.md)
+  - [Keep the permission mode on screen while it may be out of date](2026-12-23-keep-the-permission-mode-on-screen-while-it-may-be-out-of-date.md)
 ---
 
 # Hold a watch's last result at the fold

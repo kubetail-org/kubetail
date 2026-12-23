@@ -34,7 +34,7 @@ const {
   clusterMode,
   settingsReadError,
   retrySettings,
-  readModes,
+  modesLive,
   openDialog,
   pickMock,
   macOS,
@@ -49,7 +49,7 @@ const {
     clusterMode: mode,
     settingsReadError: { current: null as string | null },
     retrySettings: vi.fn(),
-    readModes: vi.fn(),
+    modesLive: { current: true },
     sendMock: vi.fn(),
     cancelMock: vi.fn(),
     reexecute: vi.fn(),
@@ -72,26 +72,24 @@ vi.mock('@/lib/sandbox-cloud-access', () => ({
   useSandboxCloudAccess: () => ({ platforms: cloudWatch.current, readFailed: false }),
 }));
 // The cluster's permission mode, as Settings › Permissions gives it: Manual
-// unless a test says otherwise, and unknown while undefined. `readModes` sees
-// whether each render's watch is paused.
+// unless a test says otherwise, and unknown while undefined. While `modesLive` is
+// false it is the last one, held through a reconnect.
 vi.mock('@/lib/permission-settings', () => ({
-  usePermissionModes: (pause: boolean) => {
-    readModes(pause);
-    return {
-      readError: settingsReadError.current,
-      retry: retrySettings,
-      targets:
-        clusterMode.current === undefined
-          ? undefined
-          : [
-              {
-                target: 'Kubernetes',
-                defaultMode: 'Manual',
-                accounts: [{ clusterID: '1', mode: clusterMode.current }],
-              },
-            ],
-    };
-  },
+  usePermissionModes: () => ({
+    live: modesLive.current && clusterMode.current !== undefined,
+    readError: settingsReadError.current,
+    retry: retrySettings,
+    targets:
+      clusterMode.current === undefined
+        ? undefined
+        : [
+            {
+              target: 'Kubernetes',
+              defaultMode: 'Manual',
+              accounts: [{ clusterID: '1', mode: clusterMode.current }],
+            },
+          ],
+  }),
 }));
 // The cluster a held send is retried under, named before the chat's own is known.
 vi.mock('@/lib/clusters', async (importOriginal) => {
@@ -376,6 +374,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   shownView.current = null;
   clusterMode.current = 'Manual';
+  modesLive.current = true;
   settingsReadError.current = null;
   macOS.current = false;
   windows.current = false;
@@ -503,23 +502,27 @@ describe('ChatComposer', () => {
     expect(onSwitchSandbox).toHaveBeenCalledExactlyOnceWith({ capabilities: { fullNetwork: true } });
   });
 
-  // Neither the old side nor the pressed one is sure until the watch shows the commit.
+  // Neither the old side nor the pressed one is sure until the watch shows the commit:
+  // the mode button keeps the stored side's, disabled, and Send waits.
   it.each([
-    ['in', IN, 'Sandbox, full network off', 'Permission mode: Read-only'],
-    ['outside', OUTSIDE, 'Sandbox disabled', 'Permission mode: Manual'],
-  ])('says no side and no mode until a press %s is confirmed', (_, sandbox, name, mode) => {
+    ['in', IN, 'Sandbox, full network off', 'Permission mode: Manual', 'Permission mode: Read-only'],
+    ['outside', OUTSIDE, 'Sandbox disabled', 'Permission mode: Read-only', 'Permission mode: Manual'],
+  ])('says no side and holds the mode until a press %s is confirmed', (_, sandbox, name, before, after) => {
     const chat = {
       sandboxState: sandboxStateOf({ available: true, fullNetworkAvailable: true }),
       sandbox,
       permissionMode: 'ReadOnly' as const,
     };
-    const view = renderComposer({ ...chat, sandboxPending: true });
+    const view = renderComposer({ ...chat, storedSandboxEnabled: !sandbox.enabled, sandboxPending: true });
+    type('hello');
     expect(sandboxButton()).toHaveAccessibleName('Sandbox, updating');
-    expect(screen.queryByRole('button', { name: /^Permission mode/ })).toBeNull();
+    expect(button(before)).toBeDisabled();
+    expect(button('Send')).toBeDisabled();
 
-    view.rerender({ ...chat, sandboxPending: false });
+    view.rerender({ ...chat, storedSandboxEnabled: sandbox.enabled, sandboxPending: false });
     expect(sandboxButton()).toHaveAccessibleName(name);
-    expect(button(mode)).toBeInTheDocument();
+    expect(button(after)).toBeEnabled();
+    expect(button('Send')).toBeEnabled();
   });
 
   // A press made while a set is out joins it, so the popup stays live for one.
@@ -2002,8 +2005,7 @@ describe('ChatComposer, the permission mode', () => {
     );
   });
 
-  // The send runs under the chat's mode, so it waits until the mode is drawn
-  // current: the list holds its last rows through a replay.
+  // The send runs under the chat's mode, so it waits until the mode is known.
   it("holds Send while an open chat's mode is unknown", () => {
     renderComposer({ sandboxState: sandboxStateOf({ available: true }), permissionMode: undefined });
     type('hello');
@@ -2011,12 +2013,26 @@ describe('ChatComposer, the permission mode', () => {
     expect(screen.queryByRole('button', { name: /^Permission mode:/ })).toBeNull();
   });
 
-  // Only a chat not yet started starts at its cluster's mode.
-  it("opens no watch of the cluster's mode for an open chat", () => {
-    const view = renderComposer({ sandboxState: sandboxStateOf({ available: true }) });
-    expect(readModes).toHaveBeenLastCalledWith(true);
-    view.rerender({ chatID: null, sandboxState: sandboxStateOf({ available: true }) });
-    expect(readModes).toHaveBeenLastCalledWith(false);
+  // The list holds its last rows through a replay, and the mode may have changed in
+  // another window meanwhile, so nothing is sent or resent until it is live.
+  it("keeps an open chat's mode while its list reconnects, and sends nothing", async () => {
+    sendMock.mockResolvedValue(dropped());
+    const props = { sandboxState: sandboxStateOf({ available: true }), permissionMode: 'ReadOnly' as const };
+    const view = renderComposer(props);
+    type('hello');
+    view.rerender({ ...props, sandboxPending: true });
+    expect(modeButton()).toHaveTextContent('Read-only');
+    expect(modeButton()).toBeDisabled();
+    expect(button('Send')).toBeDisabled();
+    fireEvent.keyDown(box(), { key: 'Enter' });
+    expect(sendMock).not.toHaveBeenCalled();
+
+    view.rerender({ ...props, sandboxPending: false });
+    expect(modeButton()).toBeEnabled();
+    await click('Send');
+    expect(button('Retry')).toBeEnabled();
+    view.rerender({ ...props, sandboxPending: true });
+    expect(button('Retry')).toBeDisabled();
   });
 
   // No cap: the chat's mode decides alone.
@@ -2282,20 +2298,69 @@ describe('ChatComposer, the permission mode', () => {
     },
   );
 
-  // The modes watch folds to unknown while it reconnects: the button keeps its
-  // place, so the model picker beside it does not move.
-  it("keeps a new chat's mode button in place while its watch reconnects", () => {
+  // The mode may have changed in another window meanwhile, so the button only says
+  // the last one, and Send waits.
+  it("keeps a new chat's mode while its watch reconnects, and holds Send", () => {
     const props = { chatID: null, sandboxState: sandboxStateOf({ available: true }) };
     const view = renderComposer(props);
-    expect(modeButton()).toHaveTextContent('Manual');
-    clusterMode.current = undefined;
-    view.rerender(props);
-    const placeholder = button('Permission mode');
-    expect(placeholder).toBeDisabled();
-    expect(placeholder).toHaveTextContent('');
-    clusterMode.current = 'Manual';
+    type('hello');
+    expect(modeButton()).toBeEnabled();
+    expect(button('Send')).toBeEnabled();
+    modesLive.current = false;
     view.rerender(props);
     expect(modeButton()).toHaveTextContent('Manual');
+    expect(modeButton()).toBeDisabled();
+    expect(button('Send')).toBeDisabled();
+    clusterMode.current = 'ReadOnly';
+    modesLive.current = true;
+    view.rerender(props);
+    expect(modeButton()).toHaveTextContent('Read-only');
+    expect(modeButton()).toBeEnabled();
+    expect(button('Send')).toBeEnabled();
+  });
+
+  it.each([
+    ['in', IN, 'Read-only'],
+    ['outside', OUTSIDE, 'Manual'],
+  ])("keeps a new chat's mode while its default, %s the sandbox, reconnects, and holds Send", (_, sandbox, mode) => {
+    clusterMode.current = 'ReadOnly';
+    const props = { chatID: null, sandboxState: sandboxStateOf({ available: true }), sandbox };
+    const view = renderComposer(props);
+    type('hello');
+    expect(button('Send')).toBeEnabled();
+    view.rerender({ ...props, sandboxPending: true });
+    expect(modeButton()).toHaveTextContent(mode);
+    expect(modeButton()).toBeDisabled();
+    expect(button('Send')).toBeDisabled();
+  });
+
+  // Outside the sandbox the chat reads as Manual, so its cluster's mode alone does not name it.
+  it('names no mode of a new chat until its sandbox default is known', () => {
+    clusterMode.current = 'ReadOnly';
+    const props = { chatID: null, sandboxState: sandboxStateOf({ available: true }) };
+    const view = renderComposer({ ...props, sandbox: undefined, sandboxPending: true });
+    expect(modeButton()).toBeNull();
+    expect(button('Permission mode')).toBeDisabled();
+    view.rerender({ ...props, sandbox: OUTSIDE, sandboxPending: false });
+    expect(modeButton()).toHaveTextContent('Manual');
+  });
+
+  it("shows another cluster's new chat its own cluster's mode", () => {
+    clusterMode.current = 'ReadOnly';
+    const props = { chatID: null, sandboxState: sandboxStateOf({ available: true }) };
+    const view = renderComposer(props);
+    expect(modeButton()).toHaveTextContent('Read-only');
+    modesLive.current = false;
+    view.rerender({ ...props, clusterID: '2' });
+    expect(modeButton()).toHaveTextContent('Manual');
+  });
+
+  it("says why a held mode's read fails, since Send waits on it", () => {
+    modesLive.current = false;
+    settingsReadError.current = 'unreachable';
+    renderComposer({ chatID: null, sandboxState: sandboxStateOf({ available: true }) });
+    expect(modeButton()).toHaveTextContent('Manual');
+    expect(screen.getByText("The cluster's permission mode could not be read.")).toBeInTheDocument();
   });
 
   it("offers a failed read of the cluster's mode again wherever the sandbox stands", async () => {

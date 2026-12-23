@@ -36,7 +36,7 @@ import { useKubeConfig } from '@/lib/kube-config';
 import { usePermissionModeSwitch } from '@/lib/permission-mode-switch';
 import { useReportRoutedChat } from '@/lib/routed-chat';
 import { useSandbox } from '@/lib/sandbox';
-import { startingSandbox, useSandboxDefault, useSandboxDefaultChanging } from '@/lib/sandbox-default';
+import { startingSandbox, useSandboxDefaultChanging, useActiveClusterSandboxDefault } from '@/lib/sandbox-default';
 
 type NewChatPaneProps = {
   mode: AppMode;
@@ -65,7 +65,12 @@ export function NewChatPane({ mode, empty, stacked = false, below, onCreated, on
   useAskAgainWhenLive(sandboxState.failed, phase === 'live', sandboxState.retry);
   // The chat is created with its cluster's defaults, so a send names the ones shown
   // and waits for a change of any default to reach the watch.
-  const { sandboxDefault, readFailed: defaultReadFailed, retry: retryDefault } = useSandboxDefault(clusterID);
+  const {
+    sandboxDefault,
+    live: defaultLive,
+    readFailed: defaultReadFailed,
+    retry: retryDefault,
+  } = useActiveClusterSandboxDefault();
   const defaultChanging = useSandboxDefaultChanging(clusterID);
 
   const composer = (
@@ -80,6 +85,7 @@ export function NewChatPane({ mode, empty, stacked = false, below, onCreated, on
       sandbox={sandboxDefault && startingSandbox(sandboxDefault)}
       sandboxDefaultReadFailed={defaultReadFailed}
       onRetrySandboxDefault={retryDefault}
+      sandboxPending={!defaultLive}
       switching={defaultChanging}
       oneLine={oneLine}
     />
@@ -173,13 +179,13 @@ function OpenChat({ chatID, mode, onGone, onDeleted }: ChatPaneProps) {
   const modelSwitch = useChatModelSwitch(chatID, chat);
   const switching = sandboxSwitch.switching || modeSwitch.switching || modelSwitch.switching;
   const waiting = firstWaitingEarlier(messages);
-  // Unknown while the list reconnects: the list holds its last rows through a replay,
-  // and another window can loosen the mode meanwhile, which the next send runs under.
-  const permissionMode = listPhase === 'live' ? chat?.permissionMode : undefined;
+  // The list holds its last rows through a replay, and another window can loosen the
+  // mode meanwhile, which the next send runs under: the row is drawn, and sends wait.
+  const listLive = listPhase === 'live';
 
   // Absence is a live list's to say: a list still listing, or held through a replay,
   // lacks a chat it has yet to reach.
-  const deleted = listPhase === 'live' && !chat;
+  const deleted = listLive && !chat;
   useReportRoutedChat(chatID, inScope ? chat.clusterID : null, mode === 'chat');
   // The dashboard's tabs forget a chat on this report, so only a live list makes it.
   useEffect(() => {
@@ -257,7 +263,7 @@ function OpenChat({ chatID, mode, onGone, onDeleted }: ChatPaneProps) {
       mode={mode}
       clusterID={clusterID}
       sandboxAvailable={sandboxState.available}
-      permissionMode={permissionMode}
+      permissionMode={listLive ? chat.permissionMode : undefined}
       switching={switching}
       footer={
         <ChatComposer
@@ -271,8 +277,9 @@ function OpenChat({ chatID, mode, onGone, onDeleted }: ChatPaneProps) {
           chatModel={modelSwitch.model}
           sandboxState={sandboxState}
           sandbox={sandboxSwitch.sandbox}
-          sandboxPending={sandboxSwitch.switching || listPhase !== 'live'}
-          permissionMode={permissionMode}
+          storedSandboxEnabled={chat.sandbox.enabled}
+          sandboxPending={sandboxSwitch.switching || !listLive}
+          permissionMode={chat.permissionMode}
           switching={switching}
           onSwitchSandbox={sandboxSwitch.setSandbox}
           onSwitchPermissionMode={modeSwitch.setPermissionMode}

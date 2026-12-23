@@ -26,7 +26,7 @@ import { sandboxDefaultOf } from '@/test-utils';
 const { defaults, clusters, setMock, clearMock } = vi.hoisted(() => {
   const byScope: Record<string, SandboxDefault | undefined> = {};
   return {
-    defaults: { byScope, switching: false, everyClusterChanged: false },
+    defaults: { byScope, live: true, switching: false, everyClusterChanged: false },
     clusters: { present: [] as { id: string }[] },
     setMock: vi.fn(),
     clearMock: vi.fn(),
@@ -35,6 +35,7 @@ const { defaults, clusters, setMock, clearMock } = vi.hoisted(() => {
 vi.mock('@/lib/sandbox-default', () => ({
   useSandboxDefault: (clusterID: string | undefined) => ({
     sandboxDefault: clusterID ? defaults.byScope[clusterID] : undefined,
+    live: defaults.live,
   }),
   useSandboxDefaultSwitch: (clusterID: string | null) => ({
     switching: defaults.switching,
@@ -75,11 +76,21 @@ beforeEach(() => {
   vi.clearAllMocks();
   clusters.present = [{ id: 'dev' }, { id: 'prod' }];
   defaults.byScope = { '': SANDBOXED, dev: SANDBOXED, prod: SANDBOXED };
+  defaults.live = true;
   defaults.switching = false;
   defaults.everyClusterChanged = false;
 });
 
 describe('SandboxNewChats', () => {
+  it('offers no change of a default held through a reconnect', () => {
+    const props = { everyCluster: SANDBOXED, fullNetworkAvailable: true };
+    const view = render(<SandboxNewChats {...props} />);
+    expect(toggle()).toBeInTheDocument();
+    defaults.live = false;
+    view.rerender(<SandboxNewChats {...props} />);
+    expect(screen.queryByRole('switch')).toBeNull();
+  });
+
   // Every cluster's default is the status card's switch.
   it('picks among the clusters alone, the first listed until one is picked', async () => {
     const user = userEvent.setup();

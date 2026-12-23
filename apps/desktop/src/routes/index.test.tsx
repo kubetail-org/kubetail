@@ -31,6 +31,13 @@ vi.mock('@/layouts/app-layout', async () => {
 vi.mock('@/components/shell/onboarding', () => ({
   OnboardingGate: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
+// The providers of what a new chat starts with subscribe; each has a suite of its own.
+vi.mock('@/lib/permission-settings', () => ({
+  PermissionModesProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}));
+vi.mock('@/lib/sandbox-default', () => ({
+  SandboxDefaultProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}));
 
 const { Route: rootRoute } = (await import('@/routes/__root')) as unknown as {
   Route: import('@tanstack/react-router').AnyRoute;

@@ -484,4 +484,4 @@ Editing a rule from Settings is reviewed in [the Permissions pane is reachable](
 - `TestAnApprovalThePolicyRefusedNamesItsReason` (`kubeproxy`, `runproxy`) — the command is told the policy's reason, not the user's refusal.
 - `TestAPermissionModeKubetailCannotUseIsReadOnly` — a stored mode Kubetail cannot use, the empty string included, is read-only.
 - `TestARunsPermissionModeThatCannotBeReadIsReadOnly` — a failed read of the run, or a run that is gone, is read-only.
-- `mode-popover.test.tsx`, `permission-mode-switch.test.tsx`, `composer.test.tsx` — the composer draws the chat's mode, or for a new chat its pick else its cluster's, which the create names, sets it only on the user's click on another row, and never offers `Auto`.
+- `mode-popover.test.tsx`, `permission-mode-switch.test.tsx`, `composer.test.tsx` — the composer draws the chat's mode, or for a new chat its pick else its cluster's, which the create names, sets it only on the user's click on another row, and never offers `Auto`. While the mode may be out of date it stays drawn, disabled, and nothing is sent.

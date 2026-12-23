@@ -76,9 +76,9 @@ const { useSandboxMock, sandboxRetry, sandboxSwitchState, modeSwitchState, model
     sandboxDefault: {
       value: undefined as SandboxDefault | undefined,
       changing: false,
+      live: true,
       readFailed: false,
       retry: vi.fn(),
-      clusterID: undefined as string | null | undefined,
     },
   }));
 vi.mock('@/lib/sandbox', () => ({ useSandbox: useSandboxMock }));
@@ -102,10 +102,12 @@ vi.mock('@/lib/chat-model-switch', () => ({
 }));
 vi.mock('@/lib/sandbox-default', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/sandbox-default')>()),
-  useSandboxDefault: (clusterID: string | null | undefined) => {
-    sandboxDefault.clusterID = clusterID;
-    return { sandboxDefault: sandboxDefault.value, readFailed: sandboxDefault.readFailed, retry: sandboxDefault.retry };
-  },
+  useActiveClusterSandboxDefault: () => ({
+    sandboxDefault: sandboxDefault.value,
+    live: sandboxDefault.live,
+    readFailed: sandboxDefault.readFailed,
+    retry: sandboxDefault.retry,
+  }),
   useSandboxDefaultChanging: () => sandboxDefault.changing,
 }));
 // The outbox's mutation, so a send can be accepted before a pane opens.
@@ -291,6 +293,7 @@ beforeEach(() => {
   modelSwitchState.switching = false;
   sandboxDefault.value = undefined;
   sandboxDefault.changing = false;
+  sandboxDefault.live = true;
   sandboxDefault.readFailed = false;
   kubeContexts.current = [{ clusterID: '1' }, { clusterID: '2' }];
 });
@@ -393,7 +396,6 @@ describe('NewChatPane, the sandbox default', () => {
   it("hands the composer its cluster's default and a change in flight", () => {
     const panes = renderPanes();
     panes.fresh();
-    expect(sandboxDefault.clusterID).toBe('1');
     expect(props('composer').sandbox).toBeUndefined();
 
     sandboxDefault.value = sandboxDefaultOf({
@@ -405,8 +407,14 @@ describe('NewChatPane, the sandbox default', () => {
     panes.fresh();
     expect(props('composer')).toMatchObject({
       sandbox: { enabled: false, capabilities: capabilitiesOf(true, { aws: true, gcp: false }) },
+      sandboxPending: false,
       switching: true,
     });
+
+    // One held through a reconnect is drawn, and may be out of date.
+    sandboxDefault.live = false;
+    panes.fresh();
+    expect(props('composer')).toMatchObject({ sandbox: { enabled: false }, sandboxPending: true });
   });
 });
 
@@ -450,12 +458,12 @@ describe('ChatPane', () => {
     expect(modeSwitchState.setPermissionMode).toHaveBeenCalledWith('ReadOnly');
   });
 
-  // The list holds its last rows through a replay, and another window can loosen the
-  // mode meanwhile: the next send would run under a mode the composer does not draw.
-  it('hands neither a permission mode while the list reconnects', () => {
+  // The record's mode is drawn as soon as it arrives and through a replay, but another
+  // window can loosen the mode meanwhile, so both ways of sending wait for a live list.
+  it.each(['connecting', 'reconnecting'])('hands the composer the mode of a %s list, and holds sends', (listPhase) => {
     const panes = renderPanes();
-    panes.open('c1', { chats: [chat('c1', '1', 'ReadOnly')], listPhase: 'reconnecting' });
-    expect(props('composer').permissionMode).toBeUndefined();
+    panes.open('c1', { chats: [chat('c1', '1', 'ReadOnly')], listPhase });
+    expect(props('composer')).toMatchObject({ permissionMode: 'ReadOnly', sandboxPending: true });
     expect(props('transcript').permissionMode).toBeUndefined();
 
     panes.open('c1', { chats: [chat('c1', '1', 'Manual')] });
@@ -500,6 +508,7 @@ describe('ChatPane', () => {
     panes.open('c1', { chats: [chat('c1', '1', 'Manual', { enabled: false, capabilities: capabilitiesOf(true) })] });
     expect(props('composer')).toMatchObject({
       sandbox: { enabled: true, capabilities: capabilitiesOf(true) },
+      storedSandboxEnabled: false,
       sandboxPending: true,
     });
 

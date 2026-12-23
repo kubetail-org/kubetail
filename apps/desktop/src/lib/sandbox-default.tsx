@@ -16,11 +16,13 @@
 // reader of its state watch and its mutations. A new chat's Send waits while a
 // change is in flight, so the sandbox it sends with shows the default the change
 // landed on.
-import { useState } from 'react';
+import { createContext, useContext, useMemo, useState } from 'react';
+import type { ReactNode } from 'react';
 import { useMutation } from 'urql';
 
 import { graphql } from '@/gql';
 import type { SandboxDefaultStateWatchSubscription } from '@/gql/graphql';
+import { useActiveCluster } from '@/lib/active-cluster';
 import { usePendingSwitch, useSwitchingAny } from '@/lib/chat-switch';
 import { stateWatchReducer } from '@/lib/graphql/state-watch';
 import { useFoldedSubscription } from '@/lib/graphql/use-folded-subscription';
@@ -100,28 +102,48 @@ export function startingSandbox({ enabled, capabilities }: SandboxDefault): Sand
 const switchKey = (clusterID: string | null) => `sandbox-default:${clusterID ?? ''}`;
 
 export type SandboxDefaultRead = {
-  /** Undefined until the watch answers, through a reconnect's replay, and while there is no cluster. */
+  /** Undefined until the watch answers, and while there is no cluster; the last answer is held through a reconnect. */
   sandboxDefault: SandboxDefault | undefined;
-  /** Whether the watch failed with no default in hand. */
+  /** Whether `sandboxDefault` is current: while it is not, a change made meanwhile is not in it. */
+  live: boolean;
+  /** Whether the watch is failing. */
   readFailed: boolean;
   retry: () => void;
 };
 
 /** The default for `clusterID`'s new chats, or every cluster's with null. */
 export function useSandboxDefault(clusterID: string | null | undefined): SandboxDefaultRead {
-  // Unshared: the composer and Settings each mount late into the other's stream.
-  const { data, phase, reopen } = useFoldedSubscription<SandboxDefaultStateWatchSubscription, SandboxDefault>(
+  // Unshared: Settings mounts late into the stream `SandboxDefaultProvider` holds.
+  const { data, phase, error, reopen } = useFoldedSubscription<SandboxDefaultStateWatchSubscription, SandboxDefault>(
     {
       query: SandboxDefaultStateWatchDocument,
       variables: { clusterID: clusterID ?? null },
       pause: clusterID === undefined,
     },
-    // Not held through a reconnect: a new chat's Send waits for the default as it is,
-    // since Local-Server refuses a create that names one changed during the outage.
-    stateWatchReducer((next) => next.sandboxDefaultStateWatch, { hold: false }),
+    stateWatchReducer((next) => next.sandboxDefaultStateWatch),
     { unshared: true },
   );
-  return { sandboxDefault: data, readFailed: phase === 'failed', retry: reopen };
+  const live = phase === 'live';
+  const readFailed = !live && error !== undefined;
+  return useMemo(() => ({ sandboxDefault: data, live, readFailed, retry: reopen }), [data, live, readFailed, reopen]);
+}
+
+const SandboxDefaultContext = createContext<SandboxDefaultRead | null>(null);
+
+/** Holds the default of the window's cluster, so a new chat's composer has it at once. */
+export function SandboxDefaultProvider({ children }: { children: ReactNode }) {
+  const { clusterID } = useActiveCluster();
+  const value = useSandboxDefault(clusterID);
+  return <SandboxDefaultContext.Provider value={value}>{children}</SandboxDefaultContext.Provider>;
+}
+
+/** Where a new chat of the window's cluster starts its sandbox. */
+export function useActiveClusterSandboxDefault(): SandboxDefaultRead {
+  const ctx = useContext(SandboxDefaultContext);
+  if (!ctx) {
+    throw new Error('useActiveClusterSandboxDefault must be used inside <SandboxDefaultProvider>');
+  }
+  return ctx;
 }
 
 export type SandboxDefaultSwitching = {

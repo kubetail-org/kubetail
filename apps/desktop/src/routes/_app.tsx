@@ -24,6 +24,8 @@ import { createRoute, retainSearchParams } from '@tanstack/react-router';
 import { OnboardingGate } from '@/components/shell/onboarding';
 import { AppLayout } from '@/layouts/app-layout';
 import type { DashboardResource } from '@/lib/dashboard-resources';
+import { PermissionModesProvider } from '@/lib/permission-settings';
+import { SandboxDefaultProvider } from '@/lib/sandbox-default';
 import { Route as rootRoute } from '@/routes/__root';
 
 type AppSearch = { cluster?: string; resource?: DashboardResource; namespace?: string; chat?: string };
@@ -52,10 +54,15 @@ export const Route = createRoute({
   component: AppRoute,
 });
 
+// What a new chat starts with is held here, above every pane that draws a composer.
 function AppRoute() {
   return (
     <OnboardingGate>
-      <AppLayout />
+      <PermissionModesProvider>
+        <SandboxDefaultProvider>
+          <AppLayout />
+        </SandboxDefaultProvider>
+      </PermissionModesProvider>
     </OnboardingGate>
   );
 }

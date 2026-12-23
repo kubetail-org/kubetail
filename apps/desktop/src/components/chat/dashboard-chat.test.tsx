@@ -55,6 +55,13 @@ vi.mock('./chat-tabs', async (importOriginal) => ({
 }));
 vi.mock('@/lib/dashboard-chat-tabs', () => ({ useDashboardChatTabs: () => tabsState }));
 vi.mock('@/lib/active-cluster', () => ({ useActiveCluster: () => ({ cluster: activeCluster.current }) }));
+// The providers of what a new chat starts with subscribe; each has a suite of its own.
+vi.mock('@/lib/permission-settings', () => ({
+  PermissionModesProvider: ({ children }: { children: React.ReactNode }) => children,
+}));
+vi.mock('@/lib/sandbox-default', () => ({
+  SandboxDefaultProvider: ({ children }: { children: React.ReactNode }) => children,
+}));
 
 const { Route: rootRoute } = (await import('@/routes/__root')) as unknown as {
   Route: import('@tanstack/react-router').AnyRoute;
