@@ -23,7 +23,7 @@ Every example in this spec uses two containers:
 The user reads 10:00:12 before 10:00:00.
 
 A live tail has a different problem. If `web-1` keeps failing, the tail tries it again forever.
-The tail can run for hours with `web-1` silent, and only a notice says so.
+The tail can run for hours with `web-1` silent, and nothing says so.
 
 ## The goal
 
@@ -31,8 +31,8 @@ Two rules replace the skipping:
 
 1. **A page shows every line in time order, or it shows an error.** It never shows part of the
    lines.
-2. **A live tail sends each line as soon as it arrives, and stops with an error when a container
-   fails.**
+2. **A live tail sends each line as soon as it arrives. It tries a failing container again for
+   two minutes, then stops with an error.**
 
 **After this change**, if `web-1` answers 503 once:
 
@@ -65,15 +65,20 @@ container.
 | The pod was deleted | A rollout replaced `web-1` | No | Reads on without it. No notice |
 | The container has not started yet | `web-1` is still pulling its image | No | Reads on. Its lines come when it starts |
 | An old log is no longer on the node | `web-1` restarted and the node removed its previous log | No | Shows the lines Kubetail saved earlier |
-| The server had a problem | 503, 500, 408, 429, a dropped connection | Yes, but it may pass | A page tries again, then gives an error |
-| The user may not read this log | 403 | Yes | Error, with no second try |
-| Any other error | An unknown status | Yes | Error |
+| The user may not read this log | 403 | No | Reads on without it, and says so in a notice |
+| The server had a problem | 503, 500, 408, 429, a dropped connection | Yes, but it may pass | Tries again, then gives an error |
+| Any other error | An unknown status | Yes | Error, with no second try |
 
 Two cases keep today's rules:
 
 - **The user's login to the cluster no longer works** (a 401). The whole read fails at once.
 - **One second of log is bigger than 1 MiB.** The page stops at that second and says so in a
   `stream-skipped` notice. This is a size limit, not a failed read.
+
+**A 403 is not a failure, because it will not pass and it hides nothing in the order.** Example:
+a view reads `web-1` in `default` and `db-1` in `prod`, and the user may not read `prod`. Every
+page shows `web-1`'s lines in order, with a `stream-skipped` notice that names `db-1`. If the user
+may read no container of the view, the page is the error `unauthorized`, as today.
 
 In the code, `kubelet.FailureKind` stays the one place that sorts errors into these rows.
 
@@ -99,11 +104,6 @@ Example: `web-1` answers 503 three times.
 - The user sends the same request again. Lines that were read before the error are saved, so the
   second request does not read them from the cluster again.
 
-Example: `web-1` answers 403.
-
-- The page is an error with the code `unauthorized`. The message names `web-1`.
-- There is no second try: asking again gives the same answer.
-
 When two containers fail on the same page, the error names one of them: the first in the page's
 own order of containers.
 
@@ -116,7 +116,7 @@ The numbers above are fields of `Service`, so a test can set its own.
 2. **A page can still stop early, and it says where.** For example, a page of 100 lines stops
    at line 100. Every container was read up to that line, and `Next` goes on from it.
 3. **No notice says that a container was skipped because it failed.** A failed container is an
-   error now.
+   error now. A notice still names a container the user may not read (a 403).
 4. **A line can still arrive late at the live end.** Example: `web-1`'s node clock runs 5 seconds
    slow. At 10:00:20 the user has read up to 10:00:20. Then `web-1` writes a line stamped
    10:00:17. That line is on the next page, after newer lines. Nothing can prevent this, because
@@ -148,28 +148,46 @@ up ends.
 In the code, the live part opens its readers from the last catch-up page's `Follow` cursor, the
 same way a tail opens from a caller's cursor today.
 
-### 5. A live tail stops when a container fails
+### 5. A live tail tries again, then stops
+
+A live tail's lines are not sorted by time, so a container that drops out for a moment breaks
+nothing: its lines arrive when it comes back. The tail keeps going and tries the container again.
+It stops only when the container stays broken.
 
 Example: the user is tailing `web-1` and `web-2`. The connection to `web-1` breaks.
 
-- **Today:** the tail goes on with `web-2`, shows a notice, and tries `web-1` again and again.
-- **After this change:** the tail ends. Its last frame is `Ended` with the code `read-failed`,
-  and names `web-1`. The tail does not try again by itself.
+1. The tail goes on sending `web-2`'s lines.
+2. It sends one notice, `stream-skipped`, that names `web-1`. Today it sends none.
+3. It tries `web-1` again, waiting a little longer each time, as today.
+4. If `web-1` answers within **two minutes**, its lines arrive, starting after the last one sent.
+   None is lost.
+5. If `web-1` has not answered after two minutes, the tail ends. Its last frame is `Ended` with
+   the code `read-failed`, and names `web-1`.
 
-To start again, the caller opens a new tail and sends the last line it has from each container
-(`Seen`). No line is repeated and none is missed.
+**Today** step 5 never happens: the tail tries forever.
 
-Things that do not stop a tail:
+The two minutes start at the container's first failed try. They start over once a try works,
+and the next failure sends a notice again.
+The number is a field of `Service`, so a test can set its own.
+
+To start again after the tail ends, the caller opens a new tail and sends the last line it has
+from each container (`Seen`). No line is repeated and none is missed.
+
+Things that do not stop a tail, as today:
 
 - **A deleted pod.** `web-1` is deleted in a rollout. The tail goes on with `web-2`, and picks up
   the new pod when it starts.
 - **A container that has not started yet.**
+- **A container the user may not read (a 403).** The tail says so in a notice and goes on with
+  the others. If the user may read none of them, the tail ends with `unauthorized`.
 - **A quiet connection that is closed cleanly.** Example: `web-1` writes nothing for ten minutes
-  and a proxy closes the connection, with no error. The tail opens the connection again and goes
-  on. This is not a failure, and without this rule every quiet container would end the tail.
+  and a proxy closes the connection, with no error. The tail opens it again.
 
-The code that waits and retries a failed reader is removed (`tailRetryCap`, `cursorTail.backoff`,
-`cursorTail.notice`).
+An error that is none of these and will not pass (an unknown status) ends the tail at once,
+naming the container.
+
+In the code, the two minutes are a deadline on `instanceReader`, checked where `cursorTail.failed`
+holds a reader for its backoff.
 
 ### 6. The error names the container
 
@@ -184,10 +202,10 @@ data:
 }
 ```
 
-- In Go, `refusal.Refusal` gains `Stream *logline.Stream`. It is set for `read-failed` and
-  `unauthorized` when one container caused the error.
-- In GraphQL, `LogNotice` gains `stream: LogStream`, null when there is none. A tail's `Ended`
-  frame is a `LogNotice`, so it has the field too.
+- In Go, `refusal.Refusal` gains `Stream *logline.Stream`. It is set for `read-failed` when one
+  container caused the error. `Notice` gains the same field, set on `stream-skipped`.
+- In GraphQL, `LogNotice` gains `stream: LogStream`, null when there is none. A page's notices, a
+  tail's `Notice` frame and its `Ended` frame are all `LogNotice`, so each has the field.
 - A page that fails is a GraphQL error (`logsErr`). It carries the same `stream` in its
   `extensions`.
 
@@ -206,7 +224,8 @@ that could not open: it unpins.
 ### 8. The agent's log tools
 
 - **`LogsRead`** gives the model the error's code and the container's name. Example: the model
-  reads `read-failed` for `default/web-1/app` and can tell the user which container to check.
+  reads `read-failed` for `default/web-1/app` and can tell the user which container to check. A
+  notice about a container the user may not read reaches the model as it does today.
 - **`LogsWatch`** ends when its tail ends, and gives the model the reason. It still sorts the
   lines it collected, because live lines are not in time order.
 
@@ -218,8 +237,8 @@ Built in this order. Each is one PR into `wip/ordered-log-reads`.
 
 1. **Put the container on an error.** `Refusal.Stream`, `LogNotice.stream`, the `logsFetch`
    error's extension, `make generate-desktop`. Status: Planned.
-2. **Sort errors into "failure" and "not a failure"** around `kubelet.FailureKind`, with no change
-   in what a page or a tail does yet. Status: Planned.
+2. **Sort errors into "failure" and "not a failure"** around `kubelet.FailureKind`, as the table
+   in section 1 does, with no change in what a page or a tail does yet. Status: Planned.
 3. **Make a page try again.** The three tries, the waits, their fields on `Service`. Each try
    reads on from the last line read. Status: Planned.
 4. **Make a page give an error on a failure.** Remove the skipping from `page.answer`:
@@ -228,7 +247,8 @@ Built in this order. Each is one PR into `wip/ordered-log-reads`.
    `TestPagesJoinWithoutLossOrRepeat` to fail random containers on random pages and to check that
    every page is in order. Status: Planned.
 5. **Send a tail's old lines in time order.** Status: Planned.
-6. **End a live tail on a failure.** Status: Planned.
+6. **Give a live tail's retries a limit.** The notice at the first failed try, the two minutes,
+   their field on `Service`, the `Ended` frame when they are spent. Status: Planned.
 7. **The log viewer.** The container's name on a failed page, and the unpin on `read-failed`.
    Status: Planned.
 8. **The agent's log tools.** The container's name in `LogsRead` and `LogsWatch`, and each tool's
@@ -244,8 +264,9 @@ All use `web-1` (10:00:00, 10:00:05) and `web-2` (10:00:03, 10:00:12).
    notice.
 2. `web-1` answers 503 three times. The page is the error `read-failed` and names `web-1`. The
    same request, sent after `web-1` works again, shows the four lines.
-3. `web-1` answers 403. The page is the error `unauthorized` and names `web-1`. `web-1` was asked
-   once.
+3. `web-1` answers 403. The page shows 10:00:03 and 10:00:12, with a `stream-skipped` notice that
+   names `web-1`. `web-1` was asked once. If `web-2` answers 403 too, the page is the error
+   `unauthorized`.
 4. `web-1`'s pod is deleted after page 1. Page 2 shows `web-2`'s lines, with no error and no
    notice.
 5. `web-1` sends 10:00:00 and then fails three times. The page is an error. The same request
@@ -257,34 +278,34 @@ All use `web-1` (10:00:00, 10:00:05) and `web-2` (10:00:03, 10:00:12).
 
 7. A tail from 10:00:00 sends 10:00:00, 10:00:03, 10:00:05, 10:00:12, and then new lines as they
    arrive.
-8. A live tail's connection to `web-1` fails with a 503. The tail ends with `Ended`,
-   `read-failed`, naming `web-1`. A new tail with `Seen` repeats no line and misses none.
-9. `web-1`'s pod is deleted during a tail. The tail goes on with `web-2`.
-10. `web-1`'s quiet connection is closed with no error. The tail goes on, with no notice.
+8. A live tail's connection to `web-1` fails, and `web-1` answers again one minute later. The
+   tail sent `web-2`'s lines all along, one notice that names `web-1`, and then `web-1`'s lines
+   with none missing.
+9. `web-1` fails for two minutes. The tail ends with `Ended`, `read-failed`, naming `web-1`. A
+   new tail with `Seen` repeats no line and misses none.
+10. `web-1` answers 403 during a tail. The tail sends a notice that names `web-1` and goes on with
+    `web-2`.
+11. `web-1`'s pod is deleted during a tail. The tail goes on with `web-2`.
+12. `web-1`'s quiet connection is closed with no error. The tail goes on, with no notice.
 
 **The viewer**
 
-11. A tail ends with `read-failed`. The view stops following. The user scrolls to the bottom,
+13. A tail ends with `read-failed`. The view stops following. The user scrolls to the bottom,
     and the view follows again.
 
 ## Open questions
 
 To settle in this spec's review. Each line says what the spec does now.
 
-1. **A 403 on one container fails the whole page.** Example: a view reads `web-1` in `default`
-   and `db-1` in `prod`, and the user may not read `prod`. Every page is an error until the user
-   takes `db-1` out of the view. The other choice: show `web-1`'s lines with a notice about
-   `db-1`.
-2. **Three tries, with waits of 250 ms and 1 second.** A failing container adds about 1.25
-   seconds before the error.
+1. **A page tries three times, with waits of 250 ms and 1 second.** A failing container adds
+   about 1.25 seconds before the error.
+2. **A live tail tries a failing container for two minutes.** Shorter, and a node restart ends
+   tails. Longer, and a tail sits with one container silent.
 3. **A container that fails part way fails the page.** Example: `web-1` sends 10:00:00 and then
    fails. The other choice: show a page that stops at 10:00:00, as today.
-4. **A quiet connection closed with no error is opened again**, though a tail tries nothing else
-   again.
 
 ## Not in scope
 
-- A live tail that tries a failed container again.
 - A way to ask for a view without one container. The error names the container, so a later
   change can add a "read without `web-1`" button.
 - The Dashboard's and the CLI's log readers in `libs/go-common/logs`.
@@ -292,7 +313,7 @@ To settle in this spec's review. Each line says what the spec does now.
 ## When it lands
 
 - **`local-server/internal/services/logs/README.md`**: rewrite rules 3, 11 and 14, the
-  `read-failed` row and the Tail section. Add `unauthorized` to the table of refusals.
+  `read-failed` row and the Tail section.
 - **`local-server/internal/services/logs/CLAUDE.md`**: the `FailureKind` line, the lines about a
   skipped stream under *The service*, and the lines about retries under *Tails*.
 - **The doc comments of `Fetch` and `TailFromCursor`**: rules 2 and 10, and how a tail ends.
@@ -301,7 +322,8 @@ To settle in this spec's review. Each line says what the spec does now.
 - **`apps/desktop/src/lib/log-viewer/README.md`** and
   **`apps/desktop/src/components/logs/CLAUDE.md`**: the order of a follow's lines, and the unpin.
 - **A new ADR** in `local-server/docs/adr/`: a page is complete or it is an error, and a tail
-  ends on a failure. It records why skipping was dropped.
+  stops trying a failed container after a limit. It records why a page no longer skips, and why a
+  tail still goes on.
 - **`2026-12-22-show-the-previous-and-current-runs-of-living-pods.md`** and
   **`2026-12-22-a-tail-reads-by-instance-in-restart-order.md`**: update or supersede what each
   says about a skipped run and about a reader's retries.
