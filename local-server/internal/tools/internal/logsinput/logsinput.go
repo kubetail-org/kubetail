@@ -31,11 +31,15 @@ import (
 
 // Refusal is an error as the model reads it: bad arguments by field and source, a
 // source the mirror refuses by code and the service's reason, a refusal of the log service by its code with
-// its reason through logline.ForModel, a cluster with no cache or one still
+// its reason and the container it is about through logline.ForModel, a cluster with no cache or one still
 // syncing as the cluster package says it, and anything else with none of its text.
 func Refusal(err error) string {
 	if r, ok := refusal.As(err); ok {
-		return Result(map[string]any{"error": r.Code, "message": logline.ForModel(r.Reason)})
+		out := map[string]any{"error": r.Code, "message": logline.ForModel(r.Reason)}
+		if r.Stream != nil {
+			out["container"] = logline.ForModel(logline.StreamKey(*r.Stream).String())
+		}
+		return Result(out)
 	}
 	var ie *InputError
 	var rf *Refused

@@ -790,8 +790,8 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
   times before asking, so the limits' size no longer reaches the user. The next of these to do.
 - **The log viewer cannot say how far a search has got.** *"Searched back to 09:14, no matches
   yet."* The webview never reads a cursor, so a page needs to carry a moment: a small wire change.
-- **The log viewer cannot tell a limit from a failure.** A stream stopped at a second too loud to
-  read (`FailLimit`) and one whose read failed both arrive as a `stream-skipped` notice. Telling them apart lets the
+- **The log viewer cannot tell a limit from a denial.** A stream stopped at a second too loud to
+  read (`FailLimit`) and one the user may not read both arrive as a `stream-skipped` notice. Telling them apart lets the
   kubetail offer sit next to the reason.
 - **The log viewer has no download or timezone setting.**
 - **The log file's budget has no setting.** Each cluster cache's log file holds up to 1 GiB (`logstore.DefaultRetention.Bytes`), with SQLite's index and WAL on top, so a user with several clusters can use several GiB of disk. **Trigger:** a user asking to keep less. **Shape:** a setting read where `logs.New` takes its `Retention`.

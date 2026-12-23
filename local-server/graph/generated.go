@@ -731,6 +731,7 @@ type ComplexityRoot struct {
 	LogNotice struct {
 		Code    func(childComplexity int) int
 		Message func(childComplexity int) int
+		Stream  func(childComplexity int) int
 	}
 
 	LogPlace struct {
@@ -4244,6 +4245,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.LogNotice.Message(childComplexity), true
+	case "LogNotice.stream":
+		if e.ComplexityRoot.LogNotice.Stream == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LogNotice.Stream(childComplexity), true
 
 	case "LogPlace.arch":
 		if e.ComplexityRoot.LogPlace.Arch == nil {
@@ -8954,6 +8961,8 @@ func (ec *executionContext) childFields_LogNotice(ctx context.Context, field gra
 		return ec.fieldContext_LogNotice_code(ctx, field)
 	case "message":
 		return ec.fieldContext_LogNotice_message(ctx, field)
+	case "stream":
+		return ec.fieldContext_LogNotice_stream(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type LogNotice", field.Name)
 }
@@ -22196,6 +22205,38 @@ func (ec *executionContext) _LogNotice_message(ctx context.Context, field graphq
 }
 func (ec *executionContext) fieldContext_LogNotice_message(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("LogNotice", field, false, false, "String")
+}
+
+func (ec *executionContext) _LogNotice_stream(ctx context.Context, field graphql.CollectedField, obj *tools.LogsNotice) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_LogNotice_stream(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Stream, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *logline.StreamKey) graphql.Marshaler {
+			return ec.marshalOLogStream2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋlogsᚋloglineᚐStreamKey(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_LogNotice_stream(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LogNotice",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_LogStream(ctx, field)
+		},
+	}
+	return fc, nil
 }
 
 func (ec *executionContext) _LogPlace_nodeName(ctx context.Context, field graphql.CollectedField, obj *logline.Place) (ret graphql.Marshaler) {
@@ -42610,6 +42651,11 @@ func (ec *executionContext) _LogNotice(ctx context.Context, sel ast.SelectionSet
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "stream":
+			out.Values[i] = ec._LogNotice_stream(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -51238,6 +51284,13 @@ func (ec *executionContext) marshalOLogRecord2ᚖgithubᚗcomᚋkubetailᚑorg�
 		return graphql.Null
 	}
 	return ec._LogRecord(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalOLogStream2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋlogsᚋloglineᚐStreamKey(ctx context.Context, sel ast.SelectionSet, v *logline.StreamKey) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._LogStream(ctx, sel, v)
 }
 
 func (ec *executionContext) unmarshalOLogsPaddingInput2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋgraphᚋmodelᚐLogsPaddingInput(ctx context.Context, v any) (*model.LogsPaddingInput, error) {

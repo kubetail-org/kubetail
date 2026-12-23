@@ -66,6 +66,11 @@ type Server struct {
 	// Broken, when set, is how many lines the next read that follows nothing serves
 	// before its body fails.
 	Broken *int
+	// Faults is what each container's next requests fail with, by key, in order: each
+	// request, a follow included, takes one.
+	Faults map[string][]Fault
+	// dropped counts the times each container's open follows were dropped, by key.
+	dropped map[string]int
 	// Refused builds the error Get answers a refused request with, from the
 	// refusal. Get needs it set to answer a refusal.
 	Refused func(Denial) error
@@ -78,16 +83,26 @@ var ErrBroken = errors.New("connection reset")
 // PodGone is the API server's own answer that the pod does not exist: a Status
 // of reason NotFound naming the pod. Late is a failure the kubelet met once its answer
 // had begun: the status is a 200, and the message ends the body, after the log's lines.
+// RetryAfter is the wait the server asks for in its header, whole seconds, zero for none.
 type Denial struct {
 	Code    int
 	Message string
 	PodGone bool
 	Late    bool
+
+	RetryAfter time.Duration
+}
+
+// Fault is how one request fails: with Denial, or with nil a 200 whose body breaks
+// after its first Lines lines.
+type Fault struct {
+	Denial *Denial
+	Lines  int
 }
 
 // New is an empty server whose Part is the runtime's 16 KiB.
 func New() *Server {
-	return &Server{Part: 16 << 10, Logs: map[string][]string{}, Refuse: map[string]Denial{}, RefuseReads: map[string]Denial{}, Grew: map[string]chan struct{}{}, Ended: map[string]bool{}, Opened: map[string]int{}, Closed: map[string]int{}}
+	return &Server{Part: 16 << 10, Logs: map[string][]string{}, Refuse: map[string]Denial{}, RefuseReads: map[string]Denial{}, Grew: map[string]chan struct{}{}, Ended: map[string]bool{}, Opened: map[string]int{}, Closed: map[string]int{}, Faults: map[string][]Fault{}, dropped: map[string]int{}}
 }
 
 // End ends key's follows, and any opened after.
@@ -161,6 +176,28 @@ func (s *Server) BreakNext(n int) {
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
 	s.Broken = &n
+}
+
+// Fail has key's next requests fail with faults, one each.
+func (s *Server) Fail(key string, faults ...Fault) {
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	s.Faults[key] = append(s.Faults[key], faults...)
+}
+
+// Drop breaks the bodies of key's open follows.
+func (s *Server) Drop(key string) {
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	s.dropped[key]++
+	s.Wake(key)
+}
+
+// drops is how many times key's follows were dropped.
+func (s *Server) drops(key string) int {
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	return s.dropped[key]
 }
 
 // Clear empties key's log.
@@ -253,6 +290,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	text, n, broken, refused := s.serve(key, r.URL.Query())
 	if refused != nil && !refused.Late {
 		w.Header().Set("Content-Type", "application/json")
+		if refused.RetryAfter > 0 {
+			w.Header().Set("Retry-After", strconv.Itoa(int(refused.RetryAfter/time.Second)))
+		}
 		w.WriteHeader(refused.Code)
 		if refused.PodGone {
 			pod := strings.Split(r.URL.Path, "/")[6]
@@ -273,6 +313,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.(http.Flusher).Flush()
 	s.Mu.Lock()
 	s.Opened[key]++
+	dropped := s.dropped[key]
 	s.Mu.Unlock()
 	if s.OnOpen != nil {
 		s.OnOpen(key)
@@ -284,6 +325,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}()
 	for {
 		lines, ended, grew := s.Next(key, n)
+		if s.drops(key) != dropped {
+			panic(http.ErrAbortHandler)
+		}
 		for _, line := range lines {
 			_, _ = w.Write([]byte(line + "\n"))
 			w.(http.Flusher).Flush()
@@ -325,6 +369,14 @@ func (s *Server) serve(key string, q url.Values) (string, int, bool, *Denial) {
 	broken := -1
 	if s.Broken != nil && !isRefused && q.Get("follow") != "true" {
 		broken, s.Broken = *s.Broken, nil
+	}
+	if faults := s.Faults[key]; len(faults) > 0 && !isRefused {
+		s.Faults[key] = faults[1:]
+		if fault := faults[0]; fault.Denial != nil {
+			refused, isRefused = *fault.Denial, true
+		} else {
+			broken = fault.Lines
+		}
 	}
 	part := s.Part
 	s.Mu.Unlock()

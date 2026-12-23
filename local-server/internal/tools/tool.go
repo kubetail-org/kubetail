@@ -426,10 +426,12 @@ func LogsPaddingOf(p logs.Padding) LogsPadding {
 	return LogsPadding{Lines: p.Lines, Span: iso8601.Format(p.Span)}
 }
 
-// LogsNotice is something a page or a follow said, by code.
+// LogsNotice is something a page or a follow said, by code. Stream is the container
+// it is about, nil for none.
 type LogsNotice struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
+	Code    string             `json:"code"`
+	Message string             `json:"message"`
+	Stream  *logline.StreamKey `json:"stream,omitempty"`
 }
 
 // LogsWatchAction is what a watch follows: the scope it watches, and its bounds,

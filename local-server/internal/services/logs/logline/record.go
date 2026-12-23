@@ -52,10 +52,19 @@ type Gap struct {
 // turns true at a restart, so it names nothing: a record's ContainerID names the
 // instance.
 type StreamKey struct {
-	Namespace     string
-	PodName       string
-	ContainerName string
-	Previous      bool
+	Namespace     string `json:"namespace"`
+	PodName       string `json:"podName"`
+	ContainerName string `json:"containerName"`
+	Previous      bool   `json:"previous"`
+}
+
+// String is k as a message names it.
+func (k StreamKey) String() string {
+	s := k.Namespace + "/" + k.PodName + "/" + k.ContainerName
+	if k.Previous {
+		s += " (previous)"
+	}
+	return s
 }
 
 // Place is where a pod runs: its node and the node's region, zone, OS and

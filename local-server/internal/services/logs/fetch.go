@@ -28,7 +28,6 @@ import (
 	"log/slog"
 	"regexp"
 	"slices"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -85,11 +84,13 @@ type Window struct {
 }
 
 // Notice is something this page wants the caller to know: a Code, and a Message
-// for people. It is about this page alone; a continuation carries none forward,
-// and raises its own.
+// for people, and Stream, the container a stream-skipped notice is about, nil for any
+// other. It is about this page alone; a continuation carries none forward, and raises
+// its own.
 type Notice struct {
 	Code    refusal.Code
 	Message string
+	Stream  *refusal.Stream
 }
 
 // FetchRequest is one page. A first page sets Scope, what is read, Window, when, and
@@ -182,8 +183,11 @@ type FetchResponse struct {
 //     is over. A dropped record sets the edge it lay past.
 //  10. Along one direction no line is repeated, whatever each continuation's
 //     caps, and none is skipped but what a stream-skipped notice names: a loud
-//     second's unread rest, and a previous instance's log that failed while
-//     the page went on with the current one.
+//     second's unread rest, a container the user may not read, and a previous
+//     instance's log the cluster no longer serves. A container that fails is tried
+//     again, and one that goes on failing refuses the page: read-failed, naming it,
+//     with no cursor, so the same request sent again misses nothing. A scope the
+//     user may read no container of is unauthorized.
 //  11. Filters apply to every line of the window. Grep applies to the range's
 //     lines alone: a padding line passes unfiltered, so a count counts every
 //     line and a padding costs its count whatever the grep.
@@ -210,7 +214,7 @@ func (s *Service) Fetch(ctx context.Context, id cluster.ClusterID, q FetchReques
 	first := q.Cursor == nil
 	notices := []Notice{}
 	if first && c.Since == nil && c.Window.Before != (Padding{}) {
-		notices = append(notices, Notice{refusal.CodeEmptyPadding, "there is no padding before an open since"})
+		notices = append(notices, Notice{Code: refusal.CodeEmptyPadding, Message: "there is no padding before an open since"})
 	}
 	m, stop, found, err := s.read(ctx, id, &c, grep, q)
 	if err != nil {
@@ -223,11 +227,9 @@ func (s *Service) Fetch(ctx context.Context, id cluster.ClusterID, q FetchReques
 	ahead, behind := c.edges(m)
 	page := c.place(m, ahead, behind, first, stop, s.now())
 	if first && page.Next == nil && c.afterIsEmpty(m.records) {
-		notices = append(notices, Notice{refusal.CodeEmptyPadding, "no line is stamped at or past the first page's clock, where the padding after an open until starts"})
+		notices = append(notices, Notice{Code: refusal.CodeEmptyPadding, Message: "no line is stamped at or past the first page's clock, where the padding after an open until starts"})
 	}
-	for _, line := range m.skipped {
-		notices = append(notices, Notice{refusal.CodeStreamSkipped, line})
-	}
+	notices = append(notices, m.skipped...)
 	return FetchResponse{Request: q, ResolvedAt: c.ResolvedAt, Page: page, Records: m.records, Notices: notices}, nil
 }
 
@@ -330,9 +332,9 @@ func (s *Service) read(ctx context.Context, id cluster.ClusterID, c *pageCursor,
 // bound.
 func joinReads(pad, rng merge, newer bool, limit int) merge {
 	out := merge{cut: rng.cut, skipped: slices.Clone(rng.skipped), reaches: slices.Clone(rng.reaches)}
-	for _, line := range pad.skipped {
-		if !slices.Contains(out.skipped, line) {
-			out.skipped = append(out.skipped, line)
+	for _, n := range pad.skipped {
+		if !slices.ContainsFunc(out.skipped, func(o Notice) bool { return o.Message == n.Message && *o.Stream == *n.Stream }) {
+			out.skipped = append(out.skipped, n)
 		}
 	}
 	for i, r := range pad.reaches {
@@ -359,13 +361,16 @@ func joinReads(pad, rng merge, newer bool, limit int) merge {
 // pageQuery is what one direction's page reads: the scope and its compiled grep,
 // the direction, the page cursor that says where each stream starts and which
 // edge it stops at, nil to read every stream from its start or its end, and the
-// limit.
+// limit. tail is whether a tail reads the page to catch up: its grep applies to the
+// padding too, it reads a loud second whole, and it answers the ends of the instances out
+// of reach the caller's last lines were of.
 type pageQuery struct {
 	scope Scope
 	grep  *regexp.Regexp
 	mode  logline.Direction
 	cur   *pageCursor
 	limit int
+	tail  bool
 }
 
 // need is the lines a stream answers: one past the limit, so the merge can tell a
@@ -388,9 +393,9 @@ func (q pageQuery) full(n, past int) bool {
 // keep is whether the page passes a line stamped ts with message: inside the
 // range, one the grep matches; outside it, every line, since the grep searches
 // the range alone: the padding, and what a look back past the window's edge
-// meets.
+// meets. A tail's grep has no such exception.
 func (q pageQuery) keep(ts int64, message string) bool {
-	if q.cur != nil && !q.cur.inRange(ts) {
+	if q.cur != nil && !q.tail && !q.cur.inRange(ts) {
 		return true
 	}
 	return logline.Matches(q.grep, message)
@@ -420,12 +425,17 @@ func (q pageQuery) key(ps pageStream) logstore.Pos {
 }
 
 // far is where the page stops in ps, the first place past its range there: the
-// window's edge ahead read as the bound of a page the other way. Nil with no edge.
+// window's edge ahead read as the bound of a page the other way. Nil with no edge, or
+// when the instance finished before it.
 func (q pageQuery) far(ps pageStream) *logstore.Pos {
 	if q.cur == nil || q.cur.farEdge().At.IsZero() {
 		return nil
 	}
 	far := logline.StreamPos(q.cur.farEdge(), ps.run(), q.mode.Back())
+	if fin := ps.st.finishedAt; q.mode == logline.Newer && fin != 0 && fin+int64(time.Second) <= far.TS {
+		// The instance wrote nothing past the edge, so a read to it is one to the log's end.
+		return nil
+	}
 	return &far
 }
 
@@ -446,13 +456,52 @@ type page struct {
 	walkShare int64
 	// serverUID is the one server the page may read, "" for any.
 	serverUID string
+	// held is whether the page is a tail's, which stamps nothing: its fills are held
+	// until its walks have read them, and releases lets them go.
+	held     bool
+	mu       sync.Mutex
+	releases []func()
 }
 
 // page is one merge per query of a scope on cluster id, every query over one resolve
 // of it and one claim. The queries share their scope. A page pinned to serverUID
 // ("" for any) resolves against no other server's cache, and is refused when a stream's
-// connection reaches another, where a page for any skips that stream.
+// connection reaches another. A container that restarted under the page is resolved
+// again, as many times as a failed one is tried.
 func (s *Service) page(ctx context.Context, id cluster.ClusterID, serverUID string, qs ...pageQuery) ([]merge, error) {
+	for tries := 1; ; tries++ {
+		out, err := s.readPage(ctx, id, serverUID, qs)
+		if errors.Is(err, errRestarted) && tries <= len(s.pageWaits) {
+			continue
+		}
+		if failed, ok := errors.AsType[streamError](err); ok {
+			return nil, readFailed(failed.key, failed.err)
+		}
+		return out, err
+	}
+}
+
+// streamError is err, which kept key's stream from completing a page.
+type streamError struct {
+	key logline.StreamKey
+	err error
+}
+
+func (e streamError) Error() string {
+	return e.key.String() + ": " + errText(e.err)
+}
+
+func (e streamError) Unwrap() error { return e.err }
+
+// readFailed refuses a read that key's stream failed on err.
+func readFailed(key logline.StreamKey, err error) refusal.Refusal {
+	r := refusal.New(refusal.CodeReadFailed, "Kubetail could not read "+key.String()+": "+errText(err))
+	r.Stream = new(refusal.Stream(key))
+	return r
+}
+
+// readPage is one try of a page, a streamError when a stream of it failed.
+func (s *Service) readPage(ctx context.Context, id cluster.ClusterID, serverUID string, qs []pageQuery) ([]merge, error) {
 	t, err := resolve(ctx, s.clusters, id, serverUID, qs[0].scope, false)
 	if err != nil {
 		return nil, err
@@ -463,7 +512,7 @@ func (s *Service) page(ctx context.Context, id cluster.ClusterID, serverUID stri
 	out := make([]merge, len(qs))
 	if len(t.streams) == 0 {
 		for i := range out {
-			out[i] = merge{records: []logline.Record{}, skipped: []string{}}
+			out[i] = merge{records: []logline.Record{}, sourceUIDs: t.sourceUIDs}
 		}
 		return out, nil
 	}
@@ -484,7 +533,8 @@ func (s *Service) page(ctx context.Context, id cluster.ClusterID, serverUID stri
 			streams[i].tail, streams[i].committed = s.tailOf(t.cacheID, streams[i].row.ID)
 		}
 	}
-	p := &page{s: s, id: id, t: t, file: file, streams: streams, walkShare: s.walkBudget / int64(len(streams)), serverUID: serverUID}
+	p := &page{s: s, id: id, t: t, file: file, streams: streams, walkShare: s.walkBudget / int64(len(streams)), serverUID: serverUID, held: qs[0].tail}
+	defer p.release()
 	for _, b := range s.backends {
 		p.backends = append(p.backends, b.name)
 	}
@@ -494,20 +544,11 @@ func (s *Service) page(ctx context.Context, id cluster.ClusterID, serverUID stri
 	}
 	wrote := false
 	for i := range streams {
-		restarted := false
 		for _, byStream := range fills {
 			if byStream[i].gone {
 				streams[i].gone = true
 			}
 			wrote = wrote || byStream[i].wrote
-			restarted = restarted || errors.Is(byStream[i].err, errRestarted)
-		}
-		// A page answers once for each stream, so a restart one direction found skips
-		// it in every direction.
-		if restarted {
-			for _, byStream := range fills {
-				byStream[i] = streamFill{err: errRestarted}
-			}
 		}
 	}
 	if wrote && s.afterFill != nil {
@@ -518,18 +559,43 @@ func (s *Service) page(ctx context.Context, id cluster.ClusterID, serverUID stri
 	for i, ps := range streams {
 		past[i] = !slices.ContainsFunc(qs, func(q pageQuery) bool { return !q.past(ps) })
 	}
+	if err := p.failure(qs, fills); err != nil {
+		return nil, err
+	}
 	for i, q := range qs {
 		if out[i], err = p.answer(ctx, q, fills[i], past); err != nil {
 			return nil, err
 		}
+		out[i].sourceUIDs = t.sourceUIDs
 	}
 	return out, nil
 }
 
+// failure is what keeps the page from being whole, nil with nothing: a stream that
+// restarted under it, else the first stream, in the page's order, a read of which
+// failed. A failure of a previous run the query that read it is past is no news.
+func (p *page) failure(qs []pageQuery, fills [][]streamFill) error {
+	var failed error
+	for i, ps := range p.streams {
+		for j, byStream := range fills {
+			err := cmp.Or(byStream[i].err, byStream[i].shortErr)
+			switch {
+			case errors.Is(err, errRestarted):
+				return streamError{ps.key, err}
+			case failed == nil && !qs[j].past(ps) && ps.st.failed(err):
+				failed = streamError{ps.key, err}
+			}
+		}
+	}
+	return failed
+}
+
 // reachedAnotherServer is whether a fill's connection reached another server
-// than its claim's.
+// than its claim's, at once or after a read it kept.
 func reachedAnotherServer(fills []streamFill) bool {
-	return slices.ContainsFunc(fills, func(f streamFill) bool { return errors.Is(f.err, cluster.ErrIdentityMismatch) })
+	return slices.ContainsFunc(fills, func(f streamFill) bool {
+		return errors.Is(f.err, cluster.ErrIdentityMismatch) || errors.Is(f.shortErr, cluster.ErrIdentityMismatch)
+	})
 }
 
 // fill fills each stream for each query, over one claim on the server the pods came
@@ -543,6 +609,7 @@ func (p *page) fill(ctx context.Context, qs []pageQuery) ([][]streamFill, error)
 		return nil, err
 	}
 	defer c.Close()
+	c.AnswerWait = p.s.answerWait
 	backends := make([]kubelet.Backend, len(p.s.backends))
 	for i, b := range p.s.backends {
 		backends[i] = b.build(c.Get)
@@ -575,9 +642,16 @@ func (p *page) fillQuery(ctx context.Context, q pageQuery, backends []kubelet.Ba
 	defer cancel(nil)
 	var wg sync.WaitGroup
 	for i, ps := range p.streams {
+		if q.unread(ps) {
+			continue
+		}
+		limits[i].WholeSeconds = q.tail
 		f := &filler{
 			file: p.file, clusters: p.s.clusters, id: p.id, serverUID: p.serverUID, save: p.save, ret: p.s.files.Retention(), ps: ps, backends: backends, names: p.backends,
 			q: q, limits: limits[i], walk: newBudget(p.walkShare),
+		}
+		if !q.past(ps) {
+			f.waits = p.s.pageWaits
 		}
 		if seams != nil {
 			f.seam = seams[i]
@@ -610,11 +684,27 @@ func fillsErr(serverUID string, fills []streamFill, cause error) error {
 	return cause
 }
 
-// save writes one batch's fills, stamped: a sweep between the write and the page's
-// walk would otherwise take what it fetched, and the stamp keeps the read's lines
-// past the page for the next scroll.
+// save writes one batch's fills, stamped, or held for a tail's page: a sweep between
+// the write and the page's walk would otherwise take what it fetched, and the stamp
+// keeps the read's lines past the page for the next scroll.
 func (p *page) save(ctx context.Context, fills []logstore.Fill) (logstore.Written, error) {
-	return p.file.Write(ctx, fills, true)
+	if !p.held {
+		return p.file.Write(ctx, fills, true)
+	}
+	w, release, err := p.file.WriteHeld(ctx, fills)
+	if err == nil {
+		p.mu.Lock()
+		p.releases = append(p.releases, release)
+		p.mu.Unlock()
+	}
+	return w, err
+}
+
+// release lets go of what a tail's page held.
+func (p *page) release() {
+	for _, release := range p.releases {
+		release()
+	}
 }
 
 // seams is each stream's line a newer query's fill proved nothing lies before past
@@ -629,18 +719,15 @@ func (p *page) seams(fills []streamFill) []*logstore.Pos {
 
 // answer walks each stream of the file from q's key in its direction, in one read
 // transaction, and merges the walks into the page. done is the previous runs the page
-// is past: a failure of one is no news.
+// is past: a failure of one is no news, and nor is a failure in a query past it.
 func (p *page) answer(ctx context.Context, q pageQuery, fills []streamFill, done []bool) (merge, error) {
 	readings := make([]*kubelet.Read, len(p.streams))
 	reaches := make([]streamReach, len(p.streams))
-	// needed counts the streams the page is not past.
-	needed := 0
 	var read []logstore.Chunk
-	left := false
 	err := p.file.Read(ctx, func(r logstore.Reader) error {
 		for i, ps := range p.streams {
 			names := p.backends
-			if ps.gone || ps.st.unserved(fills[i].err) {
+			if ps.gone || q.unread(ps) || ps.st.unserved(fills[i].err) || ps.st.toStart(fills[i].err) {
 				// No read fills its gaps, so the walk goes on to the lines the file holds.
 				names = nil
 			}
@@ -654,10 +741,6 @@ func (p *page) answer(ctx context.Context, q pageQuery, fills []streamFill, done
 			}
 			readings[i], reaches[i] = walked.reading, walked.reach
 			read = append(read, walked.read...)
-			if !done[i] {
-				needed++
-			}
-			left = left || walked.left && !done[i]
 		}
 		return nil
 	})
@@ -665,64 +748,113 @@ func (p *page) answer(ctx context.Context, q pageQuery, fills []streamFill, done
 		return merge{}, err
 	}
 	// A stamp is what keeps the chunks a viewer reads out of eviction; one that fails
-	// costs a refill later, never this page.
-	if err := p.file.Stamp(ctx, read); err != nil {
-		slog.Warn("logs: a page's chunks could not be stamped", "err", err)
+	// costs a refill later, never this page. A tail reads, but the user has not.
+	if !p.held {
+		if err := p.file.Stamp(ctx, read); err != nil {
+			slog.Warn("logs: a page's chunks could not be stamped", "err", err)
+		}
 	}
 	m, err := mergePage(ctx, readings, q.mode, q.limit)
 	if err != nil {
 		return merge{}, err
 	}
 	m.reaches = reaches
-	// failed is the streams a failure kept from reading: one stopped at a loud
-	// second, or whose read failed part way, cut the page, and does not count toward
-	// refusing it.
-	unread := unreadStreams{skipped: []string{}}
-	failed := 0
+	if q.tail {
+		m.lost = p.lostEnds(q)
+	}
+	// anyDenied and anyOther are whether the page is not past a stream the user may not
+	// read, and one they may.
+	anyDenied, anyOther := false, false
 	for i, f := range fills {
 		if done[i] {
 			continue
 		}
-		if f.err != nil {
-			unread.add(p.streams[i].key, f.err)
-			if kubelet.FailureKind(f.err) != kubelet.FailLimit {
-				failed++
+		switch kubelet.FailureKind(f.err) {
+		case kubelet.FailDenied:
+			anyDenied = true
+		case kubelet.FailGone:
+		default:
+			anyOther = true
+		}
+		// A query past a previous run says nothing of its failure, but an answer is said.
+		if skips(p.streams[i].st, f.err) && !(q.past(p.streams[i]) && p.streams[i].st.failed(f.err)) {
+			m.skipped = append(m.skipped, skippedNotice(p.streams[i].key, f.err))
+			if q.tail {
+				p.cutShort(q, &m, p.streams[i])
 			}
 		}
-		if f.shortErr != nil {
-			unread.add(p.streams[i].key, f.shortErr)
-		}
 	}
-	m.skipped = unread.skipped
-	if needed > 0 && failed == needed && len(m.records) == 0 {
-		if err := everyStreamFailed(unread); err != nil {
-			return merge{}, err
-		}
-	}
-	// A skipped stream does not cut the page, but the page reads to the end of its
-	// direction only once every stream has nothing left that way: the next page goes
-	// on from the farthest line this one answered. With none, the next page would be
-	// this one, so the page is refused instead.
-	if m.cut.IsZero() && left {
-		if len(m.records) == 0 {
-			return merge{}, refusal.New(refusal.CodeReadFailed, "Kubetail could not read "+string(q.mode)+" lines of this view: "+strings.Join(unread.skipped, "; "))
-		}
-		m.cut = logline.CursorOf(m.records[len(m.records)-1])
-		if q.mode == logline.Older {
-			m.cut = logline.CursorOf(m.records[0])
-		}
+	if anyDenied && !anyOther && len(m.records) == 0 {
+		return merge{}, refusal.New(refusal.CodeUnauthorized, "the cluster refused to show any log of this view: "+m.skipped[0].Message)
 	}
 	return m, nil
+}
+
+// cutShort marks the hole after ps, a previous run a tail's page could not read to its
+// end, on its container's next line: on m, else on a later page through m.lost. A
+// container whose current run the tail has reached has no hole to mark.
+func (p *page) cutShort(q pageQuery, m *merge, ps pageStream) {
+	name, instance := ps.run().ContainerKey, ps.st.gen.instance
+	if instance == ps.st.current || q.cur.seen[name].ContainerID == ps.st.current {
+		return
+	}
+	after := time.Unix(0, q.key(ps).TS).UTC()
+	for i := range m.records {
+		rec := &m.records[i]
+		if logline.CursorOf(*rec).ContainerKey != name {
+			continue
+		}
+		if rec.ContainerID == instance {
+			after = rec.Timestamp
+			continue
+		}
+		rec.Gap = joined(rec.Gap, &logline.Gap{After: minTime(after, rec.Timestamp), Before: rec.Timestamp})
+		return
+	}
+	if _, ok := m.lost[name]; !ok {
+		m.lost[name] = after
+	}
+}
+
+// lostEnds is the moment of the caller's last line of each container whose instance is out
+// of reach: nothing reads what it wrote after.
+func (p *page) lostEnds(q pageQuery) map[logline.ContainerKey]time.Time {
+	lost := map[logline.ContainerKey]time.Time{}
+	judged := map[logline.ContainerKey]bool{}
+	for _, ps := range p.streams {
+		// A container's instances come oldest first: what the caller missed is lost only
+		// when the oldest has a line past the page's start.
+		name := ps.run().ContainerKey
+		if judged[name] {
+			continue
+		}
+		judged[name] = true
+		key := q.key(ps)
+		if !ps.st.finishedBefore(key.TS) && q.cur.lostEnd(*ps.st) {
+			lost[name] = time.Unix(0, key.TS).UTC()
+		}
+	}
+	return lost
+}
+
+// skips is whether err, how a read of st ended, leaves lines out of a page or a tail
+// that the user is told of. A deleted pod's log is finished, and a container yet to
+// start has its lines to come.
+func skips(st *stream, err error) bool {
+	kind := kubelet.FailureKind(err)
+	return kind != kubelet.FailNone && kind != kubelet.FailGone && !st.toStart(err)
+}
+
+// unread is whether q asks the cluster for nothing of ps: a tail asks for no previous
+// log that finished before its start.
+func (q pageQuery) unread(ps pageStream) bool {
+	return q.tail && q.past(ps)
 }
 
 // past is whether a newer page is past ps, a previous run that finished before the
 // page's start in it: the run has no line for the page.
 func (q pageQuery) past(ps pageStream) bool {
-	if q.mode != logline.Newer || ps.st.ask() != askPrevious || ps.st.finishedAt == 0 {
-		return false
-	}
-	// A finish time has whole seconds.
-	return ps.st.finishedAt+int64(time.Second) <= q.key(ps).TS
+	return q.mode == logline.Newer && ps.st.ask() == askPrevious && ps.st.finishedBefore(q.key(ps).TS)
 }
 
 // ===== The page cursor =====
@@ -916,16 +1048,7 @@ func (c pageCursor) lostEnd(st stream) bool {
 // entry short of at is passed over for at.
 func (c pageCursor) keyFor(ps pageStream) logstore.Pos {
 	run := ps.run()
-	b := c.nearEdge()
-	if b.At.IsZero() {
-		b = c.rangeStart()
-		if !c.newer {
-			b = c.rangeEnd()
-		}
-	}
-	if !c.at.IsZero() {
-		b = logline.Bound{At: c.at, Inclusive: false}
-	}
+	b := c.from()
 	// While a newer cursor's near edge is unknown, at is its floor: the lines before
 	// it are the older pages'.
 	floor := c.newer && c.nearEdge().At.IsZero() && !c.at.IsZero()
@@ -946,12 +1069,26 @@ func (c pageCursor) keyFor(ps pageStream) logstore.Pos {
 	return logstore.MinPos(key, logline.StreamPos(edge, run, c.dir()))
 }
 
+// from is where c reads from before any stream's entry: past at, else from the
+// window's known near edge, else from its range's bound that way.
+func (c pageCursor) from() logline.Bound {
+	if !c.at.IsZero() {
+		return logline.Bound{At: c.at, Inclusive: false}
+	}
+	if b := c.nearEdge(); !b.At.IsZero() {
+		return b
+	}
+	if c.newer {
+		return c.rangeStart()
+	}
+	return c.rangeEnd()
+}
+
 // found is what a first page's padding read m, of lines asked for, tells c: the
-// side's count is the lines found. Short of lines, the read was cut, at a moment
-// or at a stream skipped on a transient failure, which is answered as stop and,
-// for a counted Before, where a stream with no entry goes on from; or it reached
-// the log's edge. Otherwise a counted Before's start is its farthest line found,
-// or Since with none.
+// side's count is the lines found. Short of lines, the read was cut, which is
+// answered as stop and, for a counted Before, where a stream with no entry goes on
+// from; or it reached the log's edge. Otherwise a counted Before's start is its
+// farthest line found, or Since with none.
 func (c *pageCursor) found(m merge, lines int) (stop logline.Cursor, notices []Notice) {
 	k := len(m.records)
 	if k < lines {
@@ -971,7 +1108,7 @@ func (c *pageCursor) found(m merge, lines int) (stop logline.Cursor, notices []N
 		c.Start = logline.CursorOf(m.records[0])
 	}
 	if k < lines {
-		notices = append(notices, Notice{refusal.CodePaddingShort, fmt.Sprintf("the padding before since holds %d of the %d lines asked for", k, lines)})
+		notices = append(notices, Notice{Code: refusal.CodePaddingShort, Message: fmt.Sprintf("the padding before since holds %d of the %d lines asked for", k, lines)})
 	}
 	return stop, notices
 }
@@ -1589,14 +1726,17 @@ func fileStreams(ctx context.Context, file *logstore.Store, streams []stream) ([
 // ended, so what they read was thrown away.
 var errRestarted = errors.New("restarted while reading")
 
-// streamFill is what a page's fills did for one stream: the failure that skips the
-// stream, and what the page and the walk need to know of the reads.
+// streamFill is what a page's fills did for one stream: how its last read failed, and
+// what the page and the walk need to know of the reads.
 type streamFill struct {
 	err error
 	// shortErr is the transient failure a read stopped short on, past a line in
-	// range. The page names the stream but does not skip it: it serves the lines, and
-	// is cut at the last of them.
+	// range: a page fails on it, and a tail reads on from the lines.
 	shortErr error
+	// spentErr is the transient failure after which the limits left no room for another
+	// try. The page is cut where the stream's reads got to, and fails on it when they
+	// got nowhere.
+	spentErr error
 	// retired is whether the connection's retirement cut a read before its first
 	// line, which refuses the page as the merge refuses a live read so cut.
 	retired bool
@@ -1664,6 +1804,13 @@ type filler struct {
 	// the same bound proved nothing lies before: the read back from the bound links
 	// up to it. Nil for none.
 	seam *logstore.Pos
+	// waits is how long to wait before each try of a read that failed, taken from the
+	// front as the tries are spent, whatever gap they were for. None for a tail, which
+	// tries again itself.
+	waits []time.Duration
+	// overrun is how much longer the waits taken ran than the waits they were taken for,
+	// as a server's Retry-After sets them: what is left of the waits is less by it.
+	overrun time.Duration
 	// near is the rate next to the point of the gap an older fill reads, nil with none
 	// measured.
 	near *kubelet.Rate
@@ -1673,6 +1820,8 @@ type filler struct {
 	// range's end.
 	count, past int
 	out         streamFill
+	// onOpen, when set, is called as each GET of the fill is answered.
+	onOpen func()
 }
 
 // run fills the stream from key, its bound, and answers what it did. Only a fatal
@@ -1835,6 +1984,26 @@ func (f *filler) read(ctx context.Context, tier int, lower, upper, prev, next *l
 	if !ok || err != nil {
 		return false, nil, err
 	}
+	got := p.oldest != nil
+	f.out.rotated = f.q.mode == logline.Newer && !got && lower != nil && upper == nil && p.atBeginning
+	if !p.whole && !f.filled() && kubelet.FailureKind(p.r.Err) == kubelet.FailTransient {
+		again, err := f.tryAgain(ctx, p.r.Err)
+		switch {
+		case err != nil:
+			return false, nil, err
+		case again && f.q.mode == logline.Newer && got:
+			// The lines written stand: the new try reads on from the last.
+			if p.whole, _, err = f.read(ctx, tier, p.newest, upper, p.newest, next); err != nil {
+				return false, nil, err
+			}
+			p.offer = p.offer && f.out.err == nil
+			return f.offer(ctx, tier, p, lower, upper, prev, next)
+		case again:
+			upper, next = p.rest(upper, next)
+			whole, oldest, err := f.read(ctx, tier, lower, upper, prev, next)
+			return whole, cmp.Or(oldest, p.oldest), err
+		}
+	}
 	if !p.whole && p.r.Short && p.r.Stop.IsMoment() {
 		f.out.stop = p.r.Stop
 	}
@@ -1843,45 +2012,99 @@ func (f *filler) read(ctx context.Context, tier int, lower, upper, prev, next *l
 		// read whole stopped past its range, which a later gap meets again.
 		f.out.err = p.r.Err
 	}
-	got := p.oldest != nil
-	f.out.rotated = f.q.mode == logline.Newer && !got && lower != nil && upper == nil && p.atBeginning
 	if !got && !p.whole {
 		// Nothing in range was read: the stream is skipped, the page refused when the
 		// retirement cut the read, or cut at the read's moment.
 		switch {
 		case p.r.Short && p.r.Stop.IsZero():
 			f.out.retired = errors.Is(p.r.Err, kubelet.ErrRetired)
-		case !p.r.Short:
+		case !p.r.Short && f.out.spentErr == nil, f.answeredShort(p.r.Err):
 			f.out.err = p.r.Err
+		case f.failsShort(p.r.Err):
+			// A backward read failed past an empty window, which is no line read.
+			f.out.shortErr = p.r.Err
 		}
 		return false, nil, nil
 	}
-	if !p.whole && f.ps.st.unserved(p.r.Err) {
-		// The log broke off past the lines read: the page names it beside them.
+	if !p.whole && f.answeredShort(p.r.Err) {
+		// The server answered for the log past the lines read: the page names it beside
+		// them, or is refused on it.
 		f.out.err = p.r.Err
 	}
-	if !p.whole && !f.filled() && kubelet.FailureKind(p.r.Err) == kubelet.FailTransient {
-		// The read failed past the lines read: the page names it, and the next reads
-		// on from them. A failure past what the page needs is no news.
+	if !p.whole && f.failsShort(p.r.Err) {
 		f.out.shortErr = p.r.Err
 	}
 	if ok, err := f.link(ctx, tier, p, prev, next); !ok {
 		return false, nil, err
 	}
-	if p.offer {
-		// The moment of the backend's first line is its whole: the next is asked for
-		// what is older than that moment.
-		older, olderNext := upper, next
-		if got {
-			older, olderNext = &logstore.Pos{TS: p.oldest.TS, Ord: -1}, p.oldest
-		}
-		olderWhole, olderOldest, err := f.read(ctx, tier+1, lower, older, prev, olderNext)
-		if olderOldest != nil {
-			return p.whole && olderWhole, olderOldest, err
-		}
-		return p.whole && olderWhole, p.oldest, err
+	return f.offer(ctx, tier, p, lower, upper, prev, next)
+}
+
+// answeredShort is whether err, which stopped a read short, is the server's answer for
+// the log, which the page takes as it would one given at once. A previous log no longer
+// served is always named; any other answer only while the page still needs lines.
+func (f *filler) answeredShort(err error) bool {
+	switch kubelet.FailureKind(err) {
+	case kubelet.FailDenied, kubelet.FailGone:
+		return !f.filled()
+	case kubelet.FailEnded:
+		return f.ps.st.unserved(err) || !f.filled()
 	}
-	return p.whole, p.oldest, nil
+	return false
+}
+
+// failsShort is whether err, which stopped a read short, fails the page. A failure past
+// what the page needs is no news, a read the limits spent is cut there, and a retired
+// connection only cuts the read at its last line.
+func (f *filler) failsShort(err error) bool {
+	return !f.filled() && f.out.spentErr == nil && kubelet.FailureKind(err) == kubelet.FailTransient && !errors.Is(err, kubelet.ErrRetired)
+}
+
+// offer asks the next backend for what is older than p, a read of the range ended at
+// tier, when p offers it, and answers for both as read does.
+func (f *filler) offer(ctx context.Context, tier int, p pulled, lower, upper, prev, next *logstore.Pos) (whole bool, oldest *logstore.Pos, err error) {
+	if !p.offer {
+		return p.whole, p.oldest, nil
+	}
+	// The moment of the backend's first line is its whole: the next is asked for what is
+	// older than that moment.
+	if p.oldest != nil {
+		upper, next = &logstore.Pos{TS: p.oldest.TS, Ord: -1}, p.oldest
+	}
+	whole, oldest, err = f.read(ctx, tier+1, lower, upper, prev, next)
+	return p.whole && whole, cmp.Or(oldest, p.oldest), err
+}
+
+// tryAgain waits for the next try of a read that failed on err, a transient failure,
+// and is false when none is left: the tries or the time are spent, or the server asks
+// for a longer wait than is left. It is false with spentErr set when only the limits
+// stand in the way. A wait the page's context ends is an error.
+func (f *filler) tryAgain(ctx context.Context, err error) (bool, error) {
+	if len(f.waits) == 0 || errors.Is(err, cluster.ErrIdentityMismatch) {
+		return false, nil
+	}
+	if f.limits.UsedUp() {
+		f.out.spentErr = err
+		return false, nil
+	}
+	wait, left := f.waits[0], -f.overrun
+	for _, w := range f.waits {
+		left += w
+	}
+	if se, ok := errors.AsType[*kubelet.StatusError](err); ok && se.RetryAfter > 0 {
+		wait = se.RetryAfter
+	}
+	if deadline, ok := ctx.Deadline(); wait > left || ok && wait >= time.Until(deadline) {
+		return false, nil
+	}
+	f.overrun += wait - f.waits[0]
+	f.waits = f.waits[1:]
+	select {
+	case <-time.After(wait):
+		return true, nil
+	case <-ctx.Done():
+		return false, context.Cause(ctx)
+	}
 }
 
 // pulled is one backend read as pull ended it: the read; whether it served every
@@ -1890,10 +2113,24 @@ func (f *filler) read(ctx context.Context, tier int, lower, upper, prev, next *l
 // read reached the backend's oldest line; and offer, whether what lies below its first
 // line goes to the next backend.
 type pulled struct {
-	r                  *kubelet.Read
-	whole              bool
-	oldest             *logstore.Pos
+	r     *kubelet.Read
+	whole bool
+	// newest is a forward read's last line, nil with none.
+	oldest, newest     *logstore.Pos
 	atBeginning, offer bool
+}
+
+// rest is what is left to read of a backward read's range that ended at upper and
+// next: past the windows it completed. A window that broke is read again whole.
+func (p pulled) rest(upper, next *logstore.Pos) (*logstore.Pos, *logstore.Pos) {
+	if p.oldest != nil {
+		upper, next = p.oldest, p.oldest
+	}
+	if p.r.Short && p.r.Stop.IsMoment() {
+		// The windows after the oldest line held none.
+		upper = &logstore.Pos{TS: p.r.Stop.Timestamp.UnixNano(), Ord: -1}
+	}
+	return upper, next
 }
 
 // up is what a window links up to: the oldest line the read has written, or next,
@@ -1918,7 +2155,7 @@ func (p pulled) up(next *logstore.Pos) *logstore.Pos {
 // context ended is an error.
 func (f *filler) pull(ctx context.Context, tier int, lower, upper, prev, next *logstore.Pos) (pulled, bool, error) {
 	forward := f.q.mode == logline.Newer
-	o := kubelet.Options{Since: f.boundAt(lower), Until: f.boundAt(upper), Limits: f.limits, Batch: int64(f.q.need()), Keep: f.q.kept, Near: f.near}
+	o := kubelet.Options{Since: f.boundAt(lower), Until: f.boundAt(upper), Limits: f.limits, Batch: int64(f.q.need()), Keep: f.q.kept, Near: f.near, OnOpen: f.onOpen}
 	// began is the moment a forward read's GET began at, told before its first line
 	// arrives.
 	var began time.Time
@@ -2039,6 +2276,7 @@ func (f *filler) pull(ctx context.Context, tier int, lower, upper, prev, next *l
 		if ok, err := f.endWindow(ctx, w, up, r.AtEnd); !ok {
 			return pulled{}, false, err
 		}
+		out.newest = w.last
 		return out, true, nil
 	}
 	// A window the read ended inside is an island: what it read goes to the file,
@@ -2164,7 +2402,7 @@ func (f *filler) flush(ctx context.Context, w *window) (bool, error) {
 // write files one batch's fill once the mirror shows the stream's pod still runs the
 // instance it was resolved as, and is whether the read may go on. The mirror lags a
 // restart, while the kubelet serves whichever instance runs now: a stream that
-// restarted is skipped, and what it wrote before stays.
+// restarted is read no further, and what it wrote before stays.
 func (f *filler) write(ctx context.Context, fill logstore.Fill) (bool, error) {
 	serves, err := f.serves(ctx)
 	if err != nil {
@@ -2317,15 +2555,10 @@ type walker struct {
 }
 
 // walked is one stream's walk: the reading the merge takes, its lines in the order
-// the page reads them, and whether the walk stopped at a live gap of a stream skipped
-// on a transient failure, which does not cut the page but leaves more to read that way.
-// A stream the server denied or answered for has nothing more to give the next page,
-// and neither does one that restarted, since the next resolve reads the new instance.
-// read is the chunks the walk read a line from, which the page stamps, and reach how
-// far it read.
+// the page reads them; the chunks the walk read a line from, which the page stamps;
+// and how far it read.
 type walked struct {
 	reading *kubelet.Read
-	left    bool
 	read    []logstore.Chunk
 	reach   streamReach
 }
@@ -2393,6 +2626,8 @@ func (w walker) walk(key logstore.Pos) (walked, error) {
 		stop = w.ps.run().At(last)
 	case short && w.fill.retired:
 		failed = kubelet.ErrRetired
+	case short:
+		failed = w.fill.spentErr
 	}
 	// At the gap the fill ended in, the fill's stop is the edge when it lies past what
 	// the walk read: an empty window's start, or a loud second.
@@ -2401,9 +2636,7 @@ func (w walker) walk(key logstore.Pos) (walked, error) {
 		stop = w.fill.stop
 		reached.stop = logline.Cursor{ContainerKey: reached.run.ContainerKey, Timestamp: stop.Timestamp}
 	}
-	transient := kubelet.FailureKind(w.fill.err) == kubelet.FailTransient && !errors.Is(w.fill.err, errRestarted)
-	left := gap && transient && !w.q.full(len(recs), past)
-	out := walked{reading: readingOf(w.ps.key, recs, short, stop, failed), left: left}
+	out := walked{reading: readingOf(w.ps.key, recs, short, stop, failed)}
 	if read {
 		out.read = readFrom(chunks, first, last)
 		reached.first, reached.last = reached.run.At(first), reached.run.At(last)
@@ -2565,13 +2798,17 @@ func readingOf(key logline.StreamKey, recs []logline.Record, short bool, stop lo
 // ===== The merge =====
 
 // merge is one direction's page of a scope: its records, oldest first, the cut,
-// zero when the page was not cut, each stream it could not read, one line each,
-// and how far each stream's walk read.
+// zero when the page was not cut, a stream-skipped notice for each stream it left lines
+// of out, and how far each stream's walk read.
 type merge struct {
 	records []logline.Record
 	cut     logline.Cursor
-	skipped []string
+	skipped []Notice
 	reaches []streamReach
+	// lost is, for a tail, the ends of instances out of reach.
+	lost map[logline.ContainerKey]time.Time
+	// sourceUIDs is the page's resolve's UID of each source's object.
+	sourceUIDs []string
 }
 
 // mergePage is one page of readings, each one container's lines in the order the
@@ -2593,15 +2830,13 @@ func mergePage(ctx context.Context, readings []*kubelet.Read, mode logline.Direc
 	if mode == logline.Older {
 		slices.Reverse(recs)
 	}
-	skipped, err := failures(readings)
-	if err != nil {
-		return merge{}, err
-	}
 	for _, r := range readings {
 		switch {
 		case !r.Short || !r.Stop.IsZero():
 		case errors.Is(r.Err, kubelet.ErrRetired):
 			return merge{}, errReplaced
+		case r.Err != nil:
+			return merge{}, streamError{r.Key, r.Err}
 		default:
 			// Every cut has an edge: a stop with none is a fault.
 			return merge{}, fmt.Errorf("logs: %s/%s stopped short before a line in range", r.Key.PodName, r.Key.ContainerName)
@@ -2619,75 +2854,21 @@ func mergePage(ctx context.Context, readings []*kubelet.Read, mode logline.Direc
 		}
 	}
 	recs, cut = trimToStops(readings, mode, recs, cut)
-	return merge{records: recs, cut: cut, skipped: skipped}, nil
+	return merge{records: recs, cut: cut}, nil
 }
 
 // errReplaced is a page a stream of which the connection's retirement cut before
 // it read a line in range, so no cursor could go on from it.
 var errReplaced = refusal.New(refusal.CodeReplaced, "the connection to the cluster was replaced while this page was read; read it again")
 
-// failures names each reading that ended in an error, one line each, but one
-// whose pod is gone; and fails the page when the cluster refused the user's
-// credentials, when Kubetail no longer connects to it, or when every reading
-// failed, a gone pod's included. A reading the page's own stop ended is no
-// failure, and neither is one that ran short — the connection's retirement cut
-// it, or it failed past a line in range — since the page ends where it stopped
-// and the next page reads it again.
-func failures(readings []*kubelet.Read) ([]string, error) {
-	unread := unreadStreams{skipped: []string{}}
-	for _, r := range readings {
-		if err := kubelet.FatalError(r.Err); err != nil {
-			return nil, err
-		}
-		if r.Err == nil || r.Short || errors.Is(r.Err, context.Canceled) {
-			continue
-		}
-		unread.add(r.Key, r.Err)
-	}
-	if len(unread.all) == len(readings) {
-		if err := everyStreamFailed(unread); err != nil {
-			return nil, err
-		}
-	}
-	return unread.skipped, nil
+// skippedNotice is the notice that err left lines of key's stream out.
+func skippedNotice(key logline.StreamKey, err error) Notice {
+	return Notice{Code: refusal.CodeStreamSkipped, Message: key.String() + ": " + errText(err), Stream: new(refusal.Stream(key))}
 }
 
-// unreadStreams is the lines naming the streams a failure kept a page from
-// reading: every one in all, and in skipped the ones the page's notices name. A
-// stream whose pod is gone is finished, so it is in all alone. cause is the first the
-// server did more than end, empty with none: a log a node no longer holds is ended,
-// and says nothing of why the others failed.
-type unreadStreams struct {
-	all, skipped []string
-	cause        string
-}
-
-func (u *unreadStreams) add(key logline.StreamKey, err error) {
-	line := skippedLine(key, err)
-	u.all = append(u.all, line)
-	kind := kubelet.FailureKind(err)
-	if kind != kubelet.FailGone {
-		u.skipped = append(u.skipped, line)
-	}
-	if u.cause == "" && kind != kubelet.FailGone && kind != kubelet.FailEnded {
-		u.cause = line
-	}
-}
-
-// everyStreamFailed refuses a page every stream of which failed, naming unread's cause,
-// else the first, nil when there was none.
-func everyStreamFailed(unread unreadStreams) error {
-	if len(unread.all) == 0 {
-		return nil
-	}
-	return refusal.New(refusal.CodeReadFailed, "no container of this view could be read: "+cmp.Or(unread.cause, unread.all[0]))
-}
-
-// skippedLine is the page's line naming key, a stream err kept it from reading. A
-// transport error can carry a URL's userinfo or the server's bytes.
-func skippedLine(key logline.StreamKey, err error) string {
-	return key.PodName + "/" + key.ContainerName + ": " + logline.StripControl(safe.Safe(err))
-}
+// errText is err as a caller reads it. A transport error can carry a URL's userinfo or
+// the server's bytes.
+func errText(err error) string { return logline.StripControl(safe.Safe(err)) }
 
 // beyond is whether a lies past b in the direction mode reads: later newer,
 // earlier older.
@@ -2855,7 +3036,7 @@ func capLines(records []logline.Record, newestFirst bool, maxLine, maxPage int, 
 				cut = true
 				break
 			}
-			notices = append(notices, Notice{refusal.CodePageByteLimitExceeded, fmt.Sprintf("the page's first line alone is over its %d bytes", maxPage)})
+			notices = append(notices, Notice{Code: refusal.CodePageByteLimitExceeded, Message: fmt.Sprintf("the page's first line alone is over its %d bytes", maxPage)})
 		}
 		out[j] = rec
 		n++

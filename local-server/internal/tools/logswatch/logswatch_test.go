@@ -390,6 +390,8 @@ func TestAWatchHoldsEachLineOnceAcrossARestart(t *testing.T) {
 
 	end := watchOver(t, l.Service, tails, `{"sources":[{"namespace":"prod","resource":"pods/webapp-b","containers":["app"]},{"namespace":"prod","resource":"pods/webapp-b","containers":["app"],"previous":true}],"since":"2026-10-08T10:00:00Z","limit":4}`, func() {
 		require.Equal(t, "a1", testutil.Recv(t, tails.sent, "the first line"))
+		// The first line is caught up on, so it does not say the follow is open.
+		require.Eventually(t, func() bool { return l.Server.FollowsOpened("prod/webapp-b/app") == 1 }, testutil.Timeout, time.Millisecond, "the first instance's follow")
 		l.Add("webapp-b", "app", logstest.Stamped(time.Second, "a2"))
 		l.Restart(t, "webapp-b", "app", logstest.Stamped(2*time.Second, "b1"), logstest.Stamped(3*time.Second, "b2"))
 	})

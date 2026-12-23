@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -28,6 +29,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/amorey/gobus"
 	"github.com/amorey/gobus/conflate"
 	"github.com/amorey/gochan/mpsc"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster"
@@ -60,6 +62,13 @@ const tailSettle = 250 * time.Millisecond
 // failure under the backoff.
 const tailInstanceWait = 30 * time.Second
 
+// tailOutageLimit is how long a tail tries a container whose reads fail before it ends,
+// and tailSteady how long a try stays connected, with no line, to have worked.
+const (
+	tailOutageLimit = 2 * time.Minute
+	tailSteady      = 10 * time.Second
+)
+
 // TailRequest is one tail. It starts from now, or from Since, that moment's
 // lines included, or from Cursor, a page's Next or Follow: each stream reads past
 // where the page left it, and the scope is the cursor's. Seen, sent with either,
@@ -86,7 +95,8 @@ type TailResponse struct {
 
 // TailFrame is one frame of a tail, exactly one field set. Record is a line.
 // Notice is something the tail wants the caller to know. Ended is why the
-// tail ended, and is the last frame: tailing again would end the same way.
+// tail ended, and is the last frame: tailing again would end the same way, but for
+// read-failed, which names a container that may answer later.
 type TailFrame struct {
 	Record *logline.Record
 	Notice *Notice
@@ -108,11 +118,12 @@ const (
 // once per instance. A line sent under the old instance while the mirror lagged a restart
 // is not taken back: it may go out again under the new one, and a line of the old one
 // behind the watermark is not sent.
-// Lines are ordered per container: an instance's in line order, after every
-// earlier instance's. An instance that restarts twice while it is read is sent as far
-// as the file holds it whole; a Gap marks the rest when a line of its container was
-// sent. A scope with no container yet — a Job
-// not scheduled, a Deployment at zero — waits for its pods.
+// The lines stamped before the tail opened go out first, in time order, as its pages would
+// show them. Every later one goes out as it arrives, ordered per container alone: an
+// instance's in line order, after every earlier instance's. An instance that restarts
+// twice while it is read is sent as far as the file holds it whole; a Gap marks the rest
+// when a line of its container was sent. A scope with no container yet — a Job not
+// scheduled, a Deployment at zero — waits for its pods.
 //
 //  1. A tail starts from now, from Since, a moment whose lines are in, or from
 //     Cursor, a page's Next or Follow, whose scope it reads. Cursor beside Since,
@@ -125,27 +136,33 @@ const (
 //  4. The grep applies to every line sent, padding included, and each message
 //     is cut at MaxMessageBytes, saying the bytes cut in TruncatedBytes; with
 //     ForModel, cut after logline.ForModel.
-//  5. A stream the server refuses, ends or finds too loud sends a stream-skipped
-//     Notice once, unless the server ends it because its container is waiting to
-//     start. The rest of an instance that lost its place to a restart is a Gap
-//     instead, when it cannot be read.
-//  6. A tail hands out no cursor: what a caller needs to go on is its start
+//  5. A container the user may not read is named once in a stream-skipped Notice. The
+//     rest of an instance that lost its place to a restart is a Gap, when it cannot
+//     be read.
+//  6. A container whose reads fail is named in one stream-skipped Notice an outage, and
+//     tried again. An outage ends when a line comes, or once a try has stayed connected
+//     for ten seconds. One of two minutes ends the tail with read-failed, naming the
+//     container, as an answer that explains nothing does at once. A read the server
+//     does not answer in 30 seconds fails, to be tried again. Before the tail is live, a
+//     container that fails a page's tries ends it the same way.
+//  7. A tail hands out no cursor: what a caller needs to go on is its start
 //     and the lines it saw, sent back as Seen.
 //
 // A tail that ends for a reason the user can read — the claim revoked, the
 // cluster refusing the user's credentials, every container of the scope stopped,
 // every source of it a Pod whose pod was deleted or a workload bound to a UID
 // gone, a label filter with no nodes to apply it over, the scope grown past what
-// Kubetail reads at once, a kind the cache no longer mirrors — sends one Ended frame
-// saying so and ends clean, since tailing again would end the same way. Any
-// other ending sets Err, the log file closing under it included, and its context
-// ending is a clean end with no frame.
+// Kubetail reads at once, a kind the cache no longer mirrors, a container that keeps
+// failing — sends one Ended frame saying so and ends clean. Any other ending sets Err,
+// the log file closing under it included, and its context ending is a clean end with no
+// frame.
 func (s *Service) TailFromCursor(ctx context.Context, id cluster.ClusterID, q TailRequest) (TailResponse, error) {
 	maxMessage, err := messageCap(q.MaxMessageBytes)
 	if err != nil {
 		return TailResponse{}, err
 	}
-	start, err := tailStartCursor(q, s.now())
+	opened := s.now()
+	start, err := tailStartCursor(q, opened)
 	if err != nil {
 		return TailResponse{}, err
 	}
@@ -162,11 +179,11 @@ func (s *Service) TailFromCursor(ctx context.Context, id cluster.ClusterID, q Ta
 	// stream itself runs on ctx: one ended by its own context files no error.
 	owned, stop := context.WithCancel(ctx)
 	f := &cursorTail{
-		s: s, id: id, scope: scope, start: start, maxMessage: maxMessage, forModel: q.ForModel, grep: grep, tails: s.registryFor(id, t), target: t,
+		s: s, id: id, scope: scope, start: start, opened: opened, maxMessage: maxMessage, forModel: q.ForModel, grep: grep, tails: s.registryFor(id, t), target: t,
 		containers: map[podContainer]*containerTail{}, nodes: map[string]logline.Place{},
 		deleted: map[int]string{}, podUIDs: map[int]string{}, gone: map[int]bool{}, listed: map[string]bool{},
 		dueHub: mpsc.New[*wait](0, mpsc.WithKeepOpen()), endedHub: mpsc.New[*handle](0, mpsc.WithKeepOpen()),
-		filled: make(chan fillDone),
+		filled: make(chan fillDone), leftOut: map[refusal.Stream]string{}, lost: map[logline.ContainerKey]time.Time{},
 	}
 	if err := f.open(owned); err != nil {
 		stop()
@@ -257,6 +274,7 @@ func (f *cursorTail) open(ctx context.Context) error {
 	if f.claim, err = kubelet.Open(ctx, f.s.clusters, f.id, t.serverUID, f.s.retry); err != nil {
 		return err
 	}
+	f.claim.AnswerWait = f.s.answerWait
 	for _, b := range f.s.backends {
 		f.backends, f.names = append(f.backends, b.build(f.claim.Get)), append(f.names, b.name)
 	}
@@ -389,6 +407,14 @@ type cursorTail struct {
 	start      pageCursor
 	maxMessage int
 	forModel   bool
+	// opened is when the tail opened: the lines stamped before it are caught up on, and
+	// the rest are live. leftOut is what the catching up's notices said of each stream,
+	// so the live part does not say it again.
+	opened  time.Time
+	leftOut map[refusal.Stream]string
+	// lost is the end of each instance out of reach that no line caught up on has marked:
+	// its container's first live line does.
+	lost map[logline.ContainerKey]time.Time
 	// file is the tail's claim on the cache's log file, tails its tailers, and
 	// backends and names the cluster's backends over the tail's claim, which fill a
 	// live gap a walk meets.
@@ -457,8 +483,8 @@ type cursorTail struct {
 	unbrought bool
 }
 
-// run brings the readers to the target, then follows the view's pods and walks the
-// readers on every commit until an ending.
+// run catches up to the moment the tail opened, brings the readers to the view, then
+// follows the view's pods and walks the readers on every commit until an ending.
 func (f *cursorTail) run(ctx context.Context) error {
 	defer func() {
 		for rd := range f.readers() {
@@ -468,10 +494,116 @@ func (f *cursorTail) run(ctx context.Context) error {
 			f.pings.Close()
 		}
 	}()
-	if err := f.bring(ctx, f.target); err != nil {
+	last := f.opened.Add(-time.Nanosecond)
+	if from := f.start.from().At; !from.IsZero() && from.Timestamp.After(last) {
+		if err := f.bring(ctx, f.target); err != nil {
+			return err
+		}
+		return f.relay(ctx)
+	}
+	if err := f.catchUp(ctx, last); err != nil {
+		return err
+	}
+	// The view may have moved on since the tail opened.
+	if err := f.reconcile(ctx); err != nil {
 		return err
 	}
 	return f.relay(ctx)
+}
+
+// catchUp sends every line of the view up to last, read as pages from the tail's start so
+// they go out in time order, then moves the start past them: the live readers go on from
+// each stream's last line. Its end is fixed, so it always gets there. A page that fails
+// ends the tail; one the mirror cannot resolve yet is asked for again.
+func (f *cursorTail) catchUp(ctx context.Context, last time.Time) error {
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	go func() {
+		select {
+		case <-f.claim.Revoked:
+			cancel(kubelet.ErrRevoked)
+		case <-ctx.Done():
+		}
+	}()
+	c := f.start
+	c.Until = &last
+	// The scope holds every source, so a page's resolve is over all of them.
+	index := make([]int, len(f.scope.Sources))
+	for i := range index {
+		index[i] = i
+	}
+	for more := true; more; {
+		scope := f.openedScope()
+		ms, err := f.s.page(ctx, f.id, f.target.serverUID, pageQuery{scope: scope, grep: f.grep, mode: logline.Newer, cur: &c, limit: MaxPageSize, tail: true})
+		_, noNodes := errors.AsType[refusal.NoNodes](err)
+		switch {
+		case ctx.Err() != nil:
+			return context.Cause(ctx)
+		case noNodes, errors.Is(err, ErrNoCache), errors.Is(err, ErrSyncing), errors.Is(err, errReplaced):
+			// errReplaced is Kubetail's own retirement of the connection: no container failed.
+			select {
+			case <-time.After(f.s.retry):
+			case <-ctx.Done():
+			}
+			continue
+		case errors.Is(err, cluster.ErrIdentityMismatch):
+			return kubelet.ErrRevoked
+		case err != nil:
+			return err
+		}
+		m := ms[0]
+		// A pod first found now is the source's, so the next page reads no other.
+		f.notePods(index, target{sourceUIDs: m.sourceUIDs})
+		for _, n := range m.skipped {
+			if f.leftOut[*n.Stream] != n.Message {
+				f.leftOut[*n.Stream] = n.Message
+				send(ctx, f.out, TailFrame{Notice: &n}) // false is the tail ending, which the next page sees
+			}
+		}
+		for name, after := range m.lost {
+			if _, ok := f.lost[name]; !ok {
+				f.lost[name] = after
+			}
+		}
+		for _, rec := range m.records {
+			name := logline.CursorOf(rec).ContainerKey
+			if after, ok := f.lost[name]; ok {
+				// A clock set back between the instances puts the record before the end.
+				rec.Gap = joined(rec.Gap, &logline.Gap{After: minTime(after, rec.Timestamp), Before: rec.Timestamp})
+				delete(f.lost, name)
+			}
+			if !f.sendLine(ctx, rec) {
+				return context.Cause(ctx)
+			}
+		}
+		more = !m.cut.IsZero()
+		next, _ := c.edges(m)
+		// A page keeps no entry of a stream it did not resolve, but a tail reads that
+		// stream on from its entry if it comes back.
+		if len(c.seen) > 0 {
+			kept := maps.Clone(c.seen)
+			maps.Copy(kept, next.seen)
+			next.seen = kept
+		}
+		c = next
+	}
+	c.Until = nil
+	f.start = c
+	return nil
+}
+
+// openedScope is the view with each unbound Pod source bound to the pod the tail first
+// resolved it to, so a pod recreated under its name is not read before a resolve sees the
+// source gone.
+func (f *cursorTail) openedScope() Scope {
+	v := f.scope
+	v.Sources = slices.Clone(f.scope.Sources)
+	for i, src := range v.Sources {
+		if src.Kind == SourcePod && src.UID == "" {
+			v.Sources[i].UID = f.podUIDs[i]
+		}
+	}
+	return v
 }
 
 // relay walks the readers each ping names and reconciles the readers on every event
@@ -481,9 +613,14 @@ func (f *cursorTail) relay(ctx context.Context) error {
 		f.startClocks(ctx)
 		var again bool
 		var err error
-		// A nil channel never delivers, so no frame is read while the watches are closed.
+		// A nil channel never delivers, so no frame is read while the watches are closed, and
+		// no ping before a resolve has first brought the readers.
 		var pods, nodes <-chan cluster.ClusterCachedDataObjectCollectionWatchFrame
 		var workloads <-chan workloadEvent
+		var pings <-chan gobus.Event[int64, struct{}]
+		if f.pings != nil {
+			pings = f.pings.Chan()
+		}
 		if f.w != nil {
 			pods, nodes, workloads = f.w.pods.Frames, f.w.nodes.Frames, f.w.workloads.Receiver().Chan()
 		}
@@ -492,7 +629,7 @@ func (f *cursorTail) relay(ctx context.Context) error {
 			return nil
 		case <-f.claim.Revoked:
 			return kubelet.ErrRevoked
-		case ping, ok := <-f.pings.Chan():
+		case ping, ok := <-pings:
 			if !ok {
 				return fmt.Errorf("tail: %w", logstore.ErrClosed)
 			}
@@ -511,6 +648,8 @@ func (f *cursorTail) relay(ctx context.Context) error {
 				w.rd.hold, again = nil, true
 			case w.rd.clock:
 				err = f.retire(ctx, w.rd)
+			default:
+				err = f.outageDue(w)
 			}
 		case frame, ok := <-pods:
 			switch {
@@ -623,12 +762,83 @@ func (f *cursorTail) active() []*instanceReader {
 // after starts a wait of rd's, which dueHub carries once d has passed.
 func (f *cursorTail) after(ctx context.Context, rd *instanceReader, d time.Duration) *wait {
 	w := &wait{rd: rd}
-	w.timer = time.AfterFunc(d, func() {
-		due := f.dueHub.Sender()
-		defer due.Close()
-		_ = due.SendContext(ctx, w) // an error is the tail ending, which no longer reads it
-	})
+	timer := time.AfterFunc(d, func() { f.due(ctx, w) })
+	w.end = func() { timer.Stop() }
 	return w
+}
+
+// due has dueHub carry w.
+func (f *cursorTail) due(ctx context.Context, w *wait) {
+	due := f.dueHub.Sender()
+	defer due.Close()
+	_ = due.SendContext(ctx, w) // an error is the tail ending, which no longer reads it
+}
+
+// watchTry has rd's outage, if it is in one, watch the try that closes opened once it is
+// connected.
+func (f *cursorTail) watchTry(ctx context.Context, rd *instanceReader, opened <-chan struct{}) {
+	if rd.outage == nil {
+		return
+	}
+	if rd.outage.overdue {
+		// Its limit has run out, so the try has only its steady time to connect.
+		rd.outage.limit = f.after(ctx, rd, f.s.steady)
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	w := &wait{rd: rd, end: cancel}
+	rd.outage.opened, rd.outage.steady = opened, w
+	go func() {
+		defer cancel()
+		select {
+		case <-opened:
+		case <-ctx.Done():
+			return
+		}
+		select {
+		case <-time.After(f.s.steady):
+			f.due(ctx, w)
+		case <-ctx.Done():
+		}
+	}()
+}
+
+// tryFailed takes a try of rd that ended on err, nil for a clean close: the start of an
+// outage, which the tail says in a notice, or one more try of it, which ends the tail
+// once the outage has run past its limit. A clean close and a read Kubetail itself cut
+// are no outage, but do not end one.
+func (f *cursorTail) tryFailed(ctx context.Context, rd *instanceReader, err error) error {
+	if err != nil && !errors.Is(err, kubelet.ErrRetired) && !errors.Is(err, errRowGone) {
+		if rd.outage == nil {
+			rd.outage = &outage{limit: f.after(ctx, rd, f.s.outageLimit), from: rd.wm}
+			if rd.saved != nil {
+				rd.outage.from = logstore.MaxPos(rd.wm, rd.saved.committed)
+			}
+			f.notice(ctx, rd, err)
+		}
+		rd.outage.failure = err
+	}
+	if rd.outage == nil || !rd.outage.overdue || rd.c.holdsUp(rd) {
+		return nil
+	}
+	return readFailed(rd.st.lineKey(), rd.outage.failure)
+}
+
+// outageDue takes w, a wait of an outage that ran out. A try that stayed connected ends
+// the outage. The limit ends the tail, unless a try is connected, which has its steady
+// time to finish, or a later instance waits, whose instanceWait is what ends this one.
+func (f *cursorTail) outageDue(w *wait) error {
+	rd := w.rd
+	switch {
+	case rd.outage == nil:
+	case w == rd.outage.steady:
+		rd.recovered()
+	case w == rd.outage.limit:
+		rd.outage.overdue = true
+		if !rd.outage.connected() && !rd.c.holdsUp(rd) {
+			return readFailed(rd.st.lineKey(), rd.outage.failure)
+		}
+	}
+	return nil
 }
 
 // attach holds rd's tailer, its row's, and tells endedHub once it ends.
@@ -639,6 +849,10 @@ func (f *cursorTail) attach(ctx context.Context, rd *instanceReader) error {
 	}
 	ctx, unwatch := context.WithCancel(ctx)
 	rd.h, rd.attached, rd.unwatch, rd.failure = h, f.s.now(), unwatch, nil
+	// A fill that is the outage's try stays it: the walk waits on the fill.
+	if rd.fill == nil || !rd.fill.try {
+		f.watchTry(ctx, rd, h.Opened())
+	}
 	ended := f.endedHub.Sender()
 	go func() {
 		defer ended.Close()
@@ -684,13 +898,14 @@ func (f *cursorTail) ended(ctx context.Context, h *handle) error {
 // failed takes how rd stopped being read, by its tailer's end or a fill that failed,
 // letting its tailer go: an ending of the tail when it was the cluster refusing the
 // user's credentials. A reader no source leads to gives up. A read the connection
-// dropped, or the server failed, is held for its backoff, and so is a clean end on an
-// instance the view sees running, since a proxy or the API server can close an idle
-// stream. Any other end is the server's answer for this log, and stops the reader, on
-// its turn if it waits for one: its tailer's lines go out first. One that ended on an
-// error says so in a stream-skipped notice, unless the server only answered that its
-// container is waiting to start or its pod is gone. A previous log the server does not
-// serve never will be, so its reader gives up instead: what the file holds of it is sent.
+// dropped, or the server failed, is an outage, tried again after its backoff until its
+// limit, and a clean end on an instance the view sees running is tried again too, since a
+// proxy or the API server can close an idle stream. Any other end is the server's answer
+// for this log, taken on the reader's turn if it waits for one: its tailer's lines go out
+// first. A previous log the server does not serve never will be, so its reader gives up:
+// what the file holds of it is sent. An answer that explains nothing ends the tail. The
+// rest stop the reader, which says so in a stream-skipped notice, unless its container is
+// waiting to start or its pod is gone.
 func (f *cursorTail) failed(ctx context.Context, rd *instanceReader, err error) error {
 	ran := time.Duration(0)
 	if rd.h != nil {
@@ -707,7 +922,7 @@ func (f *cursorTail) failed(ctx context.Context, rd *instanceReader, err error) 
 	case kind == kubelet.FailTransient, kind == kubelet.FailNone && rd.st.gen.state == stateRunning:
 		rd.failure = err
 		rd.hold = f.after(ctx, rd, f.backoff(rd, ran))
-		return nil
+		return f.tryFailed(ctx, rd, err)
 	case rd.c.turn() != rd:
 		rd.refuse(err)
 		return nil
@@ -716,22 +931,27 @@ func (f *cursorTail) failed(ctx context.Context, rd *instanceReader, err error) 
 		rd.giveUp()
 		f.rejudge = true
 		return f.walkContainers(ctx, rd.c)
+	case rd.st.failed(err):
+		return readFailed(rd.st.lineKey(), err)
 	}
 	rd.stop(err)
 	f.rejudge = true
-	// A waiting container's log is still to come, and a gone pod's is finished, so
-	// neither refusal is a skip.
-	waiting := kind == kubelet.FailEnded && rd.st.gen.state == stateWaiting
-	if kind != kubelet.FailNone && kind != kubelet.FailGone && !waiting {
+	if skips(&rd.st, err) {
 		f.notice(ctx, rd, err)
 	}
 	return f.walkContainers(ctx, rd.c)
 }
 
 // notice says in a stream-skipped notice that rd failed on err. It goes out once a
-// generation, since rd has just stopped at this one, given up or been retired.
+// generation, since rd has just stopped at this one, given up or been retired, and not
+// at all when the catching up has just said it.
 func (f *cursorTail) notice(ctx context.Context, rd *instanceReader, err error) {
-	send(ctx, f.out, TailFrame{Notice: &Notice{refusal.CodeStreamSkipped, skippedLine(rd.st.key, err)}}) // false is the tail ending, which the loop sees
+	n := skippedNotice(rd.st.lineKey(), err)
+	if f.leftOut[*n.Stream] == n.Message {
+		delete(f.leftOut, *n.Stream)
+		return
+	}
+	send(ctx, f.out, TailFrame{Notice: &n}) // false is the tail ending, which the loop sees
 }
 
 // backoff counts a drop of rd's read, which ran for ran, and is how long rd waits:
@@ -776,7 +996,8 @@ func (f *cursorTail) retire(ctx context.Context, rd *instanceReader) error {
 	if err == nil && rd.fill != nil && !rd.begun {
 		err = errStalled
 	}
-	if rd.asked && err != nil {
+	// An outage was said once, as it began.
+	if rd.asked && err != nil && rd.outage == nil {
 		f.notice(ctx, rd, err)
 	}
 	rd.letGo()
@@ -918,6 +1139,7 @@ func (f *cursorTail) reconcile(ctx context.Context) error {
 func (f *cursorTail) dropReaders() error {
 	for rd := range f.readers() {
 		rd.resetClock()
+		rd.recovered()
 		if rd.h == nil {
 			continue
 		}
@@ -944,18 +1166,36 @@ func (f *cursorTail) admit(ctx context.Context, streams []stream) error {
 	if err != nil {
 		return err
 	}
+	// first holds the containers this resolve brought their first reader: their instances
+	// are those the tail caught up on.
+	first := map[*containerTail]bool{}
 	for i, st := range streams {
 		c := f.want(podContainer{st.gen.uid, st.key.ContainerName})
 		rd := c.reader(st.gen.instance)
+		if len(c.readers) == 0 {
+			first[c] = true
+		}
 		if rd == nil {
 			rd = &instanceReader{st: st, row: rows[i].ID, wm: f.start.keyFor(pageStream{row: rows[i]}), begun: f.start.holds(st.run())}
-			// A finish time has whole seconds.
-			finishedBefore := st.finishedAt != 0 && st.finishedAt+int64(time.Second) <= rd.wm.TS
+			finishedBefore := st.finishedBefore(rd.wm.TS)
 			if finishedBefore && st.optional() {
 				rd.state = readerDone
 			}
 			if len(c.readers) == 0 && !finishedBefore && f.start.lostEnd(st) {
 				c.markMissed(rd.wm)
+			}
+			name := st.run().ContainerKey
+			if after, ok := f.lost[name]; ok {
+				c.missingAfter = &after
+				delete(f.lost, name)
+			}
+			if !first[c] {
+				// A later instance's refusal is news, though it reads as one already said.
+				key := refusal.Stream(st.lineKey())
+				for _, previous := range []bool{false, true} {
+					key.Previous = previous
+					delete(f.leftOut, key)
+				}
 			}
 			c.add(rd)
 		}
@@ -1038,6 +1278,7 @@ func (f *cursorTail) pauseUnwanted() {
 		}
 		for _, rd := range c.readers {
 			rd.resetClock()
+			rd.recovered()
 			rd.detach()
 		}
 	}
@@ -1269,6 +1510,10 @@ func (f *cursorTail) walk(ctx context.Context, rd *instanceReader) (walkEnd, err
 	if reach.Compare(rd.wm) > 0 {
 		rd.wm = reach
 		rd.resetClock()
+		if rd.outage != nil && reach.Compare(rd.outage.from) > 0 {
+			rd.recovered()
+		}
+		delete(f.leftOut, refusal.Stream(rd.st.lineKey()))
 	}
 	rd.c.gap = hole
 	// The fill's chunks are held, not stamped, until the walk has read them.
@@ -1330,6 +1575,8 @@ type gapFill struct {
 	rd     *instanceReader
 	ask    ask
 	cancel context.CancelFunc
+	// try is whether the fill is its reader's outage's try.
+	try bool
 	// answered is whether the read ended, its end on its way to the tail's loop.
 	answered atomic.Bool
 }
@@ -1358,6 +1605,15 @@ func (f *cursorTail) fill(ctx context.Context, rd *instanceReader, g logstore.Ga
 	read, cancel := context.WithCancel(ctx)
 	fill := &gapFill{rd: rd, ask: rd.st.ask(), cancel: cancel}
 	rd.fill = fill
+	if rd.outage != nil {
+		// The fill is the try: a tailer connected beside it brings the reader nothing
+		// until the fill has read up to the tailer's start.
+		rd.endTry()
+		fill.try = true
+		opened := make(chan struct{})
+		fl.onOpen = sync.OnceFunc(func() { close(opened) })
+		f.watchTry(ctx, rd, opened)
+	}
 	f.fills.Go(func() {
 		defer cancel()
 		d := f.readGap(read, fl, g, wm)
@@ -1409,6 +1665,9 @@ func (f *cursorTail) filledGap(ctx context.Context, d fillDone) error {
 		return nil
 	}
 	rd.fill = nil
+	if d.fill.try {
+		rd.endTry()
+	}
 	if d.err != nil {
 		d.release()
 		return d.err
@@ -1451,6 +1710,13 @@ func (f *cursorTail) filledGap(ctx context.Context, d fillDone) error {
 		rd.giveUp()
 	}
 	rd.failure = nil
+	switch {
+	case rd.h == nil:
+		rd.recovered()
+	case d.fill.try:
+		// The tailer is the try again.
+		f.watchTry(ctx, rd, rd.h.Opened())
+	}
 	rd.release = d.release
 	return f.walkContainers(ctx, rd.c)
 }
@@ -1632,6 +1898,9 @@ type tailer struct {
 	// start is where the read reads on from: every gap past it is the tailer's. A walk
 	// reads it holding one of the file's reader connections, so it takes no lock.
 	start atomic.Pointer[logstore.Pos]
+	// opened closes, by open, once the read is first answered.
+	opened chan struct{}
+	open   func()
 	// current is the file's tail the read writes into, nil until its first line.
 	current atomic.Pointer[logstore.Tail]
 }
@@ -1682,6 +1951,7 @@ func (t *tailer) read(ctx context.Context, backend kubelet.Backend, start logsto
 		Since:    logline.Bound{At: t.st.run().At(start), Inclusive: false},
 		Follow:   true,
 		OnOldest: func(ts time.Time) { r.oldest = ts },
+		OnOpen:   t.open,
 	})
 	return r
 }
@@ -1903,7 +2173,8 @@ func (r *registry) attach(ctx context.Context, st stream, row int64, watermark l
 		t := r.tailers[row]
 		switch {
 		case t == nil:
-			t = &tailer{r: r, st: st, row: row, done: make(chan struct{}), ready: make(chan struct{}), refs: 1}
+			t = &tailer{r: r, st: st, row: row, done: make(chan struct{}), ready: make(chan struct{}), opened: make(chan struct{}), refs: 1}
+			t.open = sync.OnceFunc(func() { close(t.opened) })
 			r.tailers[row] = t
 			r.mu.Unlock()
 			if err := r.start(ctx, t, watermark); err != nil {
@@ -1997,6 +2268,7 @@ func (r *registry) hold(ctx context.Context) error {
 		file.Close()
 		return err
 	}
+	c.AnswerWait = r.s.answerWait
 	r.file, r.claim, r.backend = file, c, r.s.backends[0].build(c.Get)
 	return nil
 }
@@ -2061,6 +2333,9 @@ type handle struct {
 // how its read ended.
 func (h *handle) Done() <-chan struct{} { return h.t.done }
 func (h *handle) Err() error            { return h.t.err }
+
+// Opened closes once the tailer's read is answered.
+func (h *handle) Opened() <-chan struct{} { return h.t.opened }
 
 // Start is where the tailer reads on from now: every gap of its stream past it is
 // the tailer's.

@@ -2121,6 +2121,8 @@ type LogRecordsPlace {
 type LogNotice {
   code: String!
   message: String!
+  "The container it is about: the one a `stream-skipped` notice leaves out, or a `read-failed` end could not read. Null for any other."
+  stream: LogStream
 }
 
 type LogsFetchResult {
@@ -2267,8 +2269,9 @@ input LogsTailInput {
 
 """
 One frame of a tail: a line, a notice, or the last frame, saying why the tail ended.
-Tailing again after `Ended` would end the same way. Detect each frame by `type`, never by
-which field is missing.
+After an `Ended` of `read-failed`, tailing again from the same start, with `seen`, can work:
+the container may be back. After any other it would end the same way. Detect each frame by
+`type`, never by which field is missing.
 """
 type LogsTailFrame {
   type: LogsTailFrameType!
@@ -3245,7 +3248,10 @@ type Query {
   """
   A Fetch of one page of a window of a view's lines on the cluster, oldest first. A first
   page names what to read and when; the next page that way is one of the page's cursors,
-  sent back as it came. A refusal is a validation error whose `rule` is its code.
+  sent back as it came. A page is whole or it is an error: a container that goes on failing
+  is `read-failed`, and the same request can be sent again. A refusal is a validation error
+  whose `rule` is its code and whose `stream`, a `LogStream`, is the container it is about,
+  if it is about one.
   """
   logsFetch(id: ClusterID!, request: LogsFetchInput!): LogsFetchResult!
 }
@@ -3624,9 +3630,11 @@ type Subscription {
   # --- Logs ---
   """
   A cursor tail of a view's lines as they are written, from a start the request names.
-  Lines are ordered per container, and across containers by arrival. A tail that ends for
-  a reason the user can read sends one `Ended` frame and completes: stop subscribing. One
-  that fails reports `subscriptionFailed`; tail again from the same start, with `seen`
+  The lines stamped before the tail opened come first, in time order across containers;
+  the rest come as they arrive, in order per container. A container that fails is tried
+  again for two minutes, then ends the tail as `read-failed`. A tail that ends for a reason
+  the user can read sends one `Ended` frame and completes: stop subscribing. One that fails
+  reports `subscriptionFailed`; tail again from the same start, with `seen`
   naming the last line held of each container.
   """
   logsTail(id: ClusterID!, request: LogsTailInput!): LogsTailFrame!

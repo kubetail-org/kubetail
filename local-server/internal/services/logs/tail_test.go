@@ -241,6 +241,10 @@ func openTail(t *testing.T, svc *Service, f *fakeService) (*cluster.Stream[TailF
 	return openTailOf(t, svc, f, webScope)
 }
 
+// openEarly has svc's tails open before any fixture line is stamped, so a tail of any
+// start has nothing to catch up on and every line of it is live.
+func openEarly(svc *Service) { svc.now = func() time.Time { return at(-time.Hour) } }
+
 // startTail opens a tail of q on ctx, which must open, and answers its frames.
 func startTail(t *testing.T, ctx context.Context, svc *Service, q TailRequest) *cluster.Stream[TailFrame] {
 	t.Helper()
@@ -495,6 +499,7 @@ func TestATailStampsNothing(t *testing.T) {
 	t.Parallel()
 	f := webMirror(t)
 	svc, _ := serviceIn(t, f, newLogServer(), t.TempDir(), testRetention)
+	openEarly(svc)
 	seedUnread(t, svc, f, rowOf("web-1", "app"), logstore.Fill{Lines: fileLines(0, time.Second), AtBeginning: true})
 
 	stream := startTail(t, t.Context(), svc, TailRequest{Scope: web1Scope, Since: moment(-time.Second)})
@@ -502,6 +507,23 @@ func TestATailStampsNothing(t *testing.T) {
 	assert.Equal(t, "1", recvLine(t, stream, "the second line").Message)
 
 	assert.Zero(t, chunksOf(t, svc, f, "web-1", "app")[0].ReadAt)
+}
+
+// Catching up stamps nothing either, of what it reads in or walks.
+func TestCatchingUpStampsNothing(t *testing.T) {
+	t.Parallel()
+	f, s := webMirror(t), newLogServer()
+	s.Add(web1Log, logstest.Stamped(time.Second, "a1"), logstest.Stamped(2*time.Second, "a2"))
+	svc, _ := serviceIn(t, f, s, t.TempDir(), testRetention)
+
+	stream := startTail(t, t.Context(), svc, TailRequest{Scope: web1Scope, Since: moment(0)})
+	assert.Equal(t, []string{"a1", "a2"}, recvLines(t, stream, 2))
+
+	chunks := chunksOf(t, svc, f, "web-1", "app")
+	require.NotEmpty(t, chunks)
+	for _, c := range chunks {
+		assert.Zero(t, c.ReadAt)
+	}
 }
 
 // A tail and its tailers hold the rows of the streams they read until they end, so
@@ -646,7 +668,7 @@ func TestAForbiddenStreamEndsItselfAlone(t *testing.T) {
 			got = append(got, frame.Notice.Message)
 		}
 	}
-	assert.ElementsMatch(t, []string{"from web-1", "web-2/app: forbidden"}, got)
+	assert.ElementsMatch(t, []string{"from web-1", "prod/web-2/app: forbidden"}, got)
 
 	s.SetRefusal("prod/web-1/app", &logstest.Denial{Code: http.StatusForbidden, Message: "forbidden"})
 	s.End("prod/web-1/app")
@@ -2053,6 +2075,7 @@ func TestATailAfterACursorReadsANewPodFromIt(t *testing.T) {
 	s := newLogServer()
 	f := webMirror(t)
 	svc, _ := serviceOver(t, f, s)
+	openEarly(svc)
 	_, err := svc.TailFromCursor(t.Context(), "7", TailRequest{Scope: webScope, Since: moment(30 * time.Minute)})
 	require.NoError(t, err)
 	closeSnapshot(t, f, f.pods)
@@ -2081,6 +2104,7 @@ func TestATailReopensADroppedStream(t *testing.T) {
 	require.Eventually(t, func() bool { return s.FollowsOpened("prod/web-1/app") == 1 }, testutil.Timeout, time.Millisecond, "web-1 open")
 	s.Add("prod/web-1/app", logstest.Stamped(time.Hour+time.Second, "back"))
 
+	recvNotice(t, stream, "the failure")
 	assert.Equal(t, "back", recvLine(t, stream, "web-1's line").Message)
 }
 
@@ -2360,6 +2384,7 @@ func liveGap(t *testing.T, s *logstest.Server, atBeginning bool, between ...stri
 	s.Add("prod/web-1/app", logstest.Stamped(30*time.Minute, "1800"))
 	f := webMirror(t)
 	svc, _ := serviceOver(t, f, s)
+	openEarly(svc)
 	seed(t, svc, f, rowOf("web-1", "app"), logstore.Fill{Lines: fileLines(30 * time.Minute), AtBeginning: atBeginning})
 	stream, cancel := tailWeb1(t, svc, TailRequest{Since: moment(0)})
 	return svc, f, stream, cancel
@@ -2408,6 +2433,7 @@ func TestASlowFillHoldsUpNoOtherStream(t *testing.T) {
 	asked, release := holdFill(t, s, "prod/web-1/app")
 	f := webMirror(t)
 	svc, _ := serviceOver(t, f, s)
+	openEarly(svc)
 	seed(t, svc, f, rowOf("web-1", "app"), logstore.Fill{Lines: fileLines(30 * time.Minute)})
 	stream := startTail(t, t.Context(), svc, TailRequest{Scope: webScope, Since: moment(0)})
 	asked.Wait(t, "web-1's gap fill")
@@ -2429,6 +2455,7 @@ func TestAFillThatFailsAfterItsContainerFinishedIsRetried(t *testing.T) {
 	asked, release := holdFill(t, s, "prod/web-1/app")
 	f := webMirror(t)
 	svc, _ := serviceOver(t, f, s)
+	openEarly(svc)
 	seed(t, svc, f, rowOf("web-1", "app"), logstore.Fill{Lines: fileLines(30 * time.Minute)})
 	stream, _ := tailWeb1(t, svc, TailRequest{Since: moment(0)})
 	closeSnapshot(t, f, f.pods)
@@ -2452,6 +2479,7 @@ func TestAFillThatFailsAfterItsContainerFinishedIsRetried(t *testing.T) {
 	delete(s.RefuseReads, "prod/web-1/app")
 	s.Mu.Unlock()
 
+	recvNotice(t, stream, "the failure")
 	assert.Equal(t, []string{"in the gap", "1800"}, recvLines(t, stream, 2))
 	assert.Equal(t, errStopped, endedWith(t, stream))
 }
@@ -2493,6 +2521,7 @@ func TestAFillOfAStreamThatLeftTheViewIsNotSent(t *testing.T) {
 	asked, release := holdFill(t, s, "prod/web-1/app")
 	f := webMirror(t)
 	svc, _ := serviceOver(t, f, s)
+	openEarly(svc)
 	filled := testutil.NewSignal()
 	svc.afterFill = func() { filled.Fire() }
 	seed(t, svc, f, rowOf("web-1", "app"), logstore.Fill{Lines: fileLines(30 * time.Minute)})
@@ -2530,6 +2559,7 @@ func fillOfARestartedInstance(t *testing.T, terminated bool) {
 	asked, release := holdFill(t, s, "prod/web-1/app")
 	f := webMirror(t)
 	svc, _ := serviceOver(t, f, s)
+	openEarly(svc)
 	// The old instance's dropped tailer is held for the hour, never tailed again.
 	svc.retry, svc.retryCap = time.Hour, time.Hour
 	seed(t, svc, f, rowOf("web-1", "app"), logstore.Fill{Lines: fileLines(30 * time.Minute)})
@@ -2588,6 +2618,7 @@ func TestATailsGapFillIsHeldUntilItsWalk(t *testing.T) {
 	ret := testRetention
 	ret.Bytes = 0
 	svc, _ := serviceIn(t, f, s, t.TempDir(), ret)
+	openEarly(svc)
 	seed(t, svc, f, rowOf("web-1", "app"), logstore.Fill{Lines: fileLines(30 * time.Minute)})
 	svc.afterFill = func() { sweepFile(t, svc, f) }
 	stream, _ := tailWeb1(t, svc, TailRequest{Since: moment(0)})
@@ -2616,6 +2647,7 @@ func TestATailsGapFillIsWrittenAsItArrives(t *testing.T) {
 	ret := testRetention
 	ret.WriteBatch = 2
 	svc, _ := serviceIn(t, f, s, t.TempDir(), ret)
+	openEarly(svc)
 	gate := make(chan struct{})
 	p := &logstest.Pauser{N: 3, Gate: gate}
 	svc.backends = []namedBackend{{"kubelet", func(get kubelet.Getter) kubelet.Backend { return kubelet.New(p.On(get)) }}}
@@ -2952,6 +2984,7 @@ func TestATailsFirstLineKeepsAHoleItsLookCannotReach(t *testing.T) {
 	ret := testRetention
 	ret.LookBytes = 1
 	svc, _ := serviceIn(t, f, s, t.TempDir(), ret)
+	openEarly(svc)
 	seed(t, svc, f, rowOf("web-1", "app"), logstore.Fill{Lines: []logstore.Line{said(0, "y0"), said(1, "y1")}},
 		logstore.Fill{Lines: []logstore.Line{said(5, "y5"), said(6, "y6")}, AtBeginning: true})
 	view := podView("web-1")
@@ -3124,6 +3157,36 @@ func TestAPreviousLogThatFailsPartWaySaysSo(t *testing.T) {
 	}
 }
 
+// Catching up over a previous log the server stops serving part way marks the hole on the
+// current instance's first line, as the live part does.
+func TestCatchingUpOverAPreviousLogThatFailsPartWaySaysSo(t *testing.T) {
+	t.Parallel()
+	for name, refusal := range map[string]logstest.Denial{
+		"lost":      previousLost,
+		"forbidden": {Code: http.StatusForbidden, Message: "forbidden"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newLogServer()
+			s.Add(web1Log, logstest.Stamped(time.Minute, "b1"))
+			s.SetRefusal(web1Previous, &refusal)
+			f := newMirror(t, append(webObjects(), web1At(1))...)
+			svc, _ := serviceOver(t, f, s)
+			svc.now = func() time.Time { return at(time.Hour) }
+			seed(t, svc, f, rowOf("web-1", "app"), logstore.Fill{Lines: fileLines(time.Second), AtBeginning: true})
+
+			stream := startTail(t, t.Context(), svc, TailRequest{Scope: web1Scope, Since: moment(0)})
+
+			// A page's notices come ahead of its lines.
+			assert.Contains(t, recvNotice(t, stream, "the notice").Message, refusal.Message)
+			assert.Equal(t, "1", recvLine(t, stream, "the saved line").Message)
+			next := recvLine(t, stream, "the current instance's line")
+			assert.Equal(t, "b1", next.Message)
+			gapped(t, next, at(time.Second))
+		})
+	}
+}
+
 // A previous log the tail opened on is asked for again after a failure that passes, though
 // some of its saved lines were sent.
 func TestAPreviousLogThatFailsPartWayIsReadAgain(t *testing.T) {
@@ -3137,6 +3200,7 @@ func TestAPreviousLogThatFailsPartWayIsReadAgain(t *testing.T) {
 
 	s.SetRefusal(web1Previous, nil)
 
+	recvNotice(t, stream, "the failure")
 	next := recvLine(t, stream, "the rest of the previous log")
 	assert.Equal(t, "2", next.Message)
 	assert.Nil(t, next.Gap)
@@ -3155,7 +3219,7 @@ func TestATailNamesAPreviousLogThatBreaksOffPartWay(t *testing.T) {
 
 	stream := startTail(t, t.Context(), svc, TailRequest{Scope: web1Scope, Since: moment(0)})
 
-	assert.Equal(t, "web-1/app: "+broken, recvNotice(t, stream, "the broken log").Message)
+	assert.Equal(t, "prod/web-1/app (previous): "+broken, recvNotice(t, stream, "the broken log").Message)
 	assert.Equal(t, "a1", recvLine(t, stream, "the line read before the break").Message)
 	assert.Equal(t, "b1", recvLine(t, stream, "the current run's line").Message)
 }
@@ -3166,6 +3230,7 @@ func tailPastSavedStart(t *testing.T, s *logstest.Server) *cluster.Stream[TailFr
 	t.Helper()
 	f := newMirror(t, append(webObjects(), web1At(1))...)
 	svc, _ := serviceOver(t, f, s)
+	openEarly(svc)
 	seed(t, svc, f, rowOf("web-1", "app"), logstore.Fill{Lines: fileLines(time.Second), AtBeginning: true})
 	return startTail(t, t.Context(), svc, TailRequest{Scope: web1Scope, Since: moment(0)})
 }
@@ -3184,6 +3249,7 @@ func TestAnOvertakenPreviousLogSendsNoMoreSavedLines(t *testing.T) {
 			s.Add(web1Log, logstest.Stamped(time.Hour, "b1"))
 			f := newMirror(t, append(webObjects(), web1At(1))...)
 			svc, _ := serviceOver(t, f, s)
+			openEarly(svc)
 			if begun {
 				seed(t, svc, f, rowOf("web-1", "app"), logstore.Fill{Lines: fileLines(time.Second), AtBeginning: true})
 			}
@@ -3224,6 +3290,7 @@ func TestAPreviousLogThatNeverAnswersIsSkipped(t *testing.T) {
 	s.Add(web1Log, logstest.Stamped(time.Minute, "b1"))
 	f := webMirror(t)
 	svc, _ := serviceOver(t, f, s)
+	openEarly(svc)
 	svc.instanceWait = 100 * time.Millisecond
 	f.store.Apply(t, web1At(1))
 
@@ -3267,25 +3334,29 @@ func TestATailMarksOnlyWhatItMissedOfAnInstanceOutOfReach(t *testing.T) {
 		"all of it before the tail's range": {seen: time.Minute, finished: 2 * time.Minute},
 		"another pod's":                     {created: start + 90*time.Second, seen: start + time.Minute, finished: start + 2*time.Minute},
 	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			s := newLogServer()
-			s.Add(web1Log, logstest.Stamped(start+3*time.Minute, "c1"))
-			pod := web1At(2)
-			pod["metadata"].(map[string]any)["creationTimestamp"] = at(c.created).Format(time.RFC3339)
-			appStatus(pod)["lastState"].(map[string]any)["terminated"].(map[string]any)["finishedAt"] = at(c.finished).Format(time.RFC3339)
-			svc, _ := serviceOver(t, newMirror(t, append(webObjects(), pod)...), s)
+		// Opened at its start, the tail reads c1 live; opened after c1, its catch-up pages do.
+		for opened, at1 := range map[string]time.Duration{"live": start, "caught up": start + 4*time.Minute} {
+			t.Run(name+", "+opened, func(t *testing.T) {
+				t.Parallel()
+				s := newLogServer()
+				s.Add(web1Log, logstest.Stamped(start+3*time.Minute, "c1"))
+				pod := web1At(2)
+				pod["metadata"].(map[string]any)["creationTimestamp"] = at(c.created).Format(time.RFC3339)
+				appStatus(pod)["lastState"].(map[string]any)["terminated"].(map[string]any)["finishedAt"] = at(c.finished).Format(time.RFC3339)
+				svc, _ := serviceOver(t, newMirror(t, append(webObjects(), pod)...), s)
+				svc.now = func() time.Time { return at(at1) }
 
-			stream := startTail(t, t.Context(), svc, TailRequest{Scope: web1Scope, Since: moment(start), Seen: seenAt("web-1", "app", c.seen)})
+				stream := startTail(t, t.Context(), svc, TailRequest{Scope: web1Scope, Since: moment(start), Seen: seenAt("web-1", "app", c.seen)})
 
-			rec := recvLine(t, stream, "the current instance's line")
-			require.Equal(t, "c1", rec.Message)
-			if c.want {
-				gapped(t, rec, at(c.after))
-			} else {
-				assert.Nil(t, rec.Gap)
-			}
-		})
+				rec := recvLine(t, stream, "the current instance's line")
+				require.Equal(t, "c1", rec.Message)
+				if c.want {
+					gapped(t, rec, at(c.after))
+				} else {
+					assert.Nil(t, rec.Gap)
+				}
+			})
+		}
 	}
 }
 
@@ -3977,7 +4048,7 @@ func TestATransientTailerIsReopened(t *testing.T) {
 // then is read again.
 func TestAnEndedTailerWaitsForItsGeneration(t *testing.T) {
 	t.Parallel()
-	backend := webPair(fakeRead{err: &kubelet.StatusError{Code: http.StatusBadRequest, Message: "container is waiting to start"}}, fakeRead{wait: never})
+	backend := webPair(fakeRead{err: &kubelet.StatusError{Code: http.StatusForbidden, Message: "forbidden"}}, fakeRead{wait: never})
 	svc, f := serviceOn(t, backend)
 	stream, _ := openTail(t, svc, f)
 	awaitOpens(t, backend, 2)
@@ -3998,7 +4069,7 @@ func TestAnEndedTailerWaitsForItsGeneration(t *testing.T) {
 func TestADeniedTailerEndsItsStreamAlone(t *testing.T) {
 	t.Parallel()
 	done := make(chan struct{})
-	backend := webPair(fakeRead{err: &kubelet.StatusError{Code: http.StatusForbidden, Message: "forbidden"}}, fakeRead{err: &kubelet.StatusError{Code: http.StatusBadRequest}, wait: done})
+	backend := webPair(fakeRead{err: &kubelet.StatusError{Code: http.StatusForbidden, Message: "forbidden"}}, fakeRead{err: &kubelet.StatusError{Code: http.StatusNotFound, PodGone: true}, wait: done})
 	svc, f := serviceOn(t, backend)
 	stream, _ := openTail(t, svc, f)
 	awaitOpens(t, backend, 2)
@@ -4008,7 +4079,6 @@ func TestADeniedTailerEndsItsStreamAlone(t *testing.T) {
 	testutil.NoRecv(t, stream.Frames, 100*svc.retry, "the tail to end")
 
 	close(done)
-	recvNotice(t, stream, "web-2's end")
 
 	assert.Equal(t, refusal.New(refusal.CodeUnauthorized, "the cluster refused to show this log: forbidden"), endedWith(t, stream))
 }
@@ -4022,13 +4092,12 @@ func recvNotice(t *testing.T, stream *cluster.Stream[TailFrame], what string) No
 }
 
 // A stream that ends on an error says so in a stream-skipped notice naming it:
-// the server's refusal, its answer for this log, and a second too loud to read
+// the server's refusal, and a second too loud to read
 // (rule 5).
 func TestAStreamThatEndsOnAnErrorSaysSo(t *testing.T) {
 	t.Parallel()
 	for name, err := range map[string]error{
 		"denied":   &kubelet.StatusError{Code: http.StatusForbidden, Message: "forbidden"},
-		"ended":    &kubelet.StatusError{Code: http.StatusBadRequest, Message: "container is waiting to start"},
 		"too loud": kubelet.LoudAt(at(time.Hour)),
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -4038,7 +4107,7 @@ func TestAStreamThatEndsOnAnErrorSaysSo(t *testing.T) {
 
 			notice := recvNotice(t, stream, "web-1's notice")
 
-			assert.Equal(t, Notice{refusal.CodeStreamSkipped, skippedLine(web1Key(), err)}, notice)
+			assert.Equal(t, skippedNotice(web1Key(), err), notice)
 		})
 	}
 }
@@ -4063,18 +4132,19 @@ func TestAStreamWhosePodIsGoneSaysNothing(t *testing.T) {
 		notices = append(notices, *frame.Notice)
 	}
 
-	assert.Equal(t, []Notice{{refusal.CodeStreamSkipped, skippedLine(logline.StreamKey{Namespace: "prod", PodName: "web-2", ContainerName: "app"}, denied)}}, notices)
+	assert.Equal(t, []Notice{skippedNotice(logline.StreamKey{Namespace: "prod", PodName: "web-2", ContainerName: "app"}, denied)}, notices)
 }
 
-// A stream held for its backoff says nothing: it is read again. The notice would
-// go out before the hold, so the reopen proves none was sent.
-func TestAHeldStreamSaysNothing(t *testing.T) {
+// A stream that keeps failing says so once, however often it is tried.
+func TestAFailingStreamSaysSoOnce(t *testing.T) {
 	t.Parallel()
-	backend := webPair(fakeRead{err: errors.New("connection reset")}, fakeRead{wait: never})
+	reset := errors.New("connection reset")
+	backend := webPair(fakeRead{err: reset}, fakeRead{wait: never})
 	svc, f := serviceOn(t, backend)
 	stream, _ := openTail(t, svc, f)
 
-	for of := 0; of < 2; {
+	assert.Equal(t, skippedNotice(web1Key(), reset), recvNotice(t, stream, "the failure"))
+	for of := 0; of < 4; {
 		if backend.opened.Await(t, "a read to open") == "web-1/app" {
 			of++
 		}
@@ -4082,7 +4152,7 @@ func TestAHeldStreamSaysNothing(t *testing.T) {
 
 	select {
 	case frame := <-stream.Frames:
-		t.Fatalf("a held stream sent %+v", frame)
+		t.Fatalf("a failing stream sent %+v again", frame)
 	default:
 	}
 }
@@ -4090,7 +4160,7 @@ func TestAHeldStreamSaysNothing(t *testing.T) {
 // A stream that fails again at a later generation says so again.
 func TestAStreamFailingAgainAtALaterGenerationSaysSoAgain(t *testing.T) {
 	t.Parallel()
-	backend := webPair(fakeRead{err: &kubelet.StatusError{Code: http.StatusBadRequest, Message: "gone"}}, fakeRead{wait: never})
+	backend := webPair(fakeRead{err: &kubelet.StatusError{Code: http.StatusForbidden, Message: "forbidden"}}, fakeRead{wait: never})
 	svc, f := serviceOn(t, backend)
 	stream, _ := openTail(t, svc, f)
 	recvNotice(t, stream, "the first generation's end")
@@ -4216,6 +4286,21 @@ func TestAFillARetirementCutIsReadAgain(t *testing.T) {
 	backend.reads.Await(t, "the fill again")
 }
 
+// A catch-up page the connection's retirement cut is read again: no container failed.
+func TestACatchUpPageARetirementCutIsReadAgain(t *testing.T) {
+	t.Parallel()
+	backend := newRetiredBackend()
+	svc, _ := serviceOn(t, backend)
+	svc.retry = time.Millisecond
+
+	startTail(t, t.Context(), svc, TailRequest{Scope: web1Scope, Since: moment(0)})
+
+	// A page reads the stream three times, so a seventh read is the page read again.
+	for i := range 7 {
+		backend.reads.Await(t, fmt.Sprintf("read %d", i+1))
+	}
+}
+
 // A walk of streams one at a time stops each later stream once an earlier one spent
 // the send's allowance of lines, and walks them all on: every filed line arrives.
 func TestAWalkPastItsAllowanceWalksTheRestOn(t *testing.T) {
@@ -4304,6 +4389,7 @@ func TestATailReadsAContainersInstancesInRestartOrder(t *testing.T) {
 				}
 				f.store.Apply(t, body)
 				svc, _ := serviceOver(t, f, s)
+				openEarly(svc)
 				if c.rowFirst {
 					row := rowOf("web-1", "app")
 					row.ContainerID = containerID("uid-web-1", "app", 1)
@@ -4366,6 +4452,7 @@ func tailOfWaitingWeb1(t *testing.T, previousFirst bool) (*logstest.Server, *fak
 	s.Add(web1Log, logstest.Stamped(time.Second, "a1"))
 	f := newMirror(t, append(webObjects(), waiting(web1At(1)))...)
 	svc, _ := serviceOver(t, f, s)
+	openEarly(svc)
 	stream := startTail(t, t.Context(), svc, TailRequest{Scope: bothSources("web-1", previousFirst), Since: moment(0)})
 	closeSnapshot(t, f, f.pods)
 	require.Equal(t, "a1", recvLine(t, stream, "the last instance's line").Message)
@@ -4740,6 +4827,7 @@ func tailOfARefusedPreviousLog(t *testing.T, code int, message string) (*logstes
 	s.SetRefusal(web1Previous, &logstest.Denial{Code: code, Message: message})
 	f := newMirror(t, append(webObjects(), web1At(1))...)
 	svc, _ := serviceOver(t, f, s)
+	openEarly(svc)
 	stream := startTail(t, t.Context(), svc, TailRequest{Scope: bothSources("web-1", true), Since: moment(0)})
 	return s, f, stream
 }
@@ -4788,6 +4876,7 @@ func TestAFailingPreviousLogIsReadAgain(t *testing.T) {
 
 	s.SetRefusal(web1Previous, nil)
 
+	recvNotice(t, stream, "the failure")
 	assert.Equal(t, "a1", recvLine(t, stream, "the previous log's line").Message)
 }
 
@@ -4813,9 +4902,9 @@ func TestARetiredPreviousLogThatFailedSaysSo(t *testing.T) {
 	assert.Equal(t, containerID("uid-web-1", "app", 1), f.wanted[0].turn().st.gen.instance)
 }
 
-// A previous log whose read fails after a line of it was sent is held for its retry.
-// Retired before that, it says why, and the running instance's first line carries the
-// hole. The test runs the tail's steps itself, so the failure always comes first.
+// A previous log whose read fails after a line of it was sent is held for its retry, and
+// says why once. Retired before that, it says nothing more, and the running instance's
+// first line carries the hole. The test runs the tail's steps itself, so the failure always comes first.
 func TestAPreviousLogThatFailsPartReadIsRetiredWithItsFailure(t *testing.T) {
 	t.Parallel()
 	s := newLogServer()
@@ -4846,13 +4935,14 @@ func TestAPreviousLogThatFailsPartReadIsRetiredWithItsFailure(t *testing.T) {
 	require.NoError(t, f.walkContainers(t.Context(), c))
 	require.NoError(t, f.filledGap(t.Context(), testutil.Recv(t, f.filled, "the previous log's failure")))
 	require.NotNil(t, previous.hold, "held for its retry")
+	require.NoError(t, f.outageDue(previous.outage.limit), "the running instance waits, so the outage's limit ends nothing")
 	require.NoError(t, f.retire(t.Context(), previous))
 	require.NoError(t, f.reconcile(t.Context()))
 
 	first := testutil.Recv(t, out, "the line read before the failure").Record
 	require.NotNil(t, first)
 	assert.Equal(t, "before", first.Message)
-	notice := testutil.Recv(t, out, "the previous log named").Notice
+	notice := testutil.Recv(t, out, "the outage's start, naming the previous log").Notice
 	require.NotNil(t, notice)
 	assert.Equal(t, refusal.CodeStreamSkipped, notice.Code)
 	assert.Contains(t, notice.Message, "busy")
@@ -4861,6 +4951,49 @@ func TestAPreviousLogThatFailsPartReadIsRetiredWithItsFailure(t *testing.T) {
 	assert.Equal(t, "after", next.Message)
 	gapped(t, *next, first.Timestamp)
 	assert.Len(t, s.RequestsOf(web1Previous), 1)
+}
+
+// In an outage, a fill below a connected tailer's start is the try: the tailer's
+// connection, or a new one's, is no recovery while the fill has not answered, so the
+// limit ends the tail.
+func TestAnOutagesFillBelowATailerIsItsTry(t *testing.T) {
+	t.Parallel()
+	s := newLogServer()
+	s.OnRequest = func(n int) {
+		s.Mu.Lock()
+		key, follow := s.Keys[n], s.Queries[n].Get("follow")
+		s.Mu.Unlock()
+		if key == web1Log && follow != "true" {
+			<-t.Context().Done()
+		}
+	}
+	svc, fake := serviceOver(t, webMirror(t), s)
+	// The tailer starts at the file's newest line, past the reader's watermark.
+	seed(t, svc, fake, rowOf("web-1", "app"), logstore.Fill{Lines: []logstore.Line{{TS: at(time.Hour + 5*time.Second).UnixNano(), Message: "newest"}}})
+	f, tg, _ := resolvedTail(t, t.Context(), svc, fake, web1Scope)
+	require.NoError(t, f.admit(t.Context(), tg.streams))
+	f.out, f.maxMessage, f.filled = make(chan TailFrame, 8), 1024, make(chan fillDone)
+	f.backends, f.names = []kubelet.Backend{kubelet.New(f.claim.Get)}, []string{"kubelet"}
+	rd := f.wanted[0].turn()
+	t.Cleanup(rd.letGo)
+	rd.outage = &outage{limit: &wait{rd: rd}, failure: errors.New("busy"), from: rd.wm}
+
+	require.NoError(t, f.attach(t.Context(), rd))
+	testutil.Wait(t, rd.h.Opened(), "the tailer's connection")
+	require.True(t, rd.outage.connected())
+	f.lines, f.bytes = tailBatch, tailBatchBytes
+	_, err := f.walk(t.Context(), rd)
+	require.NoError(t, err)
+	require.NotNil(t, rd.fill, "the fill below the tailer's start")
+	assert.False(t, rd.outage.connected())
+
+	// A tailer attached again while the fill waits is no recovery either.
+	rd.dropTailer()
+	require.NoError(t, f.attach(t.Context(), rd))
+	testutil.Wait(t, rd.h.Opened(), "the new tailer's connection")
+
+	assert.False(t, rd.outage.connected())
+	assert.Equal(t, refusal.CodeReadFailed, codeOf(f.outageDue(rd.outage.limit)))
 }
 
 // A walk past lines is progress, whether the grep passes them or not.
@@ -5043,6 +5176,7 @@ func TestATailFromALineOfAnInstanceReadsNoneBeforeIt(t *testing.T) {
 			s.Add(web1Log, logstest.Stamped(time.Second, "b1"), logstest.Stamped(3*time.Second, "b3"))
 			f := newMirror(t, append(webObjects(), web1At(1))...)
 			svc, _ := serviceOver(t, f, s)
+			openEarly(svc)
 			a2 := logstore.Line{TS: at(2 * time.Second).UnixNano(), Message: "a2"}
 			seed(t, svc, f, rowOf("web-1", "app"), logstore.Fill{Lines: []logstore.Line{a2}, AtBeginning: true, AtEnd: true})
 			b1 := line("web-1", "app", time.Second, "b1")
@@ -5155,4 +5289,690 @@ func tailOfAFill(t *testing.T, s *logstest.Server) (*cursorTail, target, *instan
 	rd.fill = &gapFill{rd: rd, ask: rd.st.ask(), cancel: func() {}}
 	t.Cleanup(rd.letGo)
 	return f, tg, rd, out
+}
+
+// catchingUp is a tail of web's pods from 10:00:00, opened at 10:00:20 over twoPods.
+func catchingUp(t *testing.T, s *logstest.Server) (*Service, *cluster.Stream[TailFrame]) {
+	t.Helper()
+	svc, _ := serviceOver(t, webMirror(t), s)
+	svc.now = func() time.Time { return at(20 * time.Second) }
+	return svc, startTail(t, t.Context(), svc, TailRequest{Scope: webScope, Since: moment(0)})
+}
+
+// A tail from the past sends the lines stamped before it opened in time order, then
+// each new one, those stamped at the very moment it opened among them. A line a slow
+// clock stamps before that moment is sent as it arrives.
+func TestATailSendsItsOldLinesInTimeOrder(t *testing.T) {
+	t.Parallel()
+	s := twoPods()
+	s.Add("prod/web-2/app", logstest.Stamped(20*time.Second, "x"), logstest.Stamped(20*time.Second, "y"), logstest.Stamped(20*time.Second, "z"))
+	_, stream := catchingUp(t, s)
+
+	assert.Equal(t, []string{"a0", "b3", "a5", "b12"}, recvLines(t, stream, 4))
+	assert.Equal(t, []string{"x", "y", "z"}, recvLines(t, stream, 3))
+
+	s.Add(web1Log, logstest.Stamped(17*time.Second, "a17, late"))
+	assert.Equal(t, []string{"a17, late"}, recvLines(t, stream, 1))
+	s.Add(web1Log, logstest.Stamped(21*time.Second, "a21"))
+	assert.Equal(t, []string{"a21"}, recvLines(t, stream, 1))
+}
+
+// Catching up ends though a container never stops writing: what it writes meanwhile is
+// live, and no line goes out twice.
+func TestCatchingUpEndsUnderABusyContainer(t *testing.T) {
+	t.Parallel()
+	s := twoPods()
+	want := []string{"a0", "b3", "a5", "b12"}
+	var mu sync.Mutex
+	s.OnRequest = func(n int) {
+		if n < 50 {
+			mu.Lock()
+			defer mu.Unlock()
+			want = append(want, "live "+strconv.Itoa(n))
+			s.Add("prod/web-2/app", logstest.Stamped(20*time.Second+time.Duration(len(want))*time.Millisecond, "live "+strconv.Itoa(n)))
+		}
+	}
+	_, stream := catchingUp(t, s)
+
+	got := recvLines(t, stream, 5)
+	s.Add("prod/web-2/app", logstest.Stamped(time.Minute, "last"))
+	for got[len(got)-1] != "last" {
+		got = append(got, recvLines(t, stream, 1)...)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	assert.Equal(t, append(want, "last"), got)
+}
+
+// A line written behind the pages already sent, while the tail catches up, is on the next
+// page: none is lost or sent twice.
+func TestALateLineWhileCatchingUpIsSentOnce(t *testing.T) {
+	t.Parallel()
+	s := newLogServer()
+	var want []string
+	for i := range MaxPageSize + 500 {
+		want = append(want, "b"+strconv.Itoa(i))
+		s.Add("prod/web-2/app", logstest.Stamped(time.Duration(i)*time.Millisecond, want[i]))
+	}
+	s.Add(web1Log, logstest.Stamped(0, "a0"))
+	_, stream := catchingUp(t, s)
+
+	got := recvLines(t, stream, MaxPageSize-100)
+	s.Add(web1Log, logstest.Stamped(500*time.Millisecond, "late"))
+	got = append(got, recvLines(t, stream, 602)...)
+
+	assert.ElementsMatch(t, append(want, "a0", "late"), got)
+}
+
+func TestATailCatchesUpFromAPage(t *testing.T) {
+	t.Parallel()
+	open := func(t *testing.T) (*logstest.Server, *Service) {
+		s := twoPods()
+		svc, _ := serviceOver(t, webMirror(t), s)
+		svc.now = func() time.Time { return at(20 * time.Second) }
+		return s, svc
+	}
+	t.Run("next", func(t *testing.T) {
+		t.Parallel()
+		s, svc := open(t)
+		page := fetch(t, svc, FetchRequest{Scope: webScope, PageFrom: PageFromFirst, PageSize: 2})
+		stream := startTail(t, t.Context(), svc, TailRequest{Cursor: page.Page.Next})
+		assert.Equal(t, []string{"a5", "b12"}, recvLines(t, stream, 2))
+		s.Add(web1Log, logstest.Stamped(21*time.Second, "a21"))
+		assert.Equal(t, []string{"a21"}, recvLines(t, stream, 1))
+	})
+	t.Run("follow", func(t *testing.T) {
+		t.Parallel()
+		s, svc := open(t)
+		page := fetch(t, svc, FetchRequest{Scope: webScope, PageFrom: PageFromLast, PageSize: 4})
+		s.Add(web1Log, logstest.Stamped(30*time.Second, "a30"), logstest.Stamped(50*time.Second, "a50"))
+		s.Add("prod/web-2/app", logstest.Stamped(40*time.Second, "b40"), logstest.Stamped(60*time.Second, "b60"))
+		svc.now = func() time.Time { return at(2 * time.Minute) }
+		stream := startTail(t, t.Context(), svc, TailRequest{Cursor: page.Page.Follow, Seen: seenAt("web-1", "app", 30*time.Second)})
+		assert.Equal(t, []string{"b40", "a50", "b60"}, recvLines(t, stream, 3))
+		s.Add(web1Log, logstest.Stamped(3*time.Minute, "a180"))
+		assert.Equal(t, []string{"a180"}, recvLines(t, stream, 1))
+	})
+}
+
+// A tail from a page whose padding reaches back before its range, which starts after the
+// tail opens, catches up on the padding's rest in time order.
+func TestATailCatchesUpOnAPagesPadding(t *testing.T) {
+	t.Parallel()
+	s := newLogServer()
+	var want []string
+	for i := range 20 {
+		key, name := web1Log, "a"
+		if i%2 == 1 {
+			key, name = "prod/web-2/app", "b"
+		}
+		msg := name + strconv.Itoa(i)
+		s.Add(key, logstest.Stamped(time.Duration(i)*time.Second, msg))
+		want = append(want, msg)
+	}
+	open := func() *Service {
+		svc, _ := serviceOver(t, webMirror(t), s)
+		svc.now = func() time.Time { return at(30 * time.Second) }
+		return svc
+	}
+	page := fetch(t, open(), FetchRequest{Scope: webScope, Since: new(at(time.Minute)), Before: Padding{Lines: 20}, PageFrom: PageFromFirst, PageSize: 2})
+	require.Equal(t, want[:2], messages(page.Records))
+
+	// Over a file that holds none of the lines, each container's are read apart.
+	stream := startTail(t, t.Context(), open(), TailRequest{Cursor: page.Page.Next})
+
+	assert.Equal(t, want[2:], recvLines(t, stream, 18))
+}
+
+// An unbound Pod source whose pod a catch-up page first finds is bound to that pod: one
+// recreated under its name before the next page is not read.
+func TestCatchingUpBindsAPodItFirstFinds(t *testing.T) {
+	t.Parallel()
+	s := newLogServer()
+	for i := range 3 * MaxPageSize {
+		s.Add("prod/web-2/app", logstest.Stamped(time.Duration(i)*time.Second, "w"+strconv.Itoa(i)))
+		if i%10 == 0 {
+			s.Add("prod/db-0/app", logstest.Stamped(time.Duration(i)*time.Second, "d"+strconv.Itoa(i)))
+		}
+	}
+	f := webMirror(t)
+	svc, _ := serviceOver(t, f, s)
+	svc.now = func() time.Time { return at(3 * MaxPageSize * time.Second) }
+	first := pod("db-0", "uid-db-0", "node-a", nil, container{name: "app"})
+	var pages atomic.Int32
+	svc.afterFill = func() {
+		switch pages.Add(1) {
+		case 1:
+			f.store.Apply(t, first)
+		case 2:
+			f.store.Delete(t, first)
+			f.store.Apply(t, pod("db-0", "uid-db-0-b", "node-a", nil, container{name: "app"}))
+		}
+	}
+
+	stream := startTail(t, t.Context(), svc, TailRequest{
+		Sources: []ScopeSource{
+			{Namespace: "prod", Kind: SourcePod, Name: "web-2"},
+			{Namespace: "prod", Kind: SourcePod, Name: "db-0"},
+		},
+		Since: moment(0),
+	})
+
+	last := "w" + strconv.Itoa(3*MaxPageSize-1)
+	var read []string
+	for rec := recvLine(t, stream, "a line caught up on"); rec.Message != last; rec = recvLine(t, stream, "a line caught up on") {
+		if strings.HasPrefix(rec.Message, "d") {
+			read = append(read, rec.ContainerID)
+		}
+	}
+	require.NotEmpty(t, read, "the first pod's lines")
+	assert.NotContains(t, read, containerID("uid-db-0-b", "app", 0))
+}
+
+// Catching up asks for no previous log that finished before the tail's start, as the
+// live part does not.
+func TestCatchingUpAsksForNoPreviousLogFinishedBefore(t *testing.T) {
+	t.Parallel()
+	s := newLogServer()
+	s.Add(web1Previous, logstest.Stamped(time.Second, "a1"))
+	s.Add(web1Log, logstest.Stamped(20*time.Minute, "b20"))
+	f := webMirror(t)
+	svc, _ := serviceOver(t, f, s)
+	f.store.Apply(t, restartedWeb1())
+
+	stream, _ := tailWeb1(t, svc, TailRequest{Since: moment(10 * time.Minute)})
+
+	assert.Equal(t, "b20", recvLine(t, stream, "the current instance's line caught up on").Message)
+	assert.Empty(t, s.RequestsOf(web1Previous))
+}
+
+// A container that keeps failing while a tail catches up ends the tail, naming it, after
+// the tries a page gives it.
+func TestAFailureWhileCatchingUpEndsTheTail(t *testing.T) {
+	t.Parallel()
+	s := twoPods()
+	s.SetRefusal(web1Log, &unavailable)
+	_, stream := catchingUp(t, s)
+
+	assert.Equal(t, readFailed(web1Key(), errors.New(unavailable.Message)), endedWith(t, stream))
+	assert.Len(t, s.RequestsOf(web1Log), 3)
+}
+
+// A container the user may not read is named once, though both the catching up and the
+// live part ask for it, and again once it is refused another answer.
+func TestADeniedContainerIsNamedOnceAcrossATail(t *testing.T) {
+	t.Parallel()
+	s := twoPods()
+	s.SetRefusal(web1Log, &logstest.Denial{Code: http.StatusForbidden, Message: "forbidden"})
+	_, stream := catchingUp(t, s)
+
+	assert.Equal(t, skippedNotice(web1Key(), errors.New("forbidden")), recvNotice(t, stream, "web-1's refusal"))
+	assert.Equal(t, []string{"b3", "b12"}, recvLines(t, stream, 2))
+	require.Eventually(t, func() bool { return len(s.RequestsOf(web1Log)) >= 2 }, testutil.Timeout, time.Millisecond, "the live part's read")
+	s.Add("prod/web-2/app", logstest.Stamped(30*time.Second, "b30"))
+	assert.Equal(t, []string{"b30"}, recvLines(t, stream, 1))
+}
+
+// The end of a run two restarts have put out of reach is a hole on the container's first
+// line caught up on.
+func TestCatchingUpMarksALostEnd(t *testing.T) {
+	t.Parallel()
+	s := newLogServer()
+	s.Add(web1Previous, logstest.Stamped(time.Minute, "b1"))
+	s.Add(web1Log, logstest.Stamped(2*time.Minute, "c1"))
+	svc, _ := serviceOver(t, newMirror(t, append(webObjects(), web1At(2))...), s)
+
+	stream := startTail(t, t.Context(), svc, TailRequest{Scope: web1Scope, Since: moment(0), Seen: seenAt("web-1", "app", time.Second)})
+
+	first := recvLine(t, stream, "the next run's line")
+	assert.Equal(t, "b1", first.Message)
+	gapped(t, first, at(time.Second))
+	assert.Nil(t, recvLine(t, stream, "the current run's line").Gap)
+}
+
+// A finished run that a tail caught up on whole is not asked for again.
+func TestAFinishedRunIsCaughtUpOnOnce(t *testing.T) {
+	t.Parallel()
+	s := newLogServer()
+	s.Add(web1Previous, logstest.Stamped(time.Second, "a1"))
+	s.Add(web1Log, logstest.Stamped(time.Minute, "b1"))
+	svc, _ := serviceOver(t, newMirror(t, append([]map[string]any{restartedWeb1()}, webNodes()...)...), s)
+
+	stream := startTail(t, t.Context(), svc, TailRequest{Scope: web1Scope, Since: moment(0)})
+
+	assert.Equal(t, []string{"a1", "b1"}, recvLines(t, stream, 2))
+	s.Add(web1Log, logstest.Stamped(2*time.Hour, "b2"))
+	assert.Equal(t, []string{"b2"}, recvLines(t, stream, 1))
+	assert.Len(t, s.RequestsOf(web1Previous), 1)
+}
+
+// While a tail catches up, a mirror syncing again is asked again, and another server's
+// cache, or the cluster disabled, ends the tail as revoked.
+// A tail catches up on the pod it opened on: one recreated under its name between two
+// pages is not read, and the tail ends once it sees the pod gone.
+func TestCatchingUpReadsThePodTheTailOpenedOn(t *testing.T) {
+	t.Parallel()
+	f, s := webMirror(t), newLogServer()
+	svc, _ := serviceOver(t, f, s)
+	for i := range MaxPageSize + 1 {
+		s.Add(web1Log, logstest.Stamped(time.Minute+time.Duration(i)*time.Millisecond, "a"))
+	}
+	stream := startTail(t, t.Context(), svc, TailRequest{Scope: web1Scope, Since: moment(0)})
+	recvLines(t, stream, 1) // the first page is read, and the next is not while this one is sent
+
+	f.betweenReadings(func() {
+		f.store.Delete(t, web1())
+		f.store.Apply(t, pod("web-1", "uid-other", "node-a", nil, container{name: "app"}))
+	})
+	recvLines(t, stream, MaxPageSize-1)
+
+	assert.Equal(t, refusal.New(refusal.CodeFinished, "pod prod/web-1 was deleted"), endedWith(t, stream))
+}
+
+// A container the view resolves only after the tail's catch-up began reads on from the
+// line the caller saw of it.
+func TestCatchingUpReadsAJoiningContainerOnFromItsSeen(t *testing.T) {
+	t.Parallel()
+	f, s := webMirror(t), newLogServer()
+	svc, _ := serviceOver(t, f, s)
+	for i := range MaxPageSize + 1 {
+		s.Add(web1Log, logstest.Stamped(time.Minute+time.Duration(i)*time.Millisecond, "a"))
+	}
+	s.Add("prod/web-3/app", logstest.Stamped(2*time.Minute, "seen"), logstest.Stamped(4*time.Minute, "new"))
+	stream := startTail(t, t.Context(), svc, TailRequest{Scope: webScope, Since: moment(0), Seen: seenAt("web-3", "app", 2*time.Minute)})
+	recvLines(t, stream, 1) // the first page is read, and the next is not while this one is sent
+
+	f.betweenReadings(func() { f.store.Apply(t, web3()) })
+	recvLines(t, stream, MaxPageSize)
+
+	assert.Equal(t, "new", recvLine(t, stream, "web-3's line past its seen").Message)
+}
+
+func TestCatchingUpFollowsTheMirror(t *testing.T) {
+	t.Parallel()
+	open := func(t *testing.T, retry time.Duration) (*fakeService, *logstest.Server, *cluster.Stream[TailFrame]) {
+		f, s := webMirror(t), twoPods()
+		f.frames = make(chan cluster.ClusterCollectionWatchFrame)
+		svc, _ := serviceOver(t, f, s)
+		svc.retry = retry
+		for i := range MaxPageSize {
+			s.Add("prod/web-2/app", logstest.Stamped(time.Minute+time.Duration(i)*time.Millisecond, "b"))
+		}
+		stream := startTail(t, t.Context(), svc, TailRequest{Scope: webScope, Since: moment(0)})
+		recvLines(t, stream, 1) // the first page is read, and the next is not while this one is sent
+		return f, s, stream
+	}
+	// refuseNextResolve has the mirror refuse the next page's resolve as syncing, and waits for it.
+	refuseNextResolve := func(t *testing.T, f *fakeService, stream *cluster.Stream[TailFrame]) {
+		f.betweenReadings(func() { f.set(func() { f.queryErr = cluster.ErrSyncing }) })
+		read := testutil.NewProbe[struct{}](1)
+		f.set(func() { f.mirrorRead = read })
+		recvLines(t, stream, MaxPageSize-1)
+		read.Await(t, "a resolve the mirror refuses")
+	}
+	disable := func(f *fakeService) {
+		disabled := enabledCluster()
+		disabled.Spec.Enabled = false
+		f.frames <- cluster.ClusterCollectionWatchFrame{Type: cluster.CollectionWatchFrameModified, Cluster: disabled}
+	}
+	t.Run("syncing", func(t *testing.T) {
+		t.Parallel()
+		f, _, stream := open(t, time.Millisecond)
+		refuseNextResolve(t, f, stream)
+		f.set(func() { f.queryErr = nil })
+		recvLines(t, stream, 4)
+	})
+	t.Run("disabled while syncing", func(t *testing.T) {
+		t.Parallel()
+		f, _, stream := open(t, time.Hour)
+		refuseNextResolve(t, f, stream)
+		disable(f)
+		assert.Equal(t, kubelet.ErrRevoked, endedWith(t, stream))
+	})
+	t.Run("another server", func(t *testing.T) {
+		t.Parallel()
+		f, _, stream := open(t, time.Millisecond)
+		f.betweenReadings(func() { f.set(func() { f.active.Cluster, f.active.Cache.Spec.ServerUID = recordAt("uid-2"), "uid-2" }) })
+		recvLines(t, stream, MaxPageSize-1)
+		assert.Equal(t, kubelet.ErrRevoked, endedWith(t, stream))
+	})
+	t.Run("disabled", func(t *testing.T) {
+		t.Parallel()
+		f, s, stream := open(t, time.Millisecond)
+		asked, release := holdFill(t, s, web1Log)
+		defer close(release)
+		recvLines(t, stream, MaxPageSize-1)
+		asked.Wait(t, "the next page's read")
+		disable(f)
+		assert.Equal(t, kubelet.ErrRevoked, endedWith(t, stream))
+	})
+}
+
+// failing is a tail of web's pods whose read of web-1 breaks after its line a1, and whose
+// notice of it has been sent. set decides how the tries after it are answered.
+func failing(t *testing.T, set func(svc *Service, s *logstest.Server)) (*logstest.Server, *Service, *cluster.Stream[TailFrame]) {
+	t.Helper()
+	s := newLogServer()
+	f := webMirror(t)
+	svc, _ := serviceOver(t, f, s)
+	stream, _ := openTail(t, svc, f)
+	s.Add(web1Log, logstest.Stamped(time.Hour+time.Second, "a1"))
+	require.Equal(t, "a1", recvLine(t, stream, "web-1's line").Message)
+	set(svc, s)
+	s.Drop(web1Log)
+	notice := recvNotice(t, stream, "web-1's failure")
+	assert.Equal(t, refusal.CodeStreamSkipped, notice.Code)
+	assert.Equal(t, new(refusal.Stream(web1Key())), notice.Stream)
+	return s, svc, stream
+}
+
+// While a container fails, the others' lines go on; once a try works, its own arrive with
+// none missing.
+func TestATailGoesOnThroughAnOutage(t *testing.T) {
+	t.Parallel()
+	s, _, stream := failing(t, func(_ *Service, s *logstest.Server) { s.SetRefusal(web1Log, &unavailable) })
+
+	s.Add(web1Log, logstest.Stamped(time.Hour+2*time.Second, "a2"))
+	s.Add("prod/web-2/app", logstest.Stamped(time.Hour+3*time.Second, "b3"))
+	assert.Equal(t, []string{"b3"}, recvLines(t, stream, 1))
+
+	s.SetRefusal(web1Log, nil)
+	s.Add(web1Log, logstest.Stamped(time.Hour+4*time.Second, "a4"))
+	assert.Equal(t, []string{"a2", "a4"}, recvLines(t, stream, 2))
+}
+
+// A container that still fails at the outage's limit ends the tail, naming it: refused,
+// or answering and breaking with no line. A tail opened again from the
+// same start with the lines seen repeats none and misses none.
+func TestAnOutagePastItsLimitEndsTheTail(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		fail    func(s *logstest.Server)
+		reopens bool
+	}{
+		"refused": {fail: func(s *logstest.Server) { s.SetRefusal(web1Log, &unavailable) }, reopens: true},
+		"breaking": {fail: func(s *logstest.Server) {
+			s.Fail(web1Log, slices.Repeat([]logstest.Fault{{}}, 10_000)...)
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s, svc, stream := failing(t, func(svc *Service, s *logstest.Server) {
+				svc.outageLimit = 50 * time.Millisecond
+				tc.fail(s)
+			})
+
+			ended := endedWith(t, stream)
+			assert.Equal(t, refusal.CodeReadFailed, ended.Code)
+			assert.Equal(t, new(refusal.Stream(web1Key())), ended.Stream)
+
+			if !tc.reopens {
+				return
+			}
+			s.SetRefusal(web1Log, nil)
+			s.Add(web1Log, logstest.Stamped(time.Hour+2*time.Second, "a2"))
+			again := startTail(t, t.Context(), svc, TailRequest{Scope: webScope, Since: moment(time.Hour), Seen: seenAt("web-1", "app", time.Hour+time.Second)})
+			assert.Equal(t, []string{"a2"}, recvLines(t, again, 1))
+		})
+	}
+}
+
+// The limit does not wait for a try that never answers.
+func TestAnOutagesLimitEndsAHungTry(t *testing.T) {
+	t.Parallel()
+	s := newLogServer()
+	var hang atomic.Bool
+	s.OnRequest = func(int) {
+		if hang.Load() {
+			<-t.Context().Done()
+		}
+	}
+	svc, f := serviceOver(t, webMirror(t), s)
+	svc.outageLimit = 50 * time.Millisecond
+	stream, _ := openTail(t, svc, f)
+	require.Eventually(t, func() bool { return s.FollowsOpened(web1Log) == 1 }, testutil.Timeout, time.Millisecond, "web-1 open")
+	hang.Store(true)
+	s.Drop(web1Log)
+
+	recvNotice(t, stream, "web-1's failure")
+	assert.Equal(t, new(refusal.Stream(web1Key())), endedWith(t, stream).Stream)
+}
+
+// A follow the server never answers is an outage: the tail names its container, and
+// ends at the outage's limit.
+func TestAFollowThatNeverAnswersIsAnOutage(t *testing.T) {
+	t.Parallel()
+	s := newLogServer()
+	s.OnRequest = func(n int) {
+		s.Mu.Lock()
+		key, follow := s.Keys[n], s.Queries[n].Get("follow")
+		s.Mu.Unlock()
+		if key == web1Log && follow == "true" {
+			<-t.Context().Done()
+		}
+	}
+	svc, f := serviceOver(t, webMirror(t), s)
+	svc.answerWait, svc.outageLimit = time.Millisecond, 50*time.Millisecond
+	stream, _ := openTailOf(t, svc, f, web1Scope)
+
+	assert.Equal(t, "prod/web-1/app: logs: the server did not answer in time", recvNotice(t, stream, "the outage's start").Message)
+	want := refusal.Refusal{Code: refusal.CodeReadFailed, Reason: "Kubetail could not read prod/web-1/app: logs: the server did not answer in time", Stream: new(refusal.Stream(web1Key()))}
+	assert.Equal(t, want, endedWith(t, stream))
+}
+
+// A container that connects again and stays quiet has recovered: the limit passes, and
+// its next failure is said again.
+func TestAQuietReconnectionEndsAnOutage(t *testing.T) {
+	t.Parallel()
+	s, _, stream := failing(t, func(svc *Service, s *logstest.Server) {
+		svc.steady = time.Millisecond
+		s.Fail(web1Log, logstest.Fault{Denial: &unavailable})
+	})
+
+	require.Eventually(t, func() bool {
+		s.Drop(web1Log)
+		select {
+		case frame := <-stream.Frames:
+			require.NotNil(t, frame.Notice, "%+v", frame)
+			return true
+		default:
+			return false
+		}
+	}, testutil.Timeout, 20*time.Millisecond, "a second outage's notice")
+}
+
+// A stream closed with no error is opened again, and nothing is said of it.
+func TestACleanCloseIsNoOutage(t *testing.T) {
+	t.Parallel()
+	s := newLogServer()
+	f := webMirror(t)
+	svc, _ := serviceOver(t, f, s)
+	stream, _ := openTail(t, svc, f)
+	s.End(web1Log)
+	require.Eventually(t, func() bool { return s.FollowsOpened(web1Log) >= 4 }, testutil.Timeout, time.Millisecond, "web-1 opened again")
+
+	s.Add("prod/web-2/app", logstest.Stamped(time.Hour+time.Second, "b1"))
+	assert.Equal(t, []string{"b1"}, recvLines(t, stream, 1))
+}
+
+// An answer that explains nothing ends the tail at once, naming the container.
+func TestAnUnexplainedAnswerEndsTheTail(t *testing.T) {
+	t.Parallel()
+	odd := &kubelet.StatusError{Code: http.StatusBadRequest, Message: "not available"}
+	svc, _ := serviceOn(t, webPair(fakeRead{err: odd}, fakeRead{wait: never}))
+	stream := startTail(t, t.Context(), svc, TailRequest{Scope: webScope})
+
+	assert.Equal(t, readFailed(web1Key(), odd), endedWith(t, stream))
+}
+
+// A finished container's outage ends with its fill read whole, lines or none.
+func TestAFinishedContainersOutageEndsWithItsFill(t *testing.T) {
+	t.Parallel()
+	s := newLogServer()
+	s.Add("prod/done/app", logstest.Stamped(time.Second, "d1"))
+	s.Fail("prod/done/app", logstest.Fault{Denial: &unavailable})
+	svc, f := serviceOver(t, webMirror(t), s)
+	openEarly(svc)
+	f.store.Apply(t, donePod())
+	stream := startTail(t, t.Context(), svc, TailRequest{Scope: podView("done"), Since: moment(0)})
+
+	recvNotice(t, stream, "the failure")
+	assert.Equal(t, []string{"d1"}, recvLines(t, stream, 1))
+	assert.Equal(t, errStopped, endedWith(t, stream))
+}
+
+// An outage's limit leaves a connected try its steady time: one that lasts it ends the
+// outage, and one that breaks first ends the tail. A read Kubetail itself cut starts no
+// outage. The test runs the tail's steps itself, so their order is fixed.
+func TestAnOutagesLimitLetsAConnectedTryFinish(t *testing.T) {
+	t.Parallel()
+	busy := errors.New("busy")
+	out := func(t *testing.T) (*cursorTail, *instanceReader) {
+		svc, _ := serviceOver(t, webMirror(t), newLogServer())
+		rd := &instanceReader{st: stream{key: web1Key()}}
+		rd.c = &containerTail{readers: []*instanceReader{rd}}
+		f := &cursorTail{s: svc, out: make(chan TailFrame, 1), dueHub: mpsc.New[*wait](0, mpsc.WithKeepOpen())}
+		t.Cleanup(rd.recovered)
+		require.NoError(t, f.tryFailed(t.Context(), rd, kubelet.ErrRetired))
+		require.Nil(t, rd.outage)
+		require.NoError(t, f.tryFailed(t.Context(), rd, busy))
+		opened := make(chan struct{})
+		close(opened)
+		f.watchTry(t.Context(), rd, opened)
+		require.NoError(t, f.outageDue(rd.outage.limit), "the try is connected")
+		return f, rd
+	}
+	t.Run("it lasts", func(t *testing.T) {
+		t.Parallel()
+		f, rd := out(t)
+		steady := rd.outage.steady
+		require.NoError(t, f.outageDue(steady))
+		assert.Nil(t, rd.outage)
+		assert.NoError(t, f.outageDue(steady), "a wait let go of may still fire")
+	})
+	t.Run("the next one hangs", func(t *testing.T) {
+		t.Parallel()
+		f, rd := out(t)
+		rd.endTry()
+		f.watchTry(t.Context(), rd, make(chan struct{}))
+		assert.Equal(t, readFailed(rd.st.lineKey(), busy), f.outageDue(rd.outage.limit))
+	})
+	t.Run("it breaks", func(t *testing.T) {
+		t.Parallel()
+		f, rd := out(t)
+		rd.endTry()
+		assert.Equal(t, readFailed(rd.st.lineKey(), busy), f.tryFailed(t.Context(), rd, nil))
+	})
+}
+
+// Under a grep, a lost end rides on the container's first line that matches, on a later page
+// or live, past the lines of the next run that do not.
+func TestALostEndWaitsForALineThatMatches(t *testing.T) {
+	t.Parallel()
+	for name, live := range map[string]bool{"on a later page": false, "live": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newLogServer()
+			for i := range MaxPageSize {
+				s.Add("prod/web-2/app", logstest.Stamped(time.Minute+time.Duration(i)*time.Second, "x"))
+			}
+			s.Add(web1Previous, logstest.Stamped(time.Minute, "b1"))
+			match := 30 * time.Minute
+			if live {
+				match = 2 * time.Hour
+			}
+			s.Add(web1Log, logstest.Stamped(2*time.Minute, "c1"), logstest.Stamped(match, "x, web-1"))
+			svc, _ := serviceOver(t, newMirror(t, append([]map[string]any{web1At(2), web2()}, append(webObjects()[:0:0], webNodes()...)...)...), s)
+			view := Scope{Sources: []ScopeSource{{Namespace: "prod", Kind: SourcePod, Name: "web-1"}, {Namespace: "prod", Kind: SourcePod, Name: "web-2"}}, Grep: "x"}
+			stream := startTail(t, t.Context(), svc, TailRequest{Scope: view, Since: moment(0), Seen: seenAt("web-1", "app", time.Second)})
+
+			for {
+				if rec := recvLine(t, stream, "a match"); rec.Stream.PodName == "web-1" {
+					gapped(t, rec, at(time.Second))
+					return
+				}
+			}
+		})
+	}
+}
+
+// Lines saved before an outage and sent during it are no try that worked: only a line past
+// them ends it.
+func TestSavedLinesDoNotEndAnOutage(t *testing.T) {
+	t.Parallel()
+	svc, f := serviceOver(t, webMirror(t), newLogServer())
+	tail, tg, _ := resolvedTail(t, t.Context(), svc, f, web1Scope)
+	require.NoError(t, tail.admit(t.Context(), tg.streams))
+	rd := tail.wanted[0].turn()
+	t.Cleanup(rd.letGo)
+	tail.out, tail.lines, tail.bytes = make(chan TailFrame, 8), tailBatch, tailBatchBytes
+	saved, brought := logstore.Pos{TS: at(time.Hour + time.Second).UnixNano()}, logstore.Pos{TS: at(time.Hour + 2*time.Second).UnixNano()}
+	rd.saved = &tailedStretch{start: rd.wm, committed: saved}
+	require.NoError(t, tail.tryFailed(t.Context(), rd, errors.New("busy")))
+
+	seed(t, svc, f, rowOf("web-1", "app"), logstore.Fill{Lines: []logstore.Line{{TS: saved.TS, Message: "saved"}}, AtBeginning: true})
+	_, err := tail.walk(t.Context(), rd)
+	require.NoError(t, err)
+	require.Equal(t, saved, rd.wm)
+	assert.NotNil(t, rd.outage)
+
+	rd.saved = &tailedStretch{start: saved, committed: brought}
+	seed(t, svc, f, rowOf("web-1", "app"), logstore.Fill{Lines: []logstore.Line{{TS: saved.TS, Message: "saved"}, {TS: brought.TS, Message: "brought"}}, AtBeginning: true})
+	_, err = tail.walk(t.Context(), rd)
+	require.NoError(t, err)
+	assert.Nil(t, rd.outage)
+}
+
+// The refusal of an instance that joins its container live is said, though catching up said
+// the same of the one before it.
+func TestALaterInstancesRefusalIsSaidAgain(t *testing.T) {
+	t.Parallel()
+	svc, f := serviceOver(t, webMirror(t), newLogServer())
+	tail, tg, _ := resolvedTail(t, t.Context(), svc, f, web1Scope)
+	key := refusal.Stream(web1Key())
+	key.Previous = true
+	tail.leftOut = map[refusal.Stream]string{key: "gone"}
+	require.NoError(t, tail.admit(t.Context(), tg.streams))
+	assert.Len(t, tail.leftOut, 1)
+
+	f.store.Apply(t, web1At(1))
+	_, tg, _ = resolvedTail(t, t.Context(), svc, f, web1Scope)
+	require.NoError(t, tail.admit(t.Context(), tg.streams))
+
+	assert.Empty(t, tail.leftOut)
+}
+
+// The instances a tail first admits are those it caught up on, so what catching up said
+// of them is no news.
+func TestTheInstancesFirstAdmittedKeepWhatCatchingUpSaid(t *testing.T) {
+	t.Parallel()
+	svc, f := serviceOver(t, webMirror(t), newLogServer())
+	f.store.Apply(t, web1At(1))
+	tail, tg, _ := resolvedTail(t, t.Context(), svc, f, web1Scope)
+	current, previous := refusal.Stream(web1Key()), refusal.Stream(web1Key())
+	previous.Previous = true
+	tail.leftOut = map[refusal.Stream]string{current: "forbidden", previous: "gone"}
+
+	require.NoError(t, tail.admit(t.Context(), tg.streams))
+
+	assert.Len(t, tail.leftOut, 2)
+}
+
+// A container whose pod is deleted during its outage ends no tail: the limit goes with it.
+func TestADeletedPodsOutageEndsWithIt(t *testing.T) {
+	t.Parallel()
+	const limit = 200 * time.Millisecond
+	s, svc, stream := failing(t, func(svc *Service, s *logstest.Server) {
+		svc.outageLimit = limit
+		s.SetRefusal(web1Log, &unavailable)
+	})
+	f := svc.clusters.(*fakeService)
+	f.store.Delete(t, web1())
+	f.pods <- podFrame(cluster.CollectionWatchFrameDeleted, "web-1")
+
+	// A negative assertion, so a bounded window: the tail must outlive the limit.
+	testutil.NoRecv(t, stream.Frames, 2*limit, "an ending")
+	s.Add("prod/web-2/app", logstest.Stamped(time.Hour+time.Second, "b1"))
+	assert.Equal(t, []string{"b1"}, recvLines(t, stream, 1))
 }

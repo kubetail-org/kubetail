@@ -22,6 +22,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -41,11 +42,13 @@ const maxStatusBody = 4 << 10
 // StatusError is a request the API server refused: its HTTP code and the message
 // its Status carried, cleaned as a line is. PodGone is the API server's own
 // answer that the pod does not exist, a NotFound for pods: a kubelet or a proxy
-// answering 404 says nothing of the pod.
+// answering 404 says nothing of the pod. RetryAfter is how long the server asked to
+// be left alone, zero when it did not say.
 type StatusError struct {
-	Code    int
-	Message string
-	PodGone bool
+	Code       int
+	Message    string
+	PodGone    bool
+	RetryAfter time.Duration
 }
 
 func (e *StatusError) Error() string {
@@ -59,6 +62,10 @@ func (e *StatusError) Error() string {
 // so a read opened again goes over its successor.
 var ErrRetired = errors.New("logs: the connection was replaced under the read")
 
+// ErrNoAnswer ends a GET the server did not answer within its claim's AnswerWait. It is
+// transient: the read is tried again.
+var ErrNoAnswer = errors.New("logs: the server did not answer in time")
+
 // claim is one cluster's connection, held for a fetch or a follow: the lease, the
 // server UID the mirror's pods came from, and for a follow the record's watch, which
 // revokes the claim once Kubetail no longer connects to the cluster.
@@ -68,6 +75,9 @@ type Claim struct {
 	// revoked is nil for a claim nothing watches, which is never revoked.
 	Revoked <-chan struct{}
 	Stop    context.CancelFunc
+	// AnswerWait is how long a GET waits for the server's answer, zero for as long as its
+	// context: a request the server never answers would otherwise hold its read forever.
+	AnswerWait time.Duration
 }
 
 // Acquire claims cluster id's connection for the server serverUID, checking
@@ -177,6 +187,10 @@ func (c *Claim) Get(ctx context.Context, path string, query url.Values) (io.Read
 		case <-ctx.Done():
 		}
 	}()
+	if c.AnswerWait > 0 {
+		answer := time.AfterFunc(c.AnswerWait, func() { cancel(ErrNoAnswer) })
+		defer answer.Stop()
+	}
 	u := conn.BaseURL.JoinPath(path)
 	u.RawQuery = query.Encode()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
@@ -201,7 +215,7 @@ func (c *Claim) Get(ctx context.Context, path string, query url.Values) (io.Read
 // endedBy is err, or the claim's reason when the claim ended the request: the
 // transport reports either as a plain cancel, which would read as the caller's.
 func endedBy(ctx context.Context, err error) error {
-	if cause := context.Cause(ctx); errors.Is(cause, ErrRevoked) || errors.Is(cause, ErrRetired) {
+	if cause := context.Cause(ctx); errors.Is(cause, ErrRevoked) || errors.Is(cause, ErrRetired) || errors.Is(cause, ErrNoAnswer) {
 		return cause
 	}
 	return err
@@ -243,7 +257,24 @@ func statusOf(resp *http.Response, u *url.URL) *StatusError {
 			status.Kind == "Status" && status.Reason == "NotFound" &&
 			status.Details.Group == "" && status.Details.Kind == "pods" && status.Details.Name != "" &&
 			strings.HasSuffix(u.EscapedPath(), "/pods/"+url.PathEscape(status.Details.Name)+"/log"),
+		RetryAfter: retryAfter(resp.Header.Get("Retry-After")),
 	}
+}
+
+// maxRetryAfter is the most of a Retry-After kept, far past any wait of a read.
+const maxRetryAfter = 24 * time.Hour
+
+// retryAfter is a Retry-After header as a wait, in either of its forms, a number of
+// seconds or a date; zero for none, or one that is neither.
+func retryAfter(header string) time.Duration {
+	if seconds, err := strconv.ParseUint(header, 10, 32); err == nil {
+		return min(time.Duration(seconds)*time.Second, maxRetryAfter)
+	}
+	at, err := http.ParseTime(header)
+	if err != nil {
+		return 0
+	}
+	return min(max(time.Until(at), 0), maxRetryAfter)
 }
 
 // body is a response's body that ends its request's context once closed, and

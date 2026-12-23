@@ -268,6 +268,59 @@ func TestBreakNextPastTheLinesBreaksAtTheEnd(t *testing.T) {
 	assert.Equal(t, body(lines...), text)
 }
 
+// Fail fails a container's next requests, one fault each, a follow's included, and no
+// other container's.
+func TestFailFailsTheNextRequestsInOrder(t *testing.T) {
+	t.Parallel()
+	s := newServer()
+	lines := LineEvery(3)
+	s.Add(webKey, lines...)
+	s.Fail(webKey, Fault{Denial: &Denial{Code: http.StatusServiceUnavailable, Message: "busy"}}, Fault{Lines: 2}, Fault{})
+
+	_, err := s.Get(t.Context(), webPath, query("follow=true"))
+	require.EqualError(t, err, "503 busy")
+	get(t, s, query("previous=true"))
+	for _, kept := range []int{2, 0} {
+		text, err := read(t, s, query())
+		require.ErrorIs(t, err, ErrBroken)
+		assert.Equal(t, body(lines[:kept]...), text)
+	}
+	assert.Equal(t, body(lines...), get(t, s, query()))
+}
+
+// Over HTTP a refusal carries the wait it asks for, and Drop breaks an open follow,
+// leaving one opened after it.
+func TestServeHTTPAsksForAWaitAndDropsAFollow(t *testing.T) {
+	t.Parallel()
+	s := newServer()
+	s.Add(webKey, LineEvery(1)...)
+	s.Fail(webKey, Fault{Denial: &Denial{Code: http.StatusTooManyRequests, RetryAfter: 30 * time.Second}})
+	srv := httptest.NewServer(s)
+	t.Cleanup(srv.Close)
+	url := srv.URL + webPath + "?" + query("follow=true").Encode()
+
+	resp, err := http.Get(url)
+	require.NoError(t, err)
+	require.NoError(t, resp.Body.Close())
+	assert.Equal(t, "30", resp.Header.Get("Retry-After"))
+
+	resp, err = http.Get(url)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	require.Eventually(t, func() bool { return s.FollowsOpened(webKey) == 1 }, testutil.Timeout, time.Millisecond)
+	s.Drop(webKey)
+	data, err := io.ReadAll(resp.Body)
+	require.Error(t, err)
+	assert.Equal(t, body(LineEvery(1)...), string(data))
+
+	s.End(webKey)
+	resp, err = http.Get(url)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	_, err = io.ReadAll(resp.Body)
+	require.NoError(t, err)
+}
+
 // The server records every request's query and container in order, refused
 // ones included, and runs OnRequest with each one's index before serving it.
 func TestTheServerRecordsEveryRequest(t *testing.T) {

@@ -108,22 +108,22 @@ as `cursor-invalid`.
 
 **The pages**
 
-11. Along one direction, no line is repeated, whatever each page's caps. None is skipped but
-    what a `stream-skipped` notice names: a second too loud to read, and a previous run whose
-    log failed while the page went on with the current one (rule 14).
+11. Along one direction, no line is repeated and none is skipped, whatever each page's caps: every
+    line the service can read between a page's first and last line is on it. A `stream-skipped`
+    notice names what it cannot read: the rest of a second too loud to read, a container the
+    user may not read, and a previous run whose log the cluster no longer serves.
 12. `Prev` is set only when a line is known to lie older inside the window, `Next` only when one
     is known to lie newer.
 13. A late line, stamped among lines already delivered, arrives on the next `Next` or `Follow`
     page. Each container resumes from its own last line, so a container whose clock runs behind
     loses nothing.
-14. A container that fails to read on one page is skipped and named in a notice. The page is
-    still served. That container resumes where it stopped on the next `Next`. One whose read fails
-    part way is named too, and the page is cut at its last line read: other containers'
-    lines past it wait for the next page, which reads on from there. A container whose
-    pod is gone (the API server answers NotFound for the pod) is finished, not skipped: no
-    notice names it. A previous run whose log cannot be read is always named, unless it finished before
-    the page's start: the page serves what the file holds of it. Once a page goes on with the current run past one skipped on a failure that may
-    pass, the pages after it do not read it: read the view again for its lines.
+14. A container whose read fails is tried again, from where it broke, with a short wait before
+    each try. One that still fails refuses the whole page with `read-failed`, whose `Stream` names
+    it. Send the same request again to go on: nothing was lost. An error that explains nothing is
+    not tried again. A container yet to start and a pod that is gone (the API server answers
+    NotFound for the pod) are no failure, and no notice names them. Nor is a previous run whose log
+    is gone: the page serves what the file holds of it, and names it unless it finished before
+    the page's start.
 15. The scope is resolved again on every page. A scope that is now refused keeps the refusal's
     code. A pod deleted or a run replaced since the last page gives no more lines, and a cursor
     whose last line is of one goes on with the runs in scope now.
@@ -143,7 +143,8 @@ caller can act on:
 | `cursor-invalid` | a cursor the service did not write |
 | `too-many` | more than 100 containers in scope |
 | `not-mirrored`, `no-cache`, `syncing` | the cluster cache cannot resolve the scope yet |
-| `read-failed` | every container failed to read and the page has nothing |
+| `read-failed` | a container's read kept failing; `Stream` names it |
+| `unauthorized` | the cluster refuses the user's credentials, or every container in scope |
 
 ## Tail
 
@@ -155,7 +156,17 @@ refusal that ended it. `MaxMessageBytes` and `ForModel` cut each message as a pa
 response echoes the request as it ran, the cursor's scope on a cursor start, and `ResolvedAt`, the
 cursor's first page's clock or now, beside the frames. A tail hands out no
 cursor: to reopen one, send the same start and the last line you hold of each container as
-`Seen`. Lines are ordered per container only, an earlier instance's before a later one's.
+`Seen`.
+
+A tail sends its lines in two parts, and marks no line between them. The lines stamped before it
+opened come first, read as pages: in time order, a late line aside, and complete. The rest are live:
+each goes out as it arrives, ordered per container only, an earlier instance's before a later one's.
+The grep applies to every line of both, padding included.
+
+A live container whose read fails is named in one `stream-skipped` notice, and tried again while the
+others go on. Its lines come once a try works, with none missing. One that still fails after two
+minutes ends the tail with `read-failed`, as does a container that fails a page's tries before the
+tail is live. Tailing again from the same start can then work. It cannot after any other ending.
 
 A tail takes no line back. When a container restarts within one second, an open tail may send a line
 under both runs, or miss one of the earlier run's. Reading the view again corrects it, as long as the

@@ -36,6 +36,9 @@ type Service struct {
 	// tails through the first.
 	backends []namedBackend
 	now      func() time.Time
+	// pageWaits is how long a page waits before each new try of a container whose read
+	// failed, one wait a try.
+	pageWaits []time.Duration
 	// retry is how long a tail waits to resolve its view again after the mirror
 	// refused it, to open its watches again or to tail a dropped stream again,
 	// retryCap the longest a stream that keeps dropping waits, settle how long it
@@ -46,6 +49,13 @@ type Service struct {
 	// instanceWait is how long a tail's read of one instance may hold up the lines of
 	// its container's next instance without making progress.
 	instanceWait time.Duration
+	// outageLimit is how long a tail goes on trying a container whose reads fail, and
+	// steady how long a try stays connected, with no line, to have worked.
+	outageLimit time.Duration
+	steady      time.Duration
+	// answerWait is how long a GET waits for the server's answer before it fails, to be
+	// tried again.
+	answerWait time.Duration
 	// caps is the limits a page's and a tail's fills keep to: DefaultQuota, or a
 	// test's.
 	caps kubelet.Quota
@@ -72,13 +82,19 @@ type namedBackend struct {
 	build func(get kubelet.Getter) kubelet.Backend
 }
 
+// getAnswerWait is how long a GET waits for the server's answer: a request the server
+// never answers fails as one it refused for a moment does.
+const getAnswerWait = 30 * time.Second
+
 // New is the service over the cluster service, keeping its log files under dir to
 // ret, whose sweeps it tells which pods are gone. It owes a Close.
 func New(clusters cluster.Service, dir string, ret logstore.Retention) *Service {
 	files := logstore.NewManager(dir, ret)
 	s := &Service{
 		clusters: clusters, files: files, backends: []namedBackend{{"kubelet", kubelet.New}}, now: time.Now,
-		retry: tailRetry, retryCap: tailRetryCap, settle: tailSettle, instanceWait: tailInstanceWait,
+		pageWaits: []time.Duration{250 * time.Millisecond, time.Second},
+		retry:     tailRetry, retryCap: tailRetryCap, settle: tailSettle, instanceWait: tailInstanceWait,
+		outageLimit: tailOutageLimit, steady: tailSteady, answerWait: getAnswerWait,
 		caps: kubelet.DefaultQuota, walkBudget: maxWalkBudget, grace: ret.TailGrace,
 		tails: map[cluster.ClusterCacheID]*registry{},
 	}

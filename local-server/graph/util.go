@@ -43,6 +43,7 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/services/foldergrants"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/iso8601"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/refusal"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/memory"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/notifications"
@@ -367,13 +368,18 @@ func chatErr(err error) error {
 }
 
 // logsErr is what both log resolvers return an error through: a refusal is a
-// validation error whose rule is its code and whose message is its words.
+// validation error whose rule is its code and whose message is its words, with the
+// container it is about, when it is about one, as the extension stream.
 func logsErr(err error) error {
 	r, ok := refusal.As(err)
 	if !ok {
 		return err
 	}
-	return gqlerrors.NewValidationError(string(r.Code), r.Reason)
+	e := gqlerrors.NewValidationError(string(r.Code), r.Reason)
+	if r.Stream != nil {
+		e.Extensions["stream"] = logline.StreamKey(*r.Stream)
+	}
+	return e
 }
 
 // fetchRequestOf is the wire's fetch request as the service takes it, the cursor
@@ -467,7 +473,7 @@ func noticesOf(notices []logs.Notice) []*tools.LogsNotice {
 
 // noticeOf is one notice on the wire.
 func noticeOf(n logs.Notice) *tools.LogsNotice {
-	return &tools.LogsNotice{Code: string(n.Code), Message: n.Message}
+	return &tools.LogsNotice{Code: string(n.Code), Message: n.Message, Stream: (*logline.StreamKey)(n.Stream)}
 }
 
 // tailRequestOf is the wire's tail request as the service takes it, the
@@ -486,7 +492,7 @@ func frameOf(f logs.TailFrame) *model.LogsTailFrame {
 	case f.Notice != nil:
 		return &model.LogsTailFrame{Type: model.LogsTailFrameTypeNotice, Notice: noticeOf(*f.Notice)}
 	default:
-		ended := &tools.LogsNotice{Code: string(f.Ended.Code), Message: f.Ended.Reason}
+		ended := &tools.LogsNotice{Code: string(f.Ended.Code), Message: f.Ended.Reason, Stream: (*logline.StreamKey)(f.Ended.Stream)}
 		return &model.LogsTailFrame{Type: model.LogsTailFrameTypeEnded, Ended: ended}
 	}
 }

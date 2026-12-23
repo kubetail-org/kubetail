@@ -328,7 +328,8 @@ state the publisher gave it: an entry, once delivered, is the subscriber's.
   consumed.** A source made of several streams has one such cursor per stream. Each stream goes
   on past the entry named, so an entry received but not yet remembered arrives again.
 - **The last frame is `Ended`, saying why, and it is final.** Show its reason. Tailing again
-  from the same position would end the same way. A drop without `Ended` is a failure to resume
+  from the same position would end the same way, but after `read-failed`: a stream of the source
+  could not be read, and may be later. Nothing tails again by itself: the reader asks. A drop without `Ended` is a failure to resume
   from.
 
 ### Change notification
@@ -373,7 +374,7 @@ The subscriber is told that something happened, with nothing behind it to re-rea
   a collection watch may keep their last result on show, as last-known, until that delivery is
   whole. A cursor tail is the exception: it resumes from its cursor.
 - **The only ending that is part of a contract is a tail's `Ended`.** A tail that sent it is not
-  opened again.
+  opened again, but for `read-failed`, when the reader asks.
 
 → [ADR: name every read for its family, kind and operation](../adr/2026-11-25-name-every-data-access-for-its-family-kind-and-operation.md),
 [ADR: call a query or a subscription a read](../adr/2026-11-26-call-a-query-or-a-subscription-a-read-and-its-contract-a-read-contract.md),
