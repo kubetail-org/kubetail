@@ -17,7 +17,7 @@
 // consumer needing the raw kubeconfig should grow the Cluster type instead.
 import { createContext, useContext, useMemo } from 'react';
 
-import { type Cluster, useClusters } from '@/lib/clusters';
+import { currentContextCluster, isSwitchable, useClusters } from '@/lib/clusters';
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 
 // One switchable context: its record's id, its name, and the kubeconfig cluster/user it
@@ -50,9 +50,6 @@ export function tlsUnverifiedReason(entry: KubeClusterEntry | null): 'skip-verif
 export type KubeConfig = {
   // The kubeconfig's `current-context`, when it names a switchable context; else ''.
   currentContext: string;
-  // The id of the record a window with no cluster of its own opens on; '' without one or
-  // until the list is live: a held row of the default can say it is not the default.
-  defaultClusterID: string;
   contexts: KubeContextInfo[];
 };
 
@@ -62,44 +59,14 @@ type KubeConfigContextValue = {
   kubeConfig: KubeConfig | null;
   // `useClusters()`'s phase.
   phase: SubscriptionPhase;
-  // Whether `id` names a switchable record on a live list. A replay holds rows Local-Server
-  // may since have disabled or deleted, so whatever acts on a cluster waits for this.
-  canSwitchTo: (id: string | undefined) => boolean;
 };
-
-const NEVER = () => false;
-
-// Why a record can or cannot be switched to; the order decides which reason a record with
-// several reads as. Disabled records stay tracked but hidden, and one whose context left the
-// kubeconfig has nothing to switch to.
-export function switchStanding(c: Cluster): 'ready' | 'disabled' | 'not-from-kubeconfig' | 'context-gone' | 'checking' {
-  if (!c.spec.enabled) return 'disabled';
-  if (!c.spec.source.kubeconfig) return 'not-from-kubeconfig';
-  const observed = c.status.source.kubeconfig;
-  if (!observed) return 'checking';
-  return observed.isPresent ? 'ready' : 'context-gone';
-}
-
-export function isSwitchable(c: Cluster): boolean {
-  return switchStanding(c) === 'ready';
-}
-
-// What a window with no cluster of its own opens on, among switchable records: the
-// user's default cluster, else the kubeconfig's current-context.
-export function defaultCluster(switchable: Cluster[]): Cluster | undefined {
-  return switchable.find((c) => c.spec.isDefault) ?? currentContextCluster(switchable);
-}
-
-function currentContextCluster(switchable: Cluster[]): Cluster | undefined {
-  return switchable.find((c) => c.status.source.kubeconfig?.isDefault);
-}
 
 const KubeConfigCtx = createContext<KubeConfigContextValue | null>(null);
 
 export function KubeConfigProvider({ children }: { children: React.ReactNode }) {
   const { clusters, phase } = useClusters();
   const value = useMemo<KubeConfigContextValue>(() => {
-    if (clusters === null) return { kubeConfig: null, phase, canSwitchTo: NEVER };
+    if (clusters === null) return { kubeConfig: null, phase };
     const present = clusters.filter(isSwitchable);
     const currentContext = currentContextCluster(present)?.spec.source.kubeconfig?.context ?? '';
     const contexts = present.map((c) => ({
@@ -111,15 +78,7 @@ export function KubeConfigProvider({ children }: { children: React.ReactNode }) 
       clusterEntry: c.status.source.kubeconfig?.cluster.entry ?? null,
       /* v8 ignore stop */
     }));
-    return {
-      phase,
-      kubeConfig: {
-        currentContext,
-        defaultClusterID: (phase === 'live' && defaultCluster(present)?.id) || '',
-        contexts,
-      },
-      canSwitchTo: (id) => phase === 'live' && contexts.some((c) => c.clusterID === id),
-    };
+    return { phase, kubeConfig: { currentContext, contexts } };
   }, [clusters, phase]);
   return <KubeConfigCtx.Provider value={value}>{children}</KubeConfigCtx.Provider>;
 }

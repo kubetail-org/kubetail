@@ -20,8 +20,8 @@ import { useNavigate } from '@tanstack/react-router';
 
 import { useActiveCluster } from '@/lib/active-cluster';
 import { useAppendChatDraft, useChatOutbox } from '@/lib/chat-outbox';
+import { useClusters } from '@/lib/clusters';
 import type { Incident } from '@/lib/incidents';
-import { useKubeConfig } from '@/lib/kube-config';
 import type { Notification } from '@/lib/notifications';
 import { visibleTitle } from '@/lib/visible-text';
 
@@ -56,7 +56,7 @@ export function useInvestigateInChat(clusterID: string | undefined) {
   const newChatIdle = useChatOutbox('chat', null, clusterID).send.status === 'idle';
   const navigate = useNavigate();
   const { clusterID: windowClusterID } = useActiveCluster();
-  const { canSwitchTo } = useKubeConfig();
+  const { canSwitchTo } = useClusters();
   const reachable = canSwitchTo(clusterID);
   const investigate = (draft: string) => {
     /* v8 ignore next -- a reachable cluster has an id; this narrows its type */

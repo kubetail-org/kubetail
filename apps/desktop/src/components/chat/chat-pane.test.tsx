@@ -52,10 +52,8 @@ vi.mock('@/lib/active-cluster', () => ({
   },
 }));
 vi.mock('@/lib/clusters', () => ({
-  useClusters: () => useClustersMock(),
-}));
-vi.mock('@/lib/kube-config', () => ({
-  useKubeConfig: () => ({
+  useClusters: () => ({
+    ...useClustersMock(),
     canSwitchTo: (id: string) => kubePhase.current === 'live' && kubeContexts.current.some((c) => c.clusterID === id),
   }),
 }));

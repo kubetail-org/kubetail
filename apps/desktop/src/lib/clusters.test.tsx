@@ -620,4 +620,74 @@ describe('useClusters', () => {
     await reconnect('clusterCollectionWatch');
     expect(screen.getByTestId('probe')).toHaveTextContent('[false,false,false]');
   });
+
+  // Lists the clusters on a stream the transport has opened, so the list reads live.
+  function listClusters(rows: ClusterRow[]) {
+    channelFor('clusterCollectionWatch').onmessage!(JSON.stringify({ type: 'open' }));
+    pushClusters(channelFor, rows);
+  }
+
+  function DefaultProbe() {
+    return <div data-testid="probe">{useClusters().defaultClusterID ?? 'none'}</div>;
+  }
+
+  // The window opens on the user's default cluster first, the kubeconfig's current
+  // context second, and on nothing when neither is usable.
+  it.each([
+    { what: 'the default cluster wins over the current context', defaultID: 'b', currentID: 'a', expected: 'b' },
+    { what: 'a disabled default cluster falls to the current context', defaultID: 'c', currentID: 'a', expected: 'a' },
+    { what: 'an archived default cluster falls to the current context', defaultID: 'd', currentID: 'a', expected: 'a' },
+    { what: 'no default cluster falls to the current context', defaultID: undefined, currentID: 'a', expected: 'a' },
+    { what: 'neither gives none', defaultID: undefined, currentID: undefined, expected: 'none' },
+  ])('defaultClusterID: $what', async ({ defaultID, currentID, expected }) => {
+    renderProvider(<DefaultProbe />);
+    await flush();
+
+    await act(async () => {
+      listClusters(
+        [
+          { id: 'a', name: 'prod' },
+          { id: 'b', name: 'staging' },
+          { id: 'c', name: 'off', enabled: false },
+          { id: 'd', name: 'gone', present: false },
+        ].map((r) => ({ ...r, current: r.id === currentID, isDefault: r.id === defaultID })),
+      );
+    });
+
+    expect(screen.getByTestId('probe')).toHaveTextContent(expected);
+  });
+
+  it('names no default cluster off a list held through a reconnect', async () => {
+    vi.useFakeTimers();
+    renderProvider(<DefaultProbe />);
+    await flush();
+    await act(async () => listClusters([{ id: 'a', name: 'prod', isDefault: true }]));
+    expect(screen.getByTestId('probe')).toHaveTextContent('a');
+
+    await reconnect('clusterCollectionWatch');
+    expect(screen.getByTestId('probe')).toHaveTextContent('none');
+  });
+
+  it('can switch only to a switchable record on a live list', async () => {
+    function CanSwitchProbe() {
+      const { canSwitchTo } = useClusters();
+      return <div data-testid="probe">{JSON.stringify(['a', 'b', 'off', undefined].map(canSwitchTo))}</div>;
+    }
+    vi.useFakeTimers();
+    renderProvider(<CanSwitchProbe />);
+    await flush();
+    expect(screen.getByTestId('probe')).toHaveTextContent('[false,false,false,false]');
+
+    await act(async () => {
+      listClusters([
+        { id: 'a', name: 'prod' },
+        { id: 'b', name: 'staging' },
+        { id: 'off', name: 'off', enabled: false },
+      ]);
+    });
+    expect(screen.getByTestId('probe')).toHaveTextContent('[true,true,false,false]');
+
+    await reconnect('clusterCollectionWatch');
+    expect(screen.getByTestId('probe')).toHaveTextContent('[false,false,false,false]');
+  });
 });

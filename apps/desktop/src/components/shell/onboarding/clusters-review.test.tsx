@@ -189,7 +189,7 @@ describe('ClustersReview', () => {
     expect(mutations.ClusterDefaultSet).toHaveBeenCalledWith({ id: 'id-staging', isDefault: true });
   });
 
-  // The badge marks what a new window opens on (`defaultCluster` in kube-config).
+  // The badge marks what a new window opens on (`defaultCluster` in clusters).
   it('badges the kubeconfig’s current-context while no cluster is picked as the default', async () => {
     state.clusters = [cluster({ context: 'prod' }), cluster({ context: 'minikube', current: true })];
     render(<ClustersReview />);

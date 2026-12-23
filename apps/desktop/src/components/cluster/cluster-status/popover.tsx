@@ -49,10 +49,9 @@ import {
   syncReason,
   syncStatus,
 } from '@/lib/cluster-health';
-import { type Cluster, type ClusterCacheHealth, formatRate } from '@/lib/clusters';
+import { type Cluster, type ClusterCacheHealth, formatRate, useClusters } from '@/lib/clusters';
 import { useDialog } from '@/lib/dialog';
 import { humanMinutes } from '@/lib/human-duration';
-import { useKubeConfig } from '@/lib/kube-config';
 
 import { OmniboxPopover } from '../omnibox-popover';
 
@@ -357,7 +356,7 @@ function Footer({
   onClose: () => void;
 }) {
   const { openDialog } = useDialog();
-  const { canSwitchTo } = useKubeConfig();
+  const { canSwitchTo } = useClusters();
   const labels = failed
     ? { label: 'Retry now', retryingLabel: 'Retrying…', checkingLabel: 'Retrying…' }
     : { label: 'Reconnect', retryingLabel: 'Reconnecting…', checkingLabel: 'Checking…' };

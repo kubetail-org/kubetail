@@ -20,9 +20,11 @@ The **context omnibox** (`components/shell/context-omnibox/`) is the cluster chi
 - **Size.** It hangs from the omnibox, at least 320px wide and as tall as its content. When the window is shorter, the alerts and sections scroll between a fixed header and footer, so a long message never hides the footer's buttons.
 - **`clusterDetail` is how the Clusters dialog opens with state** (*View details* calls `openDialog('clusters', { clusterId, pane })`): `ClusterSyncPanel` reads it once as it mounts, opens that row's pane and scrolls to it, and every other open clears it.
 
-## The kubeconfig mirror
+## Window cluster
 
-`KubeConfig.defaultClusterID` is the usable default cluster's ID, else `current-context`'s; `''` without one or until the list is live → [ADR](../../../docs/adr/2026-12-19-a-window-names-its-cluster-by-id-in-the-url.md).
+`useClusters().defaultClusterID` is the usable default cluster's ID, else `current-context`'s; undefined without one or until the list is live → [ADR](../../../docs/adr/2026-12-19-a-window-names-its-cluster-by-id-in-the-url.md).
+
+## The kubeconfig mirror
 
 **Local-Server mirrors the kubeconfig and draws no verdicts over it.** `status.source.kubeconfig.cluster` is `{ name, entry }` (`entry`: `server`, `insecureSkipTLSVerify`; null when undefined). `user` is the name alone — an authInfo entry holds credentials. **`tlsUnverifiedReason` in `src/lib/kube-config.tsx` is the one place that derives the badge**; a second inline copy is how the plain-`http` arm goes missing. → [ADR: status mirrors the kubeconfig](../../../docs/adr/2026-09-03-status-mirrors-the-kubeconfig.md).
 
