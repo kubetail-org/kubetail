@@ -64,7 +64,7 @@ func TestTheSnapshotHoldsTheGitBashProfile(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, left, "the dump's file was left behind")
 
-	text, isError := tl.Run(t.Context(), rt, command("alias ll"))
+	text, isError := gated(t, tl, rt, command("alias ll"))
 	assert.False(t, isError, text)
 	assert.Contains(t, text, "ls -l")
 }
@@ -79,7 +79,7 @@ func TestAFailedSnapshotLeavesNoFileOnWindows(t *testing.T) {
 	tl.snapTimeout = 250 * time.Millisecond
 	tl.takeSnapshot(t.Context())
 	assert.Empty(t, tl.snapshot)
-	text, isError := tl.Run(t.Context(), rt, command("echo ok"))
+	text, isError := gated(t, tl, rt, command("echo ok"))
 	assert.False(t, isError)
 	assert.Equal(t, "ok\n", text)
 }

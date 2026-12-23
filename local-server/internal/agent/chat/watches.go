@@ -47,7 +47,7 @@ func (c chatWatches) Start(w tools.Watch) (string, error) {
 	}
 	rec := taskRecord{end: func(by string, at time.Time) taskEnd { return endWatch(w.End(by), by, at) }}
 	// A watch writes nothing to its file: it is closed, empty, before the watch runs.
-	id, _, err := c.s.startTask(c.id, c.run.runID, c.run.openTool.ID, rec, func(f *os.File) (tools.Task, error) {
+	id, _, err := c.s.startTask(c.id, c.run.runID, c.run.openTool.ID, rec, func(_ *task, f *os.File) (tools.Task, error) {
 		return watchTask{w}, f.Close()
 	})
 	return id, err

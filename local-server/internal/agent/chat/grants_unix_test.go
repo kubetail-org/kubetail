@@ -42,7 +42,7 @@ func fileApprovals(t *testing.T, s *service, c Chat, readPath, writePath string)
 	require.NoError(t, err)
 	writer, err := write.New(0o022, s.settings.Hidden, data)
 	require.NoError(t, err)
-	rt := tools.Runtime{Session: s.sessionFor(c.ClusterID, c.ID, false, false), Dir: s.chatDir(c.ID)}
+	rt := tools.Runtime{Session: sessionOf(t, s, c), Dir: s.chatDir(c.ID)}
 	raw := func(v map[string]string) json.RawMessage {
 		b, err := json.Marshal(v)
 		require.NoError(t, err)
@@ -67,7 +67,7 @@ func TestARunTakesOnlyCheckedFolders(t *testing.T) {
 	seedFolderGrant(t, s.db, "", "home", home, "write")
 	seedFolderGrant(t, s.db, "", "proc", "/proc", "read")
 
-	assert.Empty(t, grantedFolders(t, s.sessionFor(c.ClusterID, c.ID, false, false)))
+	assert.Empty(t, grantedFolders(t, sessionOf(t, s, c)))
 	assert.Contains(t, logs.String(), "Your home can be granted read-only.")
 	readA, writeA := fileApprovals(t, s, c, "/proc/self/environ", filepath.Join(home, ".zshrc"))
 	assert.Equal(t, tools.Approval{}, readA, "Read asks for /proc/self/environ")

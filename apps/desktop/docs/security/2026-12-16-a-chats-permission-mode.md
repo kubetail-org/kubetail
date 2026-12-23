@@ -23,9 +23,9 @@ composer's menu that sets it is a later change (#2427). The living model is
   `TestStricterNeverLoosensEitherMode`).
 - **It caps every account the chat acts on**, a cloud platform's included, not its cluster's
   alone: tightening is always safe, and the menu's words (*For this chat only*) promise no
-  exception (`TestAChatsPermissionModeIsReadAtEachDecision`).
+  exception (`TestARunsPermissionModeIsReadAtEachDecision`).
 - **It is read live**, as the network switch is, so a set reaches a running turn's next action and
-  a subagent's (`TestAChatsPermissionModeIsReadAtEachDecision`,
+  a subagent's (`TestARunsPermissionModeIsReadAtEachDecision`,
   `TestChatPermissionMode_NeverLoosensTheAccountMode`).
 - **A set looser than the cluster's account is refused** with `KUBETAIL_VALIDATION_ERROR`, on
   `chatPermissionModeSet` and on a `chatSend` that creates a chat; so is a mode Kubetail lacks
@@ -57,7 +57,7 @@ composer's menu that sets it is a later change (#2427). The living model is
   (`TestAnEmptyPermissionModeIsReadOnly`). The column enumerates nothing, as
   `permission_modes.mode` does not.
 - **A failed read of the chat, or a chat that is gone, decides as read-only**
-  (`TestAChatsPermissionModeThatCannotBeReadIsReadOnly`). The account's own failed read stays
+  (`TestARunsPermissionModeThatCannotBeReadIsReadOnly`). The account's own failed read stays
   read-only (KUBE-35).
 - **A set that cannot read the account's mode, or write, writes nothing**
   (`TestAPermissionModeSetThatCannotReadOrWriteWritesNothing`).

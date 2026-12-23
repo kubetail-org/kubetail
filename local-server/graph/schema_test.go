@@ -58,7 +58,7 @@ func TestEveryQueryFieldHasACaller(t *testing.T) {
 		}
 	}
 	slices.Sort(got)
-	want := []string{"chatPermissionRulesGet", "customInstructionsGet", "envVarShellCandidatesGet", "envVarShellValueGet", "envVarValueGet", "envVarsGet", "logsFetch", "monitorSignalList", "permissionRuleList", "permissionSettingsGet", "sandboxCloudAccessGet", "sandboxPathFaultGet", "sandboxPathGet", "sandboxStateGet", "sandboxUntrustedShellGet"}
+	want := []string{"chatPermissionRulesGet", "customInstructionsGet", "envVarShellCandidatesGet", "envVarShellValueGet", "envVarValueGet", "envVarsGet", "logsFetch", "monitorSignalList", "permissionRuleList", "permissionSettingsGet", "sandboxPathFaultGet", "sandboxPathGet", "sandboxStateGet", "sandboxUntrustedShellGet"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("Query fields = %v, want %v", got, want)
 	}
@@ -152,6 +152,8 @@ func TestAShellCandidateIsANameAlone(t *testing.T) {
 // it if it does. A resolver error on such a field nulls the item, and the
 // stream then ends (SubscriptionFailureExtension).
 var wholeItemResolvers = map[string]string{
+	"Chat.model":                        "copies the chat's model columns, with no error path",
+	"ChatRun.model":                     "copies the run's model columns, with no error path",
 	"ChatMessage.thinking":              "reads the message's blocks, with no error path",
 	"ChatMessage.toolCalls":             "reads the message's calls, with no error path",
 	"ChatMessage.citations":             "reads the message's citations, with no error path",
@@ -234,4 +236,26 @@ func resolverFields() map[string]map[string]bool {
 		out[m.Name] = fields
 	}
 	return out
+}
+
+// A send proves no setting and overrides none for its message: a chat's settings
+// are read as each command and decision is made, so the schema names no refusal
+// for one the sender saw differently.
+func TestASendProvesNoSetting(t *testing.T) {
+	gone := []string{
+		"KUBETAIL_CHAT_NETWORK_CHANGED", "KUBETAIL_CHAT_PERMISSION_MODE_CHANGED", "KUBETAIL_CHAT_SANDBOX_CHANGED",
+		"networkThisTurn", "sandboxDisabledThisTurn",
+	}
+	for _, src := range sources {
+		for _, code := range gone {
+			if strings.Contains(src.Input, code) {
+				t.Errorf("%s names %s", src.Name, code)
+			}
+		}
+	}
+	for _, r := range chatRefusals {
+		if code, _ := r.wire.Extensions["code"].(string); slices.Contains(gone, code) {
+			t.Errorf("chatRefusals maps %v onto %s", r.err, code)
+		}
+	}
 }

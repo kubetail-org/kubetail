@@ -43,9 +43,22 @@ const ChatCollectionWatchDocument = graphql(`
         createdAt
         updatedAt
         awaitingApproval
-        sandboxDisabled
-        networkEnabled
+        sandbox {
+          enabled
+          capabilities {
+            fullNetwork
+            aws
+            github
+            gcp
+            azure
+          }
+        }
         permissionMode
+        model {
+          providerID
+          modelID
+          effort
+        }
         revision
       }
     }
@@ -92,7 +105,7 @@ const ChatMessageCollectionWatchDocument = graphql(`
               cwd
               background
               sandboxed
-              network
+              fullNetwork
               env
             }
             read {

@@ -82,6 +82,9 @@ const (
 	// engine decided with nobody asked.
 	ApprovalAllowed ApprovalStatus = "allowed"
 	ApprovalRefused ApprovalStatus = "refused"
+	// ApprovalWithdrawn is a command's request whose run left the side of the
+	// sandbox it was made on before an approval committed.
+	ApprovalWithdrawn ApprovalStatus = "withdrawn"
 )
 
 // Role is who produced a message, as the Messages API's wire format names them.
@@ -138,17 +141,16 @@ type Chat struct {
 	Mode  Mode
 	// The cluster the chat was started under. Fixed at creation.
 	ClusterID apimeta.ClusterID
-	// SandboxDisabled is the user's switch: the chat's commands run outside the
-	// sandbox, each asking first.
-	SandboxDisabled bool
-	// NetworkEnabled is the user's other switch: the chat's sandboxed commands
-	// reach the internet.
-	NetworkEnabled bool
-	// PermissionMode is the user's mode for this chat alone, "" while it
-	// follows its cluster. Its actions are decided under the stricter of it and
-	// their account's mode, so it never loosens the account's. One Kubetail
+	// Sandbox is the sandbox the chat's next run starts with.
+	Sandbox SandboxSettings
+	// PermissionMode is the mode the chat's next run starts with. One Kubetail
 	// cannot use reads as read-only.
 	PermissionMode permissions.Mode
+	// ProviderID, ModelID and Effort are the chat's model: what a notice turn
+	// runs on. A send names its own, and only a set changes these.
+	ProviderID string
+	ModelID    string
+	Effort     string
 	// Revision moves up with each write to the chat's messages or to a switch,
 	// so a read that shows it holds every such write at or before it.
 	Revision  int64
@@ -327,8 +329,7 @@ const (
 type ToolCallNetwork string
 
 const (
-	ToolCallNetworkChat     ToolCallNetwork = "Chat"
-	ToolCallNetworkTurn     ToolCallNetwork = "Turn"
+	ToolCallNetworkSandbox  ToolCallNetwork = "Sandbox"
 	ToolCallNetworkApproved ToolCallNetwork = "Approved"
 )
 
@@ -336,10 +337,8 @@ const (
 func toolCallNetworkOf(network session.Network) *ToolCallNetwork {
 	var n ToolCallNetwork
 	switch network {
-	case session.NetworkChat:
-		n = ToolCallNetworkChat
-	case session.NetworkTurn:
-		n = ToolCallNetworkTurn
+	case session.NetworkSandbox:
+		n = ToolCallNetworkSandbox
 	case session.NetworkApproved:
 		n = ToolCallNetworkApproved
 	default:

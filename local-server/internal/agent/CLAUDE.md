@@ -99,32 +99,32 @@ row. → [ADR: the answer is a record](../../docs/adr/2026-09-10-the-answer-is-a
   each back as the wire's `failure`, which the webview branches on, never `error`.
 - A subagent's model resolves afresh under its parent (`ResolveUnder`), never onto the parent's
   provider, so it signs under the parent's session.
-- `clusterID`, the sandbox switch, the message's override and the network toggle are read once per
-  turn, so a mid-turn flip changes the next turn; subagents and tasks inherit them. The override
-  (`sandboxDisabledThisTurn`) is never stored, and is refused with no sandbox or beside
-  `networkThisTurn`.
+- **A run works under its own row's mode and sandbox** (`runsettings.go`), read at each decision and
+  command. Its insert copies the chat's, or its parent run's; a chat's set reaches no active run.
+  `SetRunSandbox` and `SetRunPermissionMode` set one that is active: unfinished, or a task it
+  started still runs. Each returns the whole `ChatRun` its transaction left. A run's `briefing` is
+  the `## Sandbox` section it was last sent, sent again when it changed. → [ADR](../../../apps/desktop/docs/adr/2026-12-22-a-run-holds-the-settings-it-started-with.md)
 - **`roomFor` (`context.go`) refuses a send the chat cannot fit** (`ErrChatContextFull`). →
   [ADR](../../docs/adr/2026-10-17-a-send-the-chat-cannot-fit-is-refused-from-the-providers-count.md).
-- **A chat has no dialect or model; each run records its own** provider, model, effort and dialect
-  when the send is accepted. → [ADR: a chat can switch to any model](../../../apps/desktop/docs/adr/2026-09-25-a-chat-can-switch-to-any-model.md).
+- **A chat's model is what its notice turns run on**; only `SetModel` moves it. Each run records its
+  own provider, model, effort and dialect. → [ADR](../../../apps/desktop/docs/adr/2026-12-21-a-chats-settings-are-its-sessions-and-the-settings-panels-modes-start-new-chats.md)
 
 ### Files and tables
 
 **A chat's files are `<data>/server/chats/<chatID>`** (`chatdir.go`), each opened through `rootdir` so a
 swapped-in link reaches nothing else. File stamps are memory only, which fails closed on restart.
 **`Delete` refuses a non-UUID id** (it names the directory removed). The start sweep lists the
-directory **before** reading the chats, since a send can commit before `Start`.
+directory **before** the chats: a send can commit before `Start`.
 
 The migrations are the only schema authority.
 
 - `mode` and `cluster_id` are fixed at creation; each mode and cluster lists only its own chats.
-- `is_sandbox_disabled` and `is_network_enabled` are the user's switches; a create writes the
-  first as its sender chose, and the chat service reads no default. Leaving the
-  sandbox clears network in the same statement, and network cannot go on outside it. Neither
-  moves `updated_at`.
-  → [ADR](../../../apps/desktop/docs/adr/2026-09-30-leaving-the-sandbox-is-the-users-switch-for-a-chat.md),
-  [ADR](../../../apps/desktop/docs/adr/2026-10-04-network-is-the-users-switch.md),
-  [ADR](../../../apps/desktop/docs/adr/2026-12-19-a-new-chat-starts-where-its-switch-says.md).
+- **`sandbox_json` is the sandbox record** (`sandboxsettings.go`), written whole. A capability is
+  declared once, in `sandboxCapabilities`, and kept outside. An unusable record is confined;
+  one lacking a platform has it on.
+- **A command's request is good while its run is on its side** (`tools.SideOf`: outside with no sandbox).
+  Opening it, committing its approval and the run's set each compare; one left behind ends `Withdrawn`.
+  → [ADR](../../../apps/desktop/docs/adr/2026-12-22-a-sandbox-is-one-stored-record-of-a-switch-and-its-capabilities.md).
 - **Ids are UUIDv7 and identity alone**: transcript order is `messages.seq`, list order
   `chats.updated_at`.
 - **`chats.revision` orders a read against a commit**: `writeTurnRows` adds one per transaction
@@ -144,10 +144,9 @@ The migrations are the only schema authority.
 
 ### Writes
 
-**A send is one transaction** (`writeTurnRows`): `checkChat` refuses a switch that differs from the
-row (`ErrChatSandboxChanged`, `ErrChatNetworkChanged`), a send's mode that differs (`ErrChatPermissionModeChanged`; a
-resend names none) and a disabled cluster, then the turn is reserved and the question, run and
-answer inserted, in that order. `Send` and `Resend` claim their `requestID` first
+**A send is one transaction** (`writeTurnRows`): it refuses a disabled cluster (an existing chat's
+mode and sandbox are its own, whatever the send names), then the turn is reserved and the question,
+run and answer inserted, in that order. `Send` and `Resend` claim their `requestID` first
 (`claimRequest`): a retry overlapping its first attempt is `ErrRequestInFlight`. **A send is idempotent on its `requestID`** (`seenBefore`, one joined statement, run
 first and again in the transaction). On a hit the key is the whole
 identity; a retry after the chat's delete is a fresh send, after a resend's `ErrTurnRewound`.
@@ -195,10 +194,9 @@ paths alike, since SQLite's `json_object` and Go escape differently. The tool-ca
   `reserveTurn` refuses a send meanwhile. Its write runs on the service's context, not the caller's.
 - **`Resend` (`resend.go`) holds the chat `rewinding`** (its own): no turn, no task. It
   refuses what `Send` would (`checkResend`), stops and joins the tail's tasks, then, on the
-  service's context, deletes the tail (requeuing by `notified_run_id`) and files the turn. A held
-  chat refuses `SetSandboxDisabled` and `SetNetworkEnabled`, and a resend is refused while either is writing
-  (`switching`). **A resend is admitted in `checkResend`**, since a stopped task cannot be
-  restarted: a model or cluster that changes after it refuses it no more.
+  service's context, deletes the tail (requeuing by `notified_run_id`) and files the turn. **A resend
+  is admitted in `checkResend`**, since a stopped task cannot be restarted: a model or cluster that
+  changes after it refuses it no more.
 - **Work that outlives its caller joins the service's `WaitGroup` through `enter()`**, never a bare
   `wg.Add`, which races stop's `Wait`. Once stopping, `Send`, `Resend` and `Delete` answer `ErrStopping`. A
   failed `Start` joins the watches that arrived before it.
@@ -206,9 +204,13 @@ paths alike, since SQLite's `json_object` and Go escape differently. The tool-ca
   (`failStrandedRuns`, `closeStrandedLLMCalls`). Nothing resumes.
 - **The chat sweeper** (`sweep.go`) deletes marked clusters' chats, and pings `KeyClusters` only
   when a delete removed a row — a no-op ping would loop with the mirror.
-- **Two watches** (`chats`, `messages/<chatID>`): subscribe, read, `Added` frames, a `Bookmark`.
-  Writers notify **after** commit. A turn's `Progress` pings the messages key: a chunk is a
-  re-read and a diff. **`pumpMessages` sends a `Bookmark` at each new revision after a read's
+- **A run's end is claimed before it is written** (`runcancel.go`), under the turns mutex: by
+  `CancelRun` or by the run's own end, and the first decides. Any new way to end a run
+  uses `claimEnd`. A subagent's start claims just before its loop launches (`claimStart`): its own
+  cancel keeps the rows, its parent's takes them back, and a launch sets `tk.proc` under that lock.
+- **Three watches** (`chats`, `messages/<chatID>`, `runs/<chatID>`): subscribe, read, `Added`
+  frames, a `Bookmark`. Writers notify **after** commit: `runsKey` for a write to a chat's run, or to
+  a task's end. A turn's `Progress` pings the messages key: a chunk is a re-read and a diff. **`pumpMessages` sends a `Bookmark` at each new revision after a read's
   frames**, empty diff or not.
 
 ### Subagents, monitors and tasks
@@ -254,7 +256,7 @@ written, so the notice carries them.
 `startNoticeTurn`, kicked when the slot is free and `startsTurn` passes: an exit, or an agent's or a
 watch's end (not a stop) under a user's send, so no chain runs past the first turn the user did not
 send. A watch's notice is its sample, read off `result_json`; its kind is its call's, through the
-box. It makes every check a send makes, and reads the folder grants again inside its transaction
+box. It runs on the chat's model, read as it starts; one that cannot resolve starts none. It makes every check a send makes, and reads the folder grants again inside its transaction
 (`foldergrants.StoredIn`), starting over on a change (`errFoldersMoved`). Nothing kicks at startup. → [background
 commands](../../../apps/desktop/docs/security/2026-09-23-background-commands.md), [the model watches
 logs](../../../apps/desktop/docs/security/2026-10-18-the-model-watches-logs.md).
@@ -287,11 +289,10 @@ refuses is `refused` with its reason, and one it now allows holds once. Neither 
 
 - A chat's rules are read on every decision (`settings.ScanRules`); `agent/chat` writes no row
   whose `chat_id` is NULL. Each write or removal notifies `grants/<chatID>` after its commit.
-- **A session's policy is read live, in one snapshot** (`policyFor`): the stricter of the chat's
-  `permission_mode` and the account's mode (a failed read of either is read-only), then the chat's
-  and the always rules (a failed read is `permissions.Unread`). A chat's mode looser than its
-  cluster's account is refused when set. Only NULL follows the cluster. The boundary limits the
-  monitor.
+- **A session's policy is read live, in one snapshot** (`policyFor`): the run's `permission_mode`,
+  on a cloud account the stricter of it and the account's (a failed read is read-only), then the
+  chat's and the always rules (a failed read is `permissions.Unread`). A cluster's mode only starts
+  a new chat. The boundary limits the monitor.
 - **A session's folders are `foldergrants`' `ForRun`**, read live; a failed read is an error,
   which fails the run, the file tool or the send. `agent/chat` names no `folder_grants` row.
 
@@ -305,7 +306,7 @@ refuses is `refused` with its reason, and one it now allows holds once. Neither 
 **A question carries a context block when it has changed or it attaches** (`questionBlocks`
 against `newestContext`): the cluster card, `## Memory`, `## Workspace`, `## View` when the send carries a
 snapshot or a dashboard, `## Attachments`, and `## Sandbox`, always last, whose `cloud` key names
-the build's cloud platforms whose switch is on. **A context block is always its message's first
+the cloud platforms on in the run and in Settings. **A context block is always its message's first
 block**, where the query reads it.
 
 - The card and memories render before the transaction (`contextText`) for the chat's stored cluster,

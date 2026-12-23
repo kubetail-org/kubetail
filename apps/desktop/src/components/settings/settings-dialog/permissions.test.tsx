@@ -56,7 +56,7 @@ const {
     ruleListAnsweredFor: { current: undefined as string | undefined },
     ruleListFetchingState: { current: false },
     ruleListReexecuteMock: vi.fn(),
-    platformsState: { current: ['AWS'] as string[] | undefined },
+    platformsState: { current: [] as { target: string; enabled: boolean }[] | undefined },
   };
 });
 vi.mock('@/lib/sandbox', () => ({ useSandbox: () => ({ ...sandboxState.current, failed: false, retry: () => {} }) }));
@@ -168,7 +168,10 @@ beforeEach(() => {
   vi.clearAllMocks();
   queryArgs.length = 0;
   sandboxState.current = { available: true };
-  platformsState.current = ['AWS'];
+  platformsState.current = [
+    { target: 'AWS', enabled: true },
+    { target: 'GCP', enabled: false },
+  ];
   settingsState.current = settings();
   watchErrorState.current = undefined;
   watchConnectedState.current = true;
@@ -210,8 +213,10 @@ describe('PermissionSettings', () => {
     ).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Manual', selected: true })).toBeInTheDocument();
     const card = screen.getByRole('group', { name: 'Default mode' });
-    expect(card).toHaveTextContent('By default, a chat asks before each change.');
-    expect(card).not.toHaveTextContent('Changes are refused.');
+    expect(card).toHaveTextContent('Normal reads are allowed without asking. Secrets and changes require permission.');
+    expect(card).not.toHaveTextContent(
+      'Normal reads are allowed without asking. Secrets require permission. Changes are always refused.',
+    );
     expect(
       within(screen.getByRole('tablist', { name: 'Default mode' }))
         .getAllByRole('tab')
@@ -389,6 +394,16 @@ describe('PermissionSettings', () => {
         ['Manual', false],
         ['Auto', autoDisabled],
       ]);
+    }
+  });
+
+  // A mode set here reaches no existing chat.
+  it('says its modes are defaults for new chats', () => {
+    const line = 'The mode new chats on this cluster start with.';
+    render(<PermissionSettings />);
+    expect(screen.getByRole('group', { name: 'Default mode' })).toHaveTextContent(line);
+    for (const name of ['dev-eks', 'Production (prod-eu)']) {
+      expect(within(row(name)).getByRole('combobox')).toHaveAccessibleDescription(line);
     }
   });
 
@@ -649,7 +664,7 @@ describe('PermissionSettings', () => {
   // for it opens with its target.
   it('shows a cloud platform switched off, and says so', async () => {
     const user = userEvent.setup();
-    platformsState.current = [];
+    platformsState.current = [{ target: 'AWS', enabled: false }];
     settingsState.current = settings({
       rules: [{ ...allow, line: 'Allow writes in AWS 123456789012', target: 'AWS', scope: '123456789012/**' }],
     });

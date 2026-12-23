@@ -70,24 +70,31 @@ CREATE UNIQUE INDEX clusters_is_default ON clusters (is_default) WHERE is_defaul
 -- is the clusters row it was started under, fixed at creation too. The cascade is the
 -- backstop: the sweeper empties a marked cluster before its row goes. A chat has no
 -- dialect of its own: each run records the one it ran on. title is NULL until
--- something sets one; the service reads it as ''. is_sandbox_disabled is the user's
--- switch: 1 runs the chat's commands outside the sandbox, each asking first.
--- is_network_enabled is the other: 1 gives the chat's sandboxed commands the internet. updated_at moves when a
+-- something sets one; the service reads it as ''. sandbox_json and permission_mode
+-- are what the chat's next run starts with; an active run holds its own.
+-- sandbox_json is the sandbox record, {"schemaVersion", "enabled", "capabilities": {"fullNetwork"}}:
+-- enabled false runs commands outside the sandbox, each asking first, and a
+-- capability is what sandboxed commands reach beyond it, kept while enabled is
+-- false. The record carries its own version and is always written whole; one
+-- Kubetail cannot use reads as in the sandbox. updated_at moves when a
 -- message is posted or a run settles, never on a reconcile or a switch. revision
 -- orders a read of the transcript against a commit: each transaction that inserts
--- or deletes a message row of the chat adds one to it, once. permission_mode is the
--- user's permission mode for the chat, by name, as permission_modes.mode spells it;
--- NULL follows the chat's cluster. A chat's actions are decided under the stricter of
--- this and their account's mode, so it only ever tightens. The schema enumerates
--- nothing: a mode Kubetail cannot use reads as read-only.
+-- or deletes a message row of the chat adds one to it, once. permission_mode is
+-- by name, as permission_modes.mode spells it: a cluster's mode only starts a new
+-- chat, and a cloud account's mode still caps a run's actions on that account. The schema enumerates nothing: a mode Kubetail cannot
+-- use reads as read-only. provider / model / effort are the chat's model, what a
+-- notice turn runs on; effort is NULL where the model has no such knob. Each run
+-- records its own model.
 CREATE TABLE chats (
   id                  TEXT    PRIMARY KEY,
   cluster_id          TEXT    NOT NULL REFERENCES clusters(id) ON DELETE CASCADE,
   mode                TEXT    NOT NULL CHECK (mode IN ('chat', 'dashboard')),
   title               TEXT,
-  is_sandbox_disabled INTEGER NOT NULL DEFAULT 0 CHECK (is_sandbox_disabled IN (0, 1)),
-  is_network_enabled  INTEGER NOT NULL DEFAULT 0 CHECK (is_network_enabled IN (0, 1)),
-  permission_mode     TEXT,
+  sandbox_json        TEXT    NOT NULL CHECK (json_valid(sandbox_json) AND json_type(sandbox_json) = 'object'),
+  permission_mode     TEXT    NOT NULL,
+  provider            TEXT    NOT NULL,
+  model               TEXT    NOT NULL,
+  effort              TEXT,
   revision            INTEGER NOT NULL DEFAULT 0,
   created_at          INTEGER NOT NULL,
   updated_at          INTEGER NOT NULL
@@ -110,6 +117,11 @@ CREATE INDEX chats_cluster    ON chats (cluster_id);
 -- of dialects is llm's to list. app_version is the build that ran, and agent_type names the
 -- agent definition (prompt, tools) that ran, which lives in code; together they say
 -- what produced the run.
+--
+-- sandbox_json and permission_mode are what the run works under, each as chats
+-- holds it: its chat's when a send or a notice starts it, its parent run's for a
+-- child agent, and read-only in the sandbox with every capability off for a
+-- monitor. The insert names both, and only a set of the run changes them.
 --
 -- Lifecycle: queued -> running -> succeeded | failed | cancelled, and running <->
 -- waiting_approval once a mutating tool call can wait on the user. The chat turn's
@@ -138,6 +150,8 @@ CREATE TABLE agent_runs (
   model           TEXT    NOT NULL,
   effort          TEXT,
   dialect         TEXT    NOT NULL CHECK (dialect <> ''),
+  sandbox_json    TEXT    NOT NULL CHECK (json_valid(sandbox_json) AND json_type(sandbox_json) = 'object'),
+  permission_mode TEXT    NOT NULL,
 
   task            TEXT,
   result          TEXT,
@@ -327,7 +341,7 @@ CREATE TABLE tool_calls (
   arguments_json    TEXT,
   working_directory TEXT    NOT NULL DEFAULT '',
   is_sandboxed      INTEGER NOT NULL DEFAULT 0 CHECK (is_sandboxed IN (0, 1)),
-  network           TEXT    CHECK (network IN ('chat', 'turn', 'approved')),
+  network           TEXT    CHECK (network IN ('sandbox', 'approved')),
   result            TEXT,
   error_json        TEXT,
   shown_action_json TEXT,
@@ -366,14 +380,15 @@ CREATE INDEX tool_calls_unfinished ON tool_calls (id) WHERE finished_at IS NULL 
 -- permissions engine decided with nobody asked is 'allowed' or 'refused', and
 -- reason names the mode or the rule that decided it. duration is how long an
 -- approval holds, what the user chose: set on 'approved' alone, and 'once' on
--- a call's own.
+-- a call's own. A command's request is 'withdrawn' when the chat's sandbox was turned
+-- on or off before an approval committed: it was made for the other side.
 CREATE TABLE approvals (
   id           TEXT    PRIMARY KEY,
   tool_call_id TEXT    NOT NULL REFERENCES tool_calls(id) ON DELETE CASCADE,
   kind         TEXT    NOT NULL DEFAULT 'call' CHECK (kind IN ('call', 'action')),
   request_json TEXT,
   status       TEXT    NOT NULL DEFAULT 'pending'
-                       CHECK (status IN ('pending', 'approved', 'denied', 'abandoned', 'allowed', 'refused')),
+                       CHECK (status IN ('pending', 'approved', 'denied', 'abandoned', 'allowed', 'refused', 'withdrawn')),
   duration     TEXT    CHECK (duration IN ('once', 'command', 'chat', 'always')),
   reason       TEXT,
   created_at   INTEGER NOT NULL,
@@ -381,6 +396,7 @@ CREATE TABLE approvals (
 
   CHECK ((kind = 'call') = (request_json IS NULL)),
   CHECK (status NOT IN ('abandoned', 'allowed', 'refused') OR kind = 'action'),
+  CHECK (status <> 'withdrawn' OR kind = 'call'),
   CHECK (duration IS NULL OR status = 'approved')
 ) STRICT, WITHOUT ROWID;
 

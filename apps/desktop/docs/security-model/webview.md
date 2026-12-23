@@ -21,7 +21,7 @@ This page covers what keeps hostile code and markup out of the webview, and what
 | WEB-11 | Each log-window command also checks its caller's window kind. | **Enforced** | — |
 | WEB-12 | A webview's subscriptions are torn down by the host on reload and close. | **Enforced** | — |
 | WEB-13 | `tauri.conf.json` declares no windows. Chrome decisions stay in `build_window`. | **Enforced** | — |
-| WEB-14 | No GraphQL field is served ahead of a consumer. | **By decision** | A mutation with no caller is what review is for. |
+| WEB-14 | No GraphQL field is served ahead of a consumer. | **By decision** | A mutation with no caller is what review is for. `chatRunCollectionWatch`, `chatRunSandboxSet`, `chatRunPermissionModeSet` and `chatRunCancel` have none until the run controls' UI. |
 | WEB-15 | The host forwards only operations the app ships. | **By decision**, not built | CSP reduces injection risk but does not restrict the authority of permitted bundled code. |
 | WEB-16 | No window may send an OS notification. The host shows each OS notification as text fixed per event type around its labels, each stripped of what draws as nothing and bounded. | **Enforced** | A label within its bounds shows as the cluster wrote it; macOS's center is checked by hand in a signed build. |
 | WEB-17 | A Linux notification's body reaches the notification server with `&`, `<` and `>` escaped, so a label draws no link and no bold text on a server that reads markup. | **Enforced** | — |
@@ -113,7 +113,7 @@ This page covers what keeps hostile code and markup out of the webview, and what
 ### WEB-14
 
 - **Where:** `local-server/graph/schema.graphqls`
-- **Records:** [the schema's breadth is held by review](../adr/2026-09-03-schema-breadth-is-held-by-review.md)
+- **Records:** [the schema's breadth is held by review](../adr/2026-09-03-schema-breadth-is-held-by-review.md), [a run holds the settings it started with](../security/2026-12-22-a-run-holds-the-settings-it-started-with.md)
 
 ### WEB-15
 

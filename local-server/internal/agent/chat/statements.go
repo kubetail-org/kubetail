@@ -28,9 +28,9 @@ const (
 	stmtInsertChat stmtID = iota
 	stmtTouchChat
 	stmtRenameChat
-	stmtSetSandboxDisabled
-	stmtSetNetworkEnabled
+	stmtSetSandbox
 	stmtSetPermissionMode
+	stmtSetModel
 	stmtDeleteChat
 	stmtSelectChat
 	stmtSelectChats
@@ -42,6 +42,10 @@ const (
 	stmtInsertRun
 	stmtInsertSubagentRun
 	stmtInsertMonitorRun
+	stmtSelectRunSettings
+	stmtSelectChatRuns
+	stmtSelectChatRun
+	stmtSetRunSettings
 	stmtDeleteRun
 	stmtClaimRun
 	stmtWriteContent
@@ -80,7 +84,6 @@ const (
 	stmtMarkLostTasks
 	stmtSelectWaitingNotices
 	stmtMarkNotified
-	stmtSelectLastAnswerRun
 
 	stmtSelectNewestRun
 	stmtSelectLastContextUse
@@ -101,17 +104,17 @@ const (
 )
 
 // chatColumns is the projection every chat read scans, in the
-// order scanChat scans it. title is nullable in the table and a string in Go;
-// permission_mode is scanned as it is, since only NULL follows the cluster. The
-// last is whether any run of the chat waits on the user.
-const chatColumns = `id, COALESCE(title, ''), mode, cluster_id, is_sandbox_disabled, is_network_enabled, permission_mode, revision, created_at, updated_at,
+// order scanChat scans it. title and effort are nullable in the table and
+// strings in Go. The last is whether any run of the chat waits on the user.
+const chatColumns = `id, COALESCE(title, ''), mode, cluster_id, sandbox_json, permission_mode,
+	provider, model, COALESCE(effort, ''), revision, created_at, updated_at,
 	EXISTS (SELECT 1 FROM agent_runs w WHERE w.chat_id = chats.id AND w.status = 'waiting_approval')`
 
 // The insert projections, in the order the helpers bind them.
 const (
 	messageColumns = `id, chat_id, seq, role, content_json, request_key, run_id, commit_revision, created_at`
 	runColumns     = `id, agent_type, app_version, trigger, chat_id, trigger_message_id,
-	provider, model, effort, dialect, status, created_at`
+	provider, model, effort, dialect, sandbox_json, permission_mode, status, created_at`
 	llmCallColumns  = `id, run_id, seq, provider, model, effort, started_at`
 	toolCallColumns = `id, llm_call_id, position, runs_on, tool_name, contract_name, tool_use_id, arguments_json, working_directory, is_sandboxed, environment_json, network, result, error_json,
 	is_mutating, spawned_run_id, status, created_at, started_at, finished_at, shown_action_json`
@@ -160,6 +163,20 @@ const messageReadColumns = `m.id, m.chat_id, m.seq, m.role, m.content_json, m.ru
 
 const messageReadFrom = ` FROM messages m LEFT JOIN agent_runs r ON r.id = m.run_id`
 
+// selectChatRuns selects the runs where matches, off agent_runs r, as scanChatRun
+// reads them; chat is the SQL for their chat's id. A run is active while it is
+// unfinished, or a task one of its calls started still runs. CROSS JOIN fixes the
+// order, so the read starts from the chat's few tasks and not its every call.
+func selectChatRuns(chat, where string) string {
+	return `SELECT r.id, r.chat_id, COALESCE(r.parent_run_id, ''),
+	COALESCE((SELECT t.id FROM tool_calls t WHERE t.spawned_run_id = r.id), ''), r.status,
+	r.finished_at IS NULL OR r.id IN (SELECT c.run_id FROM background_tasks b
+		CROSS JOIN tool_calls t ON t.id = b.tool_call_id CROSS JOIN llm_calls c ON c.id = t.llm_call_id
+		WHERE b.chat_id = ` + chat + ` AND b.status = 'running'),
+	r.provider, r.model, COALESCE(r.effort, ''), r.sandbox_json, r.permission_mode, r.created_at, r.started_at, r.finished_at
+	FROM agent_runs r WHERE ` + where
+}
+
 // tailRunIDs is every run under the chat ?1's messages from seq ?2 on: each
 // turn's, then its subagents'. Depth is one, since a subagent is offered no Agent.
 const tailRunIDs = `SELECT r.id FROM agent_runs r JOIN messages m ON m.id = r.trigger_message_id
@@ -173,17 +190,17 @@ const tailRunIDs = `SELECT r.id FROM agent_runs r JOIN messages m ON m.id = r.tr
 // miss the transaction's own writes. statements_test.go refuses a write filed as a
 // read.
 var statements = []sqlstmt.Statement{
-	stmtInsertChat: sqlstmt.OnWriter(`INSERT INTO chats (id, title, mode, cluster_id, is_sandbox_disabled, permission_mode, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`),
-	stmtTouchChat:  sqlstmt.OnWriter(`UPDATE chats SET updated_at = ? WHERE id = ?`),
+	stmtInsertChat: sqlstmt.OnWriter(`INSERT INTO chats (id, title, mode, cluster_id, sandbox_json, permission_mode, provider, model, effort, created_at, updated_at)
+	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
+	stmtTouchChat: sqlstmt.OnWriter(`UPDATE chats SET updated_at = ? WHERE id = ?`),
 	// RETURNING, so the renamed row comes back from the write itself: a read beside it
 	// is a second statement a concurrent delete can land between.
 	stmtRenameChat: sqlstmt.OnWriter(`UPDATE chats SET title = ?, updated_at = ? WHERE id = ? RETURNING ` + chatColumns),
-	// A switch bumps the revision, so a window that set it knows its list watch
+	// A set bumps the revision, so a window that made it knows its list watch
 	// holds the write once it shows that revision or a later one.
-	// Leaving the sandbox turns the network switch off: it is on only in the sandbox.
-	stmtSetSandboxDisabled: sqlstmt.OnWriter(`UPDATE chats SET is_sandbox_disabled = ?1, is_network_enabled = is_network_enabled AND NOT ?1, revision = revision + 1 WHERE id = ?2 RETURNING ` + chatColumns),
-	stmtSetNetworkEnabled:  sqlstmt.OnWriter(`UPDATE chats SET is_network_enabled = ?, revision = revision + 1 WHERE id = ? RETURNING ` + chatColumns),
-	stmtSetPermissionMode:  sqlstmt.OnWriter(`UPDATE chats SET permission_mode = ?, revision = revision + 1 WHERE id = ? RETURNING ` + chatColumns),
+	stmtSetSandbox:        sqlstmt.OnWriter(`UPDATE chats SET sandbox_json = ?, revision = revision + 1 WHERE id = ? RETURNING ` + chatColumns),
+	stmtSetPermissionMode: sqlstmt.OnWriter(`UPDATE chats SET permission_mode = ?, revision = revision + 1 WHERE id = ? RETURNING ` + chatColumns),
+	stmtSetModel:          sqlstmt.OnWriter(`UPDATE chats SET provider = ?, model = ?, effort = ?, revision = revision + 1 WHERE id = ? RETURNING ` + chatColumns),
 	// The messages and runs go with the chat: ON DELETE CASCADE, and
 	// foreign_keys(on) is in the writer's DSN. One statement, so the two tables'
 	// references to each other are checked once both are gone.
@@ -198,18 +215,24 @@ var statements = []sqlstmt.Statement{
 	stmtBumpRevision:  sqlstmt.OnWriter(`UPDATE chats SET revision = revision + 1 WHERE id = ? RETURNING revision`),
 	stmtInsertMessage: sqlstmt.OnWriter(`INSERT INTO messages (` + messageColumns + `) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`),
 	stmtInsertRun: sqlstmt.OnWriter(`INSERT INTO agent_runs (` + runColumns + `)
-	VALUES (?, 'chat', ?, 'chat', ?, ?, ?, ?, ?, ?, 'queued', ?)`),
+	VALUES (?, 'chat', ?, 'chat', ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?)`),
 	// A subagent's run goes in running: the goroutine that runs it is the one
 	// inserting it, so there is nothing to claim.
 	stmtInsertSubagentRun: sqlstmt.OnWriter(`INSERT INTO agent_runs (id, parent_run_id, agent_type, app_version, trigger,
-	chat_id, provider, model, effort, dialect, task, status, created_at, started_at)
-	VALUES (?, ?, ?, ?, 'agent', ?, ?, ?, ?, ?, ?, 'running', ?, ?)`),
+	chat_id, provider, model, effort, dialect, sandbox_json, permission_mode, task, status, created_at, started_at)
+	VALUES (?, ?, ?, ?, 'agent', ?, ?, ?, ?, ?, ?, ?, ?, 'running', ?, ?)`),
 	// A monitor's run goes in queued under its cluster, with no chat, and its
 	// first round claims it as a turn's does.
 	stmtInsertMonitorRun: sqlstmt.OnWriter(`INSERT INTO agent_runs (id, agent_type, app_version, trigger,
-	cluster_id, provider, model, effort, dialect, task, status, created_at)
-	VALUES (?, 'monitor', ?, 'monitor', ?, ?, ?, ?, ?, ?, 'queued', ?)`),
-	stmtDeleteRun: sqlstmt.OnWriter(`DELETE FROM agent_runs WHERE id = ?`),
+	cluster_id, provider, model, effort, dialect, sandbox_json, permission_mode, task, status, created_at)
+	VALUES (?, 'monitor', ?, 'monitor', ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?)`),
+	// OnBoth, since a subagent's insert reads its parent's in its transaction.
+	stmtSelectRunSettings: sqlstmt.OnBoth(`SELECT sandbox_json, permission_mode FROM agent_runs WHERE id = ?`),
+	stmtSelectChatRuns:    sqlstmt.OnReader(selectChatRuns(`?1`, `r.chat_id = ?1 ORDER BY r.created_at, r.id`)),
+	// OnBoth, since a set reads the run in its transaction.
+	stmtSelectChatRun:  sqlstmt.OnBoth(selectChatRuns(`r.chat_id`, `r.id = ?1 AND r.chat_id IS NOT NULL`)),
+	stmtSetRunSettings: sqlstmt.OnWriter(`UPDATE agent_runs SET sandbox_json = ?, permission_mode = ? WHERE id = ?`),
+	stmtDeleteRun:      sqlstmt.OnWriter(`DELETE FROM agent_runs WHERE id = ?`),
 	// Guarded on queued, so a run a cancel settled first is not restarted.
 	stmtClaimRun:     sqlstmt.OnWriter(`UPDATE agent_runs SET status = 'running', started_at = ? WHERE id = ? AND status = 'queued'`),
 	stmtWriteContent: sqlstmt.OnWriter(`UPDATE messages SET content_json = ? WHERE id = ?`),
@@ -233,10 +256,13 @@ var statements = []sqlstmt.Statement{
 	WHERE u.request_key = ?`),
 	// The context block is always its question's first: that is where it is read.
 	// A block that opens with ?2, the Time section's heading, holds that alone.
-	stmtSelectNewestContext: sqlstmt.OnBoth(`SELECT json_extract(content_json, '$[0].text') FROM messages
-	WHERE chat_id = ?1 AND role = 'user' AND json_extract(content_json, '$[0].type') = 'context'
-	AND instr(json_extract(content_json, '$[0].text'), ?2) != 1
-	ORDER BY seq DESC LIMIT 1`),
+	stmtSelectNewestContext: sqlstmt.OnBoth(`SELECT json_extract(q.content_json, '$[0].text'),
+	EXISTS (SELECT 1 FROM messages a, json_each(a.content_json) b
+		WHERE a.chat_id = ?1 AND a.role = 'assistant' AND a.seq > q.seq AND json_extract(b.value, '$.type') = 'context')
+	FROM messages q
+	WHERE q.chat_id = ?1 AND q.role = 'user' AND json_extract(q.content_json, '$[0].type') = 'context'
+	AND instr(json_extract(q.content_json, '$[0].text'), ?2) != 1
+	ORDER BY q.seq DESC LIMIT 1`),
 	// A resend's: the question it asks again from, the runs it deletes, then the
 	// tail itself.
 	stmtSelectQuestion: sqlstmt.OnReader(`SELECT seq, role FROM messages WHERE id = ? AND chat_id = ?`),
@@ -341,11 +367,6 @@ var statements = []sqlstmt.Statement{
 	ORDER BY b.finished_at, b.id`),
 	stmtMarkNotified: sqlstmt.OnWriter(`UPDATE background_tasks SET notified_at = ?, notified_run_id = ?
 	WHERE chat_id = ? AND status <> 'running' AND notified_at IS NULL`),
-	// What the chat's last answer ran on, which a turn Local-Server starts runs on too.
-	stmtSelectLastAnswerRun: sqlstmt.OnBoth(`SELECT r.provider, r.model, r.effort
-	FROM messages m JOIN agent_runs r ON r.id = m.run_id
-	WHERE m.chat_id = ? ORDER BY m.seq DESC LIMIT 1`),
-
 	// The chat's newest turn, and whether its first model call ended on an error. The join
 	// through messages reaches the chat's own runs alone.
 	stmtSelectNewestRun: sqlstmt.OnBoth(`SELECT r.status, COALESCE(r.error, ''), r.provider, r.model,

@@ -30,17 +30,14 @@ import (
 // field.
 func TestNarrowKeepsTheParentsIdentity(t *testing.T) {
 	folders := []Folder{{Path: "/Users/me/code", Access: foldercheck.Write}}
-	for _, outside := range []bool{false, true} {
-		parent := Session{Kind: Chat, Outside: outside, Folders: func(context.Context) ([]Folder, error) { return folders, nil }}
+	parent := Session{Kind: Chat, Folders: func(context.Context) ([]Folder, error) { return folders, nil }}
 
-		got := Narrow(parent)
+	got := Narrow(parent)
 
-		assert.Equal(t, Subagent, got.Kind)
-		assert.Equal(t, parent.Outside, got.Outside)
-		read, err := got.GrantedFolders(t.Context())
-		require.NoError(t, err)
-		assert.Equal(t, folders, read, "a subagent reads its parent's folders")
-	}
+	assert.Equal(t, Subagent, got.Kind)
+	read, err := got.GrantedFolders(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, folders, read, "a subagent reads its parent's folders")
 }
 
 // Only a chat spawns a subagent; a narrowed session of another kind keeps
@@ -64,6 +61,29 @@ func TestASessionWithNoFoldersReadsNone(t *testing.T) {
 	assert.Nil(t, folders)
 }
 
+// Outside the sandbox no folder is granted, but a command already approved in it
+// keeps its folders: the approval picked its side. A switch that cannot be read
+// is an error for the first.
+func TestFoldersFollowTheSwitchOrTheApproval(t *testing.T) {
+	folders := []Folder{{Path: "/Users/me/code", Access: foldercheck.Read}}
+	outside := Session{
+		Sandbox: func(context.Context) (Sandbox, error) { return Sandbox{}, nil },
+		Folders: func(context.Context) ([]Folder, error) { return folders, nil },
+	}
+
+	got, err := outside.GrantedFolders(t.Context())
+	require.NoError(t, err)
+	assert.Empty(t, got)
+	got, err = outside.SandboxedFolders(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, folders, got)
+
+	unread := errors.New("no sandbox")
+	outside.Sandbox = func(context.Context) (Sandbox, error) { return Sandbox{}, unread }
+	_, err = outside.GrantedFolders(t.Context())
+	assert.ErrorIs(t, err, unread)
+}
+
 // A read of the folders that fails is the reader's error, never an empty
 // list.
 func TestAFoldersReadThatFailsIsAnError(t *testing.T) {
@@ -72,7 +92,7 @@ func TestAFoldersReadThatFailsIsAnError(t *testing.T) {
 	assert.ErrorIs(t, err, failed)
 }
 
-// A subagent decides by its parent's mode and rules.
+// A narrowed session decides by the mode and rules it was built with.
 func TestNarrowKeepsThePolicy(t *testing.T) {
 	policy := permissions.Policy{Mode: permissions.ModeAuto, Rules: []permissions.Rule{permissions.Refused}}
 	var read []string
@@ -87,19 +107,23 @@ func TestNarrowKeepsThePolicy(t *testing.T) {
 	assert.Equal(t, []string{"aws:123456789012"}, read)
 }
 
-// A subagent has its parent's network, the turn's toggle included, for its
-// whole life.
-func TestNarrowKeepsTheNetwork(t *testing.T) {
-	parent := Session{Kind: Chat, Network: func(context.Context) Network { return NetworkTurn }}
+// A subagent's sandbox is read at each read, not once at the spawn.
+func TestNarrowKeepsTheSandboxLive(t *testing.T) {
+	now := Sandbox{Enabled: true}
+	got := Narrow(Session{Kind: Chat, Sandbox: func(context.Context) (Sandbox, error) { return now, nil }})
 
-	got := Narrow(parent)
+	now = Sandbox{FullNetwork: true}
 
-	assert.Equal(t, NetworkTurn, got.Network(t.Context()))
+	read, err := got.ReadSandbox(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, now, read)
 }
 
-// A session made without sessionFor has no network, ever.
-func TestTheZeroSessionHasNoNetwork(t *testing.T) {
-	assert.Nil(t, Session{Kind: Monitor}.Network)
+// A session made without sessionFor is always in the sandbox, with no network.
+func TestTheZeroSessionIsSandboxedWithNoNetwork(t *testing.T) {
+	read, err := Session{Kind: Monitor}.ReadSandbox(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, Sandbox{Enabled: true}, read)
 }
 
 // A session with no Policy is read-only: its command's rules allow nothing.

@@ -198,7 +198,7 @@ ships yet.
 that passed the probe on Linux, and a sandbox with no shell clears the network answer with it
 (`TestNoShellOffersNoNetwork`). Tests that want bash whatever the machine's login shell clear
 `SHELL`. `make generate-local-server-prompts` pins the tool's words (`bash/prompts/`). A tool with no
-sandbox offers no `network`: `Definition` drops it, and `parse` still reads it. Bash's per-call bound
+sandbox offers no `full_network`: `Definition` drops it; `parse` reads it. Bash's per-call bound
 is its own timeout plus `killGrace` plus `callMargin`, so a timed-out command answers with its own
 result. → [the bash tool](../../../apps/desktop/docs/security/2026-09-18-bash-tool.md), [bash offered to every
 turn](../../../apps/desktop/docs/security/2026-09-22-bash-offered-to-every-turn.md).
@@ -206,9 +206,10 @@ turn](../../../apps/desktop/docs/security/2026-09-22-bash-offered-to-every-turn.
 - **The shell**: on Unix the login shell if `zsh` or `bash`, else bash on `PATH`; on Windows Git for
   Windows' from its install record, never `PATH` (WSL's launcher). Read the version with
   `--version`, never `-c` (sources `BASH_ENV`), and never in `New`, which holds up the start: the
-  first `Prompt` starts one read for every turn, and a turn waits only until its own context ends.
-- **Sandboxed = the tool has a sandbox and `Session.Outside` is false**; the model has no say. A
-  sandboxed call on a sandbox that `Confines` runs unasked except for network (`networkFor`). →
+  first `Prompt` starts one read for every turn, each waiting only on its context.
+- **Sandboxed = the tool has a sandbox and `Session.Sandbox` is on**; the model has no say.
+  A sandboxed call on one that `Confines` runs unasked but for full network access (`networkFor`). **A run takes side, network and platforms from its approval, never the
+  session**; one naming no side starts nothing. →
   [ADR](../../../apps/desktop/docs/adr/2026-09-28-the-sandbox-is-the-gate-for-a-sandboxed-command.md),
   [network is the user's switch](../../../apps/desktop/docs/security/2026-10-04-network-is-the-users-switch.md).
 - **Input goes through one token-walking `parse`** for `Approval`, `Run`, `CallTimeout` and
@@ -264,9 +265,9 @@ ask](../../../apps/desktop/docs/security/2026-09-29-cluster-writes-ask.md), [the
 engine](../../../apps/desktop/docs/security/2026-10-02-the-permissions-engine.md).
 
 **A cloud platform joins a run through `CloudPlatform`** (`cloud.go`), a list `app` hands `bash.New`
-beside their switches (`app/cloudplatforms_unix.go`), and none on a machine with no sandbox. A run of
-a chat or a subagent mounts each cloud platform whose switch is on at its start (none if
-unreadable); a monitor's and the probe's mount none. Two routes on one host, two values for one
+beside their switches (`app/cloudplatforms_unix.go`), none on a machine with no sandbox. A chat's
+or a subagent's run mounts each its approval names whose switch is on at its start (none if
+unreadable); a monitor's and the probe's, none. Two routes on one host, two values for one
 variable, or a failed mount fail the run and end what was made; a proxy variable brings
 `NO_PROXY=127.0.0.1`. **A mount's rules**: every value comes from the mount, never Local-Server's
 environment; its grant takes `cloudLimits`; a file it writes goes through `writeNew` (0600,

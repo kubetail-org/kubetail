@@ -704,6 +704,12 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
 
 ## Frontend (webview)
 
+- **A chat's run controls.** Nothing shows a chat's active runs, or stops or sets one
+  ([Discussion #2722](https://github.com/orgs/kubetail-org/discussions/2722)). Local-Server serves
+  the reads and writes: `chatRunCollectionWatch`, `chatRunPermissionModeSet`, `chatRunSandboxSet`
+  and `chatRunCancel`. A subagent keeps the mode and sandbox its run started with, so until the
+  controls land, switching the chat does not reach it.
+
 - **`AppLogo` has no user.** No component renders `src/components/primitives/app-logo.tsx`,
   and `design/components.json` still maps it to its Figma component. Decide whether the shell shows the logo again; if not, delete the file and its
   manifest entry, and retire the Figma component.
@@ -921,17 +927,6 @@ risk stays distinguishable from an unnoticed one, and is not repeated here.
   chat with a markdown answer and the log viewer with coloured lines, and confirm the webview log
   holds no `csp` record and Trusted Types are enforced (a WebKit before Safari 26 may not).
 
-- **Show a chat's own permission mode before Auto is offered (low; webview owner).** The
-  composer's `ModePopover` (`src/components/chat/chat-composer/mode-popover.tsx`) names the
-  stricter of the chat's mode and its cluster's. So on a Read-only cluster the button says
-  Read-only while a change to a cloud account in the same chat only asks. A click on the ticked
-  row does nothing, so that chat cannot be made Read-only. Today every change asks or is refused,
-  because Auto cannot be picked. With an account at Auto, a chat with no mode of its own would
-  say Read-only while a change to that account runs unasked.
-  - **Fix:** tick the chat's stored mode, or nothing while it follows its accounts, and let a
-    click on Read-only set it whenever the chat's own mode is not Read-only.
-  - **Trigger:** before Auto is offered, in this menu or in Settings › Permissions.
-
 - **Learn a static-key AWS login's account from STS (medium; Local-Server owner).** With static
   keys the SDK gives no account id, so `awsproxy` decides every change as an unknown account's
   (each asks) and sends no `X-Amz-Expected-Bucket-Owner`; a bucket changing hands within the
@@ -1145,7 +1140,7 @@ risk stays distinguishable from an unnoticed one, and is not repeated here.
   bucket the user names in Settings, and buckets named there as the login's own.
 
 - **Let a sandboxed `gh` follow GitHub's download links.** Workflow logs, artifacts, archives and
-  release assets answer with a signed link to another host, which a run with network off cannot
+  release assets answer with a signed link to another host, which a run without full network access cannot
   reach, and `gh release download` and `gh run download` dial `api.github.com` themselves
   ([ADR](../../../local-server/docs/adr/2026-11-17-a-sandboxed-command-reaches-github-over-plain-http-at-ghs-own-host-name.md)).
   Following a short list of GitHub's download hosts from Local-Server would make them work, and
@@ -1169,13 +1164,14 @@ risk stays distinguishable from an unnoticed one, and is not repeated here.
   Wanted once a cloud platform's users approve the same change often: a cloud platform's own rules,
   and a read-only mode among them.
 
-- **Draw each cloud platform's switch in Settings.** `sandboxCloudAccessGet` and
-  `sandboxCloudAccessSet` are served, and nothing draws them: the switches wait for the new settings
+- **Draw each cloud platform's switch in Settings.** `sandboxCloudAccessStateWatch` and
+  `sandboxCloudAccessSet` are served, and no row sets one: the switches wait for the new settings
   panel. Each is on until the user turns it off
   ([ADR](../../../local-server/docs/adr/2026-11-18-every-cloud-platform-is-on-until-the-user-turns-it-off.md)), so today only
   a `sandboxCloudAccessSet` call turns one off. Each row says, for the named cloud platform: sandboxed commands
-  read your account without asking; what they read is sent to the model's provider; with network on
-  a command can send it anywhere; a change asks first; nothing that answers a credential works.
+  read your account without asking; what they read is sent to the model's provider; with full
+  network access a command can send it anywhere; a change asks first; nothing that answers a credential works.
+  Off, no run reaches the platform, whatever its chat's capability says.
   Then one line of the cloud platform's own, held by the webview beside its name. AWS's line: *An
   object's contents ask first.* GitHub's line: *Private repositories are read without asking.*
   Google's line: *Log entries are read without asking; an object's contents ask first.* Azure's
@@ -1205,8 +1201,10 @@ risk stays distinguishable from an unnoticed one, and is not repeated here.
 - **An Azure cloud the user registered.** A run serves the three public clouds alone; a user on
   Azure Stack gets no account in the run.
 
-- **A cloud platform switch per chat.** `sandbox.<platform>` is global: a cloud platform on is on
-  for every chat. Network is the chat's; a chat about one cluster has no need of another cloud.
+- **Cloud accounts' modes and cloud platforms' switches reach every run live.** A cluster's mode
+  and the sandbox defaults in the Settings panel start new chats; a cloud account's mode and a
+  cloud platform's switch still cap every run at once. Decide whether each should start chats and
+  runs as the other settings do, and what then stops a platform everywhere at once.
 
 - **Build the cluster grant on `runproxy.Grant`.** `kubeproxy.Grant` keeps its own token, life,
   limits and write queue beside `runproxy`'s, so the two copies can drift.

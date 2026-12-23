@@ -91,7 +91,7 @@ func TestAClustersDeleteLeavesItsWatchAsDeleted(t *testing.T) {
 // The chat is off the wire, so a change to it alone sends nothing: the next frame is the save that follows.
 func TestAChangeOffTheWireSendsNoFrame(t *testing.T) {
 	h := newHarness(t)
-	exec(t, h.db, `INSERT INTO chats (id, cluster_id, mode, created_at, updated_at) VALUES ('c', ?, 'chat', 0, 0)`, string(clusterA))
+	exec(t, h.db, `INSERT INTO chats (id, cluster_id, mode, sandbox_json, permission_mode, provider, model, created_at, updated_at) VALUES ('c', ?, 'chat', '{}', 'manual', 'fake', 'fake', 0, 0)`, string(clusterA))
 	require.NoError(t, h.svc.Save(t.Context(), clusterA, "n", "b", "c"))
 	st := h.watch(t, clusterA)
 	expect(t, st, apimeta.CollectionWatchFrameAdded, "n")

@@ -26,17 +26,17 @@ import { ChatTranscript } from '@/components/chat/chat-transcript';
 import { useActiveCluster } from '@/lib/active-cluster';
 import type { AppMode } from '@/lib/app-mode';
 import { useAskAgainWhenLive } from '@/lib/ask-again-when-live';
+import { useChatModelSwitch } from '@/lib/chat-model-switch';
 import { useChatOutbox } from '@/lib/chat-outbox';
+import { useChatSandboxSwitch } from '@/lib/chat-sandbox-switch';
 import { approvalAnchor, chatModeOf, useChatMessages, useChats, waitingRequestsOf } from '@/lib/chats';
 import type { ChatMessage } from '@/lib/chats';
 import { snapshotState } from '@/lib/graphql/use-folded-subscription';
 import { useKubeConfig } from '@/lib/kube-config';
-import { useNetworkSwitch } from '@/lib/network-switch';
 import { usePermissionModeSwitch } from '@/lib/permission-mode-switch';
 import { useReportRoutedChat } from '@/lib/routed-chat';
 import { useSandbox } from '@/lib/sandbox';
-import { useSandboxDefault, useSandboxDefaultChanging } from '@/lib/sandbox-default';
-import { useSandboxSwitch } from '@/lib/sandbox-switch';
+import { startingSandbox, useSandboxDefault, useSandboxDefaultChanging } from '@/lib/sandbox-default';
 
 type NewChatPaneProps = {
   mode: AppMode;
@@ -60,12 +60,12 @@ export function NewChatPane({ mode, empty, stacked = false, below, onCreated, on
   // The chat is filed under the window's cluster, so the composer waits on the
   // clusters watch: no snapshot yet means no answer to whether there is one.
   const { clusterID, phase } = useActiveCluster();
-  // The toggle needs the machine's word on the sandbox and its network.
-  const sandbox = useSandbox();
-  useAskAgainWhenLive(sandbox.failed, phase === 'live', sandbox.retry);
-  // The chat is created with its cluster's default, so a send names the one
-  // shown and waits for a change of any default to reach the watch.
-  const sandboxDefault = useSandboxDefault(clusterID);
+  // The sandbox popover needs the machine's word on the sandbox and full network access.
+  const sandboxState = useSandbox();
+  useAskAgainWhenLive(sandboxState.failed, phase === 'live', sandboxState.retry);
+  // The chat is created with its cluster's defaults, so a send names the ones shown
+  // and waits for a change of any default to reach the watch.
+  const { sandboxDefault, readFailed: defaultReadFailed, retry: retryDefault } = useSandboxDefault(clusterID);
   const defaultChanging = useSandboxDefaultChanging(clusterID);
 
   const composer = (
@@ -76,11 +76,11 @@ export function NewChatPane({ mode, empty, stacked = false, below, onCreated, on
       phase={phase}
       messages={[]}
       onCreated={onCreated}
-      sandboxAvailable={sandbox.available}
-      sandboxDisabled={sandboxDefault?.sandboxDisabled}
+      sandboxState={sandboxState}
+      sandbox={sandboxDefault && startingSandbox(sandboxDefault)}
+      sandboxDefaultReadFailed={defaultReadFailed}
+      onRetrySandboxDefault={retryDefault}
       switching={defaultChanging}
-      networkAvailable={sandbox.networkAvailable}
-      networkReason={sandbox.networkReason}
       oneLine={oneLine}
     />
   );
@@ -157,7 +157,7 @@ function OpenChat({ chatID, mode, onGone, onDeleted }: ChatPaneProps) {
   const { messages, phase: messagesPhase, revision } = useChatMessages(chatID);
   const { clusterID, scopeID, known: windowKnown, standing, phase: clustersPhase } = useActiveCluster();
   const { moveDraft } = useChatOutbox(mode, chatID, clusterID);
-  const sandbox = useSandbox();
+  const sandboxState = useSandbox();
   const chat = chats.find((c) => c.id === chatID);
   // A transcript and a composer draw only for a chat known to be the window's cluster's,
   // which the URL names before its record arrives. The messages watch is a stream of its
@@ -165,16 +165,16 @@ function OpenChat({ chatID, mode, onGone, onDeleted }: ChatPaneProps) {
   const inScope = chat !== undefined && windowKnown && chat.clusterID === scopeID;
   const phase = inScope ? messagesPhase : 'connecting';
   // Without the answer the switch stays hidden.
-  useAskAgainWhenLive(sandbox.failed, phase === 'live', sandbox.retry);
+  useAskAgainWhenLive(sandboxState.failed, phase === 'live', sandboxState.retry);
   // Held here, since the composer's Send and the transcript's Ask again both wait
-  // for any switch in flight, the permission mode's included.
-  const sandboxSwitch = useSandboxSwitch(chatID, chat?.revision);
-  const networkSwitch = useNetworkSwitch(chatID, chat?.revision);
+  // for any switch in flight, the permission mode's and the model's included.
+  const sandboxSwitch = useChatSandboxSwitch(chatID, chat);
   const modeSwitch = usePermissionModeSwitch(chatID, chat?.revision);
-  const switching = sandboxSwitch.switching || networkSwitch.switching || modeSwitch.switching;
+  const modelSwitch = useChatModelSwitch(chatID, chat);
+  const switching = sandboxSwitch.switching || modeSwitch.switching || modelSwitch.switching;
   const waiting = firstWaitingEarlier(messages);
-  // Unknown while the list reconnects: another window can set the mode meanwhile,
-  // and a send naming the held one would be refused.
+  // Unknown while the list reconnects: the list holds its last rows through a replay,
+  // and another window can loosen the mode meanwhile, which the next send runs under.
   const permissionMode = listPhase === 'live' ? chat?.permissionMode : undefined;
 
   // Absence is a live list's to say: a list still listing, or held through a replay,
@@ -256,9 +256,7 @@ function OpenChat({ chatID, mode, onGone, onDeleted }: ChatPaneProps) {
       chatID={chatID}
       mode={mode}
       clusterID={clusterID}
-      sandboxAvailable={sandbox.available}
-      sandboxDisabled={chat?.sandboxDisabled}
-      networkEnabled={chat?.networkEnabled}
+      sandboxAvailable={sandboxState.available}
       permissionMode={permissionMode}
       switching={switching}
       footer={
@@ -270,17 +268,15 @@ function OpenChat({ chatID, mode, onGone, onDeleted }: ChatPaneProps) {
           phase={phase}
           messages={messages}
           revision={revision}
-          lastAnswer={messages.findLast((m) => m.role === 'Assistant') ?? null}
-          sandboxAvailable={sandbox.available}
-          sandboxDisabled={chat?.sandboxDisabled}
-          networkAvailable={sandbox.networkAvailable}
-          networkReason={sandbox.networkReason}
-          networkEnabled={chat?.networkEnabled}
+          chatModel={modelSwitch.model}
+          sandboxState={sandboxState}
+          sandbox={sandboxSwitch.sandbox}
+          sandboxPending={sandboxSwitch.switching || listPhase !== 'live'}
           permissionMode={permissionMode}
           switching={switching}
-          onSwitchSandbox={sandboxSwitch.setSandboxDisabled}
-          onSwitchNetwork={networkSwitch.setNetworkEnabled}
+          onSwitchSandbox={sandboxSwitch.setSandbox}
           onSwitchPermissionMode={modeSwitch.setPermissionMode}
+          onSwitchModel={modelSwitch.setModel}
           onShowWaiting={
             waiting
               ? () => document.getElementById(approvalAnchor(waiting))?.scrollIntoView({ block: 'center' })

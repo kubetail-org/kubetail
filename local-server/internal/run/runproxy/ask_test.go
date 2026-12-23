@@ -210,6 +210,22 @@ func TestADenialForwardsNothing(t *testing.T) {
 	assert.Equal(t, Outcome{Status: http.StatusForbidden, Message: refusedDenied}, out)
 }
 
+// A platform switched off while its request waits on the user is not reached,
+// though the user then approves the request.
+func TestAnApprovalAfterTheSwitchGoesOffForwardsNothing(t *testing.T) {
+	a := newFakeAsker()
+	var off atomic.Bool
+	on := func(context.Context) bool { return !off.Load() }
+	g := NewGrant(permissions.AWS, on, policySession(session.Chat, permissions.ModeManual), a, noAsker, testLimits)
+	t.Cleanup(g.End)
+	d := decide(t.Context(), g, change())
+	testutil.Recv(t, a.asked, "the request")
+	off.Store(true)
+	a.answers <- answer{approved: true}
+	out := testutil.Recv(t, d.outcome, "the outcome")
+	assert.Equal(t, Outcome{Status: http.StatusForbidden, Message: refusedSwitchedOff}, out)
+}
+
 // An approval the policy refused once the mode or rules tightened while it
 // waited is refused with the policy's reason, not as the user's.
 func TestAnApprovalThePolicyRefusedNamesItsReason(t *testing.T) {

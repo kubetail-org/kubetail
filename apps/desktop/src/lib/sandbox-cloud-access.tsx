@@ -12,37 +12,40 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The cloud platforms sandboxed commands may reach as the user, read-only.
-import { useMemo } from 'react';
-import { useQuery } from 'urql';
-
+// The cloud platforms' switches in Settings, read-only: whether sandboxed commands
+// may reach each one as the user. Off caps every run, whatever its capability says.
 import { graphql } from '@/gql';
-import type { PermissionTarget } from '@/gql/graphql';
+import type { SandboxCloudAccessStateWatchSubscription } from '@/gql/graphql';
+import { stateWatchReducer } from '@/lib/graphql/state-watch';
+import { useFoldedSubscription } from '@/lib/graphql/use-folded-subscription';
 
-const SandboxCloudAccessGetDocument = graphql(`
-  query SandboxCloudAccessGet {
-    sandboxCloudAccessGet {
+const SandboxCloudAccessStateWatchDocument = graphql(`
+  subscription SandboxCloudAccessStateWatch {
+    sandboxCloudAccessStateWatch {
       target
-      on
+      enabled
     }
   }
 `);
 
+export type CloudAccess = SandboxCloudAccessStateWatchSubscription['sandboxCloudAccessStateWatch'][number];
+
 export type SandboxCloudAccess = {
-  /** The platforms turned on, in Local-Server's order; undefined until it answers, or when it cannot. */
-  platforms: PermissionTarget[] | undefined;
+  /** Each platform the build has, on or off, in Local-Server's order; undefined while the watch is not live, or when it cannot read them. */
+  platforms: CloudAccess[] | undefined;
   /** Whether Local-Server could not read the switches. */
   readFailed: boolean;
 };
 
 export function useSandboxCloudAccess(): SandboxCloudAccess {
-  // Each opening asks again: another window can turn a platform on or off.
-  const [{ data, error }] = useQuery({ query: SandboxCloudAccessGetDocument, requestPolicy: 'cache-and-network' });
-  const readFailed = error !== undefined;
-  // A failed read hides the platforms an earlier one answered: they may be stale.
-  const rows = readFailed ? undefined : data?.sandboxCloudAccessGet;
-  return useMemo(
-    () => ({ platforms: rows?.filter((row) => row.on).map((row) => row.target), readFailed }),
-    [rows, readFailed],
+  const { data, error, phase } = useFoldedSubscription(
+    { query: SandboxCloudAccessStateWatchDocument },
+    // Not held through a reconnect: a stale switch would offer a platform turned off meanwhile.
+    stateWatchReducer((next) => next.sandboxCloudAccessStateWatch, { hold: false }),
+    { unshared: true },
   );
+  // A lost connection is not a failed read: the replay answers.
+  const readFailed = (error?.graphQLErrors.length ?? 0) > 0;
+  // The fold keeps its value from a drop to the reconnect's open, so the phase is asked too.
+  return { platforms: phase === 'live' && !readFailed ? data : undefined, readFailed };
 }

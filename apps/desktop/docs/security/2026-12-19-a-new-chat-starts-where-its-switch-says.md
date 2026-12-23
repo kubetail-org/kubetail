@@ -14,6 +14,9 @@ refused ([new-chat defaults and a message's override](2026-11-27-new-chat-defaul
 - **A create starts where its sender chose.** The transaction writes the send's `sandboxDisabled`
   and reads no default (`TestANewChatStartsWhereItsSenderChose`). With no sandbox, a create that
   names outside is refused and writes nothing (`TestACreateOutsideIsRefusedWithoutASandbox`).
+  *Since 21 December 2026* a create also starts with the network it names, refused where network
+  is unavailable or outside the sandbox → [a chat's settings are its
+  session's](2026-12-21-a-chats-settings-are-its-sessions.md).
 - **A new chat's switch confirms as an open chat's does.** Turning it off opens the switch's
   dialog, and only the confirm moves it; turning it on is immediate. The switch rides the outbox
   entry and goes with the send that creates the chat, and a held create draws it as it left, fixed

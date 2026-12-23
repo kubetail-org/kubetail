@@ -14,14 +14,16 @@
 
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Profiler } from 'react';
+import { Profiler, useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AskedAgain } from '@/lib/chat-outbox';
 import type { LogLine } from '@/lib/log-viewer';
 import { createLogViewportHandle, EMPTY_LOG_VIEWPORT } from '@/lib/log-viewport';
 import type { ShownView } from '@/lib/log-windows';
-import { expectProseText, fakeLogWindows } from '@/test-utils';
+import type { ModelPick } from '@/lib/models';
+import type { CloudAccess } from '@/lib/sandbox-cloud-access';
+import { expectProseText, fakeLogWindows, capabilitiesOf, sandboxStateOf } from '@/test-utils';
 
 // The outbox is the real one, since what the composer draws is its entry.
 const {
@@ -32,6 +34,7 @@ const {
   clusterMode,
   settingsReadError,
   retrySettings,
+  readModes,
   openDialog,
   pickMock,
   macOS,
@@ -46,6 +49,7 @@ const {
     clusterMode: mode,
     settingsReadError: { current: null as string | null },
     retrySettings: vi.fn(),
+    readModes: vi.fn(),
     sendMock: vi.fn(),
     cancelMock: vi.fn(),
     reexecute: vi.fn(),
@@ -62,17 +66,32 @@ vi.mock('@/lib/graphql/use-folded-subscription', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/graphql/use-folded-subscription')>()),
   useFoldedSubscription: () => ({ data: undefined, connected: true }),
 }));
+// The cloud platforms' switches, as their watch has them.
+const { cloudWatch } = vi.hoisted(() => ({ cloudWatch: { current: [] as CloudAccess[] } }));
+vi.mock('@/lib/sandbox-cloud-access', () => ({
+  useSandboxCloudAccess: () => ({ platforms: cloudWatch.current, readFailed: false }),
+}));
 // The cluster's permission mode, as Settings › Permissions gives it: Manual
-// unless a test says otherwise, and unknown while undefined.
+// unless a test says otherwise, and unknown while undefined. `readModes` sees
+// whether each render's watch is paused.
 vi.mock('@/lib/permission-settings', () => ({
-  usePermissionModes: () => ({
-    readError: settingsReadError.current,
-    retry: retrySettings,
-    targets:
-      clusterMode.current === undefined
-        ? undefined
-        : [{ target: 'Kubernetes', defaultMode: 'Manual', accounts: [{ clusterID: '1', mode: clusterMode.current }] }],
-  }),
+  usePermissionModes: (pause: boolean) => {
+    readModes(pause);
+    return {
+      readError: settingsReadError.current,
+      retry: retrySettings,
+      targets:
+        clusterMode.current === undefined
+          ? undefined
+          : [
+              {
+                target: 'Kubernetes',
+                defaultMode: 'Manual',
+                accounts: [{ clusterID: '1', mode: clusterMode.current }],
+              },
+            ],
+    };
+  },
 }));
 // The cluster a held send is retried under, named before the chat's own is known.
 vi.mock('@/lib/clusters', async (importOriginal) => {
@@ -161,10 +180,18 @@ const logWindows = {
 
 type HarnessProps = Props & { replaced?: boolean; offered?: AskedAgain | null };
 
+const IN = { enabled: true, capabilities: capabilitiesOf(false) };
+const OUTSIDE = { enabled: false, capabilities: capabilitiesOf(false) };
+
+// The open chat's model as the list watch has it.
+const FAKE_HIGH: ModelPick = { model: { providerID: 'fake', id: 'fake' }, effort: 'high' };
+
 // The providers outlive the composer, as the layout's do. `replaced` swaps the
 // key, so the composer unmounts and a fresh one opens on the same chat.
-// `offered` is what the Ask again the transcript draws would send.
-function Harness({ replaced = false, offered = null, ...props }: HarnessProps) {
+// `offered` is what the Ask again the transcript draws would send. An open
+// chat's pick lands on its model at once, as a set's watched commit would.
+function Harness({ replaced = false, offered = null, onSwitchModel, ...props }: HarnessProps) {
+  const [watched, setWatched] = useState(FAKE_HIGH);
   return (
     <LogWindowsContext.Provider value={logWindows}>
       <ChatOutboxProvider>
@@ -178,9 +205,14 @@ function Harness({ replaced = false, offered = null, ...props }: HarnessProps) {
               phase="live"
               messages={TRANSCRIPT}
               onCreated={onCreated}
-              sandboxDisabled={false}
-              networkEnabled={false}
-              permissionMode={null}
+              sandboxState={sandboxStateOf()}
+              sandbox={IN}
+              permissionMode="Manual"
+              chatModel={watched}
+              onSwitchModel={(pick) => {
+                onSwitchModel?.(pick);
+                setWatched(pick);
+              }}
               {...props}
             />
           </AskAgainOfferedContext.Provider>
@@ -216,20 +248,19 @@ function MoveDraft() {
 }
 
 // The transcript's row actions on the composer's entry: an Edit's dialog and its
-// send, and Ask again on the failed answer f1, under the switches the transcript saw.
+// send, and Ask again on the failed answer f1.
 function RowActions() {
   const { openRewind, resend, askAgain } = useChatOutbox('chat', 'c1', '1');
   const pick = { model: { providerID: 'fake', id: 'fake' }, effort: 'high' };
-  const switches = { sandboxDisabled: false, networkEnabled: false, permissionMode: 'ReadOnly' as const };
   return (
     <>
       <button type="button" onClick={() => openRewind('m1', true, 'edited')}>
         Open Edit
       </button>
-      <button type="button" onClick={() => void resend(pick, switches)}>
+      <button type="button" onClick={() => void resend(pick)}>
         Resend
       </button>
-      <button type="button" onClick={() => void askAgain('what is a pod?', pick, switches, 'f1')}>
+      <button type="button" onClick={() => void askAgain('what is a pod?', pick, 'f1')}>
         Ask again
       </button>
     </>
@@ -282,6 +313,7 @@ async function browse(user: ReturnType<typeof userEvent.setup>, provider: string
 }
 
 // The open sandbox popup's switch.
+const networkSwitch = () => screen.findByRole('switch', { name: "Give this chat's commands full network access" });
 const chatSwitch = () => screen.findByRole('switch', { name: 'Run this chat in the sandbox' });
 
 // Moves the open sandbox popup's switch outside, through its dialog.
@@ -381,29 +413,36 @@ describe('ChatComposer', () => {
   });
 
   it('draws the sandbox button where there is a sandbox', () => {
-    const view = renderComposer({ sandboxAvailable: true, sandboxDisabled: true });
+    const view = renderComposer({ sandboxState: sandboxStateOf({ available: true }), sandbox: OUTSIDE });
     expect(sandboxButton()).toHaveTextContent('Sandbox disabled');
-    view.rerender({ sandboxAvailable: true, sandboxDisabled: false });
+    view.rerender({ sandboxState: sandboxStateOf({ available: true }), sandbox: IN });
     expect(sandboxButton()).toHaveTextContent('Sandbox');
     // A chat that has not started names the default it starts with, once known.
-    view.rerender({ chatID: null, sandboxAvailable: true, sandboxDisabled: true });
+    view.rerender({ chatID: null, sandboxState: sandboxStateOf({ available: true }), sandbox: OUTSIDE });
     expect(sandboxButton()).toHaveTextContent('Sandbox disabled');
-    view.rerender({ chatID: null, sandboxAvailable: true, sandboxDisabled: undefined });
+    view.rerender({ chatID: null, sandboxState: sandboxStateOf({ available: true }), sandbox: undefined });
     expect(sandboxButton()).toBeDisabled();
 
-    view.rerender({ sandboxAvailable: false, sandboxDisabled: false });
+    view.rerender({ sandboxState: sandboxStateOf({ available: false }), sandbox: IN });
     expect(sandboxButton()).toBeNull();
-    view.rerender({ sandboxAvailable: undefined, sandboxDisabled: false });
+    view.rerender({ sandboxState: sandboxStateOf(), sandbox: IN });
     expect(sandboxButton()).toBeNull();
   });
 
-  // A send reserves its turn under the switches as they are, so it waits for a
-  // switch in flight to land.
-  it('holds Send while a switch is in flight', () => {
-    renderComposer({ sandboxAvailable: true, sandboxDisabled: true, switching: true });
+  // A set that lands holds Send until the watch shows it. One that fails frees it.
+  it('holds Send while a switch is in flight, and keeps the draft when it ends', () => {
+    const view = renderComposer({
+      sandboxState: sandboxStateOf({ available: true }),
+      sandbox: OUTSIDE,
+      switching: true,
+    });
     type('hello');
     expect(button('Send')).toBeDisabled();
     fireEvent.keyDown(box(), { key: 'Enter' });
+
+    view.rerender({ sandboxState: sandboxStateOf({ available: true }), sandbox: OUTSIDE, switching: false });
+    expect(box()).toHaveValue('hello');
+    expect(button('Send')).toBeEnabled();
     expect(sendMock).not.toHaveBeenCalled();
   });
 
@@ -420,78 +459,251 @@ describe('ChatComposer', () => {
     expect(screen.queryByRole('button', { name: /allowed/ })).toBeNull();
   });
 
-  const networkButton = () => screen.queryByRole('button', { name: /^(no network|network on)$/i });
+  const NETWORK_DIALOG = "Give this chat's commands full network access?";
 
-  // Outside the sandbox the switch changes nothing. Nothing turns network on from
-  // here, but a chat that has it can still turn it off.
-  it('draws the network switch only while an open chat in the sandbox has network on', () => {
-    const view = renderComposer({ sandboxAvailable: true, networkAvailable: true });
-    expect(networkButton()).toBeNull();
-    view.rerender({ sandboxAvailable: true, networkAvailable: true, networkEnabled: undefined });
-    expect(networkButton()).toBeNull();
+  async function turnNetworkOn(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(await networkSwitch());
+    await user.click(button('Turn on full network access'));
+  }
 
-    view.rerender({ sandboxAvailable: true, networkAvailable: true, networkEnabled: true });
-    expect(networkButton()).toHaveTextContent('Network on');
+  // The new-chat composer outlives a cluster switch, so a dialog opened for one
+  // cluster's chat never turns on another's.
+  it("drops a new chat's network dialog when its cluster changes", async () => {
+    const user = userEvent.setup();
+    const props = { chatID: null, sandboxState: sandboxStateOf({ available: true, fullNetworkAvailable: true }) };
+    const view = renderComposer(props);
+    await user.click(sandboxButton()!);
+    await user.click(await networkSwitch());
+    expect(screen.getByText(NETWORK_DIALOG)).toBeInTheDocument();
 
-    view.rerender({ sandboxAvailable: true, networkAvailable: true, networkEnabled: true, sandboxDisabled: true });
-    expect(networkButton()).toBeNull();
-    view.rerender({ sandboxAvailable: false, networkAvailable: true, networkEnabled: true });
-    expect(networkButton()).toBeNull();
-    view.rerender({ chatID: null, sandboxAvailable: true, networkAvailable: true, networkEnabled: true });
-    expect(networkButton()).toBeNull();
+    view.rerender({ ...props, clusterID: '2' });
+    expect(screen.queryByText(NETWORK_DIALOG)).toBeNull();
+    expect(sandboxButton()).toHaveAccessibleName('Sandbox, full network off');
   });
 
-  it('hands a press of the network switch to the pane', async () => {
-    const onSwitchNetwork = vi.fn();
-    renderComposer({ sandboxAvailable: true, networkAvailable: true, networkEnabled: true, onSwitchNetwork });
-    await act(async () => {
-      fireEvent.click(networkButton()!);
+  it("hands an open chat's network to its caller", async () => {
+    const user = userEvent.setup();
+    const onSwitchSandbox = vi.fn();
+    renderComposer({ sandboxState: sandboxStateOf({ available: true, fullNetworkAvailable: true }), onSwitchSandbox });
+    await user.click(sandboxButton()!);
+    await turnNetworkOn(user);
+    expect(onSwitchSandbox).toHaveBeenCalledExactlyOnceWith({ capabilities: { fullNetwork: true } });
+  });
+
+  // Neither the old side nor the pressed one is sure until the watch shows the commit.
+  it.each([
+    ['in', IN, 'Sandbox, full network off', 'Permission mode: Read-only'],
+    ['outside', OUTSIDE, 'Sandbox disabled', 'Permission mode: Manual'],
+  ])('says no side and no mode until a press %s is confirmed', (_, sandbox, name, mode) => {
+    const chat = {
+      sandboxState: sandboxStateOf({ available: true, fullNetworkAvailable: true }),
+      sandbox,
+      permissionMode: 'ReadOnly' as const,
+    };
+    const view = renderComposer({ ...chat, sandboxPending: true });
+    expect(sandboxButton()).toHaveAccessibleName('Sandbox, updating');
+    expect(screen.queryByRole('button', { name: /^Permission mode/ })).toBeNull();
+
+    view.rerender({ ...chat, sandboxPending: false });
+    expect(sandboxButton()).toHaveAccessibleName(name);
+    expect(button(mode)).toBeInTheDocument();
+  });
+
+  // A press made while a set is out joins it, so the popup stays live for one.
+  it("takes a press of an open chat's sandbox while a switch is in flight", async () => {
+    const user = userEvent.setup();
+    const onSwitchSandbox = vi.fn();
+    renderComposer({
+      sandboxState: sandboxStateOf({ available: true, fullNetworkAvailable: true }),
+      switching: true,
+      onSwitchSandbox,
     });
-    expect(onSwitchNetwork).toHaveBeenCalledWith(false);
+    await user.click(sandboxButton()!);
+    await turnNetworkOn(user);
+    expect(onSwitchSandbox).toHaveBeenCalledExactlyOnceWith({ capabilities: { fullNetwork: true } });
   });
 
-  // Local-Server refuses a send whose network switch differs from the chat's too.
-  it('sends the network switch it shows, and holds Send until the list delivers it', async () => {
-    const view = renderComposer({ sandboxAvailable: true, networkAvailable: true, networkEnabled: undefined });
+  // A new chat keeps its sandbox on its entry, and the send that creates it names it whole.
+  it("sends a new chat's record with its create, network kept outside the sandbox", async () => {
+    const user = userEvent.setup();
+    renderComposer({ chatID: null, sandboxState: sandboxStateOf({ available: true, fullNetworkAvailable: true }) });
+    await user.click(sandboxButton()!);
+    await turnNetworkOn(user);
+    await switchOutside(user);
+    expect(await networkSwitch()).toBeChecked();
+    await user.keyboard('{Escape}');
+
+    type('hello');
+    await click('Send');
+    expect(sendMock.mock.calls[0][0]).toMatchObject({
+      chatID: null,
+      sandbox: { enabled: false, capabilities: capabilitiesOf(true) },
+    });
+    // The created chat has it now; the next new chat starts at the default.
+    await waitFor(() => expect(sandboxButton()).toHaveAccessibleName('Sandbox, full network off'));
+  });
+
+  // Retry resends the held create as it left, so its sandbox is shown and fixed.
+  it("holds a new chat's network with a held send, and Retry resends it", async () => {
+    const user = userEvent.setup();
+    sendMock.mockResolvedValue(dropped());
+    renderComposer({ chatID: null, sandboxState: sandboxStateOf({ available: true, fullNetworkAvailable: true }) });
+    await user.click(sandboxButton()!);
+    await turnNetworkOn(user);
+    await user.keyboard('{Escape}');
+    type('hello');
+    await click('Send');
+    expect(sandboxButton()).toHaveAccessibleName('Sandbox, full network on');
+    await user.click(sandboxButton()!);
+    expect(await networkSwitch()).toHaveAttribute('aria-disabled', 'true');
+    await user.keyboard('{Escape}');
+
+    await click('Retry');
+    expect(sendMock.mock.calls[1][0]).toEqual(sendMock.mock.calls[0][0]);
+    expect(sendMock.mock.calls[1][0]).toMatchObject({ sandbox: { enabled: true, capabilities: capabilitiesOf(true) } });
+  });
+
+  // Each change replaces one capability; the rest stay as the cluster's default left them.
+  it("merges a new chat's changes over its defaults, and creates with what the popover shows", async () => {
+    const user = userEvent.setup();
+    cloudWatch.current = [{ target: 'AWS', enabled: true }];
+    const sandbox = { enabled: true, capabilities: capabilitiesOf(false, { aws: true, gcp: true }) };
+    renderComposer({
+      chatID: null,
+      sandboxState: sandboxStateOf({ available: true, fullNetworkAvailable: true }),
+      sandbox,
+    });
+    await user.click(sandboxButton()!);
+    await user.click(await screen.findByRole('switch', { name: "Let this chat's commands use AWS" }));
+    await turnNetworkOn(user);
+    await user.keyboard('{Escape}');
+
+    type('hello');
+    await click('Send');
+    expect(sendMock.mock.calls[0][0]).toMatchObject({
+      sandbox: { enabled: true, capabilities: capabilitiesOf(true, { aws: false, gcp: true }) },
+    });
+  });
+
+  it('starts a default of network on as off where the machine has none', async () => {
+    const user = userEvent.setup();
+    const sandbox = { enabled: true, capabilities: capabilitiesOf(true) };
+    renderComposer({
+      chatID: null,
+      sandboxState: sandboxStateOf({ available: true, fullNetworkAvailable: false }),
+      sandbox,
+    });
+    expect(sandboxButton()).toHaveAccessibleName('Sandbox, full network off');
+    await user.click(sandboxButton()!);
+    expect(await networkSwitch()).not.toBeChecked();
+    await user.keyboard('{Escape}');
+
+    type('hello');
+    await click('Send');
+    expect(sendMock.mock.calls[0][0]).toMatchObject({ sandbox: IN });
+  });
+
+  it('holds a new chat with network on until the machine says whether it has any', async () => {
+    const sandbox = { enabled: true, capabilities: capabilitiesOf(true) };
+    const view = renderComposer({
+      chatID: null,
+      sandboxState: sandboxStateOf(),
+      sandbox,
+    });
     type('hello');
     expect(button('Send')).toBeDisabled();
 
-    view.rerender({ sandboxAvailable: true, networkAvailable: true, networkEnabled: true });
-    await click('Send');
-    expect(sendMock.mock.calls[0][0]).toMatchObject({ networkEnabled: true, networkThisTurn: false });
-  });
-
-  it('says why network is unavailable only beside a switch that is on', () => {
-    const view = renderComposer({ sandboxAvailable: true, networkAvailable: false, networkReason: 'pasta not found' });
-    expect(screen.queryByText(/No network on this machine/)).toBeNull();
-
     view.rerender({
-      sandboxAvailable: true,
-      networkAvailable: false,
-      networkReason: 'pasta not found',
-      networkEnabled: true,
+      chatID: null,
+      sandboxState: sandboxStateOf({ available: true, fullNetworkAvailable: true }),
+      sandbox,
     });
-    // Off is always allowed, so a switch left on where network is gone can still go.
-    expect(networkButton()).toBeEnabled();
-    expect(screen.getByText('No network on this machine: pasta not found')).toBeInTheDocument();
+    await click('Send');
+    expect(sendMock.mock.calls[0][0]).toMatchObject({ sandbox });
   });
 
-  it('says when the network switch changed under a send, and keeps the draft', async () => {
-    sendMock.mockResolvedValue(refused('KUBETAIL_CHAT_NETWORK_CHANGED'));
-    renderComposer({ sandboxAvailable: true, networkAvailable: true });
-    type('hello');
-    await click('Send');
-    expect(screen.getByText("This chat's network switch changed. Check it, then send again.")).toBeInTheDocument();
-    expect(box()).toHaveValue('hello');
+  it('says the network could not be read while a new chat waits on it, and reads it again', async () => {
+    const line = 'Whether this computer can give a chat full network access could not be read.';
+    const retry = vi.fn();
+    const props = { chatID: null, sandboxState: sandboxStateOf({ failed: true, retry }) };
+    const view = renderComposer({ ...props, sandbox: { enabled: true, capabilities: capabilitiesOf(true) } });
+    expect(screen.getByText(line)).toBeInTheDocument();
+    await click('Try again');
+    expect(retry).toHaveBeenCalledOnce();
+
+    // With network off nothing waits on it.
+    view.rerender({ ...props, sandbox: IN });
+    expect(screen.queryByText(line)).toBeNull();
   });
 
-  it('says when the permission mode changed under a send, and keeps the draft', async () => {
-    sendMock.mockResolvedValue(refused('KUBETAIL_CHAT_PERMISSION_MODE_CHANGED'));
-    renderComposer({ sandboxAvailable: true });
+  it('says the default could not be read while a new chat waits on it, and reads it again', async () => {
+    const line = 'The sandbox settings for new chats could not be read.';
+    const onRetrySandboxDefault = vi.fn();
+    const props = { chatID: null, sandboxDefaultReadFailed: true, onRetrySandboxDefault };
+    const view = renderComposer({ ...props, sandbox: undefined });
+    type('hello');
+    expect(button('Send')).toBeDisabled();
+    expect(screen.getByText(line)).toBeInTheDocument();
+    await click('Try again');
+    expect(onRetrySandboxDefault).toHaveBeenCalledOnce();
+
+    view.rerender({ ...props, sandboxDefaultReadFailed: false, sandbox: IN });
+    expect(screen.queryByText(line)).toBeNull();
+    expect(button('Send')).toBeEnabled();
+  });
+
+  // Another cluster's new chat starts at its own defaults, not at what was set for this one.
+  it("keeps a new chat's capabilities to its cluster", async () => {
+    const user = userEvent.setup();
+    const props = { chatID: null, sandboxState: sandboxStateOf({ available: true, fullNetworkAvailable: true }) };
+    const view = renderComposer(props);
+    await user.click(sandboxButton()!);
+    await turnNetworkOn(user);
+    await user.keyboard('{Escape}');
+    expect(sandboxButton()).toHaveAccessibleName('Sandbox, full network on');
+
+    view.rerender({ ...props, clusterID: '2' });
+    expect(sandboxButton()).toHaveAccessibleName('Sandbox, full network off');
+  });
+
+  // An open chat's commands run under its record as it is then, so a send names none.
+  it("sends no sandbox of an open chat's", async () => {
+    renderComposer({ sandboxState: sandboxStateOf({ available: true }), sandbox: OUTSIDE });
     type('hello');
     await click('Send');
-    expect(screen.getByText("This chat's permission mode changed. Check it, then send again.")).toBeInTheDocument();
-    expect(box()).toHaveValue('hello');
+    expect(sendMock.mock.calls[0][0]).toMatchObject({ chatID: 'c1', sandbox: null });
+  });
+
+  // Local-Server refuses a create whose network the machine cannot give, and a
+  // machine that lost its sandbox draws no switch to turn it off.
+  it('creates with no network where the machine lost it', async () => {
+    const user = userEvent.setup();
+    const view = renderComposer({
+      chatID: null,
+      sandboxState: sandboxStateOf({ available: true, fullNetworkAvailable: true }),
+    });
+    await user.click(sandboxButton()!);
+    await turnNetworkOn(user);
+    await user.keyboard('{Escape}');
+    view.rerender({ chatID: null, sandboxState: sandboxStateOf({ available: false, fullNetworkAvailable: false }) });
+    type('hello');
+    await click('Send');
+    expect(sendMock.mock.calls[0][0]).toMatchObject({ sandbox: IN });
+  });
+
+  it('says in the popup why the machine has no network', async () => {
+    const user = userEvent.setup();
+    renderComposer({
+      sandboxState: sandboxStateOf({
+        available: true,
+        fullNetworkAvailable: false,
+        fullNetworkReason: 'pasta not found',
+      }),
+    });
+    await user.click(sandboxButton()!);
+    expect(
+      await screen.findByText('Full network access is unavailable on this computer: pasta not found'),
+    ).toBeInTheDocument();
   });
 
   it('keeps spellcheck in the box but no other suggestions', () => {
@@ -852,48 +1064,22 @@ describe('ChatComposer', () => {
     expect(box()).toHaveValue('');
   });
 
-  // Local-Server refuses a send whose switch differs from the chat's, so the send
-  // says which one the composer showed.
-  it('sends the switch it shows', async () => {
-    renderComposer({ sandboxAvailable: true, sandboxDisabled: true });
-    type('hello');
-    await click('Send');
-    expect(sendMock.mock.calls[0][0]).toMatchObject({ sandboxDisabled: true });
-  });
-
-  it('holds Send for an open chat until the list delivers its switch', () => {
-    renderComposer({ sandboxAvailable: true, sandboxDisabled: undefined });
-    type('hello');
-    expect(button('Send')).toBeDisabled();
-  });
-
-  // A create names the default it shows, which Local-Server checks against the
-  // one it copies.
+  // A create names the default it shows.
   it('starts a chat with the default it shows, once it knows it', async () => {
-    const view = renderComposer({ chatID: null, sandboxDisabled: undefined });
+    const view = renderComposer({ chatID: null, sandbox: undefined });
     type('hello');
     expect(button('Send')).toBeDisabled();
 
-    view.rerender({ chatID: null, sandboxDisabled: true });
+    view.rerender({ chatID: null, sandbox: OUTSIDE });
     await click('Send');
-    expect(sendMock.mock.calls[0][0]).toMatchObject({ sandboxDisabled: true, networkEnabled: false });
-  });
-
-  it('says when the default changed under a create', async () => {
-    sendMock.mockResolvedValue(refused('KUBETAIL_CHAT_SANDBOX_CHANGED'));
-    renderComposer({ chatID: null, sandboxAvailable: true });
-    type('hello');
-    await click('Send');
-    expect(
-      screen.getByText('The sandbox default for new chats changed. Check it, then send again.'),
-    ).toBeInTheDocument();
+    expect(sendMock.mock.calls[0][0]).toMatchObject({ sandbox: OUTSIDE });
   });
 
   // A new chat starts where its switch says, set behind the switch's dialog, and
   // the next new chat follows the cluster's default again.
   it('starts a new chat where its switch says, then follows the default again', async () => {
     const user = userEvent.setup();
-    renderComposer({ chatID: null, sandboxAvailable: true, sandboxDisabled: false });
+    renderComposer({ chatID: null, sandboxState: sandboxStateOf({ available: true }), sandbox: IN });
     await user.click(sandboxButton()!);
     await switchOutside(user);
     await user.keyboard('{Escape}');
@@ -901,14 +1087,14 @@ describe('ChatComposer', () => {
 
     type('hello');
     await click('Send');
-    expect(sendMock.mock.calls[0][0]).toMatchObject({ sandboxDisabled: true, sandboxDisabledThisTurn: false });
+    expect(sendMock.mock.calls[0][0]).toMatchObject({ sandbox: OUTSIDE });
     await waitFor(() => expect(sandboxButton()).toHaveTextContent('Sandbox'));
   });
 
   // Coming back needs no dialog.
   it('moves a new chat back into the sandbox at once', async () => {
     const user = userEvent.setup();
-    renderComposer({ chatID: null, sandboxAvailable: true, sandboxDisabled: true });
+    renderComposer({ chatID: null, sandboxState: sandboxStateOf({ available: true }), sandbox: OUTSIDE });
     await user.click(sandboxButton()!);
     await user.click(await chatSwitch());
     expect(screen.queryByRole('button', { name: 'Run outside the sandbox' })).toBeNull();
@@ -917,24 +1103,24 @@ describe('ChatComposer', () => {
 
     type('hello');
     await click('Send');
-    expect(sendMock.mock.calls[0][0]).toMatchObject({ sandboxDisabled: false });
+    expect(sendMock.mock.calls[0][0]).toMatchObject({ sandbox: IN });
   });
 
   // An open chat's switch is its row's: the press goes to the caller, which writes it.
   it("hands an open chat's switch to its caller", async () => {
     const user = userEvent.setup();
     const onSwitchSandbox = vi.fn();
-    renderComposer({ sandboxAvailable: true, sandboxDisabled: false, onSwitchSandbox });
+    renderComposer({ sandboxState: sandboxStateOf({ available: true }), sandbox: IN, onSwitchSandbox });
     await user.click(sandboxButton()!);
     await switchOutside(user);
-    expect(onSwitchSandbox).toHaveBeenCalledExactlyOnceWith(true);
+    expect(onSwitchSandbox).toHaveBeenCalledExactlyOnceWith({ enabled: false });
   });
 
   // The send's answer clears a new chat's switch, so a flip made meanwhile would be lost.
   it("holds a new chat's switch while its send is in flight", async () => {
     const user = userEvent.setup();
     sendMock.mockReturnValue(new Promise(() => {}));
-    renderComposer({ chatID: null, sandboxAvailable: true, sandboxDisabled: false });
+    renderComposer({ chatID: null, sandboxState: sandboxStateOf({ available: true }), sandbox: IN });
     type('hello');
     await click('Send');
 
@@ -946,7 +1132,7 @@ describe('ChatComposer', () => {
   it("holds a new chat's switch with a held send", async () => {
     const user = userEvent.setup();
     sendMock.mockResolvedValue(dropped());
-    renderComposer({ chatID: null, sandboxAvailable: true, sandboxDisabled: false });
+    renderComposer({ chatID: null, sandboxState: sandboxStateOf({ available: true }), sandbox: IN });
     await user.click(sandboxButton()!);
     await switchOutside(user);
     await user.keyboard('{Escape}');
@@ -964,12 +1150,12 @@ describe('ChatComposer', () => {
   // so that is what the composer draws, whatever the window shows by now.
   it("draws a held send's sandbox as it left", async () => {
     sendMock.mockResolvedValue(dropped());
-    const view = renderComposer({ chatID: null, sandboxAvailable: true, sandboxDisabled: true });
+    const view = renderComposer({ chatID: null, sandboxState: sandboxStateOf({ available: true }), sandbox: OUTSIDE });
     type('hello');
     await click('Send');
     expect(button('Retry')).toBeInTheDocument();
 
-    view.rerender({ chatID: null, sandboxAvailable: true, sandboxDisabled: false });
+    view.rerender({ chatID: null, sandboxState: sandboxStateOf({ available: true }), sandbox: IN });
     expect(sandboxButton()).toHaveTextContent('Sandbox disabled');
   });
 
@@ -1015,18 +1201,32 @@ describe('ChatComposer', () => {
   // The default says outside only on a machine with a sandbox, so it is drawn
   // before Local-Server has said whether there is one.
   it('draws an outside default before the sandbox is known', () => {
-    renderComposer({ chatID: null, sandboxAvailable: undefined, sandboxDisabled: true });
+    renderComposer({ chatID: null, sandboxState: sandboxStateOf(), sandbox: OUTSIDE });
     expect(sandboxButton()).toHaveTextContent('Sandbox disabled');
   });
 
-  it('says when the switch changed under a send, and keeps the draft', async () => {
-    sendMock.mockResolvedValue(refused('KUBETAIL_CHAT_SANDBOX_CHANGED'));
-    renderComposer({ sandboxAvailable: true });
+  // A retry runs under the chat's mode as it is then, so it waits as Send does until
+  // that mode is drawn current. A held create carries its own mode.
+  it("holds an open chat's Retry while its mode is unknown or a switch is unsure", async () => {
+    sendMock.mockResolvedValue(dropped());
+    const view = renderComposer({ sandboxState: sandboxStateOf({ available: true }) });
     type('hello');
     await click('Send');
-    expect(screen.getByText("This chat's sandbox switch changed. Check it, then send again.")).toBeInTheDocument();
-    expect(box()).toHaveValue('hello');
-    expect(button('Send')).toBeEnabled();
+    expect(button('Retry')).toBeEnabled();
+
+    view.rerender({ sandboxState: sandboxStateOf({ available: true }), permissionMode: undefined });
+    expect(button('Retry')).toBeDisabled();
+    view.rerender({ sandboxState: sandboxStateOf({ available: true }), switching: true });
+    expect(button('Retry')).toBeDisabled();
+  });
+
+  it("keeps a new chat's Retry while the list has no mode to say", async () => {
+    sendMock.mockResolvedValue(dropped());
+    const view = renderComposer({ chatID: null, sandboxState: sandboxStateOf({ available: true }) });
+    type('hello');
+    await click('Send');
+    view.rerender({ chatID: null, sandboxState: sandboxStateOf({ available: true }), permissionMode: undefined });
+    expect(button('Retry')).toBeEnabled();
   });
 
   it('follows a retry that created the chat', async () => {
@@ -1160,6 +1360,53 @@ describe('ChatComposer', () => {
     expect(screen.getByTestId('send-status')).toHaveTextContent('idle');
   });
 
+  // An open chat runs on its model, which only the picker sets: a send names it,
+  // and a notice turn runs on it.
+  it("draws an open chat's model, and a pick there sets it", async () => {
+    const user = userEvent.setup();
+    const onSwitchModel = vi.fn();
+    catalog.current = { fetching: false, data: { models: [plain, fake] } };
+    renderComposer({ chatModel: { model: { providerID: 'fake', id: 'fake' }, effort: 'low' }, onSwitchModel });
+    expect(picker()).toHaveAccessibleName('Model: Fake model, effort: low');
+
+    await pickOption(user, 'Model', 'Plain model');
+    expect(onSwitchModel).toHaveBeenCalledExactlyOnceWith({ model: { providerID: 'fake', id: 'plain' }, effort: '' });
+    // The outbox holds no pick for an open chat.
+    expect(screen.getByTestId('pick')).toHaveTextContent('');
+  });
+
+  it("sends an open chat's model, and holds Send until the list delivers it", async () => {
+    const view = renderComposer({ chatModel: undefined });
+    type('hello');
+    expect(button('Send')).toBeDisabled();
+    expect(screen.queryByRole('button', { name: /^Model:/ })).toBeNull();
+
+    view.rerender({ chatModel: { model: { providerID: 'fake', id: 'plain' }, effort: '' } });
+    await click('Send');
+    expect(sendMock.mock.calls[0][0]).toMatchObject({ chatID: 'c1', modelID: 'plain', effort: '' });
+  });
+
+  // A draft pins nothing on an open chat: a pick in another window reaches it.
+  it("follows an open chat's model under a draft", () => {
+    const view = renderComposer({ chatModel: FAKE_HIGH });
+    type('hello');
+    view.rerender({ chatModel: { model: { providerID: 'fake', id: 'plain' }, effort: '' } });
+    expect(picker()).toHaveAccessibleName('Model: Plain model');
+  });
+
+  // A new chat has no model until its first send creates it with the pick.
+  it("keeps a new chat's pick in its outbox entry", async () => {
+    const user = userEvent.setup();
+    const onSwitchModel = vi.fn();
+    renderComposer({ chatID: null, onSwitchModel });
+    await pickOption(user, 'Model', 'Plain model');
+    expect(onSwitchModel).not.toHaveBeenCalled();
+    expect(picker()).toHaveAccessibleName('Model: Plain model');
+    type('hello');
+    await click('Send');
+    expect(sendMock.mock.calls[0][0]).toMatchObject({ chatID: null, modelID: 'plain' });
+  });
+
   // The picker sits beside Send, on every chat: what answers, and how hard it thinks.
   it('picks the model, then its effort', async () => {
     const user = userEvent.setup();
@@ -1253,10 +1500,10 @@ describe('ChatComposer', () => {
 
   it('says a model now needs an effort when the pick has none', async () => {
     catalog.current = { fetching: false, data: { models: [plain] } };
-    const view = renderComposer();
+    const view = renderComposer({ chatID: null });
     type('hello');
     catalog.current = { fetching: false, data: { models: [{ ...plain, efforts: ['high'], defaultEffort: 'high' }] } };
-    view.rerender({ replaced: true });
+    view.rerender({ chatID: null, replaced: true });
     sendMock.mockResolvedValue(refused('KUBETAIL_MODEL_EFFORT_UNAVAILABLE'));
     await click('Send');
     expect(screen.getByText('Plain model now needs an effort.')).toBeInTheDocument();
@@ -1271,15 +1518,15 @@ describe('ChatComposer', () => {
     expect(openDialog).toHaveBeenCalledWith('settings', 'Providers');
   });
 
-  // The draft runs on the model drawn beside it, whatever the catalog does after.
+  // A new chat's draft runs on the model drawn beside it, whatever the catalog does after.
   it('sends the model drawn as the user typed, after it leaves the catalog', async () => {
     catalog.current = { fetching: false, data: { models: [plain, fake] } };
-    const view = renderComposer();
+    const view = renderComposer({ chatID: null });
     expect(picker()).toHaveAccessibleName('Model: Plain model');
     type('hello');
 
     catalog.current = { fetching: false, data: { models: [fake] } };
-    view.rerender({});
+    view.rerender({ chatID: null });
     expect(picker()).toHaveAccessibleName('Model: plain, unavailable');
     sendMock.mockResolvedValue(refused('KUBETAIL_MODEL_UNAVAILABLE'));
     await click('Send');
@@ -1330,8 +1577,8 @@ describe('ChatComposer', () => {
         'Ask again was not sent. Fake model is not available. To ask on another model, copy the question below and send it.',
       ],
       [
-        'KUBETAIL_CHAT_NETWORK_CHANGED',
-        "Ask again was not sent. This chat's network switch changed. Check it, then press Ask again.",
+        'KUBETAIL_CHAT_CLUSTER_DISABLED',
+        "Ask again was not sent. This chat's cluster is disabled. Enable it, then press Ask again.",
       ],
     ])("says Ask again's %s was not sent, and leaves the draft alone", async (code, line) => {
       renderComposer({ messages: FAILED, offered: F1 });
@@ -1352,10 +1599,10 @@ describe('ChatComposer', () => {
     // something else, or none is drawn.
     it('names Ask again only while it would send the same question from the same row', async () => {
       const view = renderComposer({ messages: FAILED, offered: F1 });
-      sendMock.mockResolvedValue(refused('KUBETAIL_CHAT_NETWORK_CHANGED'));
+      sendMock.mockResolvedValue(refused('KUBETAIL_CHAT_CLUSTER_DISABLED'));
       await click('Ask again');
-      const offering = "Ask again was not sent. This chat's network switch changed. Check it, then press Ask again.";
-      const shown = "Ask again was not sent. This chat's network switch changed. Check it.";
+      const offering = "Ask again was not sent. This chat's cluster is disabled. Enable it, then press Ask again.";
+      const shown = "Ask again was not sent. This chat's cluster is disabled. Enable it.";
       expect(screen.getByText(offering)).toBeInTheDocument();
 
       view.rerender({ offered: null });
@@ -1408,10 +1655,10 @@ describe('ChatComposer', () => {
 
     it('names a provider the catalog no longer holds by its id', async () => {
       catalog.current = { fetching: false, data: { models: [opus, fake] } };
-      const view = renderComposer();
+      const view = renderComposer({ chatID: null });
       type('hello');
       catalog.current = { fetching: false, data: { models: [fake] } };
-      view.rerender({});
+      view.rerender({ chatID: null });
       sendMock.mockResolvedValue(refused('KUBETAIL_MODEL_PROVIDER_HAS_NO_MODELS'));
       await click('Send');
 
@@ -1427,7 +1674,7 @@ describe('ChatComposer', () => {
     const picked = async (view: ReturnType<typeof renderComposer>) => {
       const user = userEvent.setup();
       await pickOption(user, 'Model', 'Plain model');
-      expect(screen.getByTestId('pick')).toHaveTextContent('plain');
+      expect(picker()).toHaveAccessibleName('Model: Plain model');
       return view;
     };
 
@@ -1451,11 +1698,11 @@ describe('ChatComposer', () => {
 
       catalog.current = { fetching: false, data: { models: [fake] }, live: false };
       view.rerender({ replaced: true });
-      expect(screen.getByTestId('pick')).toHaveTextContent('plain');
+      expect(picker()).toHaveAccessibleName('Model: plain, unavailable');
 
       catalog.current = { fetching: false, data: { models: [fake, plain] } };
       view.rerender({ replaced: true });
-      expect(screen.getByTestId('pick')).toHaveTextContent('plain');
+      expect(picker()).toHaveAccessibleName('Model: Plain model');
     });
 
     it('is sent from an emptied catalog', async () => {
@@ -1466,7 +1713,6 @@ describe('ChatComposer', () => {
       view.rerender({ replaced: true });
       type('hello');
 
-      expect(screen.getByTestId('pick')).toHaveTextContent('plain');
       expect(picker()).toHaveAccessibleName('Model: plain, unavailable');
       await click('Send');
       expect(sendMock.mock.calls[0][0]).toMatchObject({ modelID: 'plain' });
@@ -1492,16 +1738,16 @@ describe('ChatComposer', () => {
 
   // With no pick there is no model to name: before the catalog's first snapshot
   // Send waits, and an empty one is the press's to say so.
-  it('holds Send with no pick until the catalog answers, then says it is empty', async () => {
+  it("holds a new chat's Send with no pick until the catalog answers, then says it is empty", async () => {
     catalog.current = { fetching: true };
-    const view = renderComposer();
+    const view = renderComposer({ chatID: null });
     type('hello');
     expect(button('Send')).toBeDisabled();
     expect(screen.queryByText(/No models are available/)).toBeNull();
 
     catalog.current = { fetching: false, data: { models: [] } };
-    view.rerender({});
-    expect(box()).toHaveAttribute('placeholder', 'Reply');
+    view.rerender({ chatID: null });
+    expect(box()).toHaveAttribute('placeholder', 'How can I help?');
     expect(screen.queryByRole('button', { name: /^Model:/ })).toBeNull();
     await click('Send');
 
@@ -1537,7 +1783,6 @@ describe('the ChatGPT plan', () => {
     view.rerender({ replaced: true });
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'hello' } });
 
-    expect(screen.getByTestId('pick')).toHaveTextContent('gpt-6.1-sol');
     expect(picker()).toHaveAccessibleName('Model: gpt-6.1-sol, unavailable');
     expect(box()).toHaveAttribute('placeholder', 'Reply');
     sendMock.mockResolvedValue(refused('KUBETAIL_MODEL_PROVIDER_HAS_NO_MODELS'));
@@ -1562,7 +1807,7 @@ describe('the ChatGPT plan', () => {
 
     await pickOption(user, 'Model', 'Fake model');
 
-    expect(screen.getByTestId('pick')).toHaveTextContent('fake');
+    expect(picker()).toHaveAccessibleName('Model: Fake model, effort: high');
   });
 });
 
@@ -1707,19 +1952,19 @@ describe('ChatComposer, the permission mode', () => {
 
   // Modes decide only what sandboxed commands send.
   it('draws the mode where there is a sandbox', () => {
-    const view = renderComposer({ sandboxAvailable: true });
+    const view = renderComposer({ sandboxState: sandboxStateOf({ available: true }) });
     expect(modeButton()).toHaveTextContent('Manual');
-    view.rerender({ sandboxAvailable: false });
+    view.rerender({ sandboxState: sandboxStateOf({ available: false }) });
     expect(modeButton()).toBeNull();
   });
 
   // Each settings popup links to the Settings pane that holds its default.
   it.each([
-    ['the sandbox', { sandboxAvailable: true }, /sandbox/i, 'Sandbox'],
-    ['the mode', { sandboxAvailable: true }, /^Permission mode:/, 'Permissions'],
+    ['the sandbox', { sandboxState: sandboxStateOf({ available: true }) }, /sandbox/i, 'Sandbox'],
+    ['the mode', { sandboxState: sandboxStateOf({ available: true }) }, /^Permission mode:/, 'Permissions'],
     [
       'the mode outside the sandbox',
-      { sandboxAvailable: true, sandboxDisabled: true },
+      { sandboxState: sandboxStateOf({ available: true }), sandbox: OUTSIDE },
       /^Permission mode:/,
       'Permissions',
     ],
@@ -1731,31 +1976,76 @@ describe('ChatComposer, the permission mode', () => {
     expect(openDialog).toHaveBeenCalledExactlyOnceWith('settings', pane);
   });
 
-  it("sends the chat's mode as the list watch has it", async () => {
-    renderComposer({ sandboxAvailable: true, permissionMode: 'ReadOnly' });
+  // The Local Server decides an open chat's actions under its mode as it is at
+  // each, so a send names none.
+  it("sends no mode of an open chat's", async () => {
+    renderComposer({ sandboxState: sandboxStateOf({ available: true }), permissionMode: 'ReadOnly' });
     type('hello');
+    expect(button('Send')).toBeEnabled();
     await click('Send');
     expect(sendMock).toHaveBeenCalledWith(
-      expect.objectContaining({ chatID: 'c1', permissionMode: 'ReadOnly' }),
+      expect.objectContaining({ chatID: 'c1', permissionMode: null }),
       expect.anything(),
     );
   });
 
-  it('holds Send until the list delivers the mode', () => {
-    renderComposer({ permissionMode: undefined });
+  // The send runs under the chat's mode, so it waits until the mode is drawn
+  // current: the list holds its last rows through a replay.
+  it("holds Send while an open chat's mode is unknown", () => {
+    renderComposer({ sandboxState: sandboxStateOf({ available: true }), permissionMode: undefined });
     type('hello');
     expect(button('Send')).toBeDisabled();
+    expect(screen.queryByRole('button', { name: /^Permission mode/ })).toBeNull();
+  });
+
+  // Only a chat not yet started starts at its cluster's mode.
+  it("opens no watch of the cluster's mode for an open chat", () => {
+    const view = renderComposer({ sandboxState: sandboxStateOf({ available: true }) });
+    expect(readModes).toHaveBeenLastCalledWith(true);
+    view.rerender({ chatID: null, sandboxState: sandboxStateOf({ available: true }) });
+    expect(readModes).toHaveBeenLastCalledWith(false);
+  });
+
+  // No cap: the chat's mode decides alone.
+  it('shows an open chat at Manual on a Read-only cluster as Manual', () => {
+    clusterMode.current = 'ReadOnly';
+    renderComposer({ sandboxState: sandboxStateOf({ available: true }), permissionMode: 'Manual' });
+    expect(modeButton()).toHaveTextContent('Manual');
+  });
+
+  // A create names its mode: with no pick, the cluster's, which is what Settings
+  // starts a new chat with.
+  it("shows a new chat with no pick at its cluster's mode, and its send names it", async () => {
+    clusterMode.current = 'ReadOnly';
+    renderComposer({ chatID: null, sandboxState: sandboxStateOf({ available: true }) });
+    expect(modeButton()).toHaveTextContent('Read-only');
+    type('hello');
+    await click('Send');
+    expect(sendMock).toHaveBeenCalledWith(
+      expect.objectContaining({ chatID: null, permissionMode: 'ReadOnly' }),
+      expect.anything(),
+    );
+  });
+
+  it("names the cluster's mode on a create where there is no sandbox", async () => {
+    renderComposer({ chatID: null, sandboxState: sandboxStateOf({ available: false }) });
+    type('hello');
+    await click('Send');
+    expect(sendMock).toHaveBeenCalledWith(
+      expect.objectContaining({ chatID: null, permissionMode: 'Manual' }),
+      expect.anything(),
+    );
   });
 
   it("sets an open chat's mode, and holds the button while a set is in flight", async () => {
     const user = userEvent.setup();
     const onSwitchPermissionMode = vi.fn();
-    const view = renderComposer({ sandboxAvailable: true, onSwitchPermissionMode });
+    const view = renderComposer({ sandboxState: sandboxStateOf({ available: true }), onSwitchPermissionMode });
     await user.click(modeButton()!);
     await user.click(await screen.findByRole('button', { name: /^Read-only/ }));
     expect(onSwitchPermissionMode).toHaveBeenCalledWith('ReadOnly');
 
-    view.rerender({ sandboxAvailable: true, onSwitchPermissionMode, switching: true });
+    view.rerender({ sandboxState: sandboxStateOf({ available: true }), onSwitchPermissionMode, switching: true });
     expect(modeButton()).toBeDisabled();
   });
 
@@ -1764,7 +2054,7 @@ describe('ChatComposer, the permission mode', () => {
   it("sends a new chat's pick with the send that creates it", async () => {
     const user = userEvent.setup();
     const onSwitchPermissionMode = vi.fn();
-    renderComposer({ chatID: null, sandboxAvailable: true, onSwitchPermissionMode });
+    renderComposer({ chatID: null, sandboxState: sandboxStateOf({ available: true }), onSwitchPermissionMode });
     await user.click(modeButton()!);
     await user.click(await screen.findByRole('button', { name: /^Read-only/ }));
     expect(onSwitchPermissionMode).not.toHaveBeenCalled();
@@ -1778,35 +2068,29 @@ describe('ChatComposer, the permission mode', () => {
     );
   });
 
-  // The Local Server refuses a create looser than the cluster, which can have
-  // tightened since the pick: the send names the mode the menu draws.
-  it("sends a new chat's pick no looser than its cluster's mode now", async () => {
+  // Nothing caps a create's mode: a pick looser than the cluster's is sent as it is.
+  it("sends a new chat's pick looser than its cluster's mode", async () => {
     const user = userEvent.setup();
-    clusterMode.current = 'Auto';
-    const view = renderComposer({ chatID: null, sandboxAvailable: true });
+    const view = renderComposer({ chatID: null, sandboxState: sandboxStateOf({ available: true }) });
+    await user.click(modeButton()!);
+    await user.click(await screen.findByRole('button', { name: /^Read-only/ }));
     await user.click(modeButton()!);
     await user.click(await screen.findByRole('button', { name: /^Manual/ }));
-    expect(modeButton()).toHaveTextContent('Manual');
 
     clusterMode.current = 'ReadOnly';
-    view.rerender({ chatID: null, sandboxAvailable: true });
-    expect(modeButton()).toHaveTextContent('Read-only');
+    view.rerender({ chatID: null, sandboxState: sandboxStateOf({ available: true }) });
+    expect(modeButton()).toHaveTextContent('Manual');
     type('hello');
     await click('Send');
     expect(sendMock).toHaveBeenCalledWith(
-      expect.objectContaining({ chatID: null, permissionMode: 'ReadOnly' }),
+      expect.objectContaining({ chatID: null, permissionMode: 'Manual' }),
       expect.anything(),
     );
   });
 
-  it("holds a new chat's send with a pick until its cluster's mode is known", async () => {
-    const user = userEvent.setup();
-    const view = renderComposer({ chatID: null, sandboxAvailable: true });
-    await user.click(modeButton()!);
-    await user.click(await screen.findByRole('button', { name: /^Read-only/ }));
-
+  it("holds a new chat's send with no pick until its cluster's mode is known", () => {
     clusterMode.current = undefined;
-    view.rerender({ chatID: null, sandboxAvailable: true });
+    renderComposer({ chatID: null, sandboxState: sandboxStateOf({ available: true }) });
     type('hello');
     expect(button('Send')).toBeDisabled();
   });
@@ -1814,7 +2098,7 @@ describe('ChatComposer, the permission mode', () => {
   // The send's answer clears the new chat's pick, so a pick made meanwhile would be lost.
   it("holds the button while a new chat's send is in flight", async () => {
     sendMock.mockReturnValue(new Promise(() => {}));
-    renderComposer({ chatID: null, sandboxAvailable: true });
+    renderComposer({ chatID: null, sandboxState: sandboxStateOf({ available: true }) });
     type('hello');
     await click('Send');
     expect(modeButton()).toBeDisabled();
@@ -1823,67 +2107,159 @@ describe('ChatComposer, the permission mode', () => {
   // No mode reaches a command outside the sandbox: every one asks, which reads as Manual.
   it('draws Manual, with no modes to pick, while the chat runs outside the sandbox', async () => {
     const user = userEvent.setup();
-    const view = renderComposer({ sandboxAvailable: true, sandboxDisabled: true, permissionMode: 'ReadOnly' });
+    const view = renderComposer({
+      sandboxState: sandboxStateOf({ available: true }),
+      sandbox: OUTSIDE,
+      permissionMode: 'ReadOnly',
+    });
     expect(modeButton()).toHaveTextContent('Manual');
     await user.click(modeButton()!);
     expect(await screen.findByText(/every command asks you first, reads included/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Read-only/ })).toBeNull();
     await user.keyboard('{Escape}');
 
-    view.rerender({ sandboxAvailable: true, sandboxDisabled: false, permissionMode: 'ReadOnly' });
+    view.rerender({ sandboxState: sandboxStateOf({ available: true }), sandbox: IN, permissionMode: 'ReadOnly' });
     expect(modeButton()).toHaveTextContent('Read-only');
 
     // A new chat switched outside, too.
-    view.rerender({ chatID: null, sandboxAvailable: true, sandboxDisabled: false });
+    view.rerender({ chatID: null, sandboxState: sandboxStateOf({ available: true }), sandbox: IN });
     await user.click(screen.getByRole('button', { name: /sandbox/i }));
     await switchOutside(user);
     await waitFor(() => expect(modeButton()).toHaveTextContent('Manual'));
   });
 
-  // A resend names no mode: Local-Server decides each action under the chat's
-  // mode as it is then.
-  it("draws the chat's mode now over a held Edit's", async () => {
-    sendMock.mockResolvedValue(dropped());
-    renderComposer({ sandboxAvailable: true, permissionMode: null });
-    await click('Open Edit');
-    await click('Resend');
-    expect(screen.getByTestId('send-status')).toHaveTextContent('held');
+  // Outside, every command asks whatever the mode; the chat keeps its mode for when it is back.
+  it('keeps the mode through the sandbox', async () => {
+    const user = userEvent.setup();
+    const view = renderComposer({ chatID: null, sandboxState: sandboxStateOf({ available: true }), sandbox: IN });
+    await user.click(modeButton()!);
+    await user.click(await screen.findByRole('button', { name: /^Read-only/ }));
+    await waitFor(() => expect(modeButton()).toHaveTextContent('Read-only'));
+    await user.click(screen.getByRole('button', { name: /sandbox/i }));
+    await switchOutside(user);
+    await waitFor(() => expect(modeButton()).toHaveTextContent('Manual'));
+    await user.click(await chatSwitch());
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(modeButton()).toHaveTextContent('Read-only'));
+    type('hello');
+    await click('Send');
+    expect(sendMock.mock.calls[0][0]).toMatchObject({ permissionMode: 'ReadOnly' });
+
+    // An open chat's, as its row has it.
+    view.rerender({
+      chatID: 'c1',
+      sandboxState: sandboxStateOf({ available: true }),
+      sandbox: OUTSIDE,
+      permissionMode: 'ReadOnly',
+    });
     expect(modeButton()).toHaveTextContent('Manual');
+    view.rerender({
+      chatID: 'c1',
+      sandboxState: sandboxStateOf({ available: true }),
+      sandbox: IN,
+      permissionMode: 'ReadOnly',
+    });
+    expect(modeButton()).toHaveTextContent('Read-only');
   });
 
-  // A new chat's pick waits on its cluster's mode, so its Send does too.
+  // The chat's mode decides its running turn's next action, so a pick is never held for it.
+  it('hands a mode pick to the chat at once, while a turn runs', async () => {
+    const user = userEvent.setup();
+    const onSwitchPermissionMode = vi.fn();
+    const props = {
+      sandboxState: sandboxStateOf({ available: true }),
+      messages: landed('Streaming'),
+      onSwitchPermissionMode,
+    };
+    const view = renderComposer(props);
+    expect(button('Cancel')).toBeInTheDocument();
+    await user.click(modeButton()!);
+    await user.click(await screen.findByRole('button', { name: /^Read-only/ }));
+    expect(onSwitchPermissionMode).toHaveBeenCalledExactlyOnceWith('ReadOnly');
+
+    view.rerender({ ...props, permissionMode: 'ReadOnly' });
+    expect(modeButton()).toHaveTextContent('Read-only');
+  });
+
+  // A send waits only on what it names: an open chat's names no mode, and a new
+  // chat's the one picked, else its cluster's.
+  describe("Send's waits", () => {
+    it('lets an open chat send while the permission settings watch reconnects', () => {
+      clusterMode.current = undefined;
+      renderComposer({ sandboxState: sandboxStateOf({ available: true }) });
+      type('hello');
+      expect(button('Send')).toBeEnabled();
+    });
+
+    it('lets a new chat with a mode picked send while the watch reconnects', async () => {
+      const user = userEvent.setup();
+      const view = renderComposer({ chatID: null, sandboxState: sandboxStateOf({ available: true }) });
+      await user.click(modeButton()!);
+      await user.click(await screen.findByRole('button', { name: /^Read-only/ }));
+      clusterMode.current = undefined;
+      view.rerender({ chatID: null, sandboxState: sandboxStateOf({ available: true }) });
+      type('hello');
+      expect(button('Send')).toBeEnabled();
+    });
+
+    it('holds a new chat with no mode picked until the watch answers', () => {
+      clusterMode.current = undefined;
+      const view = renderComposer({ chatID: null, sandboxState: sandboxStateOf({ available: true }) });
+      type('hello');
+      expect(button('Send')).toBeDisabled();
+      clusterMode.current = 'Manual';
+      view.rerender({ chatID: null, sandboxState: sandboxStateOf({ available: true }) });
+      expect(button('Send')).toBeEnabled();
+    });
+
+    it.each([
+      ['an open chat', 'c1'],
+      ['a new chat', null],
+    ] as const)('holds %s while a set it made is unanswered', (_, chatID) => {
+      renderComposer({ chatID, sandboxState: sandboxStateOf({ available: true }), switching: true });
+      type('hello');
+      expect(button('Send')).toBeDisabled();
+    });
+  });
+
+  // A send to an open chat names no mode: Local-Server decides each action under
+  // the chat's mode as it is then.
+  it("draws an open chat's mode now over a held send, and lets it be set", async () => {
+    sendMock.mockResolvedValue(dropped());
+    const view = renderComposer({ sandboxState: sandboxStateOf({ available: true }), permissionMode: 'ReadOnly' });
+    type('hello');
+    await click('Send');
+    expect(screen.getByTestId('send-status')).toHaveTextContent('held');
+    view.rerender({ sandboxState: sandboxStateOf({ available: true }), permissionMode: 'Manual' });
+    expect(modeButton()).toHaveTextContent('Manual');
+    expect(modeButton()).toBeEnabled();
+  });
+
+  // A new chat's send names its cluster's mode, so it waits on it.
   it("says the cluster's mode could not be read, and reads it again", async () => {
     clusterMode.current = undefined;
     settingsReadError.current = 'unreachable';
-    renderComposer({ chatID: null, sandboxAvailable: true });
+    renderComposer({ chatID: null, sandboxState: sandboxStateOf({ available: true }) });
     expect(screen.getByText("The cluster's permission mode could not be read.")).toBeInTheDocument();
     await click('Try again');
     expect(retrySettings).toHaveBeenCalled();
   });
 
-  // The pick outlives the composer, and the menu is drawn only in the sandbox, so
-  // the read Send waits on says how to recover wherever the sandbox stands.
+  // The pick outlives the composer and the sandbox's state, and names the mode
+  // alone, so the send waits on no read of the cluster's.
   it.each([undefined, false])(
-    "keeps a new chat's pick across a remount, and offers the failed read again while the sandbox is %s",
-    async (sandboxAvailable) => {
+    "keeps a new chat's pick across a remount, and sends it while the cluster's mode is unread and the sandbox is %s",
+    async (available) => {
       const user = userEvent.setup();
-      const view = renderComposer({ chatID: null, sandboxAvailable: true });
+      const view = renderComposer({ chatID: null, sandboxState: sandboxStateOf({ available: true }) });
       await user.click(modeButton()!);
       await user.click(await screen.findByRole('button', { name: /^Read-only/ }));
       type('hello');
 
       clusterMode.current = undefined;
       settingsReadError.current = 'unreachable';
-      view.rerender({ chatID: null, sandboxAvailable, replaced: true });
+      view.rerender({ chatID: null, sandboxState: sandboxStateOf({ available }), replaced: true });
       expect(box()).toHaveValue('hello');
-      expect(button('Send')).toBeDisabled();
-      expect(screen.getByText("The cluster's permission mode could not be read.")).toBeInTheDocument();
-      await click('Try again');
-      expect(retrySettings).toHaveBeenCalled();
-
-      clusterMode.current = 'Manual';
-      settingsReadError.current = null;
-      view.rerender({ chatID: null, sandboxAvailable, replaced: true });
       expect(screen.queryByText("The cluster's permission mode could not be read.")).toBeNull();
       await click('Send');
       expect(sendMock).toHaveBeenCalledWith(
@@ -1893,21 +2269,35 @@ describe('ChatComposer, the permission mode', () => {
     },
   );
 
-  // A chat that follows its cluster waits on nothing the menu would show.
-  it('says nothing of a failed read outside the sandbox while no pick waits on it', () => {
+  it("offers a failed read of the cluster's mode again wherever the sandbox stands", async () => {
     clusterMode.current = undefined;
     settingsReadError.current = 'unreachable';
-    renderComposer({ chatID: null, sandboxAvailable: false });
-    expect(screen.queryByText("The cluster's permission mode could not be read.")).toBeNull();
+    renderComposer({ chatID: null, sandboxState: sandboxStateOf({ available: false }) });
+    type('hello');
+    expect(button('Send')).toBeDisabled();
+    expect(screen.getByText("The cluster's permission mode could not be read.")).toBeInTheDocument();
+    await click('Try again');
+    expect(retrySettings).toHaveBeenCalled();
   });
 
-  it('fixes the mode of a held send, which Retry resends as it is', async () => {
+  // An open chat's send names no mode, so it waits on no read of its cluster's.
+  it("says nothing of a failed read on an open chat's composer", () => {
+    clusterMode.current = undefined;
+    settingsReadError.current = 'unreachable';
+    renderComposer({ sandboxState: sandboxStateOf({ available: true }), permissionMode: 'Manual' });
+    expect(screen.queryByText("The cluster's permission mode could not be read.")).toBeNull();
+    expect(modeButton()).toHaveTextContent('Manual');
+  });
+
+  it("fixes the mode of a new chat's held send, which Retry resends as it is", async () => {
     sendMock.mockResolvedValue(dropped());
-    renderComposer({ sandboxAvailable: true, permissionMode: 'ReadOnly' });
+    const view = renderComposer({ chatID: null, sandboxState: sandboxStateOf({ available: true }) });
     type('hello');
     await click('Send');
+    clusterMode.current = 'ReadOnly';
+    view.rerender({ chatID: null, sandboxState: sandboxStateOf({ available: true }) });
     expect(modeButton()).toBeDisabled();
-    expect(modeButton()).toHaveTextContent('Read-only');
+    expect(modeButton()).toHaveTextContent('Manual');
   });
 });
 
@@ -1928,7 +2318,8 @@ describe('attachments', () => {
     await user.click(button('Attach files or folders'));
     if (item) await user.click(await screen.findByRole('menuitem', { name: item }));
   };
-  const renderAttaching = (props: HarnessProps = {}) => renderComposer({ sandboxAvailable: true, ...props });
+  const renderAttaching = (props: HarnessProps = {}) =>
+    renderComposer({ sandboxState: sandboxStateOf({ available: true }), ...props });
   const NO_ACCESS = 'An attached folder is sent as its path alone, and gives this chat no access to it.';
 
   it('attaches only what the user picked, draws each as a chip, and sends its path alone', async () => {
@@ -2081,9 +2472,9 @@ describe('attachments', () => {
 
   // An attachment is a path, which the model reads through Read's request: it needs no sandbox.
   it.each([
-    ['on a machine with no sandbox', { sandboxAvailable: false }],
-    ['before the machine has said whether it has one', { sandboxAvailable: undefined }],
-    ['in a chat outside the sandbox', { sandboxAvailable: true, sandboxDisabled: true }],
+    ['on a machine with no sandbox', { sandboxState: sandboxStateOf({ available: false }) }],
+    ['before the machine has said whether it has one', { sandboxState: sandboxStateOf() }],
+    ['in a chat outside the sandbox', { sandboxState: sandboxStateOf({ available: true }), sandbox: OUTSIDE }],
   ])('attaches %s', async (_, props) => {
     pickMock.mockResolvedValueOnce(picked(CODE));
     renderComposer(props);

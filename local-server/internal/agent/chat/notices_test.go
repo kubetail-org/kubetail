@@ -32,6 +32,7 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/run/session"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/foldergrants"
 	"github.com/kubetail-org/kubetail/local-server/internal/tools"
+	"github.com/kubetail-org/kubetail/local-server/internal/tools/logswatch"
 )
 
 // A notice turn renders no card, so it carries a context block only when the
@@ -46,15 +47,14 @@ func TestANoticeTurnSaysWhereCommandsRunWhenTheSwitchMoved(t *testing.T) {
 	first, ft := startTaskTurn(t, s, tt, nil, "1")
 	sandboxed := newestContextOf(t, s, first.ChatID)
 
-	_, err := s.SetSandboxDisabled(t.Context(), first.ChatID, true)
-	require.NoError(t, err)
+	patchSandbox(t, s, first.ChatID, SandboxSettingsPatch{Enabled: new(false)})
 	ft.exit(0)
 	answer := awaitNoticeTurn(t, s, first.ChatID, first.ID)
 
 	q := questionOf(t, s, answer)
 	require.Equal(t, []llm.BlockType{llm.BlockContext, llm.BlockTaskNotification}, []llm.BlockType{q[0].Type, q[1].Type})
 	assertOneTimeBlockBeforeTheNotices(t, wholeQuestionOf(t, s, answer), 1)
-	outside := strings.Replace(sandboxed, `{"commands":"sandboxed","network":"unavailable on this machine"}`, `{"commands":"outside"}`, 1)
+	outside := strings.Replace(sandboxed, `{"commands":"sandboxed","fullNetwork":"unavailable on this machine"}`, `{"commands":"outside"}`, 1)
 	assert.Equal(t, outside, newestContextOf(t, s, first.ChatID), "the newest block with the switch swapped")
 }
 
@@ -69,14 +69,13 @@ func TestANoticeTurnSaysTheNetworkWhenTheSwitchMoved(t *testing.T) {
 	first, ft := startTaskTurn(t, s, tt, nil, "1")
 	off := newestContextOf(t, s, first.ChatID)
 
-	_, err := s.SetNetworkEnabled(t.Context(), first.ChatID, true)
-	require.NoError(t, err)
+	patchSandbox(t, s, first.ChatID, networkPatch(true))
 	ft.exit(0)
 	answer := awaitNoticeTurn(t, s, first.ChatID, first.ID)
 
 	q := questionOf(t, s, answer)
 	require.Equal(t, llm.BlockContext, q[0].Type)
-	on := strings.Replace(off, `"network":"off"`, `"network":"on for this chat"`, 1)
+	on := strings.Replace(off, `"fullNetwork":"off"`, `"fullNetwork":"on"`, 1)
 	assert.Equal(t, on, newestContextOf(t, s, first.ChatID))
 }
 
@@ -141,7 +140,6 @@ func TestANoticeTurnWhoseReadFailsStartsNothing(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct{ name, corrupt string }{
-		{name: "no answer names a run", corrupt: `UPDATE messages SET run_id = NULL`},
 		{name: "the newest context does not parse", corrupt: `UPDATE messages SET content_json = '[' WHERE role = 'user'`},
 		{name: "the tool settings do not read", corrupt: `DROP TABLE settings`},
 	} {
@@ -224,7 +222,7 @@ func TestANoticeTurnListsTheGrantsWhenTheyChanged(t *testing.T) {
 	require.Equal(t, []llm.BlockType{llm.BlockContext, llm.BlockTaskNotification}, []llm.BlockType{q[0].Type, q[1].Type})
 	assertOneTimeBlockBeforeTheNotices(t, wholeQuestionOf(t, s, answer), 1)
 	after := newestContextOf(t, s, first.ChatID)
-	assert.Equal(t, s.withSandboxReplaced(before, sandboxState{folders: []session.Folder{{Path: code}}}), after)
+	assert.Equal(t, s.withSandboxReplaced(before, sandboxState{sandbox: inSandbox, folders: []session.Folder{{Path: code}}}), after)
 	assert.Contains(t, after, `"read":[`)
 }
 
@@ -265,7 +263,7 @@ func TestANoticeTurnListsAGrantMadeAsItStarts(t *testing.T) {
 	q := questionOf(t, s, answer)
 	require.Len(t, q, 2, "a context block, then the notice")
 	require.Equal(t, []llm.BlockType{llm.BlockContext, llm.BlockTaskNotification}, []llm.BlockType{q[0].Type, q[1].Type})
-	assert.Equal(t, s.withSandboxReplaced(before, sandboxState{folders: []session.Folder{{Path: code}}}), newestContextOf(t, s, first.ChatID))
+	assert.Equal(t, s.withSandboxReplaced(before, sandboxState{sandbox: inSandbox, folders: []session.Folder{{Path: code}}}), newestContextOf(t, s, first.ChatID))
 }
 
 // answersOf is the chat's answers so far, which a notice turn's is not.
@@ -302,7 +300,7 @@ func TestANoticeTurnDropsTheView(t *testing.T) {
 
 			fakeOf(s).SetToolCalls(taskCall())
 			attached := Attachment{Kind: AttachmentFile, Path: filepath.Join(t.TempDir(), "values.yaml")}
-			msg, err := s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("2"), "what's this?",
+			msg, err := s.Send(t.Context(), &first.ChatID, ModeChat, "1", "fake", "fake", "high", reqID("2"), "what's this?",
 				SendContext{Snapshot: &Snapshot{CallID: call, Lines: 1}, Attachments: []Attachment{attached}})
 			require.NoError(t, err)
 			ft := testutil.Recv(t, tt.ready, "the task to start")
@@ -312,8 +310,7 @@ func TestANoticeTurnDropsTheView(t *testing.T) {
 			require.Contains(t, before, attachmentsHeading)
 
 			if leave {
-				_, err := s.SetSandboxDisabled(t.Context(), first.ChatID, true)
-				require.NoError(t, err)
+				patchSandbox(t, s, first.ChatID, SandboxSettingsPatch{Enabled: new(false)})
 			}
 			seen := answersOf(t, s, first.ChatID)
 			ft.exit(0)
@@ -321,7 +318,7 @@ func TestANoticeTurnDropsTheView(t *testing.T) {
 
 			q := questionOf(t, s, answer)
 			require.Equal(t, llm.BlockContext, q[0].Type)
-			assert.Equal(t, s.withSandboxReplaced(withoutQuestionSections(before), sandboxState{outside: leave}), newestContextOf(t, s, first.ChatID))
+			assert.Equal(t, s.withSandboxReplaced(withoutQuestionSections(before), sandboxState{sandbox: SandboxSettings{Enabled: !leave}}), newestContextOf(t, s, first.ChatID))
 			assert.NotContains(t, newestContextOf(t, s, first.ChatID), attached.Path)
 		})
 	}
@@ -354,7 +351,7 @@ func TestANoticeTurnDropsTheDashboardView(t *testing.T) {
 
 	q := questionOf(t, s, answer)
 	require.Equal(t, llm.BlockContext, q[0].Type)
-	assert.Equal(t, s.withSandboxReplaced(withoutView(before), sandboxState{}), newestContextOf(t, s, first.ChatID))
+	assert.Equal(t, s.withSandboxReplaced(withoutView(before), sandboxState{sandbox: inSandbox}), newestContextOf(t, s, first.ChatID))
 	assert.NotContains(t, newestContextOf(t, s, first.ChatID), "webapp-1")
 }
 
@@ -400,11 +397,11 @@ func TestANoticeTurnWhoseFoldersCannotBeReadDoesNotStart(t *testing.T) {
 
 	s := newTestService(t)
 	grantable(t, s)
-	c := seedChat(t, s.db, aChat("1", time.Now()))
+	chatID, _ := seedWatch(t, s.db, string(logswatch.ContractName), `{"lines":[]}`)
 	_, err := s.db.Write.Exec(`DROP TABLE folder_grants`)
 	require.NoError(t, err)
 
-	assert.ErrorContains(t, s.tryNoticeTurn(t.Context(), c.ID), "folder_grants")
+	assert.ErrorContains(t, s.tryNoticeTurn(t.Context(), chatID), "folder_grants")
 }
 
 // A notice turn whose grant's check cannot read the PATH does not start
@@ -414,17 +411,17 @@ func TestANoticeTurnWhoseGrantCheckCannotReadThePathDoesNotStart(t *testing.T) {
 
 	s := newTestService(t)
 	svc := filepath.Join(grantable(t, s), "code", "svc")
-	c := seedChat(t, s.db, aChat("1", time.Now()))
-	seedFolderGrant(t, s.db, c.ID, "stored", svc, "write")
+	chatID, _ := seedWatch(t, s.db, string(logswatch.ContractName), `{"lines":[]}`)
+	seedFolderGrant(t, s.db, chatID, "stored", svc, "write")
 	_, err := s.db.Write.Exec(`DROP TABLE shell_path`)
 	require.NoError(t, err)
 
-	assert.ErrorContains(t, s.tryNoticeTurn(t.Context(), c.ID), "shell")
+	assert.ErrorContains(t, s.tryNoticeTurn(t.Context(), chatID), "shell")
 }
 
-// A chat switched outside the sandbox between a notice turn's folder read and
-// its transaction reads again, and its turn takes no folders.
-func TestANoticeTurnRereadsAfterTheSwitchMoves(t *testing.T) {
+// A chat that leaves the sandbox between a notice turn's folder read and its
+// transaction starts the turn outside, with no folders.
+func TestANoticeTurnTakesTheSandboxItsTransactionReads(t *testing.T) {
 	t.Parallel()
 
 	tt := newTaskTool()
@@ -444,7 +441,7 @@ func TestANoticeTurnRereadsAfterTheSwitchMoves(t *testing.T) {
 	switched := make(chan error, 1)
 	s.onFoldersRead = func() {
 		once.Do(func() {
-			_, err := s.SetSandboxDisabled(t.Context(), first.ChatID, true)
+			_, err := s.SetSandbox(t.Context(), first.ChatID, SandboxSettingsPatch{Enabled: new(false)})
 			switched <- err
 		})
 	}
@@ -463,11 +460,120 @@ func TestANoticeTurnOutsideTheSandboxReadsNoFolders(t *testing.T) {
 	s := newTestService(t)
 	grantable(t, s)
 	c := seedChat(t, s.db, aChat("1", time.Now()))
-	_, err := s.SetSandboxDisabled(t.Context(), c.ID, true)
-	require.NoError(t, err)
-	_, err = s.db.Write.Exec(`DROP TABLE folder_grants`)
+	patchSandbox(t, s, c.ID, SandboxSettingsPatch{Enabled: new(false)})
+	_, err := s.db.Write.Exec(`DROP TABLE folder_grants`)
 	require.NoError(t, err)
 
 	assert.ErrorIs(t, s.tryNoticeTurn(t.Context(), c.ID), errNothingToTell)
 	assert.ErrorIs(t, s.tryNoticeTurn(t.Context(), ChatID(appdb.NewID())), ErrChatGone)
+}
+
+// A notice turn runs on the chat's model, read when it starts: a pick made
+// after the task started, with no send, is what the turn runs on, its effort
+// included.
+func TestNoticeTurn_RunsOnChatModel(t *testing.T) {
+	t.Parallel()
+
+	tt := newTaskTool()
+	s := startServiceWithTool(t, tt)
+	first, ft := startTaskTurn(t, s, tt, nil, "1")
+	_, err := s.SetModel(t.Context(), first.ChatID, "fake", "fake-no-tools", "")
+	require.NoError(t, err)
+
+	ft.exit(0)
+	answer := awaitNoticeTurn(t, s, first.ChatID, first.ID)
+
+	_, _, provider, model, effort := runOf(t, s.db, answer.RunID)
+	assert.Equal(t, []string{"fake", "fake-no-tools", ""}, []string{provider, model, effort})
+	c, _, err := s.Get(t.Context(), first.ChatID)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"fake", "fake-no-tools", ""}, []string{c.ProviderID, c.ModelID, c.Effort}, "the turn changed nothing")
+}
+
+// A notice turn goes to the picked model's provider: the chat's history goes
+// there and nothing is sent to the provider the task started on.
+func TestNoticeTurn_GoesToPickedProvider(t *testing.T) {
+	t.Parallel()
+
+	local := llm.FakeProvider(llm.NewFake(0))
+	local.ID, local.Label = "local", "Local"
+	tt := newTaskTool()
+	box, lists := testBox(tt)
+	s := startServiceWith(t, t.TempDir(), llm.New(llm.FakeProvider(llm.NewFake(0)), local), &stubClusterCards{}, box, lists)
+	first, ft := startTaskTurn(t, s, tt, nil, "1")
+	_, err := s.SetModel(t.Context(), first.ChatID, "local", "fake", "low")
+	require.NoError(t, err)
+	asked := fakeOf(s).Asked()
+
+	ft.exit(0)
+	answer := awaitNoticeTurn(t, s, first.ChatID, first.ID)
+
+	_, _, provider, model, effort := runOf(t, s.db, answer.RunID)
+	assert.Equal(t, []string{"local", "fake", "low"}, []string{provider, model, effort})
+	assert.Equal(t, asked, fakeOf(s).Asked(), "nothing sent to the task's provider")
+	p, _ := s.llmSvc.Provider("local")
+	assert.Equal(t, 1, p.Fake().Asked())
+}
+
+// A chain of notice turns does not drift from the chat's model: a send names
+// its own model and leaves the chat's, a notice turn after it runs on the
+// chat's, and so does the turn its own task's end starts.
+func TestNoticeTurn_ChainDoesNotDrift(t *testing.T) {
+	t.Parallel()
+
+	tt := newTaskTool()
+	s := startServiceWithTool(t, tt)
+	created := sendAndSettle(t, s, nil, "1", "1", "hi")
+	chatID := created.ChatID
+	_, err := s.SetModel(t.Context(), chatID, "fake", "fake", "low")
+	require.NoError(t, err)
+	sent, ft := startTaskTurn(t, s, tt, &chatID, "2")
+	_, _, _, _, effort := runOf(t, s.db, sent.RunID)
+	require.Equal(t, "high", effort, "the send runs on the model it names")
+
+	fakeOf(s).SetToolCalls(taskCall())
+	ft.exit(0)
+	first := awaitNoticeTurn(t, s, chatID, created.ID, sent.ID)
+	next := testutil.Recv(t, tt.ready, "the notice turn's task")
+	awaitTurnReleased(t, s, chatID)
+	next.exit(0)
+	second := awaitNoticeTurn(t, s, chatID, created.ID, sent.ID, first.ID)
+
+	for _, answer := range []ChatMessage{first, second} {
+		_, _, provider, model, effort := runOf(t, s.db, answer.RunID)
+		assert.Equal(t, []string{"fake", "fake", "low"}, []string{provider, model, effort})
+	}
+	c, _, err := s.Get(t.Context(), chatID)
+	require.NoError(t, err)
+	assert.Equal(t, "low", c.Effort)
+}
+
+// With the chat's model gone from the catalog, a task's end starts no notice
+// turn, and the notice rides the next user message.
+func TestNoticeTurn_UnavailableModelWaitsForNextSend(t *testing.T) {
+	t.Parallel()
+
+	tt := newTaskTool()
+	s := startServiceWithTool(t, tt)
+	first, ft := startTaskTurn(t, s, tt, nil, "1")
+	_, err := s.SetModel(t.Context(), first.ChatID, "fake", "fake-no-tools", "")
+	require.NoError(t, err)
+	fake, _ := s.llmSvc.Provider("fake")
+	s.llmSvc.SetCatalog("fake", fake.Catalog[:1])
+	done := taskDoneOf(t, s, first.ChatID, ft)
+
+	ft.exit(0)
+	// The task's end kicks before done closes.
+	testutil.Wait(t, done, "the row")
+
+	assert.Nil(t, s.turnOf(first.ChatID), "no turn started")
+	assert.False(t, taskRows(t, s.db)[0].notified, "the notice waits")
+
+	next := sendAndSettle(t, s, &first.ChatID, "1", "2", "and?")
+	types := []llm.BlockType{}
+	for _, b := range questionOf(t, s, next) {
+		types = append(types, b.Type)
+	}
+	assert.Contains(t, types, llm.BlockTaskNotification, "the notice rides the send")
+	assert.True(t, taskRows(t, s.db)[0].notified)
 }

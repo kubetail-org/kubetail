@@ -22,13 +22,14 @@ import { cn } from '@kubetail/ui/lib/utils';
 import { Container, type LucideIcon, RotateCw, TriangleAlert } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 
-import { Dialog } from '@/components/primitives/dialog';
 import { VisibleText } from '@/components/primitives/visible-text';
 import { isLinux, isMacOS } from '@/lib/platform';
-import type { Sandbox } from '@/lib/sandbox';
+import type { SandboxState } from '@/lib/sandbox';
+
+import { CONFIRM_OUTSIDE, NewChatsConfirm } from './new-chats-confirm';
 
 type SandboxCardProps = {
-  sandbox: Sandbox;
+  sandbox: SandboxState;
   /** Whether new chats on every cluster start in the sandbox. Undefined until its watch answers. */
   on: boolean | undefined;
   /** Without one the switch is drawn disabled. */
@@ -84,7 +85,7 @@ export function SandboxCard({ sandbox, on, onSwitch, onTry }: SandboxCardProps) 
       >
         <p>
           {on
-            ? `New chats run their commands in ${mechanism}. They reach only the folders below and the internet when you allow it. Requests to your clusters and cloud platforms are proxied to prevent access to your authentication tokens.`
+            ? `New chats run their commands in ${mechanism}. They reach only the folders below, and other servers only when you give them full network access. Requests to your clusters and cloud platforms are proxied to prevent access to your authentication tokens.`
             : 'New chats run their commands as you, with your files, credentials and network, each asking first.'}{' '}
           Chats that exist keep their own switch, and a cluster can have its own under New chats.
         </p>
@@ -95,30 +96,13 @@ export function SandboxCard({ sandbox, on, onSwitch, onTry }: SandboxCardProps) 
           Try a command
         </Button>
       </div>
-      <Dialog
+      <NewChatsConfirm
+        confirm={CONFIRM_OUTSIDE}
+        clusterID={null}
         open={confirming}
         onOpenChange={setConfirming}
-        title="Start new chats outside the sandbox?"
-        description={
-          'Every command in a chat started from now on, on a cluster without its own setting, will run as you, with your files, your credentials and the network, after you approve it. ' +
-          'Chats that exist keep their own switch.'
-        }
-      >
-        <div className="flex justify-end gap-2">
-          <Button variant="outline" onClick={() => setConfirming(false)}>
-            Cancel
-          </Button>
-          <Button
-            variant="destructive"
-            onClick={() => {
-              setConfirming(false);
-              onSwitch?.(false);
-            }}
-          >
-            Start outside the sandbox
-          </Button>
-        </div>
-      </Dialog>
+        onConfirm={() => onSwitch?.(false)}
+      />
     </div>
   );
 }

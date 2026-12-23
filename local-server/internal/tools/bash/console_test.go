@@ -88,10 +88,10 @@ func TestTheConsoleRefusesWhatItCannotRun(t *testing.T) {
 	fake := &fakeSandboxer{confines: true, networkReason: "pasta is missing"}
 	tl.sandboxer = fake
 
-	_, err := tl.StartConsoleCommand(ConsoleRequest{Command: "curl -sI https://example.com", Network: true})
+	_, err := tl.StartConsoleCommand(ConsoleRequest{Command: "curl -sI https://example.com", FullNetwork: true})
 	var refusal *ConsoleRefusal
 	require.ErrorAs(t, err, &refusal)
-	assert.Equal(t, "This machine cannot give a sandboxed command the internet: pasta is missing.", refusal.Error())
+	assert.Equal(t, "This machine cannot give a sandboxed command full network access: pasta is missing.", refusal.Error())
 
 	_, err = tl.StartConsoleCommand(ConsoleRequest{Command: " "})
 	require.ErrorAs(t, err, &refusal)

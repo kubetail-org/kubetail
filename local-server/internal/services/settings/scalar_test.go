@@ -60,7 +60,7 @@ var (
 )
 
 // readOf is e's value for cluster and the scope it came from.
-func readOf[T any](t *testing.T, s *Store, e Entry[T], cluster apimeta.ClusterID) (T, settingScope) {
+func readOf[T any](t *testing.T, s *Store, e Entry[T], cluster apimeta.ClusterID) (T, SettingSource) {
 	t.Helper()
 	v, scope, err := readSetting(t.Context(), s.stmts.Stmts(), e, cluster)
 	require.NoError(t, err)
@@ -109,7 +109,7 @@ func TestASettingWithNoRowReadsItsDefault(t *testing.T) {
 	s := newStore(t)
 	flag, scope := readOf(t, s, flagEntry, "")
 	assert.True(t, flag)
-	assert.Equal(t, scopeDefault, scope)
+	assert.Equal(t, SourceBuiltIn, scope)
 	count, _ := readOf(t, s, countEntry, "")
 	assert.Equal(t, int64(3), count)
 	name, _ := readOf(t, s, nameEntry, "")
@@ -132,7 +132,7 @@ func TestASettingWriteRoundTrips(t *testing.T) {
 
 	flag, scope := readOf(t, s, flagEntry, "")
 	assert.False(t, flag)
-	assert.Equal(t, scopeEveryCluster, scope)
+	assert.Equal(t, SourceGlobal, scope)
 	count, _ := readOf(t, s, countEntry, "")
 	assert.Equal(t, int64(7), count)
 	name, _ := readOf(t, s, nameEntry, "")
@@ -172,7 +172,7 @@ func TestASettingResetWritesNull(t *testing.T) {
 
 	count, scope := readOf(t, s, countEntry, "")
 	assert.Equal(t, int64(3), count)
-	assert.Equal(t, scopeDefault, scope)
+	assert.Equal(t, SourceBuiltIn, scope)
 	assert.Equal(t, storedRow{Value: nil, Type: "null"}, onlyValue(storedRowOf(t, db, "test.count", "")))
 }
 
@@ -187,7 +187,7 @@ func TestASettingEqualToTheDefaultIsStored(t *testing.T) {
 	later.Default = 5
 	count, scope := readOf(t, s, later, "")
 	assert.Equal(t, int64(3), count)
-	assert.Equal(t, scopeEveryCluster, scope)
+	assert.Equal(t, SourceGlobal, scope)
 }
 
 // A cluster's own row wins; a NULL there, or no row, falls through to the
@@ -201,22 +201,22 @@ func TestAClustersSettingFallsThrough(t *testing.T) {
 	ctx := t.Context()
 
 	name, scope := readOf(t, s, nameEntry, "dev")
-	assert.Equal(t, []any{"ada", scopeDefault}, []any{name, scope})
+	assert.Equal(t, []any{"ada", SourceBuiltIn}, []any{name, scope})
 	require.NoError(t, write(t, s, nameEntry, "", "grace"))
 	name, scope = readOf(t, s, nameEntry, "dev")
-	assert.Equal(t, []any{"grace", scopeEveryCluster}, []any{name, scope})
+	assert.Equal(t, []any{"grace", SourceGlobal}, []any{name, scope})
 	require.NoError(t, write(t, s, nameEntry, "dev", "linus"))
 	name, scope = readOf(t, s, nameEntry, "dev")
-	assert.Equal(t, []any{"linus", scopeOwn}, []any{name, scope})
+	assert.Equal(t, []any{"linus", SourceCluster}, []any{name, scope})
 	name, _ = readOf(t, s, nameEntry, "")
 	assert.Equal(t, "grace", name, "every cluster keeps its own")
 	require.NoError(t, resetSetting(ctx, s.stmts.Stmts(), nameEntry, "dev", 0))
 	name, scope = readOf(t, s, nameEntry, "dev")
-	assert.Equal(t, []any{"grace", scopeEveryCluster}, []any{name, scope}, "a NULL falls through")
+	assert.Equal(t, []any{"grace", SourceGlobal}, []any{name, scope}, "a NULL falls through")
 
 	exec(t, db, `INSERT INTO settings (key, cluster_id, value, created_at, updated_at) VALUES ('test.count', 'dev', 9, 0, 0)`)
 	count, scope := readOf(t, s, countEntry, "dev")
-	assert.Equal(t, []any{int64(3), scopeDefault}, []any{count, scope}, "an entry no cluster has its own of")
+	assert.Equal(t, []any{int64(3), SourceBuiltIn}, []any{count, scope}, "an entry no cluster has its own of")
 }
 
 // A value the check refuses is a SettingRefusal naming the key, wrapping the

@@ -52,7 +52,9 @@ const (
 	BlockText BlockType = "text"
 	// BlockContext is what the app tells the model on a question, one block ahead
 	// of the text holding a section per card the app attaches, the cluster card
-	// first: Text. Every dialect sends it as text ahead of the message's own.
+	// first: Text. Every dialect sends it as text ahead of the message's own. One
+	// among an answer's rounds, after a result, is what the app told between two
+	// replies, which each dialect sends beside that result.
 	BlockContext BlockType = "context"
 	// BlockThinking is what the provider showed of an answer's thinking, a summary
 	// or the reasoning itself: Text; Payload when the provider signed or
@@ -342,12 +344,17 @@ func (b Block) isRoundBlock() bool {
 }
 
 // WithoutRounds is blocks with every call and result left out, a search and its
-// result included, and every payload with them: a payload is the provider's item
-// in the reply it was read off, and the Responses API refuses a reasoning item
-// whose following call is gone. The text stays, since that is what a reader and
-// the model see. A copy: the caller's slice is not written to.
+// result and a context told after a result included, and every payload with
+// them: a payload is the provider's item in the reply it was read off, and the
+// Responses API refuses a reasoning item whose following call is gone. The text
+// stays, since that is what a reader and the model see. A copy: the caller's
+// slice is not written to.
 func WithoutRounds(blocks []Block) []Block {
-	out := slices.DeleteFunc(slices.Clone(blocks), Block.isRoundBlock)
+	answered := false
+	out := slices.DeleteFunc(slices.Clone(blocks), func(b Block) bool {
+		answered = answered || b.Type == BlockToolResult
+		return b.isRoundBlock() || answered && b.Type == BlockContext
+	})
 	for i := range out {
 		out[i].Payload = nil
 	}

@@ -282,6 +282,9 @@ models:
   MessageID:
     model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.MessageID
 
+  ChatRunID:
+    model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.RunID
+
   ApprovalID:
     model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.ApprovalID
 
@@ -675,10 +678,8 @@ models:
   ToolCallNetwork:
     model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.ToolCallNetwork
     enum_values:
-      Chat:
-        value: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.ToolCallNetworkChat
-      Turn:
-        value: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.ToolCallNetworkTurn
+      Sandbox:
+        value: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.ToolCallNetworkSandbox
       Approved:
         value: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.ToolCallNetworkApproved
 
@@ -731,6 +732,8 @@ models:
         value: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.ApprovalAllowed
       Refused:
         value: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.ApprovalRefused
+      Withdrawn:
+        value: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.ApprovalWithdrawn
 
   BackgroundTask:
     model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.BackgroundTask
@@ -776,13 +779,67 @@ models:
   Chat:
     model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.Chat
     fields:
-      # The record holds "" for a chat that follows its cluster, which the
-      # wire serves as null.
-      permissionMode:
+      model:
         resolver: true
+
+  SandboxSettings:
+    model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.SandboxSettings
+
+  # A create's record is a patch of one with everything off, so a cloud platform
+  # it names is told from one it leaves out.
+  SandboxSettingsInput:
+    model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.SandboxSettingsPatch
+
+  SandboxSettingsPatch:
+    model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.SandboxSettingsPatch
+
+  # A cloud platform is null where the build has none, which only the resolver
+  # knows.
+  SandboxCapabilities:
+    model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.SandboxCapabilities
+    fields:
+      aws:
+        resolver: true
+      github:
+        resolver: true
+      gcp:
+        resolver: true
+      azure:
+        resolver: true
+
+  SandboxCapabilitiesInput:
+    model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.SandboxCapabilitiesPatch
+
+  SandboxCapabilitiesPatch:
+    model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.SandboxCapabilitiesPatch
+
+  SandboxDefaultExpected:
+    model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.SandboxSettingsPatch
+
+  SandboxCapabilitiesExpected:
+    model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.SandboxCapabilitiesPatch
+
+  SettingDefault:
+    model: github.com/kubetail-org/kubetail/local-server/internal/services/settings.SettingDefault
+
+  SettingSource:
+    model: github.com/kubetail-org/kubetail/local-server/internal/services/settings.SettingSource
+    enum_values:
+      Cluster:
+        value: github.com/kubetail-org/kubetail/local-server/internal/services/settings.SourceCluster
+      Global:
+        value: github.com/kubetail-org/kubetail/local-server/internal/services/settings.SourceGlobal
+      BuiltIn:
+        value: github.com/kubetail-org/kubetail/local-server/internal/services/settings.SourceBuiltIn
 
   SandboxState:
     model: github.com/kubetail-org/kubetail/local-server/internal/run/sandbox.State
+    # sandbox names all a run can reach its network; the wire names the switch.
+    fields:
+      fullNetworkAvailable:
+        fieldName: NetworkAvailable
+      fullNetworkReason:
+        fieldName: NetworkReason
 
   # The stored vocabulary is lower-case (the Messages API's own), so each enum member
   # binds to the constant that carries it.
@@ -833,6 +890,31 @@ models:
         value: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.FailureContextFull
       Other:
         value: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.FailureOther
+
+  ChatRun:
+    model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.ChatRun
+    fields:
+      model:
+        resolver: true
+
+  ChatRunStatus:
+    model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.RunStatus
+    enum_values:
+      Queued:
+        value: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.RunQueued
+      Running:
+        value: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.RunRunning
+      WaitingApproval:
+        value: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.RunWaitingApproval
+      Succeeded:
+        value: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.RunSucceeded
+      Failed:
+        value: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.RunFailed
+      Cancelled:
+        value: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.RunCancelled
+
+  ChatRunCollectionWatchFrame:
+    model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.ChatRunCollectionWatchFrame
 
   ChatCollectionWatchFrame:
     model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.ChatCollectionWatchFrame

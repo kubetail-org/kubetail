@@ -140,7 +140,7 @@ func TestABackgroundCallAnswersAtOnce(t *testing.T) {
 
 	tl := tool(t)
 	tasks := newFakeTasks(t)
-	text, isError := tl.Run(t.Context(), tools.Runtime{Dir: testChatDir(t), Tasks: tasks}, background("sleep 60"))
+	text, isError := gated(t, tl, tools.Runtime{Dir: testChatDir(t), Tasks: tasks}, background("sleep 60"))
 	assert.False(t, isError, text)
 	assert.Equal(t, "Command running in background with ID: t1. Output is being written to: "+
 		filepath.Join(string(tasks.dir), "t1.output")+
@@ -161,7 +161,7 @@ func TestARefusedStartIsAnswered(t *testing.T) {
 		tools.ErrTaskLimit:         "At most 16 background commands, agents and watches run at once in Kubetail. Wait for one to finish.",
 		errors.New("disk is full"): "could not start: disk is full",
 	} {
-		text, isError := tl.Run(t.Context(), tools.Runtime{Dir: testChatDir(t), Tasks: &fakeTasks{err: err}}, background("sleep 60"))
+		text, isError := gated(t, tl, tools.Runtime{Dir: testChatDir(t), Tasks: &fakeTasks{err: err}}, background("sleep 60"))
 		assert.True(t, isError)
 		assert.Equal(t, want, text)
 	}
@@ -180,17 +180,17 @@ func TestABackgroundCallIsCheckedLikeAnyOther(t *testing.T) {
 		return b
 	}
 
-	text, isError := tl.Run(t.Context(), tools.Runtime{Dir: testChatDir(t), Tasks: tasks}, in("ls", "~other"))
+	text, isError := gated(t, tl, tools.Runtime{Dir: testChatDir(t), Tasks: tasks}, in("ls", "~other"))
 	assert.True(t, isError)
 	assert.Equal(t, `{"error":"bad-input"}`, text)
 
 	missing := filepath.Join(t.TempDir(), "gone")
-	text, isError = tl.Run(t.Context(), tools.Runtime{Dir: testChatDir(t), Tasks: tasks}, in("ls", missing))
+	text, isError = gated(t, tl, tools.Runtime{Dir: testChatDir(t), Tasks: tasks}, in("ls", missing))
 	assert.True(t, isError)
 	assert.Equal(t, "could not start: "+missing+" is not a directory", text)
 
 	tl.shell = filepath.Join(t.TempDir(), "no-such-shell")
-	text, isError = tl.Run(t.Context(), tools.Runtime{Dir: testChatDir(t), Tasks: tasks}, background("ls"))
+	text, isError = gated(t, tl, tools.Runtime{Dir: testChatDir(t), Tasks: tasks}, background("ls"))
 	assert.True(t, isError)
 	assert.Contains(t, text, "could not start: ")
 	assert.Empty(t, tasks.started)
@@ -207,7 +207,7 @@ func TestACancelDuringTheSnapshotWaitStartsNoTask(t *testing.T) {
 	tl.onSnapshotWait = cancel
 	tasks := newFakeTasks(t)
 
-	text, isError := tl.Run(ctx, tools.Runtime{Dir: testChatDir(t), Tasks: tasks}, background("echo ran"))
+	text, isError := gatedUnder(ctx, t, tl, tools.Runtime{Dir: testChatDir(t), Tasks: tasks}, background("echo ran"))
 	assert.True(t, isError)
 	assert.Equal(t, "could not start: context canceled", text)
 	assert.Empty(t, tasks.started)

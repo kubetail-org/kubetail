@@ -66,7 +66,7 @@ func TestASandboxedCloneReachesGitHub(t *testing.T) {
 
 	origin, _ := testutil.GitOrigin(t)
 	a := newAnsweringAsker()
-	text, isError := githubTool(t, origin, "git").Run(t.Context(), chatRuntime(t, session.Chat, a),
+	text, isError := gated(t, githubTool(t, origin, "git"), chatRuntime(t, session.Chat, a),
 		command("git clone -q https://github.com/o/r.git && git -C r log --format=%s && "+
 			"git clone -q git@github.com:o/r.git ssh && echo ssh too && git clone -q http://github.com/o/r.git plain && echo http too"))
 	require.False(t, isError, text)
@@ -92,7 +92,7 @@ func runAsked(t *testing.T, tl *Tool, line string, approved bool) (summary, text
 	}
 	done := make(chan result, 1)
 	go func() {
-		text, isError := tl.Run(t.Context(), chatRuntime(t, session.Chat, a), command(line))
+		text, isError := gated(t, tl, chatRuntime(t, session.Chat, a), command(line))
 		done <- result{text, isError}
 	}()
 	asked := testutil.Recv(t, a.asked, "the push")
@@ -134,7 +134,7 @@ func TestASandboxedGhReadsTheAPI(t *testing.T) {
 		_, _ = io.WriteString(w, `{"login":"octo"}`)
 	}))
 	t.Cleanup(api.Close)
-	text, isError := githubTool(t, api, "gh").Run(t.Context(), chatRuntime(t, session.Chat, nil), command("gh api user; echo; gh auth token"))
+	text, isError := gated(t, githubTool(t, api, "gh"), chatRuntime(t, session.Chat, nil), command("gh api user; echo; gh auth token"))
 	require.False(t, isError, text)
 	assert.Equal(t, "{\"login\":\"octo\"}\nkubetail-placeholder\n", text)
 	assert.Equal(t, "GET /user Bearer "+usersToken, testutil.Recv(t, seen, "gh's read"))

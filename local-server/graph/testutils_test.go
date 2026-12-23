@@ -164,13 +164,13 @@ type refusingChat struct {
 	err error
 }
 
-func (c refusingChat) Send(context.Context, *chat.ChatID, chat.Mode, apimeta.ClusterID, chat.SendSwitches, string, string, string, string, string, chat.SendContext) (chat.ChatMessage, error) {
+func (c refusingChat) Send(context.Context, *chat.ChatID, chat.Mode, apimeta.ClusterID, string, string, string, string, string, chat.SendContext) (chat.ChatMessage, error) {
 	return chat.ChatMessage{}, c.err
 }
 
 func (c refusingChat) Cancel(context.Context, chat.ChatID) error { return c.err }
 
-func (c refusingChat) Resend(context.Context, chat.ChatID, chat.MessageID, chat.SendSwitches, string, string, string, string, string, []chat.Attachment) (chat.ChatMessage, error) {
+func (c refusingChat) Resend(context.Context, chat.ChatID, chat.MessageID, string, string, string, string, string, []chat.Attachment) (chat.ChatMessage, error) {
 	return chat.ChatMessage{}, c.err
 }
 
@@ -178,7 +178,6 @@ func (c refusingChat) Resend(context.Context, chat.ChatID, chat.MessageID, chat.
 type resent struct {
 	chatID   chat.ChatID
 	from     chat.MessageID
-	switches chat.SendSwitches
 	content  string
 	attached []chat.Attachment
 }
@@ -190,8 +189,8 @@ type resendingChat struct {
 	resends chan resent
 }
 
-func (c resendingChat) Resend(_ context.Context, chatID chat.ChatID, from chat.MessageID, switches chat.SendSwitches, _, _, _, _, content string, attached []chat.Attachment) (chat.ChatMessage, error) {
-	c.resends <- resent{chatID: chatID, from: from, switches: switches, content: content, attached: attached}
+func (c resendingChat) Resend(_ context.Context, chatID chat.ChatID, from chat.MessageID, _, _, _, _, content string, attached []chat.Attachment) (chat.ChatMessage, error) {
+	c.resends <- resent{chatID: chatID, from: from, content: content, attached: attached}
 	return chat.ChatMessage{}, nil
 }
 
@@ -205,7 +204,7 @@ type recordingChat struct {
 	attachments chan []chat.Attachment
 }
 
-func (c recordingChat) Send(_ context.Context, _ *chat.ChatID, _ chat.Mode, _ apimeta.ClusterID, _ chat.SendSwitches, _, _, _, _, _ string, sc chat.SendContext) (chat.ChatMessage, error) {
+func (c recordingChat) Send(_ context.Context, _ *chat.ChatID, _ chat.Mode, _ apimeta.ClusterID, _, _, _, _, _ string, sc chat.SendContext) (chat.ChatMessage, error) {
 	if c.snaps != nil {
 		c.snaps <- sc.Snapshot
 	}
@@ -215,18 +214,6 @@ func (c recordingChat) Send(_ context.Context, _ *chat.ChatID, _ chat.Mode, _ ap
 	if c.attachments != nil {
 		c.attachments <- sc.Attachments
 	}
-	return chat.ChatMessage{}, nil
-}
-
-// switchesChat hands each send's switches to switches and answers an empty
-// message. Any other call panics.
-type switchesChat struct {
-	chat.Service
-	switches chan chat.SendSwitches
-}
-
-func (c switchesChat) Send(_ context.Context, _ *chat.ChatID, _ chat.Mode, _ apimeta.ClusterID, switches chat.SendSwitches, _, _, _, _, _ string, _ chat.SendContext) (chat.ChatMessage, error) {
-	c.switches <- switches
 	return chat.ChatMessage{}, nil
 }
 
@@ -249,6 +236,25 @@ func (c refusingChat) WatchCollection(context.Context) (*chat.Stream[chat.ChatCo
 func (c refusingChat) WatchMessageCollection(context.Context, chat.ChatID) (*chat.Stream[chat.ChatMessageCollectionWatchFrame], error) {
 	return nil, c.err
 }
+
+func (c refusingChat) WatchRunCollection(context.Context, chat.ChatID) (*chat.Stream[chat.ChatRunCollectionWatchFrame], error) {
+	return nil, c.err
+}
+
+func (c refusingChat) SetRunSandbox(context.Context, chat.RunID, chat.SandboxSettingsPatch) (chat.ChatRun, error) {
+	return chat.ChatRun{}, c.err
+}
+
+func (c refusingChat) SetRunPermissionMode(context.Context, chat.RunID, permissions.Mode) (chat.ChatRun, error) {
+	return chat.ChatRun{}, c.err
+}
+
+func (c refusingChat) CancelRun(context.Context, chat.RunID) (bool, error) { return false, c.err }
+
+// cancellingChat stops every run it is asked to. Any other call panics.
+type cancellingChat struct{ chat.Service }
+
+func (cancellingChat) CancelRun(context.Context, chat.RunID) (bool, error) { return true, nil }
 
 // testSettings is a settings service over a fresh app.db: every default.
 func testSettings(t *testing.T) *settings.Service {

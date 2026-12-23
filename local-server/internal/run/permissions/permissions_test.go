@@ -879,3 +879,9 @@ func TestARuleMayApplyExactlyWhereItMatchesAnAction(t *testing.T) {
 		}
 	}
 }
+
+// Auto is decided where it is stored, but nothing sets it yet.
+func TestSettableModesLeaveOutAuto(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, []Mode{ModeReadOnly, ModeManual}, Settable)
+}

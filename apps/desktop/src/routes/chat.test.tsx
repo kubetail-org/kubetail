@@ -28,7 +28,7 @@ vi.mock('@/routes/_app', async () => {
   // The draft of the new chat on the window's cluster, `c1`. Send starts a send that
   // stays in flight: the mutation never answers.
   function NewChatBox() {
-    const { draft, setDraft, focusRequested, submit } = useChatOutbox('chat', null, 'c1', {
+    const { draft, setDraft, focusRequested, pick, submit } = useChatOutbox('chat', null, 'c1', {
       model: { providerID: 'p', id: 'm' },
       effort: 'medium',
     });
@@ -40,10 +40,7 @@ vi.mock('@/routes/_app', async () => {
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
         />
-        <button
-          type="button"
-          onClick={() => void submit({ sandboxDisabled: false, networkEnabled: false, permissionMode: null })}
-        >
+        <button type="button" onClick={() => void submit(pick)}>
           Send
         </button>
       </>

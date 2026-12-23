@@ -236,7 +236,7 @@ func TestAFastDecisionFindsItsWaiter(t *testing.T) {
 
 	s := newTestService(t)
 	id := newApprovalID()
-	w := s.await(id, "", nil)
+	w := s.await(&waiter{id: id})
 
 	ok, err := s.Approve(t.Context(), id, DecisionOnce)
 	require.NoError(t, err)
@@ -936,8 +936,8 @@ func TestASubagentWaitingMarksItsSettledAnswer(t *testing.T) {
 	turn := seedTurn(t, s.db, c.ID, now)
 	settleSeededRun(t, s.db, turn.Run, RunSucceeded, now)
 	sub := appdb.NewID()
-	_, err := s.db.Write.Exec(`INSERT INTO agent_runs (id, parent_run_id, agent_type, app_version, trigger, chat_id, provider, model, dialect, task, status, created_at)
-		VALUES (?, ?, 'general-purpose', 'test', 'agent', ?, 'fake', 'fake', 'fake', 'p', 'waiting_approval', 0)`, sub, string(turn.Run), string(c.ID))
+	_, err := s.db.Write.Exec(`INSERT INTO agent_runs (sandbox_json, permission_mode, id, parent_run_id, agent_type, app_version, trigger, chat_id, provider, model, dialect, task, status, created_at)
+		VALUES ('{"schemaVersion":1,"enabled":true,"capabilities":{}}', 'manual', ?, ?, 'general-purpose', 'test', 'agent', ?, 'fake', 'fake', 'fake', 'p', 'waiting_approval', 0)`, sub, string(turn.Run), string(c.ID))
 	require.NoError(t, err)
 
 	msgs, _, err := s.readMessages(t.Context(), c.ID)
@@ -2047,8 +2047,7 @@ func TestTheRecordSaysTheNetworkOnceTheCallRuns(t *testing.T) {
 		wire     ToolCallNetwork
 	}{
 		{tools.Approval{Cwd: "/work", Sandboxed: true, Network: session.NetworkApproved}, "approved", ToolCallNetworkApproved},
-		{tools.Approval{Cwd: "/work", Sandboxed: true, Skip: true, Network: session.NetworkTurn}, "turn", ToolCallNetworkTurn},
-		{tools.Approval{Cwd: "/work", Sandboxed: true, Skip: true, Network: session.NetworkChat}, "chat", ToolCallNetworkChat},
+		{tools.Approval{Cwd: "/work", Sandboxed: true, Skip: true, Network: session.NetworkSandbox}, "sandbox", ToolCallNetworkSandbox},
 	} {
 		var s *service
 		var whileRunning sql.NullString
@@ -2131,7 +2130,7 @@ func TestAChatAnswerWritesADataReadGrant(t *testing.T) {
 // The user's answer to a request is decided again under the policy as it
 // stands when it arrives. A mode set stricter, or a deny rule added, while the
 // request waited refuses what any answer approved; an ask rule added refuses
-// every answer but Once, naming the rule; an allow rule added, or the account
+// every answer but Once, naming the rule; an allow rule added, or the run
 // set to auto, holds every approving answer once. A refusal names the
 // policy's reason, and none of them writes a rule.
 func TestAnAnswerThePolicyNowRefusesWritesNoRule(t *testing.T) {
@@ -2142,27 +2141,27 @@ func TestAnAnswerThePolicyNowRefusesWritesNoRule(t *testing.T) {
 		approvesOnceAlone
 		approvesAllOnce
 	)
-	addRule := func(effect permissions.Effect) func(*testing.T, *service, ChatID) {
-		return func(t *testing.T, s *service, _ ChatID) {
+	addRule := func(effect permissions.Effect) func(*testing.T, *service, RunID) {
+		return func(t *testing.T, s *service, _ RunID) {
 			_, err := s.settings.AddRule(t.Context(), kubeRule("", effect))
 			require.NoError(t, err)
 		}
 	}
 	for name, tc := range map[string]struct {
-		tighten func(t *testing.T, s *service, chatID ChatID)
+		tighten func(t *testing.T, s *service, runID RunID)
 		answers int
 		// reason is how a refusal's reason starts.
 		reason string
 	}{
-		"a stricter mode": {answers: refusesAll, reason: "this account is read-only", tighten: func(t *testing.T, s *service, chatID ChatID) {
-			_, err := s.SetPermissionMode(t.Context(), chatID, permissions.ModeReadOnly)
+		"a stricter mode": {answers: refusesAll, reason: "this account is read-only", tighten: func(t *testing.T, s *service, runID RunID) {
+			_, err := s.SetRunPermissionMode(t.Context(), runID, permissions.ModeReadOnly)
 			require.NoError(t, err)
 		}},
 		"a deny rule":   {answers: refusesAll, reason: "a rule denies it: ", tighten: addRule(permissions.Deny)},
 		"an ask rule":   {answers: approvesOnceAlone, reason: "it can now be approved only once: a rule asks for it: ", tighten: addRule(permissions.Ask)},
 		"an allow rule": {answers: approvesAllOnce, tighten: addRule(permissions.Allow)},
-		"auto mode": {answers: approvesAllOnce, tighten: func(t *testing.T, s *service, _ ChatID) {
-			require.NoError(t, s.settings.SetMode(t.Context(), permissions.Kubernetes, "1", permissions.ModeAuto))
+		"auto mode": {answers: approvesAllOnce, tighten: func(t *testing.T, s *service, runID RunID) {
+			setRunMode(t, s, runID, string(permissions.ModeAuto))
 		}},
 	} {
 		for _, d := range []ApprovalDecision{DecisionOnce, DecisionCommand, DecisionChat, DecisionAlways} {
@@ -2172,7 +2171,7 @@ func TestAnAnswerThePolicyNowRefusesWritesNoRule(t *testing.T) {
 				s := startWriter(t, writerTool{})
 				msg := send(t, s, nil, "1", "hi")
 				id := toolCallsOf(t, awaitWrite(t, s, msg, ApprovalPending))[0].SandboxActions[0].Approval.ID
-				tc.tighten(t, s, msg.ChatID)
+				tc.tighten(t, s, msg.RunID)
 				tightened := storedAlwaysRules(t, s)
 				ok, err := s.Approve(t.Context(), id, d)
 				require.NoError(t, err)
@@ -2197,4 +2196,23 @@ func TestAnAnswerThePolicyNowRefusesWritesNoRule(t *testing.T) {
 			})
 		}
 	}
+}
+
+// An answer is decided under its run's policy, never the chat's: the chat going
+// read-only while the request waits refuses nothing.
+func TestAnAnswerIsNotDecidedUnderTheChatsPolicy(t *testing.T) {
+	t.Parallel()
+
+	s := startWriter(t, writerTool{})
+	msg := send(t, s, nil, "1", "hi")
+	id := toolCallsOf(t, awaitWrite(t, s, msg, ApprovalPending))[0].SandboxActions[0].Approval.ID
+	_, err := s.SetPermissionMode(t.Context(), msg.ChatID, permissions.ModeReadOnly)
+	require.NoError(t, err)
+
+	ok, err := s.Approve(t.Context(), id, DecisionChat)
+
+	require.NoError(t, err)
+	require.True(t, ok)
+	action := toolCallsOf(t, awaitSettled(t, s, msg.ChatID, msg.ID))[0].SandboxActions[0]
+	assert.Equal(t, ApprovalApproved, action.Approval.Status)
 }

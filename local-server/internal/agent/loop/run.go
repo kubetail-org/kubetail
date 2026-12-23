@@ -71,8 +71,10 @@ func RefusalOf(text string) (Code, bool) {
 // Approver gets the user's decision on a gated call. Chat implements it over its
 // rows and live overlay.
 type Approver interface {
-	// Approve blocks until the user decides or ctx ends. false is a denial. An
-	// error is a write that did not land, or the wait answering ctx's end.
+	// Approve blocks until the user decides or ctx ends. false is a denial. A
+	// *tools.Refusal is a call that can no longer run as it was shown, with the
+	// result the model reads. Any other error is a write that did not land, or
+	// the wait answering ctx's end.
 	Approve(ctx context.Context, call llm.Block, approval tools.Approval) (bool, error)
 }
 
@@ -94,6 +96,9 @@ type Turn struct {
 	// Runtime is the chat the turn runs in, handed to every call's Approval and
 	// Run.
 	Runtime tools.Runtime
+	// Tell is what changed since the model was last told, "" for nothing: asked
+	// before each model call and sent as context (runner.tell). Nil tells nothing.
+	Tell func(ctx context.Context) string
 	// MaxToolCalls is the calls one turn may make, counted per tool_use block.
 	MaxToolCalls int
 	// DefaultToolTimeout is the deadline on the context a call runs under when its
@@ -145,6 +150,7 @@ type runner struct {
 
 func (r *runner) loop(ctx context.Context) (Result, error) {
 	for {
+		r.tell(ctx)
 		if err := r.rec.LLMCallStarted(ctx, r.turn.Target.Model.ID); err != nil {
 			return r.result(""), err
 		}
@@ -216,6 +222,31 @@ func (r *runner) loop(ctx context.Context) (Result, error) {
 			}
 		}
 	}
+}
+
+// tell adds what the turn has to tell the model where the app last spoke: after
+// the last round's results, ahead of a paused reply, which must stay last to be
+// resumed. Before any result that is the question, in the request alone: the
+// stored question keeps what it said, which the next one is compared with.
+func (r *runner) tell(ctx context.Context) {
+	if r.turn.Tell == nil {
+		return
+	}
+	text := r.turn.Tell(ctx)
+	if text == "" {
+		return
+	}
+	at := len(r.rounds)
+	for at > 0 && r.rounds[at-1].Type != llm.BlockToolResult && r.rounds[at-1].Type != llm.BlockContext {
+		at--
+	}
+	if at > 0 {
+		r.rounds = slices.Insert(r.rounds, at, llm.ContextBlock(text))
+		return
+	}
+	r.turn.Messages = slices.Clone(r.turn.Messages)
+	question := &r.turn.Messages[len(r.turn.Messages)-1]
+	question.Blocks = append(slices.Clone(question.Blocks), llm.ContextBlock(text))
 }
 
 // messages is what the next call is asked: the chat so far, then this turn's
@@ -356,6 +387,9 @@ func (r *runner) gate(ctx context.Context, tool tools.Runner, call llm.Block) (g
 		return gateResult{approval: approval}, nil
 	}
 	code, err := r.decide(ctx, call, approval)
+	if errors.As(err, &own) {
+		return gateResult{code: CodeNotRun, refused: llm.ToolResultBlock(call.ID, own.Result, true)}, nil
+	}
 	if code == "" {
 		return gateResult{approval: approval}, err
 	}

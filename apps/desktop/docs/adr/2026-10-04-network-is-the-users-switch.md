@@ -3,6 +3,10 @@ title: Network is the user's switch
 date: 2026-10-04
 scope: cross-cutting
 status: Accepted
+amended_by:
+  - 2026-12-22-a-chats-sandbox-is-one-live-record-and-its-options-sleep-outside-it.md
+  - 2026-12-22-a-sandboxs-capabilities-start-at-their-scopes-default.md
+  - 2026-12-23-the-network-switch-is-full-network-access.md
 ---
 
 # Network is the user's switch

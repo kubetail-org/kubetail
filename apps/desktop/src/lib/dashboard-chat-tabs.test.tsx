@@ -17,7 +17,7 @@ import type { AnyRouter } from '@tanstack/react-router';
 import { act, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { renderWithRouter } from '@/test-utils';
+import { renderWithRouter, capabilitiesOf } from '@/test-utils';
 
 const { useChatsMock, useActiveClusterMock } = vi.hoisted(() => ({
   useChatsMock: vi.fn(),
@@ -49,8 +49,7 @@ const chat = (id: string, clusterID = '1', mode = 'Dashboard') => ({
   createdAt: '2026-09-01T00:00:00Z',
   updatedAt: '2026-09-01T10:00:00Z',
   awaitingApproval: false,
-  sandboxDisabled: false,
-  networkEnabled: false,
+  sandbox: { enabled: true, capabilities: capabilitiesOf(false) },
 });
 
 // One reader of the set: the strip, the History popover and the pane each are one.

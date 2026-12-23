@@ -18,7 +18,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync/atomic"
 
+	"github.com/kubetail-org/kubetail/local-server/internal/appdb"
+	"github.com/kubetail-org/kubetail/local-server/internal/lib/deltafold"
 	"github.com/kubetail-org/kubetail/local-server/internal/run/permissions"
 )
 
@@ -27,7 +30,7 @@ import (
 var ErrNoCloudPlatformSwitch = errors.New("settings: no switch for this target")
 
 // CloudPlatformSwitches is each cloud platform's switch: on, a sandboxed
-// command reaches it as the user.
+// command whose run has the platform on reaches it as the user.
 type CloudPlatformSwitches struct {
 	AWS, GitHub, GCP, Azure bool
 }
@@ -66,9 +69,9 @@ func cloudPlatformSwitchKeys() []any {
 	return keys
 }
 
-// CloudPlatformSwitches reads every switch in one read, so no read fails
+// GetCloudPlatformSwitches reads every switch in one read, so no read fails
 // partway.
-func (s *Store) CloudPlatformSwitches(ctx context.Context) (CloudPlatformSwitches, error) {
+func (s *Store) GetCloudPlatformSwitches(ctx context.Context) (CloudPlatformSwitches, error) {
 	rows, err := s.stmts.Stmts().Query(ctx, stmtSelectCloudPlatformSwitches, cloudPlatformSwitchKeys()...)
 	if err != nil {
 		return CloudPlatformSwitches{}, fmt.Errorf("select cloud platform switches: %w", err)
@@ -92,8 +95,56 @@ func (s *Store) SetCloudPlatformSwitch(ctx context.Context, target permissions.T
 	if !ok {
 		return ErrNoCloudPlatformSwitch
 	}
-	if err := writeSetting(ctx, s.stmts.Stmts(), e, "", on, s.now().UnixMilli()); err != nil {
+	err := s.write(ctx, appdb.KeyCloudPlatformSwitches, func(st stmts) error {
+		return writeSetting(ctx, st, e, "", on, s.now().UnixMilli())
+	})
+	if err != nil {
 		return fmt.Errorf("write cloud platform switch: %w", err)
 	}
 	return nil
+}
+
+// Stream is a subscription: its frames, and why they stopped. Frames closes on
+// every exit, so Err is what tells a failure from an ordinary teardown.
+type Stream[T any] struct {
+	Frames <-chan T
+	err    atomic.Pointer[error]
+}
+
+// Err returns why the stream ended, or nil if it ended cleanly. Read it once
+// Frames has closed.
+func (s *Stream[T]) Err() error {
+	if p := s.err.Load(); p != nil {
+		return *p
+	}
+	return nil
+}
+
+// WatchCloudPlatformSwitchesState streams every switch at once, then again on each
+// write of one, until ctx ends. A read that fails ends it with its error.
+func (s *Store) WatchCloudPlatformSwitchesState(ctx context.Context) *Stream[CloudPlatformSwitches] {
+	frames := make(chan CloudPlatformSwitches)
+	st := &Stream[CloudPlatformSwitches]{Frames: frames}
+	// Listen, then read: a write between the two is not missed.
+	changes := s.db.ListenForChanges(appdb.KeyCloudPlatformSwitches)
+	go func() {
+		defer close(frames)
+		defer changes.Close()
+		for {
+			sw, err := s.GetCloudPlatformSwitches(ctx)
+			if err != nil {
+				if ctx.Err() == nil {
+					st.err.Store(&err)
+				}
+				return
+			}
+			if !deltafold.Send(ctx, frames, sw) { // coverage:ignore a consumer gone mid-send races the wait on the next notice, and no seam orders them
+				return
+			}
+			if _, err := changes.RecvContext(ctx); err != nil {
+				return
+			}
+		}
+	}()
+	return st
 }

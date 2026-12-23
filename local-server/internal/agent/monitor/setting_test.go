@@ -63,8 +63,8 @@ func TestASettingWriteCancelsTheQueuedAutomaticTriages(t *testing.T) {
 	db := m.store.db
 	_, err := db.Write.Exec(`INSERT INTO clusters (id, source, created_at, updated_at) VALUES ('c1', 'kubeconfig', 0, 0)`)
 	require.NoError(t, err)
-	_, err = db.Write.Exec(`INSERT INTO agent_runs (id, agent_type, app_version, trigger, cluster_id, provider, model, dialect, created_at)
-		VALUES ('run1', 'monitor', 'test', 'monitor', 'c1', 'fake', 'fake', 'fake', 0)`)
+	_, err = db.Write.Exec(`INSERT INTO agent_runs (sandbox_json, permission_mode, id, agent_type, app_version, trigger, cluster_id, provider, model, dialect, created_at)
+		VALUES ('{"schemaVersion":1,"enabled":true,"capabilities":{}}', 'manual', 'run1', 'monitor', 'test', 'monitor', 'c1', 'fake', 'fake', 'fake', 0)`)
 	require.NoError(t, err)
 	insertTriageTarget(t, db, "t1", "k1")
 	for _, id := range []string{"waiting", "running", "manual"} {

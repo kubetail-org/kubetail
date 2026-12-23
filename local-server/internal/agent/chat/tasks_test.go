@@ -35,6 +35,7 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/rootdir"
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/testutil"
 	"github.com/kubetail-org/kubetail/local-server/internal/llm"
+	"github.com/kubetail-org/kubetail/local-server/internal/run/session"
 	"github.com/kubetail-org/kubetail/local-server/internal/tools"
 )
 
@@ -103,6 +104,8 @@ type taskTool struct {
 	// holding, when set, receives once the task's row is written, and the start
 	// then waits for hold to close before the process exists.
 	holding, hold chan struct{}
+	// session is the last call's, set before its task starts.
+	session session.Session
 
 	mu      sync.Mutex
 	started []*fakeTask
@@ -129,6 +132,7 @@ func (e *taskTool) Run(_ context.Context, rt tools.Runtime, _ json.RawMessage) (
 		id, path string
 		err      error
 	)
+	e.session = rt.Session
 	around := e.around
 	if around == nil {
 		around = func(start func()) { start() }
@@ -597,7 +601,7 @@ func runOf(t *testing.T, db *appdb.DB, id RunID) (trigger, triggerMessage, provi
 }
 
 // An exit after the turn has settled starts a turn of its own: a question that
-// is the notice alone, a chat run triggered by it on the last answer's model, the
+// is the notice alone, a chat run triggered by it on the chat's model, the
 // notice told in the same transaction, and the chat moved up its list.
 func TestAnExitStartsATurn(t *testing.T) {
 	t.Parallel()
@@ -624,7 +628,7 @@ func TestAnExitStartsATurn(t *testing.T) {
 	msgs, _, err := s.transcript(t.Context(), first.ChatID)
 	require.NoError(t, err)
 	assert.Equal(t, string(msgs[len(msgs)-2].ID), triggerMessage)
-	assert.Equal(t, []string{"fake", "fake", "high"}, []string{provider, model, effort}, "the last answer's")
+	assert.Equal(t, []string{"fake", "fake", "high"}, []string{provider, model, effort}, "the chat's")
 	assert.True(t, taskRows(t, s.db)[0].notified)
 	after, _, err := s.Get(t.Context(), first.ChatID)
 	require.NoError(t, err)
@@ -723,7 +727,7 @@ func TestAKickTheSendRefusesStartsNothing(t *testing.T) {
 			s.clusterCards.(*stubClusterCards).failKubeconfig(errors.New("read failed"))
 		},
 		"model gone": func(_ *testing.T, s *service, msg ChatMessage) {
-			_, _ = s.db.Write.Exec(`UPDATE agent_runs SET model = 'gone' WHERE id = ?`, string(msg.RunID))
+			_, _ = s.db.Write.Exec(`UPDATE chats SET model = 'gone' WHERE id = ?`, string(msg.ChatID))
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -936,6 +940,9 @@ func TestATaskStartingDuringShutdownIsStopped(t *testing.T) {
 	tt := newTaskTool()
 	tt.holding, tt.hold = make(chan struct{}), make(chan struct{})
 	s := startServiceWithTool(t, tt)
+	// Deferred, so a failure below leaves no start for the cleanup to wait on.
+	release := sync.OnceFunc(func() { close(tt.hold) })
+	defer release()
 	fakeOf(s).SetToolCalls(taskCall())
 	msg := send(t, s, nil, "1", "start it")
 	testutil.Recv(t, tt.holding, "the task's row")
@@ -950,7 +957,7 @@ func TestATaskStartingDuringShutdownIsStopped(t *testing.T) {
 		}
 		return false
 	}, testutil.Timeout, time.Millisecond, "the stop's walk to find the task")
-	close(tt.hold)
+	release()
 
 	require.NoError(t, testutil.Recv(t, stopped, "the stop"))
 	ft := testutil.Recv(t, tt.ready, "the task")
@@ -1210,7 +1217,7 @@ func TestASendThatCannotTakeItsNoticesIsRefused(t *testing.T) {
 	testutil.Wait(t, tk.done, "the row")
 	refuse(t, s, "UPDATE", "background_tasks")
 
-	_, err = s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("2"), "and?", SendContext{})
+	_, err = s.Send(t.Context(), &first.ChatID, ModeChat, "1", "fake", "fake", "high", reqID("2"), "and?", SendContext{})
 	require.ErrorContains(t, err, "mark notified")
 	msgs, _, err := s.transcript(t.Context(), first.ChatID)
 	require.NoError(t, err)

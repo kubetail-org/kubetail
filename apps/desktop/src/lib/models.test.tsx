@@ -141,23 +141,16 @@ describe('useModels', () => {
 });
 
 describe('seedPick', () => {
-  it("starts on the chat's last answer, at the effort it ran", () => {
-    expect(seedPick([opus, fake], { providerID: 'anthropic', id: 'claude-opus-5', effort: 'low' })).toEqual({
-      model: { providerID: 'anthropic', id: 'claude-opus-5' },
-      effort: 'low',
-    });
-  });
-
   it("starts on the first provider's first model when it names no default", () => {
-    expect(seedPick([opus, fake], null)).toEqual({
+    expect(seedPick([opus, fake])).toEqual({
       model: { providerID: 'anthropic', id: 'claude-opus-5' },
       effort: 'high',
     });
   });
 
-  it("starts on the first provider's default, at its default effort, when there is no answer", () => {
+  it("starts on the first provider's default, at its default effort", () => {
     const sonnet: Model = { ...opus, id: 'claude-sonnet-5', defaultEffort: 'low', isDefault: true };
-    expect(seedPick([opus, sonnet, fake], null)).toEqual({
+    expect(seedPick([opus, sonnet, fake])).toEqual({
       model: { providerID: 'anthropic', id: 'claude-sonnet-5' },
       effort: 'low',
     });
@@ -165,44 +158,14 @@ describe('seedPick', () => {
 
   // Another provider's default is no reason to leave the first provider.
   it("ignores a later provider's default", () => {
-    expect(seedPick([opus, { ...fake, isDefault: true }], null)?.model).toEqual({
+    expect(seedPick([opus, { ...fake, isDefault: true }])?.model).toEqual({
       providerID: 'anthropic',
       id: 'claude-opus-5',
     });
   });
 
-  it("keeps the chat's last answer over the default", () => {
-    const sonnet: Model = { ...opus, id: 'claude-sonnet-5', isDefault: true };
-    expect(seedPick([opus, sonnet], { providerID: 'anthropic', id: 'claude-opus-5', effort: 'low' })?.model.id).toBe(
-      'claude-opus-5',
-    );
-  });
-
-  // The levels are the provider's own words, so the same name on another model is
-  // not the same level — and inheriting it would quietly change what a turn costs.
-  it("takes the fallback model's own default when the answer's model is gone", () => {
-    const cheap = { ...opus, id: 'claude-sonnet-5', defaultEffort: 'low', isDefault: false };
-    expect(seedPick([cheap, fake], { providerID: 'anthropic', id: 'claude-opus-5', effort: 'high' })).toEqual({
-      model: { providerID: 'anthropic', id: 'claude-sonnet-5' },
-      effort: 'low',
-    });
-  });
-
-  // A disconnected ChatGPT plan lists nothing: the chat stays on it, unavailable,
-  // rather than moving to another provider unasked.
-  it('keeps the answer whose provider lists nothing', () => {
-    expect(seedPick([opus], { providerID: 'chatgpt', id: 'gpt-6.1-sol', effort: 'medium' })).toEqual({
-      model: { providerID: 'chatgpt', id: 'gpt-6.1-sol' },
-      effort: 'medium',
-    });
-  });
-
-  it("takes the model's default when the effort it ran is gone", () => {
-    expect(seedPick([opus], { providerID: 'anthropic', id: 'claude-opus-5', effort: 'xhigh' })?.effort).toBe('high');
-  });
-
   it('has nothing to pick from in an empty catalog', () => {
-    expect(seedPick([], null)).toBeUndefined();
+    expect(seedPick([])).toBeUndefined();
   });
 });
 

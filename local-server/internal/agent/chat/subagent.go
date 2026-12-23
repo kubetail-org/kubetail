@@ -47,13 +47,25 @@ func (t *turn) Start(ctx context.Context, d tools.Delegation) (string, error) {
 		return "", errNoOpenCall
 	}
 	s := t.s
-	card, err := newestContext(ctx, s.store.Stmts(), t.chatID)
+	card, _, err := newestContext(ctx, s.store.Stmts(), t.chatID)
 	if err != nil {
 		return "", err
 	}
 	// The subagent answers its parent's task, not the user's screen nor what
 	// the user attached, which the parent hands on in the task when it needs.
 	card = withoutQuestionSections(card)
+	parent, err := s.storedRunSettings(ctx, t.runID)
+	if err != nil {
+		return "", err
+	}
+	// Read outside the insert, as a send reads its own.
+	state, err := s.sandboxStateOf(ctx, parent.Sandbox, t.chatID, t.clusterID)
+	if err != nil {
+		return "", err
+	}
+	if s.onFoldersRead != nil {
+		s.onFoldersRead()
+	}
 	run := agentRun{
 		ID: newRunID(), ParentID: t.runID, AgentType: d.Type, ChatID: t.chatID,
 		ProviderID: target.Provider.ID, ModelID: target.Model.ID, Effort: target.Effort,
@@ -71,18 +83,26 @@ func (t *turn) Start(ctx context.Context, d tools.Delegation) (string, error) {
 	}}}
 	spec := loop.Turn{
 		Target: target, SystemPrompt: SubagentSystemPrompt(),
-		Messages: []llm.Message{{Role: string(RoleUser), Blocks: subagentMessage(card, s.timeBlock(ctx), d.Prompt)}},
 		// Its prefix is its brief, not the chat's.
 		AffinityKey: string(run.ID),
 		Tools:       SubagentBox(s.boxFor(target, t.disabledTools)),
 		Runtime: tools.Runtime{
-			ClusterID: t.clusterID, ChatID: chatID, Session: session.Narrow(t.session()),
+			ClusterID: t.clusterID, ChatID: chatID, Session: session.Narrow(s.sessionFor(run.ID, chatID, t.clusterID)),
 			Dir: s.chatDir(chatID), Tasks: s.chatTasks(chatID, c.runJournal), Files: runStamps{},
 		},
 		MaxToolCalls: MaxSubagentToolCalls, DefaultToolTimeout: defaultToolTimeout,
 	}
+	timeBlock := s.timeBlock(ctx)
 	rec := taskRecord{
 		write: func(ctx context.Context, st stmts) error {
+			parent, err := requireRunSettings(ctx, st, t.runID)
+			if err != nil {
+				return err
+			}
+			if parent.Sandbox.Enabled && !state.sandbox.Enabled {
+				return errFoldersMoved
+			}
+			run.RunSettings, state.sandbox = parent, parent.Sandbox
 			if err := insertSubagentRun(ctx, st, run); err != nil {
 				return err
 			}
@@ -91,18 +111,47 @@ func (t *turn) Start(ctx context.Context, d tools.Delegation) (string, error) {
 		// The link goes with the run: spawned_run_id is ON DELETE SET NULL.
 		takeBack: func(ctx context.Context, st stmts) error { return deleteRun(ctx, st, run.ID) },
 		end:      c.end,
+		agent:    c.runJournal,
 	}
-	id, _, err := s.startTask(chatID, t.runID, linked.ID, rec, func(f *os.File) (tools.Task, error) {
+	start := func(tk *task, f *os.File) (tools.Task, error) {
 		// The last moment before the subagent starts: a Cancel during the row
 		// write starts nothing, rather than an agent under a call that answered
 		// cancelled, whose id the model never saw. It reads the turn's context,
 		// not the call's: the call's deadline passing once the rows have landed
-		// is no reason to refuse an agent they already record.
-		if err := t.ctx.Err(); err != nil {
+		// is no reason to refuse an agent they already record. A cancel of the
+		// subagent itself keeps the rows, and its loop never runs.
+		a, actx := newAgentTask(c)
+		launch, err := c.claimStart(t.ctx, tk, a)
+		if err != nil {
+			a.cancel()
 			return nil, err
 		}
-		return startAgentTask(c, spec, f), nil
-	})
+		if !launch {
+			a.endUnlaunched(f)
+			return a, nil
+		}
+		if s.onLaunching != nil {
+			s.onLaunching(run.ID)
+		}
+		// The card is as old as its question, so its Sandbox section says what the
+		// insert read.
+		card := s.withSandboxReplaced(card, state)
+		brief := s.newBriefing(run.ID, chatID, t.clusterID, card, state.sandbox)
+		spec.Messages = []llm.Message{{Role: string(RoleUser), Blocks: subagentMessage(card, timeBlock, d.Prompt)}}
+		spec.Runtime.ToldSandbox, spec.Tell = brief.told, brief.update
+		// Its writes ask as its own, under its run, bounded by its unansweredLimit.
+		spec.Runtime.ActionAsker = actionAsker{j: c.runJournal, run: actx}
+		go a.run(actx, spec, f)
+		return a, nil
+	}
+	id, _, err := s.startTask(chatID, t.runID, linked.ID, rec, start)
+	if errors.Is(err, errFoldersMoved) {
+		// The parent came into the sandbox after it was read outside.
+		if state, err = s.sandboxStateOf(ctx, SandboxSettings{Enabled: true}, chatID, t.clusterID); err != nil {
+			return "", err
+		}
+		id, _, err = s.startTask(chatID, t.runID, linked.ID, rec, start)
+	}
 	if err != nil {
 		return "", err
 	}
@@ -158,14 +207,22 @@ type agentTask struct {
 	done   chan struct{}
 }
 
-// startAgentTask starts the subagent's loop on a goroutine of its own.
-func startAgentTask(c *subagent, spec loop.Turn, f *os.File) *agentTask {
+// newAgentTask is the subagent's task and the context its loop is to run under. A
+// stop reaches it from here on, before run or endUnlaunched has ended it.
+func newAgentTask(c *subagent) (*agentTask, context.Context) {
 	ctx, cancel := context.WithCancel(context.Background())
-	a := &agentTask{sub: c, cancel: cancel, done: make(chan struct{})}
-	// Its writes ask as its own, under its run, bounded by its unansweredLimit.
-	spec.Runtime.ActionAsker = actionAsker{j: c.runJournal, run: ctx}
-	go a.run(ctx, spec, f)
-	return a
+	return &agentTask{sub: c, cancel: cancel, done: make(chan struct{})}, ctx
+}
+
+// endUnlaunched ends the task of a subagent cancelled before its loop launched,
+// with an empty report.
+func (a *agentTask) endUnlaunched(f *os.File) {
+	a.cancel()
+	a.sub.status = RunCancelled
+	if err := f.Close(); err != nil { // coverage:ignore closing the empty file the start just made does not fail
+		slog.Warn("could not close an agent's report file", "err", err)
+	}
+	close(a.done)
 }
 
 // Wait answers a zero Exit: an agent's end is read off its run, not a process.
@@ -198,9 +255,9 @@ type subagent struct {
 }
 
 // end is how the subagent's task ends, off the run's outcome: stopped for a run
-// that settled cancelled, since only a stop cancels it; completed for one that
-// answered; failed for any other, its own error or nothing to say. The task's
-// row write ends the run and heals its rows too.
+// that settled cancelled, by nobody when it timed out by itself; completed for
+// one that answered; failed for any other, its own error or nothing to say. The
+// task's row write ends the run and heals its rows too.
 func (c *subagent) end(by string, at time.Time) taskEnd {
 	end := taskEnd{Status: taskFailed, At: at}
 	end.Run = func(ctx context.Context, st stmts) error { return c.writeRun(ctx, st, at) }
@@ -230,11 +287,12 @@ type briefedRun struct {
 // Progress publishes nothing: the run's text is its report, read once it ends.
 func (c *briefedRun) Progress([]llm.Block) {}
 
-// Settled keeps how the loop ended. It writes nothing: the run's end writes the
-// run whole, with its rows, in one transaction.
+// Settled keeps how the loop ended, cancelled when a cancel claimed first. It
+// writes nothing: the run's end writes the run whole, with its rows, in one
+// transaction.
 func (c *briefedRun) Settled(_ context.Context, res loop.Result, err error) error {
-	c.streamErr = err
-	c.status, c.errText = runOutcome(err)
+	c.streamErr = c.claimEnd(err)
+	c.status, c.errText = runOutcome(c.streamErr)
 	if c.status == RunSucceeded {
 		c.report = lastReplyText(res.Blocks)
 	}
@@ -246,8 +304,7 @@ func (c *briefedRun) Settled(_ context.Context, res loop.Result, err error) erro
 func (c *briefedRun) loop(ctx context.Context, spec loop.Turn, approver loop.Approver) {
 	defer func() {
 		if p := recover(); p != nil {
-			c.streamErr = fmt.Errorf("panic: %v", p)
-			c.status, c.report, c.errText = RunFailed, "", c.streamErr.Error()
+			_ = c.Settled(ctx, loop.Result{}, fmt.Errorf("panic: %v", p))
 		}
 	}()
 	// loop.Run's error also carries the writes that are not fatal; Settled

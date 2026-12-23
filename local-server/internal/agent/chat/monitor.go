@@ -94,7 +94,7 @@ func (s *service) RunMonitor(ctx context.Context, clusterID apimeta.ClusterID, s
 	run := agentRun{
 		ID: newRunID(), ClusterID: clusterID, ProviderID: target.Provider.ID, ModelID: target.Model.ID,
 		Effort: target.Effort, Dialect: target.Provider.Dialect, Task: brief,
-		AppVersion: version.Version, CreatedAt: normalizeTime(s.now()),
+		RunSettings: monitorSettings, AppVersion: version.Version, CreatedAt: normalizeTime(s.now()),
 	}
 	m, err := s.reserveMonitor(ctx, clusterID, run.ID, target)
 	if err != nil {

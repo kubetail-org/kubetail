@@ -45,7 +45,7 @@ type rewindHold struct {
 // tasks of the runs it deletes, then deletes them and files the new turn in one
 // transaction. The key is looked up under the hold, before every other check,
 // so no attempt under it can commit between the lookup and the stops.
-func (s *service) Resend(ctx context.Context, chatID ChatID, from MessageID, switches SendSwitches, providerID, modelID, effort, requestID, content string, attachments []Attachment) (ChatMessage, error) {
+func (s *service) Resend(ctx context.Context, chatID ChatID, from MessageID, providerID, modelID, effort, requestID, content string, attachments []Attachment) (ChatMessage, error) {
 	if err := s.enter(); err != nil {
 		return ChatMessage{}, err
 	}
@@ -76,7 +76,7 @@ func (s *service) Resend(ctx context.Context, chatID ChatID, from MessageID, swi
 	if prior, retried, err := s.replay(ctx, requestID); err != nil || retried {
 		return prior, err
 	}
-	if hold.target, err = s.checkResend(ctx, chatID, switches, providerID, modelID, effort, content, attachments); err != nil {
+	if hold.target, err = s.checkResend(ctx, chatID, providerID, modelID, effort, content, attachments); err != nil {
 		return ChatMessage{}, err
 	}
 
@@ -108,18 +108,17 @@ func (s *service) Resend(ctx context.Context, chatID ChatID, from MessageID, swi
 	// The mode is a create's alone, and this chat exists. The seq holds until the
 	// transaction: only a turn or a resend adds or deletes a message, and the
 	// guard holds both off; a delete of the chat fails the transaction's check.
-	return s.send(ctx, &chatID, ModeChat, "", switches, providerID, modelID, effort, requestID, content, SendContext{Attachments: attachments}, hold)
+	return s.send(ctx, &chatID, ModeChat, "", providerID, modelID, effort, requestID, content, SendContext{Attachments: attachments}, hold)
 }
 
 // checkResend refuses, before any task is stopped, what send would refuse for
 // what the resend names: an empty question, attachments it cannot carry, a
-// model the catalog cannot run, a chat that is gone, whose cluster is gone,
-// disabled or not in the kubeconfig,
-// or whose switches the sender saw the other way. It answers the model's
-// target. The resend is admitted here: a stopped task cannot be started again,
-// so a model or a cluster that changes after this refuses it no more. The
-// transaction checks the rest again.
-func (s *service) checkResend(ctx context.Context, chatID ChatID, switches SendSwitches, providerID, modelID, effort, content string, attachments []Attachment) (llm.Target, error) {
+// model the catalog cannot run, a chat that is gone, or whose cluster is gone,
+// disabled or not in the kubeconfig. It answers the model's target. The resend
+// is admitted here: a stopped task cannot be started again, so a model or a
+// cluster that changes after this refuses it no more. The transaction checks the
+// rest again.
+func (s *service) checkResend(ctx context.Context, chatID ChatID, providerID, modelID, effort, content string, attachments []Attachment) (llm.Target, error) {
 	if strings.TrimSpace(content) == "" {
 		return llm.Target{}, ErrBadRequest
 	}
@@ -133,12 +132,6 @@ func (s *service) checkResend(ctx context.Context, chatID ChatID, switches SendS
 	c, err := s.checkChat(ctx, s.store.Stmts(), &chatID, "", false)
 	if err != nil {
 		return llm.Target{}, err
-	}
-	if c.SandboxDisabled != switches.SandboxDisabled {
-		return llm.Target{}, ErrChatSandboxChanged
-	}
-	if c.NetworkEnabled != switches.NetworkEnabled {
-		return llm.Target{}, ErrChatNetworkChanged
 	}
 	notInKubeconfig, err := s.clusterCards.NotInKubeconfig(ctx, c.ClusterID)
 	switch {
@@ -163,16 +156,15 @@ func (s *service) checkRoom(ctx context.Context, chatID ChatID, seq int64, targe
 }
 
 // guardRewind marks the chat as being rewound and answers the hold, refusing a
-// chat whose turn is in flight, that another resend is rewinding or whose
-// sandbox or network switch is being set, in one critical section: no
-// reservation can slip in between.
+// chat whose turn is in flight or that another resend is rewinding, in one
+// critical section: no reservation can slip in between.
 func (s *service) guardRewind(chatID ChatID) (*rewindHold, error) {
 	s.turnsMu.Lock()
 	defer s.turnsMu.Unlock()
 	if s.deleting[chatID] > 0 {
 		return nil, ErrChatGone
 	}
-	if s.turns[chatID] != nil || s.rewinding[chatID] != nil || s.switching[chatID] > 0 {
+	if s.turns[chatID] != nil || s.rewinding[chatID] != nil {
 		return nil, ErrTurnInFlight
 	}
 	hold := &rewindHold{}
@@ -188,30 +180,6 @@ func (s *service) releaseRewind(chatID ChatID, hold *rewindHold) {
 	defer s.turnsMu.Unlock()
 	if s.rewinding[chatID] == hold {
 		delete(s.rewinding, chatID)
-	}
-}
-
-// guardSwitch marks the chat's sandbox or network switch as being set, refusing
-// a chat a resend holds, in one critical section. The resend checked the switches
-// before it stopped its tail's tasks, and a flip before its transaction would
-// make it refuse after stopping work it did not replace. An ordinary turn does
-// not refuse it.
-func (s *service) guardSwitch(chatID ChatID) error {
-	s.turnsMu.Lock()
-	defer s.turnsMu.Unlock()
-	if s.rewinding[chatID] != nil {
-		return ErrTurnInFlight
-	}
-	s.switching[chatID]++
-	return nil
-}
-
-// releaseSwitch lifts the mark once the switch's write has returned.
-func (s *service) releaseSwitch(chatID ChatID) {
-	s.turnsMu.Lock()
-	defer s.turnsMu.Unlock()
-	if s.switching[chatID]--; s.switching[chatID] == 0 {
-		delete(s.switching, chatID)
 	}
 }
 

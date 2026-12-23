@@ -49,9 +49,9 @@ func TestNoRealCredentialIsInTheRun(t *testing.T) {
 	tl := tool(t)
 	tl.sandboxer = sandboxed(t)
 	tl.cloud = Cloud{Platforms: []CloudPlatform{awsAs(fakeAWSLogin{"eu-west-1"}, nil)}, Switches: switchesOn(permissions.AWS).read}
-	rt := tools.Runtime{Dir: testChatDir(t), Session: session.Session{Kind: session.Chat}}
+	rt := tools.Runtime{Dir: testChatDir(t), Session: session.Session{Kind: session.Chat, Sandbox: everyPlatformOn}}
 
-	text, isError := tl.Run(t.Context(), rt, command(`env; find "$ZDOTDIR" "$TMPDIR" -type f -exec cat {} + 2>/dev/null`))
+	text, isError := gated(t, tl, rt, command(`env; find "$ZDOTDIR" "$TMPDIR" -type f -exec cat {} + 2>/dev/null`))
 	require.False(t, isError, text)
 	assert.Contains(t, text, "AWS_ACCESS_KEY_ID=KUBETAIL")
 	assert.Contains(t, text, "disable_request_compression = true")

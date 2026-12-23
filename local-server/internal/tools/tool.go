@@ -117,19 +117,43 @@ type Budgeted interface {
 	Allowance() int
 }
 
+// Side is where a command runs. The zero value names no side, and a command
+// approved with it starts nothing.
+type Side int
+
+const (
+	InSandbox Side = iota + 1
+	OutsideSandbox
+)
+
+// SideOf is the side a sandbox's switch gives on this machine: outside where it
+// has no sandbox, whatever the switch says.
+func SideOf(hasSandbox, enabled bool) Side {
+	if hasSandbox && enabled {
+		return InSandbox
+	}
+	return OutsideSandbox
+}
+
 // Approval is what the gate records on a gated call's row once its tool has
 // read the input: Cwd, where it will start, exactly as it starts there, empty
 // for a tool that runs nowhere.
 type Approval struct {
 	Cwd string
+	// Side is where the call runs, which its run takes from here alone; zero for
+	// a tool that runs no command.
+	Side Side
 	// Sandboxed is whether a sandbox confines the call, recorded whether or not
-	// it asks.
+	// it asks. False in a sandbox that confines nothing.
 	Sandboxed bool
 	// Skip runs the call without asking. The zero value asks.
 	Skip bool
 	// Network is the network a sandboxed call runs with. NetworkApproved holds
 	// only once the user approves the call.
 	Network session.Network
+	// Platforms is the cloud platforms a sandboxed call may reach, fixed here
+	// whatever its run is set to later. Each one's switch still stops it.
+	Platforms []permissions.Target
 	// Folder is the granted folder a skip rests on, nil for any other skip and
 	// for a call that asks. A tool reaches the call's path through it alone.
 	Folder *session.Folder
@@ -272,14 +296,14 @@ func (a Action) Kind() ActionKind {
 
 // CommandAction is a command: Text is what the shell receives, byte for byte;
 // Cwd is where it started, empty when the call never reached the gate;
-// Background is a command that keeps running after its call answers; Network
-// is a call that asked for the internet, which changes nothing outside the
+// Background is a command that keeps running after its call answers; FullNetwork
+// is a call that asked for full network access, which changes nothing outside the
 // sandbox.
 type CommandAction struct {
-	Text       string `json:"text"`
-	Cwd        string `json:"cwd"`
-	Background bool   `json:"background"`
-	Network    bool   `json:"network"`
+	Text        string `json:"text"`
+	Cwd         string `json:"cwd"`
+	Background  bool   `json:"background"`
+	FullNetwork bool   `json:"fullNetwork"`
 	// Sandboxed is whether a sandbox confined the command, off its row.
 	Sandboxed bool `json:"sandboxed"`
 	// Env is the user's variables a command outside the sandbox was shown
@@ -720,6 +744,9 @@ type Runtime struct {
 	Agent       Spawner
 	Watches     Watches
 	ActionAsker ActionAsker
+	// ToldSandbox is the sandbox the run's model was last told its commands run
+	// under, false when it was told none; nil where it never is.
+	ToldSandbox func() (session.Sandbox, bool)
 	ServerUID   string
 	// OnServerMoved ends the run; nil where ServerUID is "".
 	OnServerMoved func()

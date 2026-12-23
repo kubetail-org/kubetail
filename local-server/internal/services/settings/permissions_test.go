@@ -92,32 +92,32 @@ func TestAModeIsItsAccountsThenItsTargetsThenManual(t *testing.T) {
 	assert.Equal(t, ModeState{Mode: permissions.ModeManual, Source: SourceDefault}, modeOf(t, s, k8s, "dev"))
 	assert.Equal(t, ModeState{Mode: permissions.ModeManual, Source: SourceDefault}, modeOf(t, s, permissions.AWS, "123456789012"))
 
-	require.NoError(t, s.SetMode(ctx, k8s, "*", permissions.ModeAuto))
-	require.NoError(t, s.SetMode(ctx, k8s, "*", permissions.ModeAuto), "a second write keeps one default")
-	assert.Equal(t, ModeState{Mode: permissions.ModeAuto, Source: SourceDefault}, modeOf(t, s, k8s, "dev"))
-	assert.Equal(t, ModeState{Mode: permissions.ModeAuto, Source: SourceDefault}, modeOf(t, s, k8s, "cloud"),
+	require.NoError(t, s.SetMode(ctx, k8s, "*", permissions.ModeReadOnly))
+	require.NoError(t, s.SetMode(ctx, k8s, "*", permissions.ModeReadOnly), "a second write keeps one default")
+	assert.Equal(t, ModeState{Mode: permissions.ModeReadOnly, Source: SourceDefault}, modeOf(t, s, k8s, "dev"))
+	assert.Equal(t, ModeState{Mode: permissions.ModeReadOnly, Source: SourceDefault}, modeOf(t, s, k8s, "cloud"),
 		"a cluster with no kube-context takes the default")
 	assert.Equal(t, permissions.ModeManual, modeOf(t, s, permissions.AWS, "123456789012").Mode, "another target's default is its own")
 
 	require.NoError(t, s.SetMode(ctx, k8s, "prod", permissions.ModeReadOnly))
 	require.NoError(t, s.SetMode(ctx, k8s, "prod", permissions.ModeManual), "a second write changes the one row")
 	assert.Equal(t, ModeState{Mode: permissions.ModeManual, Source: SourceEntry}, modeOf(t, s, k8s, "prod"))
-	assert.Equal(t, permissions.ModeAuto, modeOf(t, s, k8s, "dev").Mode, "another cluster keeps the default")
+	assert.Equal(t, permissions.ModeReadOnly, modeOf(t, s, k8s, "dev").Mode, "another cluster keeps the default")
 
-	require.NoError(t, s.SetMode(ctx, permissions.AWS, "123456789012", permissions.ModeAuto))
-	assert.Equal(t, ModeState{Mode: permissions.ModeAuto, Source: SourceEntry}, modeOf(t, s, permissions.AWS, "123456789012"))
-	assert.Equal(t, ModeState{Mode: permissions.ModeAuto, Source: SourceDefault}, modeOf(t, s, k8s, "123456789012"), "an account is its target's")
+	require.NoError(t, s.SetMode(ctx, permissions.AWS, "123456789012", permissions.ModeReadOnly))
+	assert.Equal(t, ModeState{Mode: permissions.ModeReadOnly, Source: SourceEntry}, modeOf(t, s, permissions.AWS, "123456789012"))
+	assert.Equal(t, ModeState{Mode: permissions.ModeReadOnly, Source: SourceDefault}, modeOf(t, s, k8s, "123456789012"), "an account is its target's")
 
 	rows, err := s.Modes(ctx)
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []ModeRow{
-		{Target: k8s, Account: "*", Mode: permissions.ModeAuto},
+		{Target: k8s, Account: "*", Mode: permissions.ModeReadOnly},
 		{Target: k8s, Account: "prod", Mode: permissions.ModeManual},
-		{Target: permissions.AWS, Account: "123456789012", Mode: permissions.ModeAuto},
+		{Target: permissions.AWS, Account: "123456789012", Mode: permissions.ModeReadOnly},
 	}, rows)
 
 	require.NoError(t, s.ClearMode(ctx, k8s, "prod"))
-	assert.Equal(t, ModeState{Mode: permissions.ModeAuto, Source: SourceDefault}, modeOf(t, s, k8s, "prod"))
+	assert.Equal(t, ModeState{Mode: permissions.ModeReadOnly, Source: SourceDefault}, modeOf(t, s, k8s, "prod"))
 	require.NoError(t, s.ClearMode(ctx, k8s, "prod"), "clearing a mode the account does not have")
 	require.NoError(t, s.ClearMode(ctx, k8s, "*"))
 	assert.Equal(t, permissions.ModeManual, modeOf(t, s, k8s, "dev").Mode)
@@ -144,7 +144,7 @@ func TestACloudAccountIsSpelledAsItsClassifierSpellsIt(t *testing.T) {
 	assert.Equal(t, SourceDefault, modeOf(t, s, permissions.GitHub, "kubetail-org").Source)
 
 	seedCluster(t, db, "Mixed", "mixed-ctx")
-	require.NoError(t, s.SetMode(ctx, k8s, "Mixed", permissions.ModeAuto))
+	require.NoError(t, s.SetMode(ctx, k8s, "Mixed", permissions.ModeReadOnly))
 	assert.Equal(t, SourceEntry, modeOf(t, s, k8s, "Mixed").Source)
 	assert.Equal(t, SourceDefault, modeOf(t, s, k8s, "mixed").Source, "a cluster's id is opaque")
 }
@@ -177,17 +177,19 @@ func TestAModeIsRefusedForAnAccountSettingsCannotList(t *testing.T) {
 	ctx := t.Context()
 	exec(t, db, `UPDATE clusters SET delete_requested_at = 1 WHERE id = 'prod'`)
 
-	assert.ErrorIs(t, s.SetMode(ctx, k8s, "gone", permissions.ModeAuto), ErrClusterGone)
-	assert.ErrorIs(t, s.SetMode(ctx, k8s, "prod", permissions.ModeAuto), ErrClusterGone, "a cluster awaiting deletion")
-	assert.ErrorIs(t, s.SetMode(ctx, k8s, "cloud", permissions.ModeAuto), ErrNoKubeContext)
+	assert.ErrorIs(t, s.SetMode(ctx, k8s, "gone", permissions.ModeReadOnly), ErrClusterGone)
+	assert.ErrorIs(t, s.SetMode(ctx, k8s, "prod", permissions.ModeReadOnly), ErrClusterGone, "a cluster awaiting deletion")
+	assert.ErrorIs(t, s.SetMode(ctx, k8s, "cloud", permissions.ModeReadOnly), ErrNoKubeContext)
 	assert.ErrorIs(t, s.ClearMode(ctx, k8s, "gone"), ErrClusterGone)
 	for name, err := range map[string]error{
-		"an empty account":     s.SetMode(ctx, permissions.AWS, "", permissions.ModeAuto),
-		"a / in an account":    s.SetMode(ctx, permissions.AWS, "a/b", permissions.ModeAuto),
-		"a glob in an account": s.SetMode(ctx, permissions.GitHub, "kubetail*", permissions.ModeAuto),
-		"no target":            s.SetMode(ctx, "", "a", permissions.ModeAuto),
-		"an unknown target":    s.SetMode(ctx, "cluster", "a", permissions.ModeAuto),
+		"an empty account":     s.SetMode(ctx, permissions.AWS, "", permissions.ModeReadOnly),
+		"a / in an account":    s.SetMode(ctx, permissions.AWS, "a/b", permissions.ModeReadOnly),
+		"a glob in an account": s.SetMode(ctx, permissions.GitHub, "kubetail*", permissions.ModeReadOnly),
+		"no target":            s.SetMode(ctx, "", "a", permissions.ModeReadOnly),
+		"an unknown target":    s.SetMode(ctx, "cluster", "a", permissions.ModeReadOnly),
 		"an unknown mode":      s.SetMode(ctx, permissions.AWS, "a", "sometimes"),
+		"auto":                 s.SetMode(ctx, permissions.AWS, "a", permissions.ModeAuto),
+		"auto by default":      s.SetMode(ctx, k8s, "*", permissions.ModeAuto),
 		"clear no target":      s.ClearMode(ctx, "cluster", "a"),
 		"clear no account":     s.ClearMode(ctx, permissions.AWS, ""),
 	} {
@@ -197,6 +199,14 @@ func TestAModeIsRefusedForAnAccountSettingsCannotList(t *testing.T) {
 	var n int
 	require.NoError(t, db.Read.QueryRow(`SELECT count(*) FROM permission_modes`).Scan(&n))
 	assert.Zero(t, n)
+}
+
+// Auto is refused on a write, but one already stored is read as it is.
+func TestAStoredAutoIsReadAsAuto(t *testing.T) {
+	t.Parallel()
+	s, db := storeWithClusters(t)
+	exec(t, db, `INSERT INTO permission_modes (target, account, mode, created_at, updated_at) VALUES ('kubernetes', 'dev', 'auto', 0, 0)`)
+	assert.Equal(t, ModeState{Mode: permissions.ModeAuto, Source: SourceEntry}, modeOf(t, s, k8s, "dev"))
 }
 
 // A read of the modes that fails is an error, which a decision reads as
@@ -361,7 +371,7 @@ func TestAnEditIsRefusedAsAnAddIs(t *testing.T) {
 	assert.ErrorIs(t, err, ErrClusterGone)
 	_, err = s.UpdateRule(ctx, held.ID, rule("cloud/team-a"))
 	assert.ErrorIs(t, err, ErrNoKubeContext)
-	exec(t, db, `INSERT INTO chats (id, cluster_id, mode, created_at, updated_at) VALUES ('h1', 'dev', 'chat', 0, 0)`)
+	exec(t, db, `INSERT INTO chats (id, cluster_id, mode, sandbox_json, permission_mode, provider, model, created_at, updated_at) VALUES ('h1', 'dev', 'chat', '{}', 'manual', 'fake', 'fake', 0, 0)`)
 	exec(t, db, `INSERT INTO permission_rules (id, chat_id, effect, access_level, principal, target, scope, service, operation, resource, created_at, updated_at)
 		VALUES ('theirs', 'h1', 'allow', 'write', '*', 'kubernetes', 'dev', '*', '*', '*', 0, 0)`)
 	_, err = s.UpdateRule(ctx, "theirs", rule("dev/team-b"))
@@ -603,14 +613,14 @@ func TestEachPermissionWritePublishes(t *testing.T) {
 		require.NoError(t, err, what)
 	}
 
-	published("the default mode", s.SetMode(ctx, k8s, "*", permissions.ModeAuto))
-	published("a cluster's mode", s.SetMode(ctx, k8s, "dev", permissions.ModeAuto))
+	published("the default mode", s.SetMode(ctx, k8s, "*", permissions.ModeReadOnly))
+	published("a cluster's mode", s.SetMode(ctx, k8s, "dev", permissions.ModeReadOnly))
 	published("a cluster's mode cleared", s.ClearMode(ctx, k8s, "dev"))
 	added, err := s.AddRule(ctx, rule("dev"))
 	published("a rule", err)
 	published("a rule removed", s.RemoveRule(ctx, added.ID))
 
-	assert.ErrorIs(t, s.SetMode(ctx, k8s, "gone", permissions.ModeAuto), ErrClusterGone)
+	assert.ErrorIs(t, s.SetMode(ctx, k8s, "gone", permissions.ModeReadOnly), ErrClusterGone)
 	_, err = s.AddRule(ctx, badRule(func(r *permissions.Rule) { r.AccessLevel = permissions.Destructive }))
 	assert.Error(t, err)
 	_, err = rx.TryRecv()
@@ -669,7 +679,7 @@ func TestAWriteThatFailsReachesTheCaller(t *testing.T) {
 	t.Parallel()
 	s, db := storeWithClusters(t)
 	ctx := t.Context()
-	require.NoError(t, s.SetMode(ctx, k8s, "dev", permissions.ModeAuto))
+	require.NoError(t, s.SetMode(ctx, k8s, "dev", permissions.ModeReadOnly))
 	for _, q := range []string{
 		`CREATE TRIGGER refuse_mode_write BEFORE INSERT ON permission_modes BEGIN SELECT RAISE(ABORT, 'refused'); END`,
 		`CREATE TRIGGER refuse_mode_update BEFORE UPDATE ON permission_modes BEGIN SELECT RAISE(ABORT, 'refused'); END`,
@@ -701,7 +711,7 @@ func TestAModeWhoseClusterCannotBeReadIsAnError(t *testing.T) {
 	t.Parallel()
 	s, db := storeWithClusters(t)
 	exec(t, db, `ALTER TABLE clusters RENAME TO clusters_gone`)
-	err := s.SetMode(t.Context(), k8s, "dev", permissions.ModeAuto)
+	err := s.SetMode(t.Context(), k8s, "dev", permissions.ModeReadOnly)
 	assert.Error(t, err)
 	assert.NotErrorIs(t, err, ErrClusterGone)
 }

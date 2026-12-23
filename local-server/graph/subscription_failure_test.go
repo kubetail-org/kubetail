@@ -307,7 +307,7 @@ func TestRefusedMutationIsNotMarkedFailed(t *testing.T) {
 // fold the last frame's data twice.
 func TestChatCollectionWatchReportsItsFailure(t *testing.T) {
 	srv, db, _ := newChatServerOver(t)
-	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandboxDisabled: false, networkEnabled: false, networkThisTurn: false, sandboxDisabledThisTurn: false, providerID: "fake", modelID: "fake", effort: "high",
+	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { fullNetwork: false } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high",
 		requestID: "`+appdb.NewID()+`", content: "hi") { chatID } }`)
 	chatID := sent["chatSend"].(map[string]any)["chatID"].(string)
 
@@ -437,6 +437,7 @@ type watchingChat struct {
 	chat.Service
 	chats    []chat.ChatCollectionWatchFrame
 	messages []chat.ChatMessageCollectionWatchFrame
+	runs     []chat.ChatRunCollectionWatchFrame
 }
 
 func (c watchingChat) WatchCollection(ctx context.Context) (*chat.Stream[chat.ChatCollectionWatchFrame], error) {
@@ -445,6 +446,10 @@ func (c watchingChat) WatchCollection(ctx context.Context) (*chat.Stream[chat.Ch
 
 func (c watchingChat) WatchMessageCollection(ctx context.Context, _ chat.ChatID) (*chat.Stream[chat.ChatMessageCollectionWatchFrame], error) {
 	return &chat.Stream[chat.ChatMessageCollectionWatchFrame]{Frames: sendThenWait(ctx, c.messages...)}, nil
+}
+
+func (c watchingChat) WatchRunCollection(ctx context.Context, _ chat.ChatID) (*chat.Stream[chat.ChatRunCollectionWatchFrame], error) {
+	return &chat.Stream[chat.ChatRunCollectionWatchFrame]{Frames: sendThenWait(ctx, c.runs...)}, nil
 }
 
 // watchingMonitor serves each monitor collection watch from its frames.
@@ -570,6 +575,12 @@ func TestACollectionWatchEndsOnAFrameWhoseItemWentNull(t *testing.T) {
 				return resolverServer(t, &graph.Resolver{ChatSvc: watchingChat{messages: []chat.ChatMessageCollectionWatchFrame{{Type: added, Message: &chat.ChatMessage{ID: "m1"}}}}})
 			},
 			query: `subscription { chatMessageCollectionWatch(chatID: "c1") { type id message { id createdAt } } }`,
+		},
+		"chatRunCollectionWatch": {
+			server: func(t *testing.T) string {
+				return resolverServer(t, &graph.Resolver{ChatSvc: watchingChat{runs: []chat.ChatRunCollectionWatchFrame{{Type: added, Run: &chat.ChatRun{ID: "r1", Status: chat.RunQueued}}}}})
+			},
+			query: `subscription { chatRunCollectionWatch(chatID: "c1") { type id run { id createdAt } } }`,
 		},
 		"monitorTargetCollectionWatch": {
 			server: func(t *testing.T) string {

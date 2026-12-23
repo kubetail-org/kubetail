@@ -16,17 +16,21 @@ import { act, renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { capabilitiesOf, sandboxDefaultOf } from '@/test-utils';
+
 // The seams: the watch's frames, folded by the hook's own reducer, and the two
 // mutations, answering what each test stages.
-const { watch, setMock, resetMock } = vi.hoisted(() => ({
+const { watch, setMock, clearMock, reopen } = vi.hoisted(() => ({
   watch: {} as {
     frames?: unknown[];
+    phase?: string;
     args?: { variables?: unknown; pause?: boolean };
     options?: unknown;
     reduce?: { restart?: unknown };
   },
   setMock: vi.fn(),
-  resetMock: vi.fn(),
+  clearMock: vi.fn(),
+  reopen: vi.fn(),
 }));
 vi.mock('@/lib/graphql/use-folded-subscription', () => ({
   perFrame:
@@ -41,41 +45,43 @@ vi.mock('@/lib/graphql/use-folded-subscription', () => ({
     watch.args = args;
     watch.reduce = reduce;
     watch.options = options;
-    return { data: watch.frames && !args.pause ? reduce(undefined, watch.frames) : undefined, connected: true };
+    const data = watch.frames && !args.pause ? reduce(undefined, watch.frames) : undefined;
+    return { data, phase: watch.phase, reopen };
   },
 }));
-// The set mutation is the hook's first useMutation, the reset its second.
+// The set mutation is the hook's first useMutation, the clear its second.
 let mutations = 0;
 vi.mock('urql', () => ({
   useMutation: () => {
     mutations += 1;
-    return [{}, mutations % 2 === 1 ? setMock : resetMock];
+    return [{}, mutations % 2 === 1 ? setMock : clearMock];
   },
 }));
 vi.mock('@/gql', () => ({ graphql: () => ({}) }));
 
 const { ChatSwitchProvider } = await import('./chat-switch');
-const { useSandboxDefault, useSandboxDefaultChanging, useSandboxDefaultSwitch } = await import('./sandbox-default');
+const { startingSandbox, useSandboxDefault, useSandboxDefaultChanging, useSandboxDefaultSwitch } =
+  await import('./sandbox-default');
 
 const wrapper = ({ children }: { children: ReactNode }) => <ChatSwitchProvider>{children}</ChatSwitchProvider>;
+
+const OUTSIDE = sandboxDefaultOf({ enabled: { value: false, source: 'Cluster' } });
 
 beforeEach(() => {
   vi.clearAllMocks();
   watch.frames = undefined;
+  watch.phase = 'connecting';
   mutations = 0;
 });
 
 describe('useSandboxDefault', () => {
   it("is undefined until the first frame, then holds the scope's latest default", () => {
     const { result, rerender } = renderHook(() => useSandboxDefault('c1'));
-    expect(result.current).toBeUndefined();
+    expect(result.current).toEqual({ sandboxDefault: undefined, readFailed: false, retry: reopen });
 
-    watch.frames = [
-      { sandboxDefaultStateWatch: { sandboxDisabled: false, clusterOverride: false } },
-      { sandboxDefaultStateWatch: { sandboxDisabled: true, clusterOverride: true } },
-    ];
+    watch.frames = [{ sandboxDefaultStateWatch: sandboxDefaultOf() }, { sandboxDefaultStateWatch: OUTSIDE }];
     rerender();
-    expect(result.current).toEqual({ sandboxDisabled: true, clusterOverride: true });
+    expect(result.current.sandboxDefault).toEqual(OUTSIDE);
     expect(watch.args?.variables).toEqual({ clusterID: 'c1' });
     expect(watch.options).toEqual({ unshared: true });
     // A reconnect blanks it: a send must not name a default changed meanwhile.
@@ -86,10 +92,31 @@ describe('useSandboxDefault', () => {
     renderHook(() => useSandboxDefault(null));
     expect(watch.args?.variables).toEqual({ clusterID: null });
 
-    watch.frames = [{ sandboxDefaultStateWatch: { sandboxDisabled: true, clusterOverride: false } }];
+    watch.frames = [{ sandboxDefaultStateWatch: OUTSIDE }];
     const { result } = renderHook(() => useSandboxDefault(undefined));
     expect(watch.args?.pause).toBe(true);
-    expect(result.current).toBeUndefined();
+    expect(result.current.sandboxDefault).toBeUndefined();
+  });
+
+  it('says the read failed when the watch fails before it answers', () => {
+    watch.phase = 'failed';
+    const { result } = renderHook(() => useSandboxDefault('c1'));
+    expect(result.current).toEqual({ sandboxDefault: undefined, readFailed: true, retry: reopen });
+  });
+});
+
+describe('startingSandbox', () => {
+  it("is each default's value, and null for a platform the build lacks", () => {
+    const defaults = sandboxDefaultOf({
+      fullNetwork: { value: true, source: 'Global' },
+      gcp: { value: false, source: 'Cluster' },
+    });
+    expect(startingSandbox(defaults)).toEqual({
+      enabled: true,
+      capabilities: capabilitiesOf(true, { aws: true, gcp: false }),
+    });
+    expect(startingSandbox(OUTSIDE).enabled).toBe(false);
+    expect(startingSandbox(sandboxDefaultOf({ aws: null })).capabilities).toEqual(capabilitiesOf(false));
   });
 });
 
@@ -120,27 +147,30 @@ describe('useSandboxDefaultSwitch', () => {
     const answer = deferred(setMock);
     const { result } = renderSwitch();
 
-    act(() => result.current.change.setSandboxDisabled(true));
-    expect(setMock).toHaveBeenCalledWith({ clusterID: 'c1', sandboxDisabled: true });
+    act(() => result.current.change.set({ enabled: false }));
+    expect(setMock).toHaveBeenCalledWith({ clusterID: 'c1', patch: { enabled: false } });
     expect(result.current.change.switching).toBe(true);
     expect(result.current.changing).toBe(true);
     // Another cluster's default does not move with this one.
     expect(result.current.other).toBe(false);
 
-    await answer({ data: { sandboxDefaultSet: { sandboxDisabled: true, clusterOverride: true } } });
+    await answer({ data: {} });
     expect(result.current.change.switching).toBe(false);
     expect(result.current.changing).toBe(false);
   });
 
-  it("resets the cluster's default to every cluster's", async () => {
-    const answer = deferred(resetMock);
+  it("clears the cluster's defaults to every cluster's", async () => {
+    const answer = deferred(clearMock);
     const { result } = renderSwitch();
 
-    act(() => result.current.change.reset(true));
-    expect(resetMock).toHaveBeenCalledWith({ clusterID: 'c1', sandboxDisabled: true });
+    act(() => result.current.change.clear({ enabled: false, capabilities: { aws: true } }));
+    expect(clearMock).toHaveBeenCalledWith({
+      clusterID: 'c1',
+      expected: { enabled: false, capabilities: { aws: true } },
+    });
     expect(result.current.changing).toBe(true);
 
-    await answer({ data: { sandboxDefaultReset: { sandboxDisabled: false, clusterOverride: false } } });
+    await answer({ data: {} });
     expect(result.current.changing).toBe(false);
   });
 
@@ -150,7 +180,7 @@ describe('useSandboxDefaultSwitch', () => {
     const { result } = renderSwitch();
 
     await act(async () => {
-      result.current.change.setSandboxDisabled(true);
+      result.current.change.set({ enabled: false });
     });
     expect(result.current.changing).toBe(false);
   });
@@ -160,43 +190,43 @@ describe('useSandboxDefaultSwitch', () => {
     const answer = deferred(setMock);
     const { result } = renderSwitch(null);
 
-    act(() => result.current.change.setSandboxDisabled(true));
+    act(() => result.current.change.set({ enabled: false }));
     expect(result.current.none).toBe(true);
     expect(result.current.changing).toBe(true);
     expect(result.current.other).toBe(true);
-    await answer({ data: { sandboxDefaultSet: { sandboxDisabled: true, clusterOverride: false } } });
+    await answer({ data: {} });
   });
 
-  // Local-Server refuses a reset that would land elsewhere than its caller saw.
-  it('says when a reset was refused because every cluster changed, until the next change', async () => {
-    resetMock.mockResolvedValue({ error: { graphQLErrors: [{ extensions: { code: 'KUBETAIL_CONFLICT' } }] } });
+  // Local-Server refuses a clear that would land elsewhere than its caller saw.
+  it('says when a clear was refused because every cluster changed, until the next change', async () => {
+    clearMock.mockResolvedValue({ error: { graphQLErrors: [{ extensions: { code: 'KUBETAIL_CONFLICT' } }] } });
     const { result } = renderSwitch();
     expect(result.current.change.everyClusterChanged).toBe(false);
 
     await act(async () => {
-      result.current.change.reset(false);
+      result.current.change.clear({ enabled: true });
     });
     expect(result.current.change.everyClusterChanged).toBe(true);
     expect(result.current.changing).toBe(false);
 
     setMock.mockResolvedValue({ data: {} });
     await act(async () => {
-      result.current.change.setSandboxDisabled(false);
+      result.current.change.set({ enabled: true });
     });
     expect(result.current.change.everyClusterChanged).toBe(false);
 
-    resetMock.mockResolvedValue({ data: {} });
+    clearMock.mockResolvedValue({ data: {} });
     await act(async () => {
-      result.current.change.reset(false);
+      result.current.change.clear({ enabled: true });
     });
     expect(result.current.change.everyClusterChanged).toBe(false);
   });
 
   // Every cluster's default has nothing to go back to.
-  it("resets nothing for every cluster's default", () => {
+  it("clears nothing for every cluster's default", () => {
     const { result } = renderSwitch(null);
-    act(() => result.current.change.reset(false));
-    expect(resetMock).not.toHaveBeenCalled();
+    act(() => result.current.change.clear({ enabled: true }));
+    expect(clearMock).not.toHaveBeenCalled();
     expect(result.current.change.switching).toBe(false);
   });
 });

@@ -16,7 +16,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { expectCodeText, expectProseText } from '@/test-utils';
+import { expectCodeText, expectProseText, capabilitiesOf } from '@/test-utils';
 
 const { useChatsMock, renameMock, deleteMock } = vi.hoisted(() => ({
   useChatsMock: vi.fn(),
@@ -87,7 +87,7 @@ const chat = (id: string, title: string, mode = 'Chat', clusterID = '1') => ({
   createdAt: '2026-09-01T00:00:00Z',
   updatedAt: '2026-09-01T10:00:00Z',
   awaitingApproval: false,
-  sandboxDisabled: false,
+  sandbox: { enabled: true, capabilities: capabilitiesOf(false) },
 });
 
 function renderNav(chats = [chat('c1', 'First chat')], phase = 'live', mode: 'chat' | 'dashboard' = 'chat') {

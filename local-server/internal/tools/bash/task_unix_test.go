@@ -185,7 +185,7 @@ func TestATasksRunDirectoryGoesAtWait(t *testing.T) {
 	release := filepath.Join(t.TempDir(), "release")
 	require.NoError(t, syscall.Mkfifo(release, 0o600))
 
-	text, isError := tl.Run(t.Context(), rt, background(`echo "$ZDOTDIR $TMPDIR" > where; cat `+release))
+	text, isError := gated(t, tl, rt, background(`echo "$ZDOTDIR $TMPDIR" > where; cat `+release))
 	require.False(t, isError, text)
 	tasks := rt.Tasks.(*fakeTasks)
 	require.Len(t, tasks.started, 1)
@@ -225,7 +225,7 @@ func TestATaskThatNeverStartsLeavesNoRunDirectory(t *testing.T) {
 			tl := tool(t)
 			tl.sandboxer = &fakeSandboxer{}
 
-			_, isError := tl.Run(c.ctx, tools.Runtime{Dir: testChatDir(t), Tasks: c.tasks}, background("true"))
+			_, isError := gatedUnder(c.ctx, t, tl, tools.Runtime{Dir: testChatDir(t), Tasks: c.tasks}, background("true"))
 
 			assert.True(t, isError)
 			assert.Empty(t, c.tasks.started)
@@ -246,7 +246,7 @@ func TestAGoneClusterCouldNotStartATask(t *testing.T) {
 	tl := clusterTool(t, nil)
 	tasks := newFakeTasks(t)
 
-	text, isError := tl.Run(t.Context(), tools.Runtime{ClusterID: "7", Dir: testChatDir(t), Tasks: tasks}, background("true"))
+	text, isError := gated(t, tl, tools.Runtime{ClusterID: "7", Dir: testChatDir(t), Tasks: tasks}, background("true"))
 
 	assert.True(t, isError)
 	assert.True(t, strings.HasPrefix(text, "could not start: "), text)

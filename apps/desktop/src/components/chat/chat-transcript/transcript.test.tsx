@@ -158,9 +158,7 @@ const draw = (
     phase?: SubscriptionPhase;
     approveArmMs?: number;
     sandboxAvailable?: boolean;
-    sandboxDisabled?: boolean;
-    networkEnabled?: boolean;
-    permissionMode?: PermissionMode | null;
+    permissionMode?: PermissionMode;
     switching?: boolean;
     mode?: 'chat' | 'dashboard';
     footer?: ReactNode;
@@ -178,9 +176,7 @@ const draw = (
         clusterID="1"
         approveArmMs={props.approveArmMs ?? 0}
         sandboxAvailable={'sandboxAvailable' in props ? props.sandboxAvailable : false}
-        sandboxDisabled={'sandboxDisabled' in props ? props.sandboxDisabled : false}
-        networkEnabled={'networkEnabled' in props ? props.networkEnabled : false}
-        permissionMode={'permissionMode' in props ? props.permissionMode : null}
+        permissionMode={'permissionMode' in props ? props.permissionMode : 'Manual'}
         switching={props.switching}
         footer={props.footer}
       />,
@@ -230,7 +226,7 @@ function call(over: Partial<ChatToolCall> = {}): ChatToolCall {
         cwd: '/Users/ana',
         background: false,
         sandboxed: false,
-        network: false,
+        fullNetwork: false,
         env: [],
       },
       read: null,
@@ -256,7 +252,7 @@ function call(over: Partial<ChatToolCall> = {}): ChatToolCall {
 }
 
 // A call the user has decided on, and whatever became of it after.
-const decided = (over: Partial<ChatToolCall>, approval: 'Approved' | 'Denied' = 'Approved') =>
+const decided = (over: Partial<ChatToolCall>, approval: 'Approved' | 'Denied' | 'Withdrawn' = 'Approved') =>
   call({
     action: {
       description: '',
@@ -265,7 +261,7 @@ const decided = (over: Partial<ChatToolCall>, approval: 'Approved' | 'Denied' = 
         cwd: '/Users/ana',
         background: false,
         sandboxed: false,
-        network: false,
+        fullNetwork: false,
         env: [],
       },
       read: null,
@@ -1134,7 +1130,7 @@ describe('ChatTranscript', () => {
     // An answer's Reload asks its question again, on what the answer ran on, once
     // the user has read what goes.
     it("asks an answer's question again from that question", async () => {
-      draw(turns, { sandboxAvailable: true, sandboxDisabled: true, networkEnabled: false });
+      draw(turns, { sandboxAvailable: true });
       fireEvent.click(reloads()[3]);
       expect(screen.getByRole('dialog')).toHaveAccessibleName('Ask again?');
       expect(sendMock).not.toHaveBeenCalled();
@@ -1145,8 +1141,6 @@ describe('ChatTranscript', () => {
         {
           chatID: 'c1',
           fromID: 'q2',
-          sandboxDisabled: true,
-          networkEnabled: false,
           providerID: 'fake',
           modelID: 'fake',
           effort: 'high',
@@ -1272,9 +1266,7 @@ describe('ChatTranscript', () => {
             mode="chat"
             chatID="c1"
             clusterID="1"
-            sandboxDisabled={false}
-            networkEnabled={false}
-            permissionMode={null}
+            permissionMode="Manual"
           />,
         ),
       );
@@ -1295,7 +1287,7 @@ describe('ChatTranscript', () => {
       for (const button of [...reloads(), ...edits()]) expect(button).toBeDisabled();
       unmount();
 
-      for (const props of [{ switching: true }, { sandboxDisabled: undefined }, { networkEnabled: undefined }]) {
+      for (const props of [{ switching: true }, { permissionMode: undefined }]) {
         const view = draw(turns, { sandboxAvailable: true, ...props });
         for (const button of reloads()) expect(button).toBeDisabled();
         view.unmount();
@@ -1305,30 +1297,6 @@ describe('ChatTranscript', () => {
       fireEvent.click(reloads()[3]);
       await confirm('Ask again');
       for (const button of [...reloads(), ...edits()]) expect(button).toBeDisabled();
-    });
-
-    // A resend names no mode, so a reconnect of the chat list, which hides the
-    // mode, keeps Ask again alone from sending.
-    it('sends while the chat list reconnects, and Ask again waits for it', async () => {
-      const failedLast = [
-        ...turns.slice(0, 3),
-        msg({ id: 'a2', seq: 4, status: 'Failed', content: [], error: 'boom' }),
-      ];
-      draw(failedLast, { sandboxAvailable: true, permissionMode: undefined });
-      expect(screen.queryByRole('button', { name: 'Ask again' })).toBeNull();
-      for (const button of [...reloads(), ...edits()]) expect(button).toBeEnabled();
-
-      fireEvent.click(edits()[0]);
-      expect(screen.queryByText('This chat is busy. You can send once it is done.')).toBeNull();
-      fireEvent.change(screen.getByRole('textbox', { name: 'Message' }), {
-        target: { value: 'what is a deployment?' },
-      });
-      await confirm('Send');
-      expect(sendMock).toHaveBeenCalledWith(
-        expect.objectContaining({ fromID: 'q1', content: 'what is a deployment?', sandboxDisabled: false }),
-        expect.anything(),
-      );
-      expect(sendMock.mock.calls[0][0]).not.toHaveProperty('permissionMode');
     });
 
     // A question of notices alone has nothing to ask, and a question with no
@@ -1371,9 +1339,7 @@ describe('ChatTranscript', () => {
             mode="chat"
             chatID="c1"
             clusterID="1"
-            sandboxDisabled={false}
-            networkEnabled={false}
-            permissionMode={null}
+            permissionMode="Manual"
           />,
         );
       const view = draw(turns);
@@ -1497,9 +1463,7 @@ describe('ChatTranscript', () => {
               mode="chat"
               chatID="c1"
               clusterID="1"
-              sandboxDisabled={false}
-              networkEnabled={false}
-              permissionMode={null}
+              permissionMode="Manual"
             />
           ) : null,
         );
@@ -1550,9 +1514,7 @@ describe('ChatTranscript', () => {
           mode="chat"
           chatID="c1"
           clusterID="1"
-          sandboxDisabled={false}
-          networkEnabled={false}
-          permissionMode={null}
+          permissionMode="Manual"
           footer={<Composer />}
         />,
       );
@@ -1567,7 +1529,7 @@ describe('ChatTranscript', () => {
     };
     const refuseRetry = async () => {
       sendMock.mockResolvedValueOnce({
-        error: { graphQLErrors: [{ extensions: { code: 'KUBETAIL_CHAT_SANDBOX_CHANGED' } }] },
+        error: { graphQLErrors: [{ extensions: { code: 'KUBETAIL_CHAT_CLUSTER_DISABLED' } }] },
       });
       await act(async () => {
         fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
@@ -1581,7 +1543,7 @@ describe('ChatTranscript', () => {
 
       expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('and a pod?');
       expect(
-        within(screen.getByRole('dialog')).getByText("This chat's sandbox switch changed. Check it, then send again."),
+        within(screen.getByRole('dialog')).getByText("This chat's cluster is disabled. Enable it, then send again."),
       ).toBeInTheDocument();
       expect(screen.getByTestId('draft')).toBeEmptyDOMElement();
     });
@@ -1609,9 +1571,7 @@ describe('ChatTranscript', () => {
             mode="chat"
             chatID="c1"
             clusterID="1"
-            sandboxDisabled={false}
-            networkEnabled={false}
-            permissionMode={null}
+            permissionMode="Manual"
           />,
         );
       const view = draw(turns);
@@ -1639,16 +1599,7 @@ describe('ChatTranscript', () => {
 
       view.rerender(
         wrap(
-          <ChatTranscript
-            messages={[]}
-            phase="failed"
-            mode="chat"
-            chatID="c1"
-            clusterID="1"
-            sandboxDisabled={false}
-            networkEnabled={false}
-            permissionMode={null}
-          />,
+          <ChatTranscript messages={[]} phase="failed" mode="chat" chatID="c1" clusterID="1" permissionMode="Manual" />,
         ),
       );
       const dialog = screen.getByRole('dialog');
@@ -1672,9 +1623,7 @@ describe('ChatTranscript', () => {
             mode="chat"
             chatID="c1"
             clusterID="1"
-            sandboxDisabled={false}
-            networkEnabled={false}
-            permissionMode={null}
+            permissionMode="Manual"
           />,
         ),
       );
@@ -1706,37 +1655,21 @@ describe('ChatTranscript', () => {
           providerID: 'fake',
           modelID: 'fake',
           effort: 'low',
-          sandboxDisabled: false,
         }),
         expect.anything(),
       );
     });
 
-    it('asks again with the switch the chat has', async () => {
-      draw(failed, { sandboxAvailable: true, sandboxDisabled: true });
-      await act(async () => {
-        fireEvent.click(screen.getByRole('button', { name: 'Ask again' }));
-      });
-      expect(sendMock).toHaveBeenCalledWith(expect.objectContaining({ sandboxDisabled: true }), expect.anything());
-    });
-
-    it('asks again with the network switch the chat has', async () => {
-      draw(failed, { sandboxAvailable: true, networkEnabled: true });
+    // Ask again runs under the chat's mode and sandbox as they are then.
+    it('asks again naming no mode or sandbox of the chat', async () => {
+      draw(failed, { sandboxAvailable: true });
       await act(async () => {
         fireEvent.click(screen.getByRole('button', { name: 'Ask again' }));
       });
       expect(sendMock).toHaveBeenCalledWith(
-        expect.objectContaining({ networkEnabled: true, networkThisTurn: false }),
+        expect.objectContaining({ chatID: 'c1', permissionMode: null, sandbox: null }),
         expect.anything(),
       );
-    });
-
-    it('asks again with the permission mode the chat has', async () => {
-      draw(failed, { sandboxAvailable: true, permissionMode: 'ReadOnly' });
-      await act(async () => {
-        fireEvent.click(screen.getByRole('button', { name: 'Ask again' }));
-      });
-      expect(sendMock).toHaveBeenCalledWith(expect.objectContaining({ permissionMode: 'ReadOnly' }), expect.anything());
     });
 
     it('is not offered before the cluster is ready', () => {
@@ -1745,18 +1678,9 @@ describe('ChatTranscript', () => {
       expect(screen.queryByRole('button', { name: 'Ask again' })).toBeNull();
     });
 
-    it('is not offered before the list delivers the permission mode', () => {
+    // The list holds its last rows through a replay, so its mode may be another's by now.
+    it("is not offered while the chat's mode is unknown", () => {
       draw(failed, { sandboxAvailable: true, permissionMode: undefined });
-      expect(screen.queryByRole('button', { name: 'Ask again' })).toBeNull();
-    });
-
-    it('is not offered before the list delivers the network switch', () => {
-      draw(failed, { sandboxAvailable: true, networkEnabled: undefined });
-      expect(screen.queryByRole('button', { name: 'Ask again' })).toBeNull();
-    });
-
-    it('is not offered before the list delivers the switch', () => {
-      draw(failed, { sandboxAvailable: true, sandboxDisabled: undefined });
       expect(screen.queryByRole('button', { name: 'Ask again' })).toBeNull();
     });
 
@@ -2040,7 +1964,7 @@ describe('ChatTranscript', () => {
               approval: { id: 'ap-2', status: 'Pending', duration: null },
               action: {
                 ...call().action!,
-                command: { text: 'second', cwd: '', background: false, sandboxed: false, network: false, env: [] },
+                command: { text: 'second', cwd: '', background: false, sandboxed: false, fullNetwork: false, env: [] },
               },
             }),
             call({
@@ -2049,7 +1973,7 @@ describe('ChatTranscript', () => {
               approval: { id: 'ap-1', status: 'Pending', duration: null },
               action: {
                 ...call().action!,
-                command: { text: 'first', cwd: '', background: false, sandboxed: false, network: false, env: [] },
+                command: { text: 'first', cwd: '', background: false, sandboxed: false, fullNetwork: false, env: [] },
               },
             }),
             agent(),
@@ -2212,9 +2136,9 @@ describe('ChatTranscript', () => {
     it.each([true, false, undefined])('asks a sandboxed command for the network (sandbox %s)', (available) => {
       const sandboxed = call();
       sandboxed.action!.command!.sandboxed = true;
-      sandboxed.action!.command!.network = true;
+      sandboxed.action!.command!.fullNetwork = true;
       draw([waiting(sandboxed)], { sandboxAvailable: available });
-      expect(request()).toHaveTextContent('Run this command with network access?');
+      expect(request()).toHaveTextContent('Run this command with full network access?');
       expect(request()).not.toHaveTextContent('outside');
     });
 
@@ -2223,14 +2147,14 @@ describe('ChatTranscript', () => {
       sandboxed.action!.command!.sandboxed = true;
       sandboxed.action!.command!.background = true;
       draw([waiting(sandboxed)], { sandboxAvailable: true });
-      expect(request()).toHaveTextContent('Run this command in the background, with network access?');
+      expect(request()).toHaveTextContent('Run this command in the background, with full network access?');
     });
 
     // Outside the sandbox the argument changes nothing, so the heading is the
     // outside one whatever the call asked for.
     it('keeps the outside heading for a call outside the sandbox that asked for the network', () => {
       const outside = call();
-      outside.action!.command!.network = true;
+      outside.action!.command!.fullNetwork = true;
       draw([waiting(outside)], { sandboxAvailable: true });
       expect(request()).toHaveTextContent('Run this command outside the sandbox?');
       expect(request()).not.toHaveTextContent('network');
@@ -2257,7 +2181,7 @@ describe('ChatTranscript', () => {
     // The turn read the switch when it started, so the heading must not follow a
     // switch flipped while the request waits.
     it("draws the heading whatever the chat's switch is now", () => {
-      draw([waiting(call())], { sandboxAvailable: true, sandboxDisabled: false });
+      draw([waiting(call())], { sandboxAvailable: true });
       expect(request()).toHaveTextContent('Run this command outside the sandbox?');
     });
 
@@ -2943,7 +2867,7 @@ describe('ChatTranscript', () => {
                 cwd: '/Users/ana',
                 background: false,
                 sandboxed: false,
-                network: false,
+                fullNetwork: false,
                 env: [],
               },
               read: null,
@@ -2997,7 +2921,7 @@ describe('ChatTranscript', () => {
                         cwd: '/Users/ana',
                         background: false,
                         sandboxed: false,
-                        network: false,
+                        fullNetwork: false,
                         env: [],
                       },
                       read: null,
@@ -3044,7 +2968,7 @@ describe('ChatTranscript', () => {
                 cwd: '/Users/ana',
                 background: false,
                 sandboxed: false,
-                network: false,
+                fullNetwork: false,
                 env: [],
               },
               read: null,
@@ -3077,7 +3001,14 @@ describe('ChatTranscript', () => {
           call({
             action: {
               description: '',
-              command: { text: long, cwd: '/Users/ana', background: false, sandboxed: false, network: false, env: [] },
+              command: {
+                text: long,
+                cwd: '/Users/ana',
+                background: false,
+                sandboxed: false,
+                fullNetwork: false,
+                env: [],
+              },
               read: null,
               write: null,
               edit: null,
@@ -3118,7 +3049,7 @@ describe('ChatTranscript', () => {
                 cwd: '/Users/ana',
                 background: false,
                 sandboxed: false,
-                network: false,
+                fullNetwork: false,
                 env: [],
               },
               read: null,
@@ -3175,7 +3106,14 @@ describe('ChatTranscript', () => {
           call({
             action: {
               description: '',
-              command: { text: long, cwd: '/Users/ana', background: false, sandboxed: false, network: false, env: [] },
+              command: {
+                text: long,
+                cwd: '/Users/ana',
+                background: false,
+                sandboxed: false,
+                fullNetwork: false,
+                env: [],
+              },
               read: null,
               write: null,
               edit: null,
@@ -3213,7 +3151,7 @@ describe('ChatTranscript', () => {
                 cwd: '/tmp/\u{202E}x',
                 background: false,
                 sandboxed: false,
-                network: false,
+                fullNetwork: false,
                 env: [],
               },
               read: null,
@@ -3244,7 +3182,14 @@ describe('ChatTranscript', () => {
           call({
             action: {
               description: '',
-              command: { text: 'helm list', cwd: '/srv/app', background: false, sandboxed: false, network: false, env },
+              command: {
+                text: 'helm list',
+                cwd: '/srv/app',
+                background: false,
+                sandboxed: false,
+                fullNetwork: false,
+                env,
+              },
               read: null,
               write: null,
               edit: null,
@@ -3279,7 +3224,7 @@ describe('ChatTranscript', () => {
           call({
             action: {
               description: '',
-              command: { text: 'ls', cwd: '', background: false, sandboxed: false, network: false, env: [] },
+              command: { text: 'ls', cwd: '', background: false, sandboxed: false, fullNetwork: false, env: [] },
               read: null,
               write: null,
               edit: null,
@@ -3305,7 +3250,7 @@ describe('ChatTranscript', () => {
         call({
           action: {
             description,
-            command: { text, cwd: '/Users/ana', background: false, sandboxed: false, network: false, env: [] },
+            command: { text, cwd: '/Users/ana', background: false, sandboxed: false, fullNetwork: false, env: [] },
             read: null,
             write: null,
             edit: null,
@@ -3383,7 +3328,7 @@ describe('ChatTranscript', () => {
                   cwd: '/Users/ana',
                   background: false,
                   sandboxed: false,
-                  network: false,
+                  fullNetwork: false,
                   env: [],
                 },
                 read: null,
@@ -3466,6 +3411,19 @@ describe('ChatTranscript', () => {
       expect(summary('wc -l ~/.kube/config')).toHaveTextContent('denied');
     });
 
+    it('says why a withdrawn command did not run, and offers nothing', () => {
+      draw([
+        msg({
+          status: 'Streaming',
+          awaitingApproval: false,
+          toolCalls: [decided({ status: 'NotRun', output: '{"error":"withdrawn"}' }, 'Withdrawn')],
+        }),
+      ]);
+      expect(summary('wc -l ~/.kube/config')).toHaveTextContent('withdrawn: the sandbox changed');
+      expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Deny' })).toBeNull();
+    });
+
     it('draws an unrun and an interrupted command under a cancelled answer, and no request', () => {
       draw([
         msg({
@@ -3483,7 +3441,7 @@ describe('ChatTranscript', () => {
                   cwd: '/Users/ana',
                   background: false,
                   sandboxed: false,
-                  network: false,
+                  fullNetwork: false,
                   env: [],
                 },
                 read: null,
@@ -3591,7 +3549,7 @@ describe('ChatTranscript', () => {
                   cwd: '',
                   background: false,
                   sandboxed: false,
-                  network: false,
+                  fullNetwork: false,
                   env: [],
                 },
                 read: null,
@@ -3624,7 +3582,7 @@ describe('ChatTranscript', () => {
         output: 'Exit code 1\n',
         action: {
           description,
-          command: { text, cwd: '/Users/ana', background: false, sandboxed: false, network: false, env: [] },
+          command: { text, cwd: '/Users/ana', background: false, sandboxed: false, fullNetwork: false, env: [] },
           read: null,
           write: null,
           edit: null,
@@ -3758,12 +3716,12 @@ describe('ChatTranscript', () => {
       expect(screen.queryByRole('group', { name: 'Command awaiting approval' })).toBeNull();
     });
 
-    it("says a sandboxed command's directory had network", () => {
+    it.each(['Sandbox', 'Approved'] as const)("says a sandboxed command's directory had network (%s)", (network) => {
       const networked = settled('curl -sI https://example.com', '');
       networked.action!.command!.sandboxed = true;
-      networked.network = 'Approved';
+      networked.network = network;
       draw([msg({ toolCalls: [networked] })]);
-      expect(ranIn().textContent).toBe('Ran in /Users/ana · sandboxed, with network');
+      expect(ranIn().textContent).toBe('Ran in /Users/ana · sandboxed, with full network access');
     });
 
     it("says nothing of a sandbox on an unconfined command's directory", () => {
@@ -3779,7 +3737,7 @@ describe('ChatTranscript', () => {
               status: 'Failed',
               action: {
                 description: '',
-                command: { text: 'ls', cwd: '', background: false, sandboxed: false, network: false, env: [] },
+                command: { text: 'ls', cwd: '', background: false, sandboxed: false, fullNetwork: false, env: [] },
                 read: null,
                 write: null,
                 edit: null,
@@ -4972,7 +4930,7 @@ describe('ChatTranscript', () => {
             cwd: '/Users/ana',
             background: true,
             sandboxed: false,
-            network: false,
+            fullNetwork: false,
             env: [],
           },
           read: null,
@@ -5010,7 +4968,7 @@ describe('ChatTranscript', () => {
                   cwd: '/Users/ana',
                   background: true,
                   sandboxed: false,
-                  network: false,
+                  fullNetwork: false,
                   env: [],
                 },
                 read: null,

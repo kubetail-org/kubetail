@@ -5,6 +5,13 @@ step 4C of Kstack's agent-security spec sequence. The living model is
 [security-model.md](../security-model.md); the decision is [network is the user's
 switch](../adr/2026-10-04-network-is-the-users-switch.md).
 
+*Since 22 December 2026* a new chat's network starts at its cluster's default, off
+unless the user confirmed it on there. →
+[a sandbox's capabilities start at their scope's default](2026-12-22-a-sandboxs-capabilities-start-at-their-scopes-default.md).
+
+*Since 23 December 2026* the switch is called full network access. →
+[the network switch is full network access](2026-12-23-the-network-switch-is-full-network-access.md).
+
 ## What changed
 
 Until now a sandboxed command reached nothing past its loopback but the cluster proxy
@@ -13,7 +20,7 @@ command the internet in one of three scopes:
 
 - **For the chat**: a switch beside the sandbox switch, off for a new chat. Turning it on opens a
   dialog that says commands can send what they read to any server; only its confirm calls the
-  mutation, and turning it off needs no dialog (`network-switch.test.tsx`). The switch is the
+  mutation, and turning it off needs no dialog (`full-network-switch.test.tsx`). The switch is the
   chat's row, reaches every window through the list watch, and leaves `updatedAt` alone
   (`TestTheNetworkSwitchIsTheChats`, `TestChatNetworkEnabledSetServesTheSwitchedChat`). It is on
   only while the chat is in the sandbox: leaving the sandbox turns it off in the same write, and
@@ -30,6 +37,22 @@ command the internet in one of three scopes:
 the composer showed it, and the transaction that reserves the turn refuses one that differs with
 `KUBETAIL_CHAT_NETWORK_CHANGED`; a replay is answered by its key alone
 (`TestASendWithAStaleNetworkSwitchIsRefused`).
+
+*Since 21 December 2026* a send no longer proves the network it saw: the switch is read as each
+command starts, so a change made in another window reaches the chat anyway, and the refusal is
+gone. A send to an existing chat runs under the chat's switch, and a create starts with the
+network it names. → [a chat's settings are its session's](2026-12-21-a-chats-settings-are-its-sessions.md).
+
+*Since 21 December 2026* the composer draws the switch whenever the chat is in the sandbox, in a
+new chat and an open one, so the user can turn network on from it. On still opens the dialog first
+and off asks nothing. A new chat's switch is its outbox entry's, and the send that creates the chat
+names it; leaving the sandbox turns it off, so coming back starts without network. Where network is
+unavailable, on is disabled and the composer says why; a switch already on can still be turned off
+(`composer.test.tsx`, `chat-outbox.test.tsx`).
+
+*Since 22 December 2026* the toggle for one message is gone, and leaving the sandbox keeps the
+chat's network, which applies again when the chat comes back in. Turning it on outside is stored
+and gives nothing until then. → [a chat's sandbox is one live record](2026-12-22-a-chats-sandbox-is-one-live-record.md).
 
 **The switch is read live, the decision is the gate's.** Each command's session reads the chat's
 switch as it starts, so a switch turned on or off mid-turn reaches the next command

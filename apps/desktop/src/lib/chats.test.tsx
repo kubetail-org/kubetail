@@ -94,12 +94,12 @@ describe('useChats', () => {
     push('chatCollectionWatch', 'chat', ...frames);
   const renderChats = () => render(() => useChats());
 
-  // The composer's sandbox button reads the chat's switch off the list, so every
-  // window sees a switch another one made, and a switch settles on its revision.
-  it("selects each chat's switches and revision", () => {
+  // The composer reads the chat's settings off the list, so every window sees a
+  // switch or a model another one set, and a switch settles on its revision.
+  it("selects each chat's switches, model and revision", () => {
     renderChats();
     expect(print(lastArgs!.query!)).toMatch(
-      /chat \{\s+id\s+title\s+mode\s+clusterID\s+createdAt\s+updatedAt\s+awaitingApproval\s+sandboxDisabled\s+networkEnabled\s+permissionMode\s+revision\s+\}/,
+      /chat \{\s+id\s+title\s+mode\s+clusterID\s+createdAt\s+updatedAt\s+awaitingApproval\s+sandbox\s+\{\s+enabled\s+capabilities\s+\{\s+fullNetwork\s+aws\s+github\s+gcp\s+azure\s+\}\s+\}\s+permissionMode\s+model\s+\{\s+providerID\s+modelID\s+effort\s+\}\s+revision\s+\}/,
     );
   });
 
@@ -301,7 +301,7 @@ describe('useChatMessages', () => {
   it("carries a message's tool calls off the frame", () => {
     const { result, rerender } = renderMessages();
     expect(print(lastArgs!.query!)).toMatch(
-      /toolCalls \{\s+id\s+name\s+actionKind\s+status\s+runsOn\s+action \{\s+description\s+command \{\s+text\s+cwd\s+background\s+sandboxed\s+network\s+env\s+\}\s+read \{\s+path\s+\}\s+write \{\s+path\s+content\s+\}\s+edit \{\s+path\s+oldString\s+newString\s+replaceAll\s+\}\s+search \{\s+query\s+\}\s+fetch \{\s+url\s+host\s+\}\s+memory \{\s+op\s+name\s+body\s+scope\s+\}\s+delegate \{\s+prompt\s+agentType\s+model\s+\}\s+kubeQuery \{\s+sql\s+limit\s+\}\s+logsView \{\s+sources \{\s+namespace\s+kind\s+name\s+containers\s+allContainers\s+previous\s+uid\s+\}\s+filters \{\s+field\s+values\s+\}\s+grep\s+anchor \{\s+kind\s+at\s+\}\s+pinToEnd\s+resolvedAt\s+\}\s+logsRead \{\s+sources \{\s+namespace\s+kind\s+name\s+containers\s+allContainers\s+previous\s+uid\s+\}\s+filters \{\s+field\s+values\s+\}\s+grep\s+since\s+until\s+before \{\s+lines\s+span\s+\}\s+after \{\s+lines\s+span\s+\}\s+pageFrom\s+resolvedAt\s+lines \{\s+timestamp\s+namespace\s+podName\s+containerName\s+previous\s+message\s+gap \{\s+after\s+before\s+\}\s+truncatedBytes\s+\}\s+olderMore\s+newerMore\s+notices \{\s+code\s+message\s+\}\s+viewAround \{\s+sources \{\s+namespace\s+kind\s+name\s+containers\s+allContainers\s+previous\s+uid\s+\}\s+filters \{\s+field\s+values\s+\}\s+grep\s+anchor \{\s+kind\s+at\s+\}\s+pinToEnd\s+resolvedAt\s+\}\s+\}\s+logsWatch \{\s+sources \{\s+namespace\s+kind\s+name\s+containers\s+allContainers\s+previous\s+uid\s+\}\s+filters \{\s+field\s+values\s+\}\s+grep\s+since\s+limit\s+maxBytes\s+maxMessageBytes\s+resolvedAt\s+until\s+\}\s+\}\s+agentCallID\s+approval \{\s+id\s+status\s+duration\s+\}\s+network\s+sandboxActions \{\s+approval \{\s+id\s+status\s+duration\s+\}\s+action \{\s+target\s+summary\s+accessLevel\s+principal\s+scope\s+accountName\s+service\s+operation\s+resource\s+name\s+once\s+grantable\s+commandRule\s+chatRule\s+\}\s+request \{\s+__typename\s+\.\.\. on ClusterWrite \{\s+method\s+path\s+subresource\s+contentType\s+body\s+dryRun\s+diff\s+diffCut\s+diffError\s+\}\s+\.\.\. on CloudRequest \{\s+host\s+method\s+path\s+contentType\s+body\s+unshown\s+details \{\s+label\s+value\s+\}\s+\}\s+\}\s+reason\s+\}\s+output\s+background \{\s+status\s+exitCode\s+report\s+matched \{\s+timestamp\s+namespace\s+podName\s+containerName\s+previous\s+message\s+gap \{\s+after\s+before\s+\}\s+truncatedBytes\s+\}\s+endedBecause\s+viewAround \{\s+sources \{\s+namespace\s+kind\s+name\s+containers\s+allContainers\s+previous\s+uid\s+\}\s+filters \{\s+field\s+values\s+\}\s+grep\s+anchor \{\s+kind\s+at\s+\}\s+pinToEnd\s+resolvedAt\s+\}\s+\}\s+\}/,
+      /toolCalls \{\s+id\s+name\s+actionKind\s+status\s+runsOn\s+action \{\s+description\s+command \{\s+text\s+cwd\s+background\s+sandboxed\s+fullNetwork\s+env\s+\}\s+read \{\s+path\s+\}\s+write \{\s+path\s+content\s+\}\s+edit \{\s+path\s+oldString\s+newString\s+replaceAll\s+\}\s+search \{\s+query\s+\}\s+fetch \{\s+url\s+host\s+\}\s+memory \{\s+op\s+name\s+body\s+scope\s+\}\s+delegate \{\s+prompt\s+agentType\s+model\s+\}\s+kubeQuery \{\s+sql\s+limit\s+\}\s+logsView \{\s+sources \{\s+namespace\s+kind\s+name\s+containers\s+allContainers\s+previous\s+uid\s+\}\s+filters \{\s+field\s+values\s+\}\s+grep\s+anchor \{\s+kind\s+at\s+\}\s+pinToEnd\s+resolvedAt\s+\}\s+logsRead \{\s+sources \{\s+namespace\s+kind\s+name\s+containers\s+allContainers\s+previous\s+uid\s+\}\s+filters \{\s+field\s+values\s+\}\s+grep\s+since\s+until\s+before \{\s+lines\s+span\s+\}\s+after \{\s+lines\s+span\s+\}\s+pageFrom\s+resolvedAt\s+lines \{\s+timestamp\s+namespace\s+podName\s+containerName\s+previous\s+message\s+gap \{\s+after\s+before\s+\}\s+truncatedBytes\s+\}\s+olderMore\s+newerMore\s+notices \{\s+code\s+message\s+\}\s+viewAround \{\s+sources \{\s+namespace\s+kind\s+name\s+containers\s+allContainers\s+previous\s+uid\s+\}\s+filters \{\s+field\s+values\s+\}\s+grep\s+anchor \{\s+kind\s+at\s+\}\s+pinToEnd\s+resolvedAt\s+\}\s+\}\s+logsWatch \{\s+sources \{\s+namespace\s+kind\s+name\s+containers\s+allContainers\s+previous\s+uid\s+\}\s+filters \{\s+field\s+values\s+\}\s+grep\s+since\s+limit\s+maxBytes\s+maxMessageBytes\s+resolvedAt\s+until\s+\}\s+\}\s+agentCallID\s+approval \{\s+id\s+status\s+duration\s+\}\s+network\s+sandboxActions \{\s+approval \{\s+id\s+status\s+duration\s+\}\s+action \{\s+target\s+summary\s+accessLevel\s+principal\s+scope\s+accountName\s+service\s+operation\s+resource\s+name\s+once\s+grantable\s+commandRule\s+chatRule\s+\}\s+request \{\s+__typename\s+\.\.\. on ClusterWrite \{\s+method\s+path\s+subresource\s+contentType\s+body\s+dryRun\s+diff\s+diffCut\s+diffError\s+\}\s+\.\.\. on CloudRequest \{\s+host\s+method\s+path\s+contentType\s+body\s+unshown\s+details \{\s+label\s+value\s+\}\s+\}\s+\}\s+reason\s+\}\s+output\s+background \{\s+status\s+exitCode\s+report\s+matched \{\s+timestamp\s+namespace\s+podName\s+containerName\s+previous\s+message\s+gap \{\s+after\s+before\s+\}\s+truncatedBytes\s+\}\s+endedBecause\s+viewAround \{\s+sources \{\s+namespace\s+kind\s+name\s+containers\s+allContainers\s+previous\s+uid\s+\}\s+filters \{\s+field\s+values\s+\}\s+grep\s+anchor \{\s+kind\s+at\s+\}\s+pinToEnd\s+resolvedAt\s+\}\s+\}\s+\}/,
     );
     expect(print(lastArgs!.query!)).toMatch(/citations \{\s+type\s+url\s+title\s+citedText\s+\}/);
     const call = {
@@ -311,7 +311,7 @@ describe('useChatMessages', () => {
       status: 'AwaitingApproval',
       action: {
         description: 'List files',
-        command: { text: 'ls', cwd: '/Users/ana', background: false, sandboxed: false, network: false },
+        command: { text: 'ls', cwd: '/Users/ana', background: false, sandboxed: false, fullNetwork: false },
         read: null,
         write: null,
         edit: null,
@@ -889,7 +889,7 @@ function command(status: ChatToolCall['status']): ChatToolCall {
     ...callWith('c1', status, []),
     action: {
       description: '',
-      command: { text: 'cat ~/code/README.md', cwd: '/ws', background: false, sandboxed: true, network: false },
+      command: { text: 'cat ~/code/README.md', cwd: '/ws', background: false, sandboxed: true, fullNetwork: false },
     } as ChatToolCall['action'],
   };
 }

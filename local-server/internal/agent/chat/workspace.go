@@ -17,9 +17,11 @@ package chat
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"github.com/kubetail-org/kubetail/local-server/internal/run/foldercheck"
+	"github.com/kubetail-org/kubetail/local-server/internal/run/permissions"
 	"github.com/kubetail-org/kubetail/local-server/internal/run/session"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster/clustercard"
 	"github.com/kubetail-org/kubetail/local-server/internal/tools"
@@ -37,33 +39,30 @@ func (s *service) withWorkspace(card string, id ChatID) string {
 	return withSection(card, "Workspace", map[string]any{"path": tools.WorkspacePath(s.chatDir(id))})
 }
 
-// sandboxState is what the Sandbox section tells the model: whether the
-// chat's commands run outside the sandbox, and, in it, whether the chat's
-// switch or the turn's toggle gives them the internet, the folders they read
-// and write, and the cloud targets they reach, by their words.
+// sandboxState is what the Sandbox section tells the model: its run's sandbox
+// and, in it, the folders its commands read and write, and the cloud targets
+// whose switch lets a run that has them on reach them.
 type sandboxState struct {
-	outside         bool
-	networkEnabled  bool
-	networkThisTurn bool
-	folders         []session.Folder
-	cloudTargetsOn  []string
+	sandbox        SandboxSettings
+	folders        []session.Folder
+	cloudTargetsOn []permissions.Target
 }
 
-// cloudTargetsOn is the words of the cloud targets the build has whose switch
-// is on; none when the switches cannot be read, as a run then reaches none. A
-// machine with no sandbox draws no Sandbox section, so it reads nothing.
-func (s *service) cloudTargetsOn(ctx context.Context) []string {
+// cloudTargetsOn is the cloud targets the build has whose switch is on; none
+// when the switches cannot be read, as a run then reaches none. A machine with no
+// sandbox draws no Sandbox section, so it reads nothing.
+func (s *service) cloudTargetsOn(ctx context.Context) []permissions.Target {
 	if len(s.cloudTargets) == 0 || !s.sandboxState.Available {
 		return nil
 	}
-	sw, err := s.settings.CloudPlatformSwitches(ctx)
+	sw, err := s.settings.GetCloudPlatformSwitches(ctx)
 	if err != nil {
 		return nil
 	}
-	var on []string
+	var on []permissions.Target
 	for _, target := range s.cloudTargets {
 		if sw.On(target) {
-			on = append(on, string(target))
+			on = append(on, target)
 		}
 	}
 	return on
@@ -73,21 +72,21 @@ func (s *service) cloudTargetsOn(ctx context.Context) []string {
 // count says how many it left out.
 const maxListedFolders = 20
 
-// withSandbox is card with where the chat's commands run appended as its own
-// section, on a machine with a sandbox: in it, with the network they have and
-// the folders they read and write and the cloud platforms they reach, or
-// outside it once the user switched the chat, where none applies. The block
-// goes again when what it says changes.
+// withSandbox is card with where a run's commands run appended as its own
+// section, on a machine with a sandbox: in it, with whether they have full
+// network access, the folders they read and write and the cloud platforms they
+// reach, or outside it, where none applies. The block goes again when what it
+// says changes.
 func (s *service) withSandbox(card string, state sandboxState) string {
 	if !s.sandboxState.Available {
 		return card
 	}
-	if state.outside {
+	if !state.sandbox.Enabled {
 		return withSection(card, "Sandbox", map[string]any{"commands": "outside"})
 	}
-	fields := map[string]any{"commands": "sandboxed", "network": s.networkValue(state)}
-	if len(state.cloudTargetsOn) > 0 {
-		fields["cloud"] = state.cloudTargetsOn
+	fields := map[string]any{"commands": "sandboxed", "fullNetwork": s.fullNetworkValue(state)}
+	if cloud := state.cloudReached(); len(cloud) > 0 {
+		fields["cloud"] = cloud
 	}
 	if folders := state.folders; len(folders) > 0 {
 		read, readWrite := []string{}, []string{}
@@ -106,16 +105,22 @@ func (s *service) withSandbox(card string, state sandboxState) string {
 	return withSection(card, "Sandbox", fields)
 }
 
-// networkValue is the section's network key: the network a sandboxed chat's
-// commands have, the chat's switch over the turn's toggle.
-func (s *service) networkValue(state sandboxState) string {
+// cloudReached is the section's cloud key: the cloud targets on both in the run
+// and in Settings.
+func (state sandboxState) cloudReached() []permissions.Target {
+	return slices.DeleteFunc(state.sandbox.Capabilities.platformsOn(), func(t permissions.Target) bool {
+		return !slices.Contains(state.cloudTargetsOn, t)
+	})
+}
+
+// fullNetworkValue is the section's fullNetwork key: whether the run's sandboxed
+// commands have full network access.
+func (s *service) fullNetworkValue(state sandboxState) string {
 	switch {
 	case !s.sandboxState.NetworkAvailable:
 		return "unavailable on this machine"
-	case state.networkEnabled:
-		return "on for this chat"
-	case state.networkThisTurn:
-		return "on for this message"
+	case state.sandbox.Capabilities.FullNetwork:
+		return "on"
 	}
 	return "off"
 }
@@ -124,19 +129,23 @@ func (s *service) networkValue(state sandboxState) string {
 // value, so no value can spell it.
 const sandboxHeading = "## Sandbox\n\n```json\n"
 
-// withSandboxReplaced is newest with its Sandbox section saying state. The
-// section is always the block's last, found by its heading; newest comes back
-// unchanged when it already says so or has no such section.
+// sandboxSectionOf is the Sandbox section of a context block, always its last,
+// or "" for one with none.
+func sandboxSectionOf(text string) string {
+	i := strings.LastIndex(text, sandboxHeading)
+	if i < 0 || i > 0 && !strings.HasSuffix(text[:i], "\n\n") {
+		return ""
+	}
+	return text[i:]
+}
+
+// withSandboxReplaced is newest with its Sandbox section saying state. newest
+// comes back unchanged when it already says so or has no such section.
 func (s *service) withSandboxReplaced(newest string, state sandboxState) string {
-	i := strings.LastIndex(newest, sandboxHeading)
-	if !s.sandboxState.Available || i < 0 || i > 0 && !strings.HasSuffix(newest[:i], "\n\n") {
+	if !s.sandboxState.Available || sandboxSectionOf(newest) == "" {
 		return newest
 	}
-	if i == 0 {
-		return s.withSandbox("", state)
-	}
-	// The card's seam between two sections ends the one before with its fence.
-	return s.withSandbox(strings.TrimSuffix(newest[:i], "\n\n"), state)
+	return s.withSandbox(withoutSection(newest, sandboxHeading), state)
 }
 
 // withSection is card with fields appended as the section heading.

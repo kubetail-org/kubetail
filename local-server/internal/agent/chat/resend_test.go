@@ -36,7 +36,7 @@ import (
 // the fake's names.
 func resend(t *testing.T, s *service, chatID ChatID, from MessageID, key, text string) ChatMessage {
 	t.Helper()
-	msg, err := s.Resend(t.Context(), chatID, from, SendSwitches{}, "fake", "fake", "high", reqID(key), text, nil)
+	msg, err := s.Resend(t.Context(), chatID, from, "fake", "fake", "high", reqID(key), text, nil)
 	require.NoError(t, err)
 	return msg
 }
@@ -119,7 +119,7 @@ func TestAResendIsRefusedWhileATurnIsInFlight(t *testing.T) {
 	fakeOf(s).SetGate(gate)
 	running := send(t, s, &first.ChatID, "2", "and?")
 
-	_, err := s.Resend(t.Context(), first.ChatID, question.ID, SendSwitches{}, "fake", "fake", "high", reqID("3"), "again", nil)
+	_, err := s.Resend(t.Context(), first.ChatID, question.ID, "fake", "fake", "high", reqID("3"), "again", nil)
 
 	assert.ErrorIs(t, err, ErrTurnInFlight)
 	assert.Equal(t, 4, tableCount(t, s.db, "messages"))
@@ -165,7 +165,7 @@ func TestAResendFromAnythingButTheChatsQuestionIsRefused(t *testing.T) {
 		{"no message", MessageID(appdb.NewID()), ErrMessageGone},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := s.Resend(t.Context(), first.ChatID, tc.from, SendSwitches{}, "fake", "fake", "high", reqID(tc.name), "again", nil)
+			_, err := s.Resend(t.Context(), first.ChatID, tc.from, "fake", "fake", "high", reqID(tc.name), "again", nil)
 
 			assert.ErrorIs(t, err, tc.want)
 		})
@@ -173,7 +173,7 @@ func TestAResendFromAnythingButTheChatsQuestionIsRefused(t *testing.T) {
 	assert.Equal(t, question.ID, transcriptOf(t, s, first.ChatID)[0].ID)
 	assert.Equal(t, 4, tableCount(t, s.db, "messages"))
 
-	_, err := s.Resend(t.Context(), first.ChatID, question.ID, SendSwitches{}, "fake", "fake", "high", "not-a-uuid", "again", nil)
+	_, err := s.Resend(t.Context(), first.ChatID, question.ID, "fake", "fake", "high", "not-a-uuid", "again", nil)
 	assert.ErrorIs(t, err, ErrBadRequest)
 }
 
@@ -186,9 +186,11 @@ func TestARefusedResendDeletesNothing(t *testing.T) {
 	first := settledTurn(t, s, nil, "1", "hi")
 	question := transcriptOf(t, s, first.ChatID)[0]
 
-	_, err := s.Resend(t.Context(), first.ChatID, question.ID, SendSwitches{SandboxDisabled: true}, "fake", "fake", "high", reqID("2"), "again", nil)
+	refuse(t, s, "INSERT", "messages")
 
-	assert.ErrorIs(t, err, ErrChatSandboxChanged)
+	_, err := s.Resend(t.Context(), first.ChatID, question.ID, "fake", "fake", "high", reqID("2"), "again", nil)
+
+	assert.ErrorContains(t, err, "refused")
 	assert.Equal(t, question.ID, transcriptOf(t, s, first.ChatID)[0].ID)
 	assert.Equal(t, 1, tableCount(t, s.db, "agent_runs"))
 	assert.Nil(t, s.turnOf(first.ChatID))
@@ -277,83 +279,23 @@ func checkDuringResend(t *testing.T, s *service, chatID ChatID, question Message
 	assert.Equal(t, 4, tableCount(t, s.db, "messages"), "the rows are there while the task's row is written")
 	err := s.registerTask(&task{id: newTaskID(), chatID: chatID, done: make(chan struct{})})
 	assert.ErrorIs(t, err, errRewinding, "a start during the resend")
-	_, err = s.Send(t.Context(), &chatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("3"), "and?", SendContext{})
+	_, err = s.Send(t.Context(), &chatID, ModeChat, "1", "fake", "fake", "high", reqID("3"), "and?", SendContext{})
 	assert.ErrorIs(t, err, ErrTurnInFlight, "a send during the resend")
-	_, err = s.Resend(t.Context(), chatID, question, SendSwitches{}, "fake", "fake", "high", reqID("4"), "and?", nil)
+	_, err = s.Resend(t.Context(), chatID, question, "fake", "fake", "high", reqID("4"), "and?", nil)
 	assert.ErrorIs(t, err, ErrTurnInFlight, "a second resend")
 }
 
-// A resend refused for what it names stops none of the tasks it would have
-// deleted: the refusals send would make come before any stop.
-// Setting the sandbox or network switch of a chat that a resend holds is
-// refused, so the switches the resend checked before it stopped the tail's
-// tasks are the ones its transaction finds. Otherwise the flip would make the
-// transaction refuse the resend after it had stopped work it did not replace.
-func TestSettingASwitchDuringAResendIsRefused(t *testing.T) {
-	t.Parallel()
-
-	tt := newTaskTool()
-	s := startServiceWithTool(t, tt)
-	s.sandboxState = sandbox.State{Available: true, NetworkAvailable: true}
-	first, ft := startTaskTurn(t, s, tt, nil, "1")
-	chatID := first.ChatID
-	question := transcriptOf(t, s, chatID)[0]
-	var during sync.Once
-	s.finishWrite = func(ctx context.Context, id TaskID, end taskEnd) error {
-		during.Do(func() {
-			_, err := s.SetNetworkEnabled(t.Context(), chatID, true)
-			assert.ErrorIs(t, err, ErrTurnInFlight, "a network switch during the resend")
-			_, err = s.SetSandboxDisabled(t.Context(), chatID, true)
-			assert.ErrorIs(t, err, ErrTurnInFlight, "a sandbox switch during the resend")
-		})
-		return s.finishRow(ctx, id, end)
-	}
-
-	got := resend(t, s, chatID, question.ID, "2", "never mind")
-
-	assert.Equal(t, []bool{true}, ft.stopsSeen())
-	c, ok, err := getChat(t.Context(), s.store.Stmts(), chatID)
-	require.NoError(t, err)
-	require.True(t, ok)
-	assert.False(t, c.SandboxDisabled, "the chat's row is unchanged")
-	assert.False(t, c.NetworkEnabled, "the chat's row is unchanged")
-	assert.Equal(t, "never mind", textOfQuestion(t, transcriptOf(t, s, chatID)[0]), "the resend saves its question")
-	awaitSettled(t, s, chatID, got.ID)
-}
-
-// A resend is refused while the chat's sandbox or network switch is being set,
-// before it stops any task, and is accepted once the write has returned.
-func TestAResendWhileASwitchIsSetStopsNoTask(t *testing.T) {
-	t.Parallel()
-
-	tt := newTaskTool()
-	s := startServiceWithTool(t, tt)
-	first, ft := startTaskTurn(t, s, tt, nil, "1")
-	chatID := first.ChatID
-	question := transcriptOf(t, s, chatID)[0]
-	require.NoError(t, s.guardSwitch(chatID))
-
-	_, err := s.Resend(t.Context(), chatID, question.ID, SendSwitches{}, "fake", "fake", "high", reqID("2"), "never mind", nil)
-
-	assert.ErrorIs(t, err, ErrTurnInFlight)
-	assert.Empty(t, ft.stopsSeen(), "the task is still running")
-	assert.Equal(t, "running", taskRows(t, s.db)[0].status)
-
-	s.releaseSwitch(chatID)
-	got := resend(t, s, chatID, question.ID, "3", "never mind")
-	assert.Equal(t, []bool{true}, ft.stopsSeen())
-	awaitSettled(t, s, chatID, got.ID)
-}
-
-// A resend names no permission mode: the chat's is read at each decision, so
-// one the chat holds refuses nothing.
-func TestAResendIntoAChatWithAPermissionModeRuns(t *testing.T) {
+// A resend names no permission mode or network: the chat's are read at each
+// decision and command, so what the chat holds refuses nothing.
+func TestResend_RunsUnderChatModeAndNetwork(t *testing.T) {
 	t.Parallel()
 
 	s := newTestService(t)
+	s.sandboxState = sandbox.State{Available: true, NetworkAvailable: true}
 	first := settledTurn(t, s, nil, "1", "hi")
 	_, err := s.SetPermissionMode(t.Context(), first.ChatID, permissions.ModeReadOnly)
 	require.NoError(t, err)
+	patchSandbox(t, s, first.ChatID, networkPatch(true))
 	question := transcriptOf(t, s, first.ChatID)[0]
 
 	got := resend(t, s, first.ChatID, question.ID, "2", "hello")
@@ -361,6 +303,8 @@ func TestAResendIntoAChatWithAPermissionModeRuns(t *testing.T) {
 	assert.Equal(t, StatusComplete, awaitSettled(t, s, first.ChatID, got.ID).Status)
 }
 
+// A resend refused for what it names stops none of the tasks it would have
+// deleted: the refusals send would make come before any stop.
 func TestARefusedResendStopsNoTask(t *testing.T) {
 	t.Parallel()
 
@@ -370,47 +314,44 @@ func TestARefusedResendStopsNoTask(t *testing.T) {
 	question := transcriptOf(t, s, first.ChatID)[0]
 	for _, tc := range []struct {
 		name           string
-		switches       SendSwitches
 		model, content string
 		want           error
 	}{
-		{"an empty question", SendSwitches{}, "fake", "  ", ErrBadRequest},
-		{"a model the catalog lacks", SendSwitches{}, "gone", "again", llm.ErrUnknownModel},
-		{"another sandbox switch", SendSwitches{SandboxDisabled: true}, "fake", "again", ErrChatSandboxChanged},
-		{"another network switch", SendSwitches{NetworkEnabled: true}, "fake", "again", ErrChatNetworkChanged},
+		{"an empty question", "fake", "  ", ErrBadRequest},
+		{"a model the catalog lacks", "gone", "again", llm.ErrUnknownModel},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := s.Resend(t.Context(), first.ChatID, question.ID, tc.switches, "fake", tc.model, "high", reqID(tc.name), tc.content, nil)
+			_, err := s.Resend(t.Context(), first.ChatID, question.ID, "fake", tc.model, "high", reqID(tc.name), tc.content, nil)
 
 			assert.ErrorIs(t, err, tc.want)
 			assert.Empty(t, ft.stopsSeen())
 		})
 	}
-	_, err := s.Resend(t.Context(), first.ChatID, question.ID, SendSwitches{}, "fake", "fake", "max", reqID("effort"), "again", nil)
+	_, err := s.Resend(t.Context(), first.ChatID, question.ID, "fake", "fake", "max", reqID("effort"), "again", nil)
 	assert.ErrorIs(t, err, llm.ErrBadEffort, "an effort the model does not list")
 	fake, _ := s.llmSvc.Provider("fake")
 	s.llmSvc.SetCatalog("fake", nil)
-	_, err = s.Resend(t.Context(), first.ChatID, question.ID, SendSwitches{}, "fake", "fake", "high", reqID("no models"), "again", nil)
+	_, err = s.Resend(t.Context(), first.ChatID, question.ID, "fake", "fake", "high", reqID("no models"), "again", nil)
 	assert.ErrorIs(t, err, llm.ErrProviderHasNoModels, "a provider with no models")
 	s.llmSvc.SetCatalog("fake", fake.Catalog)
 	disableCluster(t, s.db, "1")
-	_, err = s.Resend(t.Context(), first.ChatID, question.ID, SendSwitches{}, "fake", "fake", "high", reqID("disabled"), "again", nil)
+	_, err = s.Resend(t.Context(), first.ChatID, question.ID, "fake", "fake", "high", reqID("disabled"), "again", nil)
 	assert.ErrorIs(t, err, ErrClusterDisabled, "a disabled cluster")
 	_, err = s.db.Write.Exec(`UPDATE clusters SET is_enabled = 1 WHERE id = '1'`)
 	require.NoError(t, err)
 	s.clusterCards.(*stubClusterCards).leaveKubeconfig("1")
-	_, err = s.Resend(t.Context(), first.ChatID, question.ID, SendSwitches{}, "fake", "fake", "high", reqID("kubeconfig"), "again", nil)
+	_, err = s.Resend(t.Context(), first.ChatID, question.ID, "fake", "fake", "high", reqID("kubeconfig"), "again", nil)
 	assert.ErrorIs(t, err, ErrClusterNotInKubeconfig, "a cluster gone from the kubeconfig")
 	errRead := errors.New("read failed")
 	s.clusterCards.(*stubClusterCards).failKubeconfig(errRead)
-	_, err = s.Resend(t.Context(), first.ChatID, question.ID, SendSwitches{}, "fake", "fake", "high", reqID("unread"), "again", nil)
+	_, err = s.Resend(t.Context(), first.ChatID, question.ID, "fake", "fake", "high", reqID("unread"), "again", nil)
 	assert.ErrorIs(t, err, errRead, "a cluster record that cannot be read")
 	s.clusterCards.(*stubClusterCards).failKubeconfig(nil)
 	assert.Len(t, transcriptOf(t, s, first.ChatID), 2, "the tail is in place")
-	_, err = s.Resend(t.Context(), ChatID(appdb.NewID()), question.ID, SendSwitches{}, "fake", "fake", "high", reqID("gone"), "again", nil)
+	_, err = s.Resend(t.Context(), ChatID(appdb.NewID()), question.ID, "fake", "fake", "high", reqID("gone"), "again", nil)
 	assert.ErrorIs(t, err, ErrChatGone)
 	markClusterIn(s, "1")
-	_, err = s.Resend(t.Context(), first.ChatID, question.ID, SendSwitches{}, "fake", "fake", "high", reqID("marked"), "again", nil)
+	_, err = s.Resend(t.Context(), first.ChatID, question.ID, "fake", "fake", "high", reqID("marked"), "again", nil)
 	assert.ErrorIs(t, err, ErrClusterGone, "a cluster marked for deletion")
 	assert.Empty(t, ft.stopsSeen())
 	ft.exit(0)
@@ -437,7 +378,7 @@ func TestAResendAdmittedBeforeItsStopLands(t *testing.T) {
 		return s.finishRow(ctx, id, end)
 	}
 
-	got, err := s.Resend(t.Context(), first.ChatID, question.ID, SendSwitches{}, "fake", "fake", "high", reqID("2"), "never mind", nil)
+	got, err := s.Resend(t.Context(), first.ChatID, question.ID, "fake", "fake", "high", reqID("2"), "never mind", nil)
 
 	require.NoError(t, err)
 	assert.Equal(t, []bool{true}, ft.stopsSeen(), "the tail's task is stopped")
@@ -458,12 +399,12 @@ func TestAResendIsRefusedWhileTheChatOrServiceGoes(t *testing.T) {
 	question := transcriptOf(t, s, first.ChatID)[0]
 	s.guardDelete(first.ChatID)
 
-	_, err := s.Resend(t.Context(), first.ChatID, question.ID, SendSwitches{}, "fake", "fake", "high", reqID("2"), "again", nil)
+	_, err := s.Resend(t.Context(), first.ChatID, question.ID, "fake", "fake", "high", reqID("2"), "again", nil)
 	assert.ErrorIs(t, err, ErrChatGone)
 
 	s.releaseDelete(first.ChatID)
 	stopNow(t, s)
-	_, err = s.Resend(t.Context(), first.ChatID, question.ID, SendSwitches{}, "fake", "fake", "high", reqID("2"), "again", nil)
+	_, err = s.Resend(t.Context(), first.ChatID, question.ID, "fake", "fake", "high", reqID("2"), "again", nil)
 	assert.ErrorIs(t, err, ErrStopping)
 }
 
@@ -490,7 +431,7 @@ func TestAResendOverAFailingStoreDeletesNothing(t *testing.T) {
 			c := seedChat(t, s.db, aChat("1", time.UnixMilli(1_000).UTC()))
 			seeded := seedTurn(t, s.db, c.ID, time.UnixMilli(1_000).UTC())
 
-			_, err := s.Resend(t.Context(), c.ID, seeded.User, SendSwitches{}, "fake", "fake", "high", reqID("1"), "again", nil)
+			_, err := s.Resend(t.Context(), c.ID, seeded.User, "fake", "fake", "high", reqID("1"), "again", nil)
 
 			assert.Error(t, err)
 			assert.NotErrorIs(t, err, ErrMessageGone)
@@ -510,7 +451,7 @@ func TestAResendWhoseDeleteFailsKeepsTheTail(t *testing.T) {
 	_, err := s.db.Write.Exec(`CREATE TRIGGER refuse BEFORE DELETE ON agent_runs BEGIN SELECT RAISE(ABORT, 'refused'); END`)
 	require.NoError(t, err)
 
-	_, err = s.Resend(t.Context(), first.ChatID, question.ID, SendSwitches{}, "fake", "fake", "high", reqID("2"), "again", nil)
+	_, err = s.Resend(t.Context(), first.ChatID, question.ID, "fake", "fake", "high", reqID("2"), "again", nil)
 
 	assert.ErrorContains(t, err, "delete tail")
 	assert.Len(t, transcriptOf(t, s, first.ChatID), 2)
@@ -547,9 +488,9 @@ func TestARetryOfARewoundSendDoesNotRunAgain(t *testing.T) {
 	got := resend(t, s, chatID, question.ID, "3", "hello")
 	awaitSettled(t, s, chatID, got.ID)
 
-	_, err := s.Send(t.Context(), &chatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("2"), "and?", SendContext{})
+	_, err := s.Send(t.Context(), &chatID, ModeChat, "1", "fake", "fake", "high", reqID("2"), "and?", SendContext{})
 	assert.ErrorIs(t, err, ErrTurnRewound, "a send's retry")
-	_, err = s.Resend(t.Context(), chatID, got.ID, SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", nil)
+	_, err = s.Resend(t.Context(), chatID, got.ID, "fake", "fake", "high", reqID("1"), "hi", nil)
 	assert.ErrorIs(t, err, ErrTurnRewound, "a resend's retry, looked up before its question")
 
 	assert.Nil(t, s.turnOf(chatID))
@@ -569,7 +510,7 @@ func TestARetryOfARewoundResendDoesNotRunAgain(t *testing.T) {
 	again := resend(t, s, first.ChatID, transcriptOf(t, s, first.ChatID)[0].ID, "3", "hey")
 	awaitSettled(t, s, first.ChatID, again.ID)
 
-	_, err := s.Resend(t.Context(), first.ChatID, question.ID, SendSwitches{}, "fake", "fake", "high", reqID("2"), "hello", nil)
+	_, err := s.Resend(t.Context(), first.ChatID, question.ID, "fake", "fake", "high", reqID("2"), "hello", nil)
 
 	assert.ErrorIs(t, err, ErrTurnRewound)
 	assert.Equal(t, again.ID, transcriptOf(t, s, first.ChatID)[1].ID)
@@ -581,7 +522,7 @@ func TestASendWhoseRewoundLookupFailsRunsNothing(t *testing.T) {
 
 	s := startServiceOn(t, swapped(map[stmtID]string{stmtSelectRewoundRequest: `SELECT 1, 2`}))
 
-	_, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", SendContext{})
+	_, err := s.Send(t.Context(), nil, ModeChat, "1", "fake", "fake", "high", reqID("1"), "hi", newChat)
 
 	assert.ErrorContains(t, err, "select rewound request")
 	assert.Equal(t, 0, tableCount(t, s.db, "messages"))
@@ -631,7 +572,7 @@ func TestAResendTheModelCannotReadStopsNoTask(t *testing.T) {
 	require.NoError(t, roomFor(t.Context(), s.store.Stmts(), first.ChatID, wholeChat, target, s.boxFor(target, nil), 0),
 		"the whole chat's newest count fits")
 
-	_, err = s.Resend(t.Context(), first.ChatID, question.ID, SendSwitches{}, "fake", "fake", "", reqID("3"), "again", nil)
+	_, err = s.Resend(t.Context(), first.ChatID, question.ID, "fake", "fake", "", reqID("3"), "again", nil)
 
 	assert.ErrorIs(t, err, ErrChatContextFull)
 	assert.Empty(t, ft.stopsSeen())
@@ -725,7 +666,7 @@ func TestAResendFinishesOnceItHasStoppedATask(t *testing.T) {
 
 	gone, cancelGone := context.WithCancel(t.Context())
 	cancelGone()
-	_, err := s.Resend(gone, first.ChatID, question.ID, SendSwitches{}, "fake", "fake", "high", reqID("2"), "again", nil)
+	_, err := s.Resend(gone, first.ChatID, question.ID, "fake", "fake", "high", reqID("2"), "again", nil)
 	assert.ErrorIs(t, err, context.Canceled)
 	assert.Empty(t, ft.stopsSeen())
 
@@ -734,7 +675,7 @@ func TestAResendFinishesOnceItHasStoppedATask(t *testing.T) {
 		cancel()
 		return s.finishRow(wctx, id, end)
 	}
-	got, err := s.Resend(ctx, first.ChatID, question.ID, SendSwitches{}, "fake", "fake", "high", reqID("3"), "again", nil)
+	got, err := s.Resend(ctx, first.ChatID, question.ID, "fake", "fake", "high", reqID("3"), "again", nil)
 
 	require.NoError(t, err)
 	assert.Equal(t, []bool{true}, ft.stopsSeen())
@@ -800,7 +741,7 @@ func TestAResendUnderARunningSendsKeyIsRefused(t *testing.T) {
 	require.True(t, s.claimRequest(reqID("2")))
 	defer s.releaseRequest(reqID("2"))
 
-	_, err := s.Resend(t.Context(), first.ChatID, first.ID, SendSwitches{}, "fake", "fake", "high", reqID("2"), "again", nil)
+	_, err := s.Resend(t.Context(), first.ChatID, first.ID, "fake", "fake", "high", reqID("2"), "again", nil)
 
 	assert.ErrorIs(t, err, ErrRequestInFlight)
 }

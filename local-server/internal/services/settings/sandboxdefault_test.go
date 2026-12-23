@@ -39,88 +39,155 @@ func sandboxDefaultOf(t *testing.T, s sandboxDefaultReader, cluster apimeta.Clus
 	return d
 }
 
-// setDefault writes cluster's default through s and answers the default it
-// left.
-func setDefault(t *testing.T, s *Store, cluster apimeta.ClusterID, disabled bool) SandboxDefault {
+// builtInDefault is every default as Kubetail declares it.
+var builtInDefault = SandboxDefault{
+	Enabled:     SettingDefault{true, SourceBuiltIn},
+	FullNetwork: SettingDefault{false, SourceBuiltIn},
+	AWS:         SettingDefault{true, SourceBuiltIn},
+	GitHub:      SettingDefault{true, SourceBuiltIn},
+	GCP:         SettingDefault{true, SourceBuiltIn},
+	Azure:       SettingDefault{true, SourceBuiltIn},
+}
+
+// builtInBut is builtInDefault with change made to it.
+func builtInBut(change func(*SandboxDefault)) SandboxDefault {
+	d := builtInDefault
+	change(&d)
+	return d
+}
+
+// outsideBy is new chats started outside the sandbox by source.
+func outsideBy(source SettingSource) SandboxDefault {
+	return builtInBut(func(d *SandboxDefault) { d.Enabled = SettingDefault{false, source} })
+}
+
+// enabledDefault names the sandbox switch's default alone.
+func enabledDefault(on bool) SandboxDefaultPatch { return SandboxDefaultPatch{Enabled: &on} }
+
+// setDefault writes what patch names of cluster's defaults through s and answers
+// the defaults it left.
+func setDefault(t *testing.T, s *Store, cluster apimeta.ClusterID, patch SandboxDefaultPatch) SandboxDefault {
 	t.Helper()
-	d, err := s.SetSandboxDefault(t.Context(), cluster, disabled)
+	d, err := s.SetSandboxDefault(t.Context(), cluster, patch)
 	require.NoError(t, err)
 	return d
 }
 
-// resetDefault resets cluster's default through s, expecting it to land on
-// disabled, and answers the default it left.
-func resetDefault(t *testing.T, s *Store, cluster apimeta.ClusterID, disabled bool) SandboxDefault {
+// clearDefault clears what expected names of cluster's defaults through s, and
+// answers the defaults it left.
+func clearDefault(t *testing.T, s *Store, cluster apimeta.ClusterID, expected SandboxDefaultPatch) SandboxDefault {
 	t.Helper()
-	d, err := s.ResetSandboxDefault(t.Context(), cluster, disabled)
+	d, err := s.ClearSandboxDefault(t.Context(), cluster, expected)
 	require.NoError(t, err)
 	return d
 }
 
-// Out of the box, a new chat starts in the sandbox, on every cluster.
-func TestANewChatStartsSandboxedByDefault(t *testing.T) {
+// Out of the box, a new chat starts in the sandbox with network off and each
+// cloud platform on, on every cluster.
+func TestANewChatStartsAtTheDeclaredDefaults(t *testing.T) {
 	t.Parallel()
 	s, _ := storeWithClusters(t)
-	assert.Equal(t, SandboxDefault{}, sandboxDefaultOf(t, s, ""))
-	assert.Equal(t, SandboxDefault{}, sandboxDefaultOf(t, s, "dev"))
+	assert.Equal(t, builtInDefault, sandboxDefaultOf(t, s, ""))
+	assert.Equal(t, builtInDefault, sandboxDefaultOf(t, s, "dev"))
 }
 
-// Every cluster's value is each cluster's until a cluster has its own.
+// A cluster's value wins, then every cluster's, then the declared one, for each
+// default alone, and each says which it is.
 func TestAClustersSandboxDefaultOverridesEveryClusters(t *testing.T) {
 	t.Parallel()
-	s, _ := storeWithClusters(t)
 
-	setDefault(t, s, "", true)
-	assert.Equal(t, SandboxDefault{Disabled: true}, sandboxDefaultOf(t, s, ""))
-	assert.Equal(t, SandboxDefault{Disabled: true}, sandboxDefaultOf(t, s, "dev"))
+	for name, tc := range map[string]struct {
+		patch func(*bool) SandboxDefaultPatch
+		field func(*SandboxDefault) *SettingDefault
+	}{
+		"sandbox.default.enabled":                  {func(v *bool) SandboxDefaultPatch { return SandboxDefaultPatch{Enabled: v} }, func(d *SandboxDefault) *SettingDefault { return &d.Enabled }},
+		"sandbox.default.capabilities.fullNetwork": {func(v *bool) SandboxDefaultPatch { return SandboxDefaultPatch{FullNetwork: v} }, func(d *SandboxDefault) *SettingDefault { return &d.FullNetwork }},
+		"sandbox.default.capabilities.aws":         {func(v *bool) SandboxDefaultPatch { return SandboxDefaultPatch{AWS: v} }, func(d *SandboxDefault) *SettingDefault { return &d.AWS }},
+		"sandbox.default.capabilities.github":      {func(v *bool) SandboxDefaultPatch { return SandboxDefaultPatch{GitHub: v} }, func(d *SandboxDefault) *SettingDefault { return &d.GitHub }},
+		"sandbox.default.capabilities.gcp":         {func(v *bool) SandboxDefaultPatch { return SandboxDefaultPatch{GCP: v} }, func(d *SandboxDefault) *SettingDefault { return &d.GCP }},
+		"sandbox.default.capabilities.azure":       {func(v *bool) SandboxDefaultPatch { return SandboxDefaultPatch{Azure: v} }, func(d *SandboxDefault) *SettingDefault { return &d.Azure }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s, db := storeWithClusters(t)
+			with := func(value bool, source SettingSource) SandboxDefault {
+				return builtInBut(func(d *SandboxDefault) { *tc.field(d) = SettingDefault{value, source} })
+			}
+			builtIn := builtInDefault
+			declared := tc.field(&builtIn).Value
 
-	assert.Equal(t, SandboxDefault{Own: true}, setDefault(t, s, "dev", false), "the write answers what it left")
-	assert.Equal(t, SandboxDefault{Own: true}, sandboxDefaultOf(t, s, "dev"))
-	assert.Equal(t, SandboxDefault{Disabled: true}, sandboxDefaultOf(t, s, "prod"))
-	assert.Equal(t, SandboxDefault{Disabled: true}, sandboxDefaultOf(t, s, ""))
+			assert.Equal(t, with(!declared, SourceGlobal), setDefault(t, s, "", tc.patch(new(!declared))))
+			assert.Equal(t, with(!declared, SourceGlobal), sandboxDefaultOf(t, s, "dev"))
+			assert.Equal(t, with(declared, SourceCluster), setDefault(t, s, "dev", tc.patch(&declared)), "the write answers what it left")
+			assert.Equal(t, with(declared, SourceCluster), sandboxDefaultOf(t, s, "dev"))
+			assert.Equal(t, with(!declared, SourceGlobal), sandboxDefaultOf(t, s, "prod"))
+			assert.Equal(t, with(!declared, SourceGlobal), sandboxDefaultOf(t, s, ""))
+			var stored int
+			require.NoError(t, db.Read.QueryRow(`SELECT count(*) FROM settings WHERE key = ?`, name).Scan(&stored))
+			assert.Equal(t, 2, stored)
+
+			assert.Equal(t, with(!declared, SourceGlobal), clearDefault(t, s, "dev", tc.patch(new(!declared))), "a clear takes it back")
+			assert.Equal(t, with(!declared, SourceGlobal), sandboxDefaultOf(t, s, "dev"))
+		})
+	}
 }
 
-// A reset takes a cluster back to every cluster's value.
-func TestAResetClusterSandboxDefaultFollowsEveryClusters(t *testing.T) {
+// One set writes the switch's default and a capability's, and answers both.
+func TestOneSetWritesEveryDefaultItNames(t *testing.T) {
 	t.Parallel()
 	s, _ := storeWithClusters(t)
-	setDefault(t, s, "", true)
-	setDefault(t, s, "dev", false)
-
-	assert.Equal(t, SandboxDefault{Disabled: true}, resetDefault(t, s, "dev", true))
-	assert.Equal(t, SandboxDefault{Disabled: true}, sandboxDefaultOf(t, s, "dev"))
+	d := setDefault(t, s, "dev", SandboxDefaultPatch{Enabled: new(false), AWS: new(false)})
+	assert.Equal(t, builtInBut(func(d *SandboxDefault) {
+		d.Enabled = SettingDefault{false, SourceCluster}
+		d.AWS = SettingDefault{false, SourceCluster}
+	}), d)
 }
 
-// A reset that would land on a default other than the one its caller saw
-// writes nothing: the caller decided whether to confirm on what it saw.
-func TestASandboxDefaultResetThatLandsElsewhereIsRefused(t *testing.T) {
+// A clear that would land any default elsewhere than its caller saw writes
+// nothing: the caller decided whether to confirm on what it saw.
+func TestASandboxDefaultClearThatLandsElsewhereIsRefused(t *testing.T) {
 	t.Parallel()
 	s, _ := storeWithClusters(t)
-	setDefault(t, s, "", true)
-	setDefault(t, s, "dev", false)
+	setDefault(t, s, "", SandboxDefaultPatch{FullNetwork: new(true)})
+	own := setDefault(t, s, "dev", SandboxDefaultPatch{FullNetwork: new(false), AWS: new(false)})
 	changes := s.ListenForSandboxDefaultChanges()
 	t.Cleanup(changes.Close)
 
-	_, err := s.ResetSandboxDefault(t.Context(), "dev", false)
+	_, err := s.ClearSandboxDefault(t.Context(), "dev", SandboxDefaultPatch{FullNetwork: new(false), AWS: new(true)})
 	assert.ErrorIs(t, err, ErrSandboxDefaultChanged)
-	assert.Equal(t, SandboxDefault{Own: true}, sandboxDefaultOf(t, s, "dev"), "the cluster keeps its own")
+	assert.Equal(t, own, sandboxDefaultOf(t, s, "dev"), "the cluster keeps its own, AWS included")
 	// A negative assertion: a notice is sent after the commit, and a refused
-	// reset commits nothing.
-	testutil.NoRecv(t, changes.Chan(), 20*time.Millisecond, "a refused reset's notice")
+	// clear commits nothing.
+	testutil.NoRecv(t, changes.Chan(), 20*time.Millisecond, "a refused clear's notice")
 }
 
-// A value Kubetail cannot read starts a new chat in the sandbox, whichever
-// scope holds it.
-func TestASandboxDefaultKubetailCannotReadIsSandboxed(t *testing.T) {
+// A value Kubetail cannot use is the confined one, whichever scope holds it: in
+// the sandbox, with the capability off.
+func TestASandboxDefaultKubetailCannotUseIsConfined(t *testing.T) {
 	t.Parallel()
 	s, db := storeWithClusters(t)
-	setDefault(t, s, "", true)
-	exec(t, db, `INSERT INTO settings (key, cluster_id, value, created_at, updated_at) VALUES ('sandbox.disabled', 'dev', 'yes', 0, 0)`)
+	setDefault(t, s, "", enabledDefault(false))
+	exec(t, db, `INSERT INTO settings (key, cluster_id, value, created_at, updated_at) VALUES
+		('sandbox.default.enabled', 'dev', 'yes', 0, 0), ('sandbox.default.capabilities.fullNetwork', 'dev', 'on', 0, 0), ('sandbox.default.capabilities.aws', 'dev', 7, 0, 0)`)
 
-	assert.Equal(t, SandboxDefault{Own: true}, sandboxDefaultOf(t, s, "dev"))
+	assert.Equal(t, builtInBut(func(d *SandboxDefault) {
+		d.Enabled = SettingDefault{true, SourceCluster}
+		d.FullNetwork = SettingDefault{false, SourceCluster}
+		d.AWS = SettingDefault{false, SourceCluster}
+	}), sandboxDefaultOf(t, s, "dev"))
 
-	exec(t, db, `UPDATE settings SET value = 7 WHERE key = 'sandbox.disabled' AND cluster_id IS NULL`)
-	assert.Equal(t, SandboxDefault{}, sandboxDefaultOf(t, s, ""))
+	exec(t, db, `UPDATE settings SET value = 7 WHERE key = 'sandbox.default.enabled' AND cluster_id IS NULL`)
+	assert.Equal(t, builtInBut(func(d *SandboxDefault) { d.Enabled.Source = SourceGlobal }), sandboxDefaultOf(t, s, ""))
+}
+
+// The defaults' read takes their rows through the index.
+func TestTheSandboxDefaultsReadTheirRowsAlone(t *testing.T) {
+	t.Parallel()
+	db := appdbtest.Open(t)
+	assert.Contains(t, queryPlan(t, db, statements[stmtSelectSandboxDefaults].Text, "dev"), "USING INDEX settings_cluster_key")
+	for _, e := range sandboxDefaultEntries {
+		assert.True(t, e.Key >= "sandbox.default." && e.Key < "sandbox.default/", e.Key)
+	}
 }
 
 // A cluster that is gone, or awaiting deletion, takes no value.
@@ -130,11 +197,11 @@ func TestASandboxDefaultForAGoneClusterIsRefused(t *testing.T) {
 	ctx := t.Context()
 	exec(t, db, `UPDATE clusters SET delete_requested_at = 1 WHERE id = 'prod'`)
 
-	_, err := s.SetSandboxDefault(ctx, "gone", true)
+	_, err := s.SetSandboxDefault(ctx, "gone", enabledDefault(false))
 	assert.ErrorIs(t, err, ErrClusterGone)
-	_, err = s.SetSandboxDefault(ctx, "prod", true)
+	_, err = s.SetSandboxDefault(ctx, "prod", enabledDefault(false))
 	assert.ErrorIs(t, err, ErrClusterGone)
-	_, err = s.ResetSandboxDefault(ctx, "gone", false)
+	_, err = s.ClearSandboxDefault(ctx, "gone", enabledDefault(true))
 	assert.ErrorIs(t, err, ErrClusterGone)
 	assert.Equal(t, 0, settingsCount(t, db), "nothing was written")
 }
@@ -146,39 +213,40 @@ func TestASandboxDefaultWriteNotifies(t *testing.T) {
 	changes := s.ListenForSandboxDefaultChanges()
 	t.Cleanup(changes.Close)
 
-	setDefault(t, s, "", true)
+	setDefault(t, s, "", enabledDefault(false))
 	testutil.Recv(t, changes.Chan(), "the write of every cluster's")
-	resetDefault(t, s, "dev", true)
-	testutil.Recv(t, changes.Chan(), "the reset")
+	clearDefault(t, s, "dev", enabledDefault(false))
+	testutil.Recv(t, changes.Chan(), "the clear")
 }
 
-// A read that fails is an error, never sandboxed: a caller that starts a chat
-// must not start it on a guess.
+// A read that fails is an error, never a default: a caller that starts a chat must
+// not start it on a guess.
 func TestASandboxDefaultReadThatFailsIsAnError(t *testing.T) {
 	t.Parallel()
-	db := appdbtest.Open(t)
-	s := openStore(t, db)
+	s, db := storeWithClusters(t)
 	exec(t, db, `DROP TABLE settings`)
 
 	_, err := s.GetSandboxDefault(t.Context(), "")
 	assert.Error(t, err)
-	_, err = s.SetSandboxDefault(t.Context(), "", true)
+	_, err = s.SetSandboxDefault(t.Context(), "", enabledDefault(false))
+	assert.Error(t, err)
+	_, err = s.ClearSandboxDefault(t.Context(), "dev", enabledDefault(true))
 	assert.Error(t, err)
 }
 
-// A machine with no sandbox has no default to keep: every new chat starts as
-// it can, a stored value is ignored and a change is refused.
+// A machine with no sandbox has no default to keep: every scope's is the
+// declared one, a stored value is ignored and a change is refused.
 func TestASandboxDefaultWithoutASandbox(t *testing.T) {
 	t.Parallel()
 	db := appdbtest.Open(t)
 	seedCluster(t, db, "dev", "dev-eks")
 	store := openStore(t, db)
-	setDefault(t, store, "", true)
+	assert.Equal(t, outsideBy(SourceGlobal), setDefault(t, store, "", enabledDefault(false)))
 	s := NewService(store, nil, nil, nil, "")
 
-	assert.Equal(t, SandboxDefault{}, sandboxDefaultOf(t, s, "dev"))
-	_, err := s.SetSandboxDefault(t.Context(), "dev", true)
+	assert.Equal(t, builtInDefault, sandboxDefaultOf(t, s, "dev"))
+	_, err := s.SetSandboxDefault(t.Context(), "dev", enabledDefault(false))
 	assert.ErrorIs(t, err, ErrNoSandbox)
-	_, err = s.ResetSandboxDefault(t.Context(), "dev", false)
+	_, err = s.ClearSandboxDefault(t.Context(), "dev", enabledDefault(true))
 	assert.ErrorIs(t, err, ErrNoSandbox)
 }

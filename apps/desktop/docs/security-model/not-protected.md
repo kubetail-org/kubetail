@@ -8,9 +8,9 @@ Every row of the model that no test enforces, and every residual an enforced row
 
 ## Cloud platforms and GitHub
 
-- [CLOUD-1](cloud-platforms.md#cloud-1), By decision. Every cloud platform whose login is on the machine is reached by every chat's sandboxed commands unless the user turned its switch off. The switch is a `sandbox.<platform>.enabled` row of `app.db`'s `settings`.
+- [CLOUD-1](cloud-platforms.md#cloud-1), By decision. Every cloud platform whose login is on the machine is reached by a chat's sandboxed commands unless the user turned it off, for the chat, for new chats in a cluster's or every cluster's default, or for every run with its switch in Settings. The switch is a `sandbox.<platform>.enabled` row of `app.db`'s `settings`.
 - [CLOUD-2](cloud-platforms.md#cloud-2), By decision. Cloud platform switches that cannot be read are off.
-- [CLOUD-3](cloud-platforms.md#cloud-3), By decision. A background command reads a cloud platform's account after its turn ends, until it ends or the user turns the switch off.
+- [CLOUD-3](cloud-platforms.md#cloud-3), By decision. A command keeps the cloud platforms its run had when it was authorized. A running or background one reads a platform's account after its run or chat turned it off, until it ends or the user turns the platform's switch in Settings off.
 - [CLOUD-4](cloud-platforms.md#cloud-4), By decision. A cloud platform's metadata is read unasked, so a secret a user put where no cloud platform's list names it reaches the model.
 - [CLOUD-5](cloud-platforms.md#cloud-5), By decision. A cloud platform's request is approved on its method, host, path, media type and body. The summary and details are a reading of it, and an `Unshown` body is approved on the cloud platform's sentence for it.
 - [CLOUD-18](cloud-platforms.md#cloud-18), By decision. With GitHub on, a sandboxed command reads a repository's content unasked, private ones included. There is no repository fence: the token's reach is the proxy's.
@@ -27,9 +27,9 @@ Every row of the model that no test enforces, and every residual an enforced row
 - [CLOUD-38](cloud-platforms.md#cloud-38), By decision. An account or project switched in a terminal reaches the sandbox only when the held token expires, up to an hour. With no login, `gcloud` runs again every 30 s while commands run.
 - [CLOUD-39](cloud-platforms.md#cloud-39), By decision. `gcloud` keeps its logs and configuration under the chat's tool home.
 - [CLOUD-45](cloud-platforms.md#cloud-45), By decision. Local-Server runs the user's `az` from `PATH`, outside the sandbox, with fixed arguments, and holds the user's Resource Manager tokens in memory until five minutes before they expire. Residual: Whoever controls `PATH` controls what runs, as with a kubeconfig's `exec` plugin.
-- [CLOUD-46](cloud-platforms.md#cloud-46), By decision. A run with Azure trusts a certificate Kubetail made through `REQUESTS_CA_BUNDLE`. With network on, every tool that reads it verifies public hosts against the system's bundle in place of its own.
-- [CLOUD-47](cloud-platforms.md#cloud-47), By decision. On macOS a run's `ca.pem` carries `/etc/ssl/cert.pem`, which holds no root added to the Keychain alone. With network on, a tool behind a TLS-inspecting proxy whose root lives only there fails to verify public hosts.
-- [CLOUD-48](cloud-platforms.md#cloud-48), By decision. Every Azure SDK in a run with Azure believes it has a managed identity. With network on, one that calls the real Resource Manager sends it the grant's token.
+- [CLOUD-46](cloud-platforms.md#cloud-46), By decision. A run with Azure trusts a certificate Kubetail made through `REQUESTS_CA_BUNDLE`. With full network access on, every tool that reads it verifies public hosts against the system's bundle in place of its own.
+- [CLOUD-47](cloud-platforms.md#cloud-47), By decision. On macOS a run's `ca.pem` carries `/etc/ssl/cert.pem`, which holds no root added to the Keychain alone. With full network access on, a tool behind a TLS-inspecting proxy whose root lives only there fails to verify public hosts.
+- [CLOUD-48](cloud-platforms.md#cloud-48), By decision. Every Azure SDK in a run with Azure believes it has a managed identity. With full network access on, one that calls the real Resource Manager sends it the grant's token.
 - [CLOUD-49](cloud-platforms.md#cloud-49), By decision. An Azure `POST` that only reads asks as a change. One that answers a secret under a name the credential and list/get rules miss is a write off `ordinary`, asked each time and refused to the monitor.
 - [CLOUD-50](cloud-platforms.md#cloud-50), By decision. An Azure change that runs code on a machine (a VM extension, a deployment script) is a write off `ordinary`, which asks each time, and rests on the user's eye.
 - [CLOUD-51](cloud-platforms.md#cloud-51), By decision. A long `az … create` asks once per request.
@@ -63,10 +63,12 @@ Every row of the model that no test enforces, and every residual an enforced row
 - [KUBE-57](cluster-proxy.md#kube-57), residual. A connection vouches for the server a probe last reached over it, as it does for a chat.
 - [KUBE-58](cluster-proxy.md#kube-58), residual. The model can still act on what a fenced cluster value says; the read-only session (KUBE-37) bounds what it can do.
 - [KUBE-59](cluster-proxy.md#kube-59), residual. A model's `DISMISS` silences an incident's alert: a misled model hides it from the notifications, though not from the bell.
-- [KUBE-60](cluster-proxy.md#kube-60), residual. A refusal names the account's mode, not the chat's.
+- [KUBE-60](cluster-proxy.md#kube-60), residual. A chat can run looser than its cluster's default, which reaches only chats opened after it is set. A chat set read-only leaves its running work at the mode it started with.
 
 ## Commands and the approval request
 
+- [CMD-2](commands.md#cmd-2), residual. A set stops nothing already approved or running: a command approved outside runs outside though its process starts after its run comes back in. Turning a chat's sandbox on confines none of its work already running, each command of which still asks outside.
+- [CMD-5](commands.md#cmd-5), residual. A request stands when its run leaves its side and comes back before the request waits, or while its approval is being written. It still runs only on the user's approval, on the side it shows.
 - [CMD-10](commands.md#cmd-10), residual. A look-alike letter from another script is not made visible. That is the eye's.
 - [CMD-13](commands.md#cmd-13), residual. A user who reads the description and not the command approves what the command does. That is the eye's.
 - [CMD-32](commands.md#cmd-32), residual. By decision, the request does not show the bound. Cancel stops the command at once.
@@ -225,7 +227,7 @@ Every row of the model that no test enforces, and every residual an enforced row
 - [MODEL-10](model-providers.md#model-10), By decision. The model reads the chat's cluster's cache, bodies included, unasked, through `KubeQuery`: up to 30,000 bytes inline and 8 MiB saved a call. Residual: An off switch lands before a release build.
 - [MODEL-14](model-providers.md#model-14), By decision. A KubeQuery statement's temp disk is bounded by its deadline alone, a few hundred MB a call. Residual: The row and byte limits trim the answer, not the work. No pragma caps a materialized subquery's temp storage.
 - [MODEL-15](model-providers.md#model-15), residual. An env value under an ordinary name, ConfigMap data and annotations are not redacted, as stated in the record.
-- [MODEL-17](model-providers.md#model-17), residual. The sandbox switch is copied at spawn, so a subagent started outside keeps running outside after the user switches back, each command still asking.
+- [MODEL-17](model-providers.md#model-17), residual. A subagent can be looser than its parent, when the parent is set tighter after it started.
 - [MODEL-18](model-providers.md#model-18), By decision. The model hands a task it wrote after reading the cluster to a subagent through `Agent`. The task is prose in the subagent's one message, after the chat's newest card.
 - [MODEL-19](model-providers.md#model-19), By decision. The subagent holds every tool the parent holds but `Agent`, `Memory`, `LogsView` and `LogsWatch`, so depth is one.
 - [MODEL-20](model-providers.md#model-20), By decision. A subagent's run is a committed row before it runs, and a start that fails leaves nothing running and no row behind.
@@ -256,6 +258,7 @@ Every row of the model that no test enforces, and every residual an enforced row
 - [MODEL-58](model-providers.md#model-58), residual. The question stays in the transcript, so every later send carries it, to whichever provider that send names (MODEL-3).
 - [MODEL-59](model-providers.md#model-59), residual. The path reaches the provider. A script in the webview could name any path, which reads nothing by itself.
 - [MODEL-60](model-providers.md#model-60), residual. The question stays in the transcript, so every later send carries it, to whichever provider that send names (MODEL-3).
+- [MODEL-61](model-providers.md#model-61), By decision. A chat's model is the one the user last picked in its composer, and a notice turn sends the chat's history to that model's provider with no send. Only a pick in the picker sets it. Residual: A pick in one window is not seen by a send another window makes first: that send runs on the model it shows.
 
 ## Monitoring
 
@@ -292,9 +295,10 @@ Every row of the model that no test enforces, and every residual an enforced row
 
 ## The sandbox: network and the run's door
 
-- [NET-14](sandbox-network.md#net-14), By decision. A sandboxed command with network can send what it read to any server: cluster data short of Secret values the user has not allowed showing, and its workspace.
-- [NET-15](sandbox-network.md#net-15), By decision. With network, a sandboxed command reaches the local network: on macOS any other machine's IPv4 address; on Linux any host address but loopback and the one `pasta` copies, a Docker bridge's among them.
-- [NET-16](sandbox-network.md#net-16), By decision. On macOS, with network, a command can have the trust daemon send a GET, to a host and path it chooses, the loopback and the local network included.
+- [NET-3](sandbox-network.md#net-3), residual. A chat that leaves the sandbox with full network access on has it again on coming back, with no dialog. The dialog that turned it on says so. A new chat that starts with it on by its cluster's default opens no dialog: the one that set the default said so. Turning it off takes it from no work already running.
+- [NET-14](sandbox-network.md#net-14), By decision. A sandboxed command with full network access can send what it read to any server: cluster data short of Secret values the user has not allowed showing, and its workspace.
+- [NET-15](sandbox-network.md#net-15), By decision. With full network access, a sandboxed command reaches the local network: on macOS any other machine's IPv4 address; on Linux any host address but loopback and the one `pasta` copies, a Docker bridge's among them.
+- [NET-16](sandbox-network.md#net-16), By decision. On macOS, with full network access, a command can have the trust daemon send a GET, to a host and path it chooses, the loopback and the local network included.
 - [NET-17](sandbox-network.md#net-17), residual. A standalone Local-Server keeps this only while its API stays out of every path and port a run can reach, and while nothing a run talks to outside the sandbox passes requests through to it.
 - [NET-20](sandbox-network.md#net-20), By decision. On macOS a sandboxed run with a cluster or a cloud platform holds a loopback port for the run's life, which any local process can dial.
 - [NET-21](sandbox-network.md#net-21), By decision. A browser page can send a run's loopback authority as `Host`.
@@ -362,7 +366,7 @@ Every row of the model that no test enforces, and every residual an enforced row
 
 - [WEB-2](webview.md#web-2), residual. CSP does not govern navigation. Per-engine firing is verified by hand, not by a test.
 - [WEB-7](webview.md#web-7), residual. Local-Server draws no verdict, so the frontend tests are the fence.
-- [WEB-14](webview.md#web-14), By decision. No GraphQL field is served ahead of a consumer. Residual: A mutation with no caller is what review is for.
+- [WEB-14](webview.md#web-14), By decision. No GraphQL field is served ahead of a consumer. Residual: A mutation with no caller is what review is for. `chatRunCollectionWatch`, `chatRunSandboxSet`, `chatRunPermissionModeSet` and `chatRunCancel` have none until the run controls' UI.
 - [WEB-15](webview.md#web-15), By decision, not built. The host forwards only operations the app ships. Residual: CSP reduces injection risk but does not restrict the authority of permitted bundled code.
 - [WEB-16](webview.md#web-16), residual. A label within its bounds shows as the cluster wrote it; macOS's center is checked by hand in a signed build.
 - [WEB-19](webview.md#web-19), residual. A page that runs script can replace the IPC the record is sent through.

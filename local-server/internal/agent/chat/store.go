@@ -134,7 +134,8 @@ func count(n int) sql.NullInt64 { return sql.NullInt64{Int64: int64(n), Valid: t
 
 func insertChat(ctx context.Context, st stmts, c Chat) error {
 	_, err := st.Exec(ctx, stmtInsertChat,
-		string(c.ID), nullString(c.Title), string(c.Mode), string(c.ClusterID), c.SandboxDisabled, nullString(string(c.PermissionMode)), millis(c.CreatedAt), millis(c.UpdatedAt))
+		string(c.ID), nullString(c.Title), string(c.Mode), string(c.ClusterID), marshalSandbox(c.Sandbox), string(c.PermissionMode),
+		c.ProviderID, c.ModelID, nullString(c.Effort), millis(c.CreatedAt), millis(c.UpdatedAt))
 	if err != nil {
 		return fmt.Errorf("insert chat: %w", err)
 	}
@@ -162,41 +163,43 @@ func renameChat(ctx context.Context, st stmts, id ChatID, title string, at time.
 	return c, true, nil
 }
 
-// setSandboxDisabled writes a chat's switch and returns the row it wrote.
-// No row means no chat.
-func setSandboxDisabled(ctx context.Context, st stmts, id ChatID, disabled bool) (Chat, bool, error) {
-	c, err := scanChat(st.QueryRow(ctx, stmtSetSandboxDisabled, disabled, string(id)))
-	if errors.Is(err, sql.ErrNoRows) {
-		return Chat{}, false, nil
-	}
+// setSandbox writes a chat's sandbox record with the fields the patch names
+// changed, and returns the row it wrote. The caller's transaction holds the read
+// and the write.
+func setSandbox(ctx context.Context, st stmts, id ChatID, patch SandboxSettingsPatch) (Chat, error) {
+	c, err := requireChat(ctx, st, id)
 	if err != nil {
-		return Chat{}, false, fmt.Errorf("set sandbox disabled: %w", err)
+		return Chat{}, err
 	}
-	return c, true, nil
+	c, err = scanChat(st.QueryRow(ctx, stmtSetSandbox, marshalSandbox(patch.appliedTo(c.Sandbox)), string(id)))
+	if err != nil {
+		return Chat{}, fmt.Errorf("set sandbox: %w", err)
+	}
+	return c, nil
 }
 
-// setNetworkEnabled writes a chat's network switch and returns the row it
+// setPermissionMode writes a chat's permission mode and returns the row it
 // wrote. No row means no chat.
-func setNetworkEnabled(ctx context.Context, st stmts, id ChatID, enabled bool) (Chat, bool, error) {
-	c, err := scanChat(st.QueryRow(ctx, stmtSetNetworkEnabled, enabled, string(id)))
-	if errors.Is(err, sql.ErrNoRows) {
-		return Chat{}, false, nil
-	}
-	if err != nil {
-		return Chat{}, false, fmt.Errorf("set network enabled: %w", err)
-	}
-	return c, true, nil
-}
-
-// setPermissionMode writes a chat's permission mode, "" to follow its cluster,
-// and returns the row it wrote. No row means no chat.
 func setPermissionMode(ctx context.Context, st stmts, id ChatID, mode permissions.Mode) (Chat, bool, error) {
-	c, err := scanChat(st.QueryRow(ctx, stmtSetPermissionMode, nullString(string(mode)), string(id)))
+	c, err := scanChat(st.QueryRow(ctx, stmtSetPermissionMode, string(mode), string(id)))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Chat{}, false, nil
 	}
 	if err != nil {
 		return Chat{}, false, fmt.Errorf("set permission mode: %w", err)
+	}
+	return c, true, nil
+}
+
+// setModel writes a chat's model and returns the row it wrote. No row means no
+// chat.
+func setModel(ctx context.Context, st stmts, id ChatID, providerID, modelID, effort string) (Chat, bool, error) {
+	c, err := scanChat(st.QueryRow(ctx, stmtSetModel, providerID, modelID, nullString(effort), string(id)))
+	if errors.Is(err, sql.ErrNoRows) {
+		return Chat{}, false, nil
+	}
+	if err != nil {
+		return Chat{}, false, fmt.Errorf("set model: %w", err)
 	}
 	return c, true, nil
 }
@@ -256,25 +259,23 @@ func deleteChat(ctx context.Context, st stmts, id ChatID) (bool, error) {
 func scanChat(s scanner) (Chat, error) {
 	var (
 		c                    Chat
-		mode                 sql.NullString
+		sandbox, mode        string
 		createdAt, updatedAt int64
 	)
-	if err := s.Scan(&c.ID, &c.Title, &c.Mode, &c.ClusterID, &c.SandboxDisabled, &c.NetworkEnabled, &mode, &c.Revision, &createdAt, &updatedAt, &c.AwaitingApproval); err != nil {
+	if err := s.Scan(&c.ID, &c.Title, &c.Mode, &c.ClusterID, &sandbox, &mode,
+		&c.ProviderID, &c.ModelID, &c.Effort, &c.Revision, &createdAt, &updatedAt, &c.AwaitingApproval); err != nil {
 		return Chat{}, err
 	}
-	c.PermissionMode = storedPermissionMode(mode)
+	c.Sandbox, c.PermissionMode = storedSandbox(sandbox), storedPermissionMode(mode)
 	c.CreatedAt, c.UpdatedAt = fromMillis(createdAt), fromMillis(updatedAt)
 	return c, nil
 }
 
-// storedPermissionMode is a chat's stored mode: "" for NULL, which follows the
-// cluster, and read-only for any value Kubetail cannot use, the empty string
-// included, so a bad value never loosens a decision.
-func storedPermissionMode(stored sql.NullString) permissions.Mode {
-	if !stored.Valid {
-		return ""
-	}
-	if mode := permissions.Mode(stored.String); slices.Contains(permissions.Modes, mode) {
+// storedPermissionMode is a chat's or a run's stored mode, read-only for any value
+// Kubetail cannot use, the empty string included, so a bad value never loosens
+// a decision.
+func storedPermissionMode(stored string) permissions.Mode {
+	if mode := permissions.Mode(stored); slices.Contains(permissions.Modes, mode) {
 		return mode
 	}
 	return permissions.ModeReadOnly
@@ -286,7 +287,7 @@ func storedPermissionMode(stored sql.NullString) permissions.Mode {
 // the question TriggerMessageID, with the three names the send asked for. A
 // subagent's run is running, under ParentID, with the AgentType that ran and the
 // Task it was handed. A monitor's run is queued under ClusterID, with no chat,
-// its Task the brief.
+// its Task the brief. Each names its RunSettings.
 type agentRun struct {
 	ID               RunID
 	ParentID         RunID
@@ -298,9 +299,10 @@ type agentRun struct {
 	ModelID          string
 	Effort           string // "" where the model has no such knob, stored NULL
 	Dialect          llm.Dialect
-	Task             string
-	AppVersion       string
-	CreatedAt        time.Time
+	RunSettings
+	Task       string
+	AppVersion string
+	CreatedAt  time.Time
 }
 
 // llmCallEntry is an llm_calls row as the turn holds it: what was sent and when,
@@ -474,7 +476,7 @@ func insertMessage(ctx context.Context, st stmts, m ChatMessage, requestKey stri
 func insertRun(ctx context.Context, st stmts, r agentRun) error {
 	_, err := st.Exec(ctx, stmtInsertRun,
 		string(r.ID), r.AppVersion, string(r.ChatID), string(r.TriggerMessageID),
-		r.ProviderID, r.ModelID, nullString(r.Effort), string(r.Dialect), millis(r.CreatedAt))
+		r.ProviderID, r.ModelID, nullString(r.Effort), string(r.Dialect), marshalSandbox(r.Sandbox), string(r.PermissionMode), millis(r.CreatedAt))
 	if err != nil {
 		return fmt.Errorf("insert run: %w", err)
 	}
@@ -485,7 +487,7 @@ func insertRun(ctx context.Context, st stmts, r agentRun) error {
 func insertSubagentRun(ctx context.Context, st stmts, r agentRun) error {
 	_, err := st.Exec(ctx, stmtInsertSubagentRun,
 		string(r.ID), string(r.ParentID), r.AgentType, r.AppVersion, string(r.ChatID),
-		r.ProviderID, r.ModelID, nullString(r.Effort), string(r.Dialect), r.Task, millis(r.CreatedAt), millis(r.CreatedAt))
+		r.ProviderID, r.ModelID, nullString(r.Effort), string(r.Dialect), marshalSandbox(r.Sandbox), string(r.PermissionMode), r.Task, millis(r.CreatedAt), millis(r.CreatedAt))
 	if err != nil {
 		return fmt.Errorf("insert subagent run: %w", err)
 	}
@@ -496,7 +498,7 @@ func insertSubagentRun(ctx context.Context, st stmts, r agentRun) error {
 func insertMonitorRun(ctx context.Context, st stmts, r agentRun) error {
 	_, err := st.Exec(ctx, stmtInsertMonitorRun,
 		string(r.ID), r.AppVersion, string(r.ClusterID),
-		r.ProviderID, r.ModelID, nullString(r.Effort), string(r.Dialect), r.Task, millis(r.CreatedAt))
+		r.ProviderID, r.ModelID, nullString(r.Effort), string(r.Dialect), marshalSandbox(r.Sandbox), string(r.PermissionMode), r.Task, millis(r.CreatedAt))
 	if err != nil {
 		return fmt.Errorf("insert monitor run: %w", err)
 	}
@@ -607,19 +609,19 @@ func viewCall(ctx context.Context, st stmts, box tools.Box, chatID ChatID, id To
 	return "", view, false, nil
 }
 
-// newestContext is the context the model currently holds for the chat: the text
-// of the newest context block among its questions, the Time section's own
-// blocks left out, or "" when it holds none.
-func newestContext(ctx context.Context, st stmts, id ChatID) (string, error) {
-	var text string
-	err := st.QueryRow(ctx, stmtSelectNewestContext, string(id), timeHeading).Scan(&text)
+// newestContext is the text of the newest context block among the chat's
+// questions, the Time section's own blocks left out, or "" when it holds none.
+// stale is whether an answer since told the model of a change to it, so the next
+// question sends its context whatever that text says.
+func newestContext(ctx context.Context, st stmts, id ChatID) (text string, stale bool, err error) {
+	err = st.QueryRow(ctx, stmtSelectNewestContext, string(id), timeHeading).Scan(&text, &stale)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
+		return "", false, nil
 	}
 	if err != nil {
-		return "", fmt.Errorf("newest context: %w", err)
+		return "", false, fmt.Errorf("newest context: %w", err)
 	}
-	return text, nil
+	return text, stale, nil
 }
 
 func insertLLMCall(ctx context.Context, st stmts, c llmCallEntry) error {
@@ -958,16 +960,6 @@ func markNotified(ctx context.Context, st stmts, chatID ChatID, runID RunID, at 
 		return fmt.Errorf("mark notified: %w", err)
 	}
 	return nil
-}
-
-// lastAnswerRun is what the chat's last answer ran on. A chat holding a task
-// holds the answer that started it.
-func lastAnswerRun(ctx context.Context, st stmts, chatID ChatID) (providerID, modelID, effort string, err error) {
-	var eff sql.NullString
-	if err := st.QueryRow(ctx, stmtSelectLastAnswerRun, string(chatID)).Scan(&providerID, &modelID, &eff); err != nil {
-		return "", "", "", fmt.Errorf("last answer run: %w", err)
-	}
-	return providerID, modelID, eff.String, nil
 }
 
 // runSummary is what the length check reads of a chat's newest turn.

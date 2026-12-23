@@ -12,39 +12,40 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The chat's switch between running its commands in the sandbox and outside it.
+// The switch between the chat's next run starting in the sandbox and outside it.
 // Leaving the sandbox is said in a dialog before it is done; coming back needs no
-// warning. What the chat runs is the row's, so the switch draws the list watch's
-// value and never its own. The mutation is `useSandboxSwitch`'s (`@/lib/sandbox-switch`).
+// warning. It draws the value it is handed and never its own.
 import { Button } from '@kubetail/ui/elements/button';
 import { Switch } from '@kubetail/ui/elements/switch';
 import { useState } from 'react';
 
 import { Dialog } from '@/components/primitives/dialog';
 
+import { APPLIES_FROM, RUNNING_WORK_KEEPS } from './when-settings-apply';
+
 type SandboxSwitchProps = {
-  /** The chat's switch. Undefined until the list watch delivers the chat. */
-  sandboxDisabled: boolean | undefined;
-  switching: boolean;
-  onSwitch: (disabled: boolean) => void;
+  /** `SandboxSettings.enabled`, undefined until the chat is known. */
+  enabled: boolean | undefined;
+  disabled: boolean;
+  onSwitch: (enabled: boolean) => void;
 };
 
-export function SandboxSwitch({ sandboxDisabled, switching, onSwitch }: SandboxSwitchProps) {
+export function SandboxSwitch({ enabled, disabled, onSwitch }: SandboxSwitchProps) {
   const [confirming, setConfirming] = useState(false);
 
   const confirm = () => {
     setConfirming(false);
-    onSwitch(true);
+    onSwitch(false);
   };
 
   return (
     <>
-      {/* Before the list watch delivers the chat, it reads as a chat starts: in the sandbox. */}
+      {/* Until the chat is known, it reads as a chat starts: in the sandbox. */}
       <Switch
         aria-label="Run this chat in the sandbox"
-        checked={!sandboxDisabled}
-        disabled={sandboxDisabled === undefined || switching}
-        onCheckedChange={(inside) => (inside ? onSwitch(false) : setConfirming(true))}
+        checked={enabled !== false}
+        disabled={enabled === undefined || disabled}
+        onCheckedChange={(inside) => (inside ? onSwitch(true) : setConfirming(true))}
       />
       <Dialog
         open={confirming}
@@ -52,7 +53,7 @@ export function SandboxSwitch({ sandboxDisabled, switching, onSwitch }: SandboxS
         title="Run this chat's commands outside the sandbox?"
         description={
           'Every command will run as you, with your files, your credentials and the network, after you approve it. ' +
-          "Kubetail's sandbox will not confine it. You can switch back at any time; what already started keeps running as it started."
+          `Kubetail's sandbox will not confine it. This applies ${APPLIES_FROM} ${RUNNING_WORK_KEEPS}`
         }
       >
         <div className="flex justify-end gap-2">

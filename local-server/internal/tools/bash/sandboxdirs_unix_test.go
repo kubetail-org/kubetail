@@ -160,7 +160,7 @@ func TestACommandRefusesASnapshotAnotherCouldSwap(t *testing.T) {
 			tl.scripts = filepath.Join(open, "shell")
 			tl.snapshot = filepath.Join(tl.scripts, "snapshot.sh")
 
-			text, isError := tl.Run(t.Context(), testRuntime(t), input)
+			text, isError := gated(t, tl, testRuntime(t), input)
 
 			assert.True(t, isError)
 			assert.True(t, strings.HasPrefix(text, "could not start: "), text)
@@ -177,7 +177,7 @@ func TestACommandRefusesASnapshotWhoseDirectoryWent(t *testing.T) {
 	tl.scripts = filepath.Join(shortTemp(t), "gone", "shell")
 	tl.snapshot = filepath.Join(tl.scripts, "snapshot.sh")
 
-	text, isError := tl.Run(t.Context(), testRuntime(t), command("echo ran"))
+	text, isError := gated(t, tl, testRuntime(t), command("echo ran"))
 
 	assert.True(t, isError)
 	assert.True(t, strings.HasPrefix(text, "could not start: "), text)

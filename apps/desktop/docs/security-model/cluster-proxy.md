@@ -67,7 +67,7 @@ Editing a rule from Settings is reviewed in [the Permissions pane is reachable](
 | KUBE-57 | A monitor run reads one server, the one its incident opened on. A card, a cache read or a connection that finds another is refused, and the run ends failed with no further model call, so no report mixes two servers. A run is refused before its insert once the cluster's card names another. | **Enforced** | A connection vouches for the server a probe last reached over it, as it does for a chat. |
 | KUBE-58 | A monitor run starts only from the user's press of *Triage with AI*, or from an occurrence's start while the user has set a model for automatic triage (KUBE-59). Its admit runs in the transaction that inserts it and refuses a target switched off, or switched since the triage was asked for; a refusal leaves no run and no link. | **Enforced** | The model can still act on what a fenced cluster value says; the read-only session (KUBE-37) bounds what it can do. |
 | KUBE-59 | An automatic triage runs only under the setting it was queued under: a write of the setting fails every one whose run has not started, and its admit refuses a request the incident no longer holds. At most 6 start per target per hour, counted in the admit's transaction from a table that outlives a restart; a refused one takes no slot. One that fails, cannot start or answers anything but `DISMISS` alerts its incident, so none is left with neither a report nor a notification. | **Enforced** | A model's `DISMISS` silences an incident's alert: a misled model hides it from the notifications, though not from the bell. |
-| KUBE-60 | A chat's permission mode only tightens: each action of the chat, a subagent's included, is decided under the stricter of the chat's mode and its account's, read with the rules in one snapshot, and an answer to a pending request is decided again before it is honored. A set or a creating send looser than the cluster's account is refused. A stored mode Kubetail cannot use, a failed read and a chat that is gone are read-only. | **Enforced** | A refusal names the account's mode, not the chat's. |
+| KUBE-60 | A run's permission mode decides each of its actions on its cluster alone, read with the rules in one snapshot at each decision; an action on a cloud account takes the stricter of the run's mode and the account's. A run starts with its chat's mode, a subagent's with its parent run's, and a change of the chat's reaches no active run. A cluster's mode in Settings only starts a new chat, and an answer to a pending request is decided again before it is honored. No write stores `auto`. A stored mode Kubetail cannot use, a failed read and a run that is gone are read-only. | **Enforced** | A chat can run looser than its cluster's default, which reaches only chats opened after it is set. A chat set read-only leaves its running work at the mode it started with. |
 
 ## Evidence
 
@@ -160,7 +160,7 @@ Editing a rule from Settings is reviewed in [the Permissions pane is reachable](
 ### KUBE-14
 
 - **Where:** `local-server/internal/run/kubeproxy`, `local-server/internal/run/permissions`, `local-server/internal/agent/chat/approval.go`
-- **Records:** [The permissions engine](../security/2026-10-02-the-permissions-engine.md), [The prompt names the action](../security/2026-10-04-the-prompt-names-the-action.md), [a chat's permission mode](../security/2026-12-16-a-chats-permission-mode.md)
+- **Records:** [The permissions engine](../security/2026-10-02-the-permissions-engine.md), [The prompt names the action](../security/2026-10-04-the-prompt-names-the-action.md), [a chat's settings are its session's](../security/2026-12-21-a-chats-settings-are-its-sessions.md)
 - The verdict is read again when the answer arrives: an answer to an action no longer a grantable ask keeps no Command, Chat or Always duration.
 - `TestADryRunIsNotGrantable`, `TestADryRunAsksWithNoGrant`, `TestAnUngrantableActionTakesOnceOrDenyAlone`, `TestACallsOwnApprovalTakesOnceOrDenyAlone` — the allow answers write a rule only where the verdict is a grantable ask, and Kubetail refuses them on any other request, a call's own included.
 - `TestAnAnswerThePolicyNowRefusesWritesNoRule` — an answer whose action the policy now asks for every time, or allows, writes no rule and keeps no duration past once.
@@ -465,16 +465,23 @@ Editing a rule from Settings is reviewed in [the Permissions pane is reachable](
 ### KUBE-60
 
 - **Where:** `local-server/internal/agent/chat/grants.go`, `local-server/internal/agent/chat/approval.go`, `local-server/internal/agent/chat/service.go`, `local-server/internal/run/permissions/permissions.go`, `local-server/internal/run/kubeproxy/write.go`, `local-server/internal/run/runproxy/ask.go`, `local-server/internal/appdb/migrations/0001_init.sql`
-- **Records:** [a chat's permission mode](../security/2026-12-16-a-chats-permission-mode.md)
-- An answer to a pending request is decided again in the transaction that writes its rule: one the policy now refuses, or a multi-use one to an action that now asks every time, is refused with the policy's reason and writes no rule, and one to an action the policy now allows holds once. A send naming another mode than the chat's is refused, and the empty string is a stored mode Kubetail cannot use.
-- `TestChatPermissionMode_NeverLoosensTheAccountMode`, `TestStricterNeverLoosensEitherMode` — a decision takes the stricter of the two modes, a subagent's too, and a stored mode Kubetail cannot use is read-only.
-- `TestAChatsPermissionModeIsReadAtEachDecision` — the chat's mode is read live and caps another target's account.
+- **Records:** [a chat's settings are its session's](../security/2026-12-21-a-chats-settings-are-its-sessions.md), which supersedes [a chat's permission mode](../security/2026-12-16-a-chats-permission-mode.md), [a run holds the settings it started with](../security/2026-12-22-a-run-holds-the-settings-it-started-with.md)
+- An answer to a pending request is decided again in the transaction that writes its rule: one the policy now refuses, or a multi-use one to an action that now asks every time, is refused with the policy's reason and writes no rule, and one to an action the policy now allows holds once.
+- `TestReadPolicy_RunModeLooserThanClusterDecides` — the run's mode decides on its cluster, looser than the cluster's mode included.
+- `TestReadPolicy_CloudAccountModeStillCaps`, `TestStricterNeverLoosensEitherMode` — a cloud account's mode still caps a run's actions on it.
+- `TestARunsPermissionModeIsReadAtEachDecision`, `TestASetOfARunsModeReachesThatRunAlone` — the run's mode is read at each decision, so a set of the run reaches its next action, and no other run's.
+- `TestAChatsChangeReachesNoActiveRun`, `TestAnAnswerIsNotDecidedUnderTheChatsPolicy` — a chat's mode set while a run works decides none of its actions and none of its waiting answers.
+- `TestTheNextRunStartsWithTheChatsSettings`, `TestASubagentStartsWithItsParentRunsSettings` — where a run's mode comes from.
+- `TestSettingsModeChangeReachesNoExistingChat` — a cluster's mode set in Settings changes no existing chat.
+- `TestSetPermissionMode_HasNoCeilingAndRefusesAuto`, `TestChatPermissionModeSetServesTheChat` — a set takes Read-only or Manual, with no ceiling, and refuses `Auto`.
+- `TestSend_CreateWithoutModeIsRefused`, `TestAModeIsRefusedForAnAccountSettingsCannotList`, `TestAPermissionRefusalCarriesItsCode` — a create and Settings' mode writes refuse `Auto` too.
+- `TestAStoredAutoIsReadAsAuto` — an `auto` already stored is still decided as auto.
+- `TestSend_CreateWithoutModeIsRefused`, `TestSend_CreateStoresManualOnReadOnlyCluster` — a create names its mode, which the chat stores.
+- `TestSend_ExistingChatRunsUnderChatModeAndNetwork`, `TestResend_RunsUnderChatModeAndNetwork`, `TestASendProvesNoSetting` — a send runs under the chat's mode, whatever it names.
 - `TestAPolicyIsReadFromOneSnapshot` — the modes and rules a decision reads come from one snapshot.
 - `TestAPolicyWhoseReadCannotBeginRefuses` — a policy that cannot be read is read-only with its rules unread.
 - `TestAnAnswerThePolicyNowRefusesWritesNoRule` — a mode set stricter or a deny rule added while a request waits refuses what any answer approved, an ask rule added refuses every answer but Once, each with the policy's reason, an allow rule or auto mode holds every answer once, and none writes a rule.
 - `TestAnApprovalThePolicyRefusedNamesItsReason` (`kubeproxy`, `runproxy`) — the command is told the policy's reason, not the user's refusal.
-- `TestAnEmptyPermissionModeIsReadOnly` — only NULL follows the cluster; an empty string is read-only.
-- `TestAChatsPermissionModeThatCannotBeReadIsReadOnly` — a failed read of the chat, or a chat that is gone, is read-only.
-- `TestSetPermissionModeRefusesAModeLooserThanTheAccount`, `TestASendThatCreatesAChatStartsItUnderItsMode`, `TestChatPermissionModeSetServesTheChat` — a mode looser than the account is refused.
-- `TestChatSend_RefusesAStalePermissionMode` — a send naming another mode than the chat's is refused.
-- `mode-popover.test.tsx`, `permission-mode-switch.test.tsx`, `chat-outbox.test.tsx`, `composer.test.tsx` — the composer sets a chat's mode only on the user's click on a row other than the one in effect, offers none looser than the cluster's and never `Auto`, and a send names the mode it drew.
+- `TestAPermissionModeKubetailCannotUseIsReadOnly` — a stored mode Kubetail cannot use, the empty string included, is read-only.
+- `TestARunsPermissionModeThatCannotBeReadIsReadOnly` — a failed read of the run, or a run that is gone, is read-only.
+- `mode-popover.test.tsx`, `permission-mode-switch.test.tsx`, `composer.test.tsx` — the composer draws the chat's mode, or for a new chat its pick else its cluster's, which the create names, sets it only on the user's click on another row, and never offers `Auto`.

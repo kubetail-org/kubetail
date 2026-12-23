@@ -452,7 +452,7 @@ func TestACommandRunsInItsWorkdir(t *testing.T) {
 	real, err := filepath.EvalSymlinks(target)
 	require.NoError(t, err)
 
-	text, isError := tl.Run(t.Context(), rt, commandIn("pwd; pwd -P", link))
+	text, isError := gated(t, tl, rt, commandIn("pwd; pwd -P", link))
 	assert.False(t, isError, text)
 	assert.Equal(t, link+"\n"+real+"\n", text)
 }
@@ -469,7 +469,7 @@ func TestTheApprovalShowsTheDirectoryItRunsIn(t *testing.T) {
 	for _, input := range []json.RawMessage{command("pwd"), commandIn("pwd", "sub"), commandIn("pwd", sub)} {
 		approval, err := tl.Approval(t.Context(), rt, input)
 		require.NoError(t, err)
-		text, isError := tl.Run(t.Context(), rt, input)
+		text, isError := gated(t, tl, rt, input)
 		assert.False(t, isError, text)
 		assert.Equal(t, approval.Cwd+"\n", text, string(input))
 	}
@@ -483,11 +483,11 @@ func TestACdDoesNotCarry(t *testing.T) {
 	rt := testRuntime(t)
 	tl := tool(t)
 
-	_, isError := tl.Run(t.Context(), rt, command("cd /"))
+	_, isError := gated(t, tl, rt, command("cd /"))
 	require.False(t, isError)
 	ws, err := filepath.EvalSymlinks(tools.WorkspacePath(rt.Dir))
 	require.NoError(t, err)
-	text, isError := tl.Run(t.Context(), rt, command("pwd -P"))
+	text, isError := gated(t, tl, rt, command("pwd -P"))
 	assert.False(t, isError, text)
 	assert.Equal(t, ws+"\n", text)
 }
@@ -1025,7 +1025,7 @@ func TestASaveThatCannotCreateItsFileFallsBack(t *testing.T) {
 	require.NoError(t, os.Chmod(results, 0o500))
 	t.Cleanup(func() { _ = os.Chmod(results, 0o700) })
 
-	text, _ := tool(t).Run(t.Context(), tools.Runtime{Dir: chatDir(dir)}, command("yes | head -c 40000"))
+	text, _ := gated(t, tool(t), tools.Runtime{Dir: chatDir(dir)}, command("yes | head -c 40000"))
 	assert.Regexp(t, `the output could not be saved\]$`, text)
 }
 
@@ -1040,7 +1040,7 @@ func TestASandboxedCallRunsThroughTheSandbox(t *testing.T) {
 	fake := &fakeSandboxer{}
 	tl.sandboxer = fake
 
-	text, isError := tl.Run(t.Context(), rt, command("echo in-sandbox"))
+	text, isError := gated(t, tl, rt, command("echo in-sandbox"))
 	assert.False(t, isError, text)
 	assert.Equal(t, "in-sandbox\n", text, "the command ran")
 	runs := fake.seen()
@@ -1055,14 +1055,14 @@ func TestASandboxedCallRunsThroughTheSandbox(t *testing.T) {
 	assert.Contains(t, r.Env, "PWD="+tools.WorkspacePath(rt.Dir))
 
 	outside := rt
-	outside.Session.Outside = true
-	text, isError = tl.Run(t.Context(), outside, command("echo outside"))
+	outside.Session.Sandbox = inChat(session.Sandbox{})
+	text, isError = gated(t, tl, outside, command("echo outside"))
 	assert.False(t, isError, text)
 	assert.Equal(t, "outside\n", text)
 	assert.Len(t, fake.seen(), 1, "a chat switched outside runs outside the sandbox")
 
 	tasks := newFakeTasks(t)
-	text, isError = tl.Run(t.Context(), tools.Runtime{Dir: rt.Dir, Tasks: tasks}, background("echo in-background"))
+	text, isError = gated(t, tl, tools.Runtime{Dir: rt.Dir, Tasks: tasks}, background("echo in-background"))
 	require.False(t, isError, text)
 	require.Len(t, tasks.started, 1)
 	assert.Equal(t, 0, tasks.started[0].Wait().Code)
@@ -1164,7 +1164,7 @@ func TestATaskWhoseSandboxHangsIsRefusedWhenTheCallEnds(t *testing.T) {
 	done := make(chan string, 1)
 
 	go func() {
-		text, _ := tl.Run(ctx, rt, background("echo started"))
+		text, _ := gatedUnder(ctx, t, tl, rt, background("echo started"))
 		done <- text
 	}()
 	fake.hold.Wait(t, "the sandbox to start preparing")
@@ -1203,7 +1203,7 @@ func TestTheWorkspacePolicyIsSystemAndTheRunsOwn(t *testing.T) {
 		return user, nil
 	}
 
-	text, isError := tl.Run(t.Context(), rt, command(`echo "$ZDOTDIR"; echo "$TMPDIR"`))
+	text, isError := gated(t, tl, rt, command(`echo "$ZDOTDIR"; echo "$TMPDIR"`))
 	require.False(t, isError, text)
 
 	runs := fake.seen()
@@ -1243,7 +1243,7 @@ func TestARunThatCannotReadTheUsersVariablesFails(t *testing.T) {
 	made := false
 	tl.onRunDir = func(string) { made = true }
 
-	_, err := tl.sandboxedRunFor(t.Context(), fake, rt, tools.WorkspacePath(rt.Dir), false, session.NoNetwork)
+	_, err := tl.sandboxedRunFor(t.Context(), fake, rt, tools.WorkspacePath(rt.Dir), false, session.NoNetwork, everyPlatform)
 
 	assert.ErrorIs(t, err, unread)
 	assert.False(t, made, "no run directory was made")
@@ -1273,7 +1273,7 @@ func TestTheWorkspacePolicyHasTheLimits(t *testing.T) {
 	t.Parallel()
 
 	got := workspaceLimits(t, func(tl *Tool, rt tools.Runtime) {
-		text, isError := tl.Run(t.Context(), rt, command("true"))
+		text, isError := gated(t, tl, rt, command("true"))
 		require.False(t, isError, text)
 	})
 
@@ -1288,7 +1288,7 @@ func TestABackgroundRunHasNoCPUOrProcessLimit(t *testing.T) {
 	t.Parallel()
 
 	got := workspaceLimits(t, func(tl *Tool, rt tools.Runtime) {
-		text, isError := tl.Run(t.Context(), rt, background("true"))
+		text, isError := gated(t, tl, rt, background("true"))
 		require.False(t, isError, text)
 	})
 
@@ -1305,7 +1305,7 @@ func TestASandboxedRunWritesTheExtraWritable(t *testing.T) {
 	tl.sandboxer = fake
 	tl.extraWritable = []string{"/cover"}
 
-	text, isError := tl.Run(t.Context(), testRuntime(t), command(`echo "$TMPDIR"`))
+	text, isError := gated(t, tl, testRuntime(t), command(`echo "$TMPDIR"`))
 	require.False(t, isError, text)
 
 	require.Len(t, fake.seen(), 1)
@@ -1321,7 +1321,7 @@ func TestARunsTMPDIRGoesWithIt(t *testing.T) {
 	tl := tool(t)
 	tl.sandboxer = &fakeSandboxer{}
 
-	text, isError := tl.Run(t.Context(), testRuntime(t), command(`mkdir "$TMPDIR/x" && touch "$TMPDIR/x/f" && chmod 500 "$TMPDIR/x" && echo "$ZDOTDIR" && echo "$TMPDIR"`))
+	text, isError := gated(t, tl, testRuntime(t), command(`mkdir "$TMPDIR/x" && touch "$TMPDIR/x/f" && chmod 500 "$TMPDIR/x" && echo "$ZDOTDIR" && echo "$TMPDIR"`))
 	require.False(t, isError, text)
 
 	lines := strings.Fields(text)
@@ -1341,7 +1341,7 @@ func TestARunWithNoClusterHasNoForwarder(t *testing.T) {
 	fake := &fakeSandboxer{}
 	tl.sandboxer = fake
 
-	text, isError := tl.Run(t.Context(), testRuntime(t), command(`ls "$ZDOTDIR"`))
+	text, isError := gated(t, tl, testRuntime(t), command(`ls "$ZDOTDIR"`))
 	require.False(t, isError, text)
 
 	assert.Empty(t, text, "no socket in the run's directory")
@@ -1358,7 +1358,7 @@ func TestWithNoClusterThereIsNoKubeconfig(t *testing.T) {
 	tl := tool(t)
 	tl.sandboxer = &fakeSandboxer{}
 
-	text, isError := tl.Run(t.Context(), testRuntime(t), command(`ls "$ZDOTDIR"; echo "${KUBECONFIG-none}"`))
+	text, isError := gated(t, tl, testRuntime(t), command(`ls "$ZDOTDIR"; echo "${KUBECONFIG-none}"`))
 	require.False(t, isError, text)
 	assert.Equal(t, "none\n", text)
 }
@@ -1376,7 +1376,7 @@ func clusterTool(t *testing.T, clusters map[apimeta.ClusterID]*cluster.Cluster) 
 // runOn runs line sandboxed in a fresh chat on cluster, and answers its output.
 func runOn(t *testing.T, tl *Tool, cluster apimeta.ClusterID, line string) string {
 	t.Helper()
-	text, isError := tl.Run(t.Context(), tools.Runtime{ClusterID: cluster, Dir: testChatDir(t)}, command(line))
+	text, isError := gated(t, tl, tools.Runtime{ClusterID: cluster, Dir: testChatDir(t)}, command(line))
 	require.False(t, isError, text)
 	return text
 }
@@ -1440,7 +1440,7 @@ func TestARunClosesItsListenerOnceTheCommandStarts(t *testing.T) {
 	t.Cleanup(func() { _ = release.Close() })
 	done := make(chan string, 1)
 	go func() {
-		text, _ := tl.Run(t.Context(), tools.Runtime{ClusterID: "7", Dir: testChatDir(t)}, command("read line < '"+fifo+"'; echo ran"))
+		text, _ := gated(t, tl, tools.Runtime{ClusterID: "7", Dir: testChatDir(t)}, command("read line < '"+fifo+"'; echo ran"))
 		done <- text
 	}()
 
@@ -1462,7 +1462,7 @@ func TestABackgroundRunClosesItsListenerOnceTheCommandStarts(t *testing.T) {
 	tl, _, w := listenerTool(t)
 	tasks := newFakeTasks(t)
 
-	text, isError := tl.Run(t.Context(), tools.Runtime{ClusterID: "7", Dir: testChatDir(t), Tasks: tasks}, background("sleep 60"))
+	text, isError := gated(t, tl, tools.Runtime{ClusterID: "7", Dir: testChatDir(t), Tasks: tasks}, background("sleep 60"))
 	require.False(t, isError, text)
 	require.Len(t, tasks.started, 1)
 	t.Cleanup(func() { tasks.started[0].Stop(true); tasks.started[0].Wait() })
@@ -1477,7 +1477,7 @@ func TestARunThatDoesNotStartClosesItsListener(t *testing.T) {
 	tl, listener, _ := listenerTool(t)
 	tl.sandboxer.(*fakeSandboxer).cmdErr = errors.New("no command")
 
-	_, _ = tl.Run(t.Context(), tools.Runtime{ClusterID: "7", Dir: testChatDir(t)}, command("true"))
+	_, _ = gated(t, tl, tools.Runtime{ClusterID: "7", Dir: testChatDir(t)}, command("true"))
 
 	assert.ErrorIs(t, listener.Close(), os.ErrClosed)
 }
@@ -1520,7 +1520,7 @@ func TestAGoneClusterCouldNotStart(t *testing.T) {
 			tl.clusterSvc = fake
 			boxer := tl.sandboxer.(*fakeSandboxer)
 
-			text, isError := tl.Run(t.Context(), tools.Runtime{ClusterID: "7", Dir: testChatDir(t)}, command("echo ran"))
+			text, isError := gated(t, tl, tools.Runtime{ClusterID: "7", Dir: testChatDir(t)}, command("echo ran"))
 
 			assert.True(t, isError)
 			assert.True(t, strings.HasPrefix(text, "could not start: "), text)
@@ -1543,7 +1543,7 @@ func TestABaseThatCannotBeReadFailsTheCall(t *testing.T) {
 	fake := &fakeSandboxer{countErr: errors.New("no /proc")}
 	tl.sandboxer = fake
 
-	text, isError := tl.Run(t.Context(), testRuntime(t), command("echo ran"))
+	text, isError := gated(t, tl, testRuntime(t), command("echo ran"))
 
 	assert.True(t, isError)
 	assert.Contains(t, text, "no /proc")
@@ -1566,7 +1566,7 @@ func TestABackgroundRunReadsNoBase(t *testing.T) {
 	tasks := newFakeTasks(t)
 	rt.Tasks = tasks
 
-	text, isError := tl.Run(t.Context(), rt, background("true"))
+	text, isError := gated(t, tl, rt, background("true"))
 
 	require.False(t, isError, text)
 	for _, tk := range tasks.started {
@@ -1592,7 +1592,7 @@ func TestZshReadsNoWorkspaceZshenv(t *testing.T) {
 	require.NoError(t, makeWorkspace(rt.Dir))
 	require.NoError(t, os.WriteFile(filepath.Join(tools.WorkspacePath(rt.Dir), ".zshenv"), []byte("echo sourced\n"), 0o600))
 
-	text, isError := tl.Run(t.Context(), rt, command("echo ok"))
+	text, isError := gated(t, tl, rt, command("echo ok"))
 	require.False(t, isError, text)
 	assert.Equal(t, "ok\n", text)
 }
@@ -1612,9 +1612,9 @@ func TestASandboxedWorkdirOutsideTheWorkspaceIsRefused(t *testing.T) {
 		_, err := tl.Approval(t.Context(), rt, commandIn("ls", workdir))
 		var refusal *tools.Refusal
 		require.ErrorAs(t, err, &refusal, workdir)
-		assert.Equal(t, "A sandboxed command starts in its workspace, "+ws+", or a directory under it. Name one there, or ask the user to run this chat outside the sandbox.", refusal.Result)
+		assert.Equal(t, "A sandboxed command starts in its workspace, "+ws+", or a directory under it. Name one there, or ask the user to let your commands run outside the sandbox.", refusal.Result)
 
-		text, isError := tl.Run(t.Context(), rt, commandIn("ls", workdir))
+		text, isError := tl.RunApproved(t.Context(), rt, commandIn("ls", workdir), tools.Approval{Side: tools.InSandbox})
 		assert.Equal(t, badInput, text)
 		assert.True(t, isError)
 	}
@@ -1638,13 +1638,13 @@ func TestASandboxThatDoesNotConfineResolvesAsSandboxed(t *testing.T) {
 
 	got, err := tl.Approval(t.Context(), rt, commandIn("ls", "~"))
 	require.NoError(t, err)
-	assert.Equal(t, tools.Approval{Cwd: ws}, got)
+	assert.Equal(t, tools.Approval{Cwd: ws, Side: tools.InSandbox}, got)
 
 	outside := rt
-	outside.Session.Outside = true
+	outside.Session.Sandbox = inChat(session.Sandbox{})
 	got, err = tl.Approval(t.Context(), outside, commandIn("ls", "~"))
 	require.NoError(t, err)
-	assert.Equal(t, tools.Approval{Cwd: home}, got)
+	assert.Equal(t, tools.Approval{Cwd: home, Side: tools.OutsideSandbox}, got)
 }
 
 // A call makes the workspace before it starts, in the foreground and in the
@@ -1656,12 +1656,12 @@ func TestRunMakesTheWorkspace(t *testing.T) {
 	rt := testRuntime(t)
 	ws := tools.WorkspacePath(rt.Dir)
 
-	text, isError := tl.Run(t.Context(), rt, command("pwd"))
+	text, isError := gated(t, tl, rt, command("pwd"))
 	assert.False(t, isError, text)
 	assert.Equal(t, ws+"\n", text)
 
 	rt = tools.Runtime{Dir: testChatDir(t), Tasks: newFakeTasks(t)}
-	text, isError = tl.Run(t.Context(), rt, background("true"))
+	text, isError = gated(t, tl, rt, background("true"))
 	assert.False(t, isError, text)
 	assert.DirExists(t, tools.WorkspacePath(rt.Dir))
 }
@@ -1676,12 +1676,12 @@ func TestAWorkspaceThatCannotBeMadeCouldNotStart(t *testing.T) {
 	require.NoError(t, os.MkdirAll(string(results), 0o700))
 	require.NoError(t, os.WriteFile(tools.WorkspacePath(results), nil, 0o600))
 
-	text, isError := tl.Run(t.Context(), tools.Runtime{Dir: results}, command("true"))
+	text, isError := gated(t, tl, tools.Runtime{Dir: results}, command("true"))
 	assert.True(t, isError)
 	assert.Contains(t, text, "could not start: ")
 
 	tasks := newFakeTasks(t)
-	text, isError = tl.Run(t.Context(), tools.Runtime{Dir: results, Tasks: tasks}, background("true"))
+	text, isError = gated(t, tl, tools.Runtime{Dir: results, Tasks: tasks}, background("true"))
 	assert.True(t, isError)
 	assert.Contains(t, text, "could not start: ")
 	assert.Empty(t, tasks.started)
@@ -1719,7 +1719,7 @@ func TestASandboxedRunThatCannotBePreparedCouldNotStart(t *testing.T) {
 				rt.ClusterID = "7"
 			}
 
-			text, isError := tl.Run(t.Context(), rt, command("echo ran"))
+			text, isError := gated(t, tl, rt, command("echo ran"))
 
 			assert.True(t, isError)
 			assert.True(t, strings.HasPrefix(text, "could not start: "), text)
@@ -1745,7 +1745,7 @@ func TestASandboxedRunWithNoToolHomeCouldNotStart(t *testing.T) {
 	require.NoError(t, os.MkdirAll(filepath.Dir(home), 0o700))
 	require.NoError(t, os.WriteFile(home, nil, 0o600))
 
-	text, isError := tl.Run(t.Context(), rt, command("echo ran"))
+	text, isError := gated(t, tl, rt, command("echo ran"))
 
 	assert.True(t, isError)
 	assert.True(t, strings.HasPrefix(text, "could not start: the tool home "+home+" could not be made: "), text)
@@ -1776,7 +1776,7 @@ func TestASaveThatCannotOpenItsDirectoryFallsBack(t *testing.T) {
 	chat := string(rt.Dir.(chatDir))
 	line := fmt.Sprintf("cd / && rm -rf '%s' && touch '%s' && yes | head -c 40000", chat, chat)
 
-	text, _ := tool(t).Run(t.Context(), rt, command(line))
+	text, _ := gated(t, tool(t), rt, command(line))
 	assert.Regexp(t, `the output could not be saved\]$`, text)
 }
 
@@ -1794,7 +1794,7 @@ func TestDockerDesktopsBinStaysDenied(t *testing.T) {
 	require.NoError(t, os.WriteFile(config, []byte("secret"), 0o600))
 	t.Setenv("PATH", bin+string(filepath.ListSeparator)+os.Getenv("PATH"))
 
-	text, isError := tl.Run(t.Context(), testRuntime(t), command(fmt.Sprintf(`cat '%s' 2>/dev/null; ls '%s' 2>/dev/null; echo started`, config, bin)))
+	text, isError := gated(t, tl, testRuntime(t), command(fmt.Sprintf(`cat '%s' 2>/dev/null; ls '%s' 2>/dev/null; echo started`, config, bin)))
 
 	require.False(t, isError, text)
 	assert.Equal(t, "started\n", text)
@@ -1813,7 +1813,7 @@ func TestTheEnvironmentIsBuiltOnThePolicyGoroutine(t *testing.T) {
 	fake := &fakeSandboxer{onSystem: cancel, holdSys: release}
 	tl.sandboxer = fake
 
-	_, isError := tl.Run(ctx, rt, command("true"))
+	_, isError := gatedUnder(ctx, t, tl, rt, command("true"))
 
 	assert.True(t, isError)
 	assert.Empty(t, fake.seen())
@@ -1829,7 +1829,7 @@ func TestASandboxedRunCarriesAsdfsVersions(t *testing.T) {
 	fake := &fakeSandboxer{system: sandbox.System{Env: []string{"ASDF_DATA_DIR=/h/.asdf"}, Asdf: true}}
 	tl.sandboxer = fake
 
-	text, isError := tl.Run(t.Context(), rt, command(`echo "$ASDF_DATA_DIR $ASDF_NODEJS_VERSION"`))
+	text, isError := gated(t, tl, rt, command(`echo "$ASDF_DATA_DIR $ASDF_NODEJS_VERSION"`))
 
 	require.False(t, isError, text)
 	assert.Equal(t, "/h/.asdf 20.1.0\n", text)
@@ -1844,7 +1844,7 @@ func TestASandboxedCommandRunsUnderTheLimits(t *testing.T) {
 	tl := proxyTool(t, &fakeLease{})
 	tl.sandboxer = confining(t)
 
-	text, isError := tl.Run(t.Context(), testRuntime(t), command("ulimit -t; ulimit -n; ulimit -c; ulimit -u"))
+	text, isError := gated(t, tl, testRuntime(t), command("ulimit -t; ulimit -n; ulimit -c; ulimit -u"))
 
 	require.False(t, isError, text)
 	lines := strings.Fields(text)
@@ -1881,13 +1881,82 @@ func TestTheRunTakesTheApprovalsNetwork(t *testing.T) {
 	tl.sandboxer = fake
 	rt := testRuntime(t)
 
-	rt.Session.Network = sessionNetwork(session.NoNetwork)
-	runs := networkRuns(t, tl, fake, rt, map[string]tools.Approval{"approved": {Sandboxed: true, Network: session.NetworkApproved}})
+	rt.Session.Sandbox = inChat(session.Sandbox{Enabled: true})
+	runs := networkRuns(t, tl, fake, rt, map[string]tools.Approval{"approved": {Side: tools.InSandbox, Sandboxed: true, Network: session.NetworkApproved}})
 	assert.True(t, runs["approved"].Policy.Network.Internet)
 
-	rt.Session.Network = sessionNetwork(session.NetworkChat)
-	runs = networkRuns(t, tl, fake, rt, map[string]tools.Approval{"unasked": {Sandboxed: true, Skip: true}})
+	rt.Session.Sandbox = inChat(session.Sandbox{Enabled: true, FullNetwork: true})
+	runs = networkRuns(t, tl, fake, rt, map[string]tools.Approval{"unasked": {Side: tools.InSandbox, Sandboxed: true, Skip: true}})
 	assert.False(t, runs["unasked"].Policy.Network.Internet)
+}
+
+// A run takes its side from its approval, in the foreground and the background,
+// whatever its run's sandbox says by then: one approved outside runs outside a
+// chat that has come in, and one approved in the sandbox runs in it once the
+// chat has left.
+func TestTheRunTakesTheApprovalsSide(t *testing.T) {
+	t.Parallel()
+
+	for _, call := range []func(string) json.RawMessage{command, background} {
+		tl := tool(t)
+		fake := &fakeSandboxer{confines: true}
+		tl.sandboxer = fake
+		rt := testRuntime(t)
+		tasks := newFakeTasks(t)
+		rt.Tasks = tasks
+
+		rt.Session.Sandbox = inChat(session.Sandbox{Enabled: true})
+		text, isError := tl.RunApproved(t.Context(), rt, call("true"), tools.Approval{Side: tools.OutsideSandbox})
+		require.False(t, isError, text)
+		assert.Empty(t, fake.seen(), "approved outside")
+
+		rt.Session.Sandbox = inChat(session.Sandbox{})
+		text, isError = tl.RunApproved(t.Context(), rt, call("true"), tools.Approval{Side: tools.InSandbox, Sandboxed: true, Skip: true})
+		require.False(t, isError, text)
+		assert.Len(t, fake.seen(), 1, "approved in the sandbox")
+		for _, tk := range tasks.started {
+			tk.Wait()
+		}
+	}
+}
+
+// A run whose approval names no side starts nothing, and one approved in a
+// sandbox that is not there never runs outside it.
+func TestNothingFallsBackToAnUnconfinedRun(t *testing.T) {
+	t.Parallel()
+
+	boxer := &fakeSandboxer{confines: true}
+	inside := tools.Approval{Side: tools.InSandbox, Sandboxed: true, Skip: true}
+	for _, call := range []func(string) json.RawMessage{command, background} {
+		for _, c := range []struct {
+			name  string
+			boxer sandboxer
+			a     tools.Approval
+		}{
+			{"no approval", boxer, tools.Approval{}},
+			{"no approval, no sandbox", nil, tools.Approval{}},
+			{"no side", boxer, tools.Approval{Cwd: "/", Sandboxed: true, Skip: true}},
+			{"no sandbox to run in", nil, inside},
+			{"a sandboxed run that cannot be made", &fakeSandboxer{confines: true, countErr: errors.New("no count"), portErr: errors.New("no port")}, inside},
+		} {
+			tl := tool(t)
+			tl.sandboxer = c.boxer
+			tl.userEnv = func(context.Context, apimeta.ClusterID, bool) ([]string, error) { return nil, errors.New("closed") }
+			rt := testRuntime(t)
+			rt.Tasks = newFakeTasks(t)
+
+			text, isError := tl.RunApproved(t.Context(), rt, call("touch ran"), c.a)
+
+			assert.True(t, isError, c.name)
+			assert.Contains(t, text, "could not start: ", c.name)
+			assert.NoFileExists(t, filepath.Join(tools.WorkspacePath(rt.Dir), "ran"), c.name)
+		}
+	}
+	assert.Empty(t, boxer.seen())
+
+	text, isError := tool(t).Run(t.Context(), testRuntime(t), command("true"))
+	assert.True(t, isError)
+	assert.Equal(t, "could not start: the command was not approved to run anywhere", text)
 }
 
 // A run with the internet reads a resolv.conf in its own directory where the
@@ -1901,7 +1970,7 @@ func TestTheRunWritesItsResolver(t *testing.T) {
 	tl.sandboxer = fake
 	rt := testRuntime(t)
 
-	runs := networkRuns(t, tl, fake, rt, map[string]tools.Approval{"net": {Network: session.NetworkTurn}, "none": {}})
+	runs := networkRuns(t, tl, fake, rt, map[string]tools.Approval{"net": {Side: tools.InSandbox, Network: session.NetworkSandbox}, "none": {Side: tools.InSandbox}})
 
 	resolver := runs["net"].Policy.Network.Resolver
 	assert.Equal(t, "resolv.conf", filepath.Base(resolver))
@@ -1911,7 +1980,7 @@ func TestTheRunWritesItsResolver(t *testing.T) {
 	assert.Empty(t, runs["none"].Policy.Network.Resolver)
 
 	fake.needsResolver = false
-	runs = networkRuns(t, tl, fake, rt, map[string]tools.Approval{"net": {Network: session.NetworkTurn}})
+	runs = networkRuns(t, tl, fake, rt, map[string]tools.Approval{"net": {Side: tools.InSandbox, Network: session.NetworkSandbox}})
 	assert.True(t, runs["net"].Policy.Network.Internet)
 	assert.Empty(t, runs["net"].Policy.Network.Resolver)
 }
@@ -1927,9 +1996,9 @@ func TestABackgroundCommandKeepsItsNetwork(t *testing.T) {
 	rt := testRuntime(t)
 	tasks := newFakeTasks(t)
 	rt.Tasks = tasks
-	rt.Session.Network = sessionNetwork(session.NoNetwork)
+	rt.Session.Sandbox = inChat(session.Sandbox{Enabled: true})
 
-	text, isError := tl.RunApproved(t.Context(), rt, background("true"), tools.Approval{Sandboxed: true, Skip: true, Network: session.NetworkChat})
+	text, isError := tl.RunApproved(t.Context(), rt, background("true"), tools.Approval{Side: tools.InSandbox, Sandboxed: true, Skip: true, Network: session.NetworkSandbox})
 	require.False(t, isError, text)
 	for _, tk := range tasks.started {
 		tk.Wait()
@@ -1940,7 +2009,7 @@ func TestABackgroundCommandKeepsItsNetwork(t *testing.T) {
 }
 
 // A session that never has network gives its runs none, and its call that asks
-// is refused without asking; a run no gate decided has none either.
+// is refused without asking.
 func TestAMonitorNeverHasNetwork(t *testing.T) {
 	t.Parallel()
 
@@ -1955,15 +2024,10 @@ func TestAMonitorNeverHasNetwork(t *testing.T) {
 	runs := networkRuns(t, tl, fake, rt, map[string]tools.Approval{"monitor": a})
 	assert.False(t, runs["monitor"].Policy.Network.Internet)
 
-	_, err = tl.Approval(t.Context(), rt, json.RawMessage(`{"command":"curl x","network":true}`))
+	_, err = tl.Approval(t.Context(), rt, json.RawMessage(`{"command":"curl x","full_network":true}`))
 	var refusal *tools.Refusal
 	require.ErrorAs(t, err, &refusal)
-	assert.Equal(t, "This session never has network.", refusal.Result)
-
-	rt.Session.Network = sessionNetwork(session.NetworkChat)
-	text, isError := tl.Run(t.Context(), rt, command("true"))
-	require.False(t, isError, text)
-	assert.False(t, fake.seen()[len(fake.seen())-1].Policy.Network.Internet, "Run decides nothing")
+	assert.Equal(t, "This session never has full network access.", refusal.Result)
 }
 
 // outsideSpec is a run of program outside the sandbox, with every bound an
@@ -2015,4 +2079,71 @@ func TestACommandOutsideThatCannotStartIsAStartFailure(t *testing.T) {
 	_, err := startTask(t.Context(), s, io.Discard)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "cannot start /bin/sh")
+}
+
+// A command's result ends with Local-Server's line saying where it ran when its
+// run was last told otherwise, in the foreground and the background; one that
+// ran where its run was told, or in a run never told, has no line.
+func TestAResultSaysWhereItRanWhenItsRunWasToldOtherwise(t *testing.T) {
+	t.Parallel()
+
+	inside := func(network session.Network) tools.Approval {
+		return tools.Approval{Side: tools.InSandbox, Sandboxed: true, Skip: true, Network: network}
+	}
+	outside := tools.Approval{Side: tools.OutsideSandbox}
+	toldIn, toldNetwork, toldOutside := session.Sandbox{Enabled: true}, session.Sandbox{Enabled: true, FullNetwork: true}, session.Sandbox{FullNetwork: true}
+	for name, c := range map[string]struct {
+		told     session.Sandbox
+		approval tools.Approval
+		where    string
+	}{
+		"told outside, ran outside":               {toldOutside, outside, ""},
+		"told in, ran outside":                    {toldIn, outside, "outside the sandbox"},
+		"told outside, ran in":                    {toldOutside, inside(session.NoNetwork), "in the sandbox, without full network access"},
+		"told network, ran with none":             {toldNetwork, inside(session.NoNetwork), "in the sandbox, without full network access"},
+		"told no network, ran with the sandbox's": {toldIn, inside(session.NetworkSandbox), "in the sandbox, with full network access"},
+		"ran with network it asked for":           {toldIn, inside(session.NetworkApproved), ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			tl := tool(t)
+			tl.sandboxer = &fakeSandboxer{confines: true}
+			rt := testRuntime(t)
+			tasks := newFakeTasks(t)
+			rt.Tasks = tasks
+			for _, told := range []bool{true, false} {
+				rt.ToldSandbox = func() (session.Sandbox, bool) { return c.told, told }
+				ran, isError := tl.RunApproved(t.Context(), rt, command("echo hi"), c.approval)
+				require.False(t, isError, ran)
+				started, isError := tl.RunApproved(t.Context(), rt, background("true"), c.approval)
+				require.False(t, isError, started)
+				if !told || c.where == "" {
+					assert.Equal(t, "hi\n", ran)
+					assert.NotContains(t, started, "the user changed")
+					continue
+				}
+				assert.Equal(t, "hi\n\n(Ran "+c.where+": the user changed your commands' sandbox setting.)", ran)
+				assert.True(t, strings.HasSuffix(started, "\n(Runs "+c.where+": the user changed your commands' sandbox setting.)"), started)
+			}
+			for _, tk := range tasks.started {
+				tk.Wait()
+			}
+		})
+	}
+}
+
+// A confined run that failed already says where it ran, once.
+func TestAFailedRunSaysWhereItRanOnce(t *testing.T) {
+	t.Parallel()
+
+	tl := tool(t)
+	tl.sandboxer = &fakeSandboxer{confines: true}
+	rt := testRuntime(t)
+	rt.ToldSandbox = func() (session.Sandbox, bool) { return session.Sandbox{}, true }
+
+	text, isError := tl.RunApproved(t.Context(), rt, command("false"), tools.Approval{Side: tools.InSandbox, Sandboxed: true, Skip: true})
+
+	assert.True(t, isError)
+	assert.Equal(t, "Exit code 1\n"+sandboxLine(false), text)
 }

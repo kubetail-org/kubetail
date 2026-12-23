@@ -121,6 +121,9 @@ var chatRefusals = []struct {
 	{chat.ErrBadRequest, gqlerrors.ErrValidationError},
 	{chat.ErrChatGone, gqlerrors.ErrRecordNotFound},
 	{chat.ErrClusterGone, gqlerrors.ErrRecordNotFound},
+	{chat.ErrRunGone, gqlerrors.ErrRecordNotFound},
+	// The set is sound, and the run's state refuses it.
+	{chat.ErrRunNotActive, gqlerrors.ErrConflict},
 	{chat.ErrTurnInFlight, gqlerrors.ErrConflict},
 	// A Retry overlapping its first attempt stays held, as that attempt may yet land.
 	{chat.ErrRequestInFlight, gqlerrors.ErrConflict},
@@ -128,13 +131,7 @@ var chatRefusals = []struct {
 	// A chat the model cannot read whole is the model's limit, not the chat's
 	// state: the composer names it so the user can pick another model.
 	{chat.ErrChatContextFull, gqlerrors.ErrChatContextFull},
-	// The sender saw the other switch, so the composer says it changed rather than
-	// running the turn where the user did not look.
-	{chat.ErrChatSandboxChanged, gqlerrors.ErrChatSandboxChanged},
 	{chat.ErrGrantGone, gqlerrors.ErrRecordNotFound},
-	{chat.ErrChatNetworkChanged, gqlerrors.ErrChatNetworkChanged},
-	{chat.ErrChatPermissionModeChanged, gqlerrors.ErrChatPermissionModeChanged},
-	{chat.ErrPermissionModeNotAllowed, gqlerrors.ErrValidationError},
 	{chat.ErrMessageGone, gqlerrors.ErrRecordNotFound},
 	// The turn the retry names is gone from the chat, as a deleted message is.
 	{chat.ErrTurnRewound, gqlerrors.ErrRecordNotFound},
@@ -505,15 +502,27 @@ func valueOf[T any](p *T) T {
 
 // cloudAccess is the build's cloud platforms, each with its switch.
 func (r *Resolver) cloudAccess(ctx context.Context) ([]*model.CloudAccess, error) {
-	sw, err := r.Settings.CloudPlatformSwitches(ctx)
+	sw, err := r.Settings.GetCloudPlatformSwitches(ctx)
 	if err != nil {
 		return nil, err
 	}
+	return r.cloudAccessOf(sw), nil
+}
+
+func (r *Resolver) cloudAccessOf(sw settings.CloudPlatformSwitches) []*model.CloudAccess {
 	out := make([]*model.CloudAccess, 0, len(r.CloudTargets))
 	for _, target := range r.CloudTargets {
-		out = append(out, &model.CloudAccess{Target: target, On: sw.On(target)})
+		out = append(out, &model.CloudAccess{Target: target, Enabled: sw.On(target)})
 	}
-	return out, nil
+	return out
+}
+
+// ofPlatform is value, or nil when the build has no cloud platform target.
+func ofPlatform[T any](r *Resolver, target permissions.Target, value T) *T {
+	if !slices.Contains(r.CloudTargets, target) {
+		return nil
+	}
+	return &value
 }
 
 // sandboxPathErr is what every sandbox path resolver returns an error
@@ -626,7 +635,7 @@ func deref(s *string) string {
 
 // sandboxDefaultAnswer is a read or a write of a sandbox default as the wire
 // spells it: its refusal, else the scope's default.
-func sandboxDefaultAnswer(d settings.SandboxDefault, err error) (*model.SandboxDefault, error) {
+func (r *Resolver) sandboxDefaultAnswer(d settings.SandboxDefault, err error) (*model.SandboxDefault, error) {
 	switch {
 	case errors.Is(err, settings.ErrNoSandbox):
 		return nil, gqlerrors.NewValidationError("sandbox-default", settings.ErrNoSandbox.Error())
@@ -637,7 +646,34 @@ func sandboxDefaultAnswer(d settings.SandboxDefault, err error) (*model.SandboxD
 	case err != nil:
 		return nil, err
 	}
-	return &model.SandboxDefault{SandboxDisabled: d.Disabled, ClusterOverride: d.Own}, nil
+	return r.sandboxDefaultOf(d), nil
+}
+
+// sandboxDefaultOf is d as the wire spells it, a platform the build lacks left out.
+func (r *Resolver) sandboxDefaultOf(d settings.SandboxDefault) *model.SandboxDefault {
+	return &model.SandboxDefault{Enabled: &d.Enabled, Capabilities: &model.SandboxCapabilityDefaults{
+		FullNetwork: &d.FullNetwork,
+		AWS:         ofPlatform(r, permissions.AWS, d.AWS),
+		Github:      ofPlatform(r, permissions.GitHub, d.GitHub),
+		GCP:         ofPlatform(r, permissions.GCP, d.GCP),
+		Azure:       ofPlatform(r, permissions.Azure, d.Azure),
+	}}
+}
+
+// sandboxDefaultPatch is the defaults p names, refused when it names none or a
+// cloud platform the build lacks.
+func (r *Resolver) sandboxDefaultPatch(p chat.SandboxSettingsPatch) (settings.SandboxDefaultPatch, error) {
+	c := p.Capabilities
+	patch := settings.SandboxDefaultPatch{Enabled: p.Enabled, FullNetwork: c.FullNetwork, AWS: c.AWS, GitHub: c.GitHub, GCP: c.GCP, Azure: c.Azure}
+	if patch == (settings.SandboxDefaultPatch{}) {
+		return patch, gqlerrors.NewValidationError("sandbox-default", "Name a default to change.")
+	}
+	for _, platform := range c.Platforms() {
+		if !slices.Contains(r.CloudTargets, platform) {
+			return patch, gqlerrors.NewValidationError("sandbox-default", "This build does not reach that cloud platform.")
+		}
+	}
+	return patch, nil
 }
 
 // timestampSettingsAnswer is a read or a write of the timestamp settings: a
@@ -712,7 +748,7 @@ func sandboxConsoleRunOf(run *bash.ConsoleRun) *model.SandboxConsoleRun {
 		return nil
 	}
 	out := &model.SandboxConsoleRun{
-		Number: run.Number, Command: run.Command, Network: run.Network, Running: run.Running,
+		Number: run.Number, Command: run.Command, FullNetwork: run.FullNetwork, Running: run.Running,
 		Output: run.Output, Discarded: run.Discarded, ExitCode: run.ExitCode,
 		DurationMs: int(run.Duration.Milliseconds()),
 	}

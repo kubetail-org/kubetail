@@ -246,10 +246,10 @@ func TestWithoutViewCutsTheSection(t *testing.T) {
 		return withView(c, &logView{toolUseID: "toolu_1", action: tailWebapp(), snap: Snapshot{CallID: "c"}}, nil)
 	}
 
-	assert.Equal(t, s.withSandbox(card, sandboxState{}), withoutView(s.withSandbox(view(card), sandboxState{})))
+	assert.Equal(t, s.withSandbox(card, sandboxState{sandbox: inSandbox}), withoutView(s.withSandbox(view(card), sandboxState{sandbox: inSandbox})))
 	assert.Equal(t, card, withoutView(view(card)), "the last section")
 	assert.Empty(t, withoutView(view("")), "the only section")
-	assert.Equal(t, s.withSandbox("", sandboxState{}), withoutView(s.withSandbox(view(""), sandboxState{})), "the first section")
+	assert.Equal(t, s.withSandbox("", sandboxState{sandbox: inSandbox}), withoutView(s.withSandbox(view(""), sandboxState{sandbox: inSandbox})), "the first section")
 	assert.Equal(t, card, withoutView(card), "no section")
 	assert.Equal(t, viewHeading+"{", withoutView(viewHeading+"{"), "a section never closed")
 }

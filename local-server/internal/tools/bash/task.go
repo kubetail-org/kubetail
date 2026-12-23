@@ -29,10 +29,10 @@ import (
 
 // runTask starts a background command as the chat's task, checked as a
 // foreground one is, and answers in the reference's words once it is running.
-// It keeps the network and the variables its approval decided, a, for its
-// whole life.
-func (t *Tool) runTask(ctx context.Context, rt tools.Runtime, in input, a tools.Approval) (string, bool) {
-	cwd, err := t.startDir(in, rt)
+// It keeps the side, boxer, and the network and variables its approval decided,
+// a, for its whole life.
+func (t *Tool) runTask(ctx context.Context, rt tools.Runtime, in input, boxer sandboxer, a tools.Approval) (string, bool) {
+	cwd, err := t.startDir(in, rt, a.Side)
 	if err != nil {
 		return `{"error":"bad-input"}`, true
 	}
@@ -42,7 +42,6 @@ func (t *Tool) runTask(ctx context.Context, rt tools.Runtime, in input, a tools.
 	if err := t.checkDir(ctx, cwd); err != nil {
 		return "could not start: " + safe.String(err.Error()), true
 	}
-	boxer := t.sandboxerFor(rt)
 	snapshot, err := t.snapshotFor(ctx, boxer != nil)
 	if err != nil {
 		return "could not start: " + safe.String(err.Error()), true
@@ -64,7 +63,7 @@ func (t *Tool) runTask(ctx context.Context, rt tools.Runtime, in input, a tools.
 			return startTask(ctx, s, out)
 		}
 		// Made here, with the process, so a start the chat refuses makes nothing.
-		sandboxedRun, err := t.sandboxedRunFor(ctx, boxer, rt, cwd, true, a.Network)
+		sandboxedRun, err := t.sandboxedRunFor(ctx, boxer, rt, cwd, true, a.Network, a.Platforms)
 		if err != nil {
 			return nil, err
 		}
@@ -80,7 +79,7 @@ func (t *Tool) runTask(ctx context.Context, rt tools.Runtime, in input, a tools.
 		return tools.StartRefusal(err), true
 	}
 	return "Command running in background with ID: " + id + ". Output is being written to: " + path +
-		". You will be notified when it completes. To check interim output, use Read on that file path.", false
+		". You will be notified when it completes. To check interim output, use Read on that file path." + whereLine("Runs", rt, a), false
 }
 
 // sandboxedTask is a sandboxed task, which owns its run: its proxy and its

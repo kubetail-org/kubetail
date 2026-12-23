@@ -199,7 +199,7 @@ func TestDeleteClusterIsGuarded(t *testing.T) {
 
 	_, err = markCluster(ctx, st.Stmts(), row.ID, t0)
 	require.NoError(t, err)
-	_, err = db.Write.Exec(`INSERT INTO chats (id, cluster_id, mode, created_at, updated_at) VALUES ('c', ?, 'chat', 0, 0)`, string(row.ID))
+	_, err = db.Write.Exec(`INSERT INTO chats (id, cluster_id, mode, sandbox_json, permission_mode, provider, model, created_at, updated_at) VALUES ('c', ?, 'chat', '{}', 'manual', 'fake', 'fake', 0, 0)`, string(row.ID))
 	require.NoError(t, err)
 	deleted, err = deleteMarkedCluster(ctx, st.Stmts(), row.ID)
 	require.NoError(t, err)
