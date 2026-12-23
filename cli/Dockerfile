@@ -68,7 +68,7 @@ CMD []
 
 # -----------------------------------------------------------
 
-FROM busybox:1.38.0@sha256:a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4 AS final
+FROM busybox:1.38.0@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5 AS final
 
 WORKDIR /usr/local/bin
 
@@ -86,7 +86,7 @@ CMD []
 
 # -----------------------------------------------------------
 
-FROM alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS final-alpine
+FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS final-alpine
 
 WORKDIR /usr/local/bin
 
