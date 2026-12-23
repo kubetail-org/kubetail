@@ -607,6 +607,24 @@ describe('ChatComposer', () => {
     expect(sendMock.mock.calls[1][0]).toMatchObject({ sandbox: { enabled: true, capabilities: capabilitiesOf(true) } });
   });
 
+  // Each change replaces one capability; the rest stay as the cluster's default left them.
+  it("merges a new chat's changes over its defaults, and creates with what the popover shows", async () => {
+    const user = userEvent.setup();
+    cloudWatch.current = [{ target: 'AWS', enabled: true }];
+    const sandbox = { enabled: true, capabilities: capabilitiesOf(false, { aws: true, gcp: true }) };
+    renderComposer({ chatID: null, sandboxAvailable: true, networkAvailable: true, sandbox });
+    await user.click(sandboxButton()!);
+    await user.click(await screen.findByRole('switch', { name: "Let this chat's commands use AWS" }));
+    await turnNetworkOn(user);
+    await user.keyboard('{Escape}');
+
+    type('hello');
+    await click('Send');
+    expect(sendMock.mock.calls[0][0]).toMatchObject({
+      sandbox: { enabled: true, capabilities: capabilitiesOf(true, { aws: false, gcp: true }) },
+    });
+  });
+
   it('starts a default of network on as off where the machine has none', async () => {
     const user = userEvent.setup();
     const sandbox = { enabled: true, capabilities: capabilitiesOf(true) };
