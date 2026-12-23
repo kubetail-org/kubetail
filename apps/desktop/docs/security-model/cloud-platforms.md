@@ -108,7 +108,8 @@ Each platform's proxy has its review: [a sandboxed command reaches AWS](../secur
 - `TestABackgroundCommandsGrantHasNoAsker` — its grant has no asker, so every change is refused.
 - `TestSwitchingACloudPlatformOffClosesItsRoute`, `TestASwitchedOffPlatformIsUnauthorized` — the switch stops its next request; the second is in each cloud platform's proxy.
 - Note: it reads the account as it reads the cluster.
-- Note: its grant reads the switch in `Enter`, after the token, and refuses `401`.
+- `TestAnApprovalAfterTheSwitchGoesOffForwardsNothing`, `TestSwitchingACloudPlatformOffStopsARequestWaitingOnTheUser` — a switch turned off while a request waits on the user stops it, approved or not.
+- Note: its grant reads the switch in `Enter`, after the token, and refuses `401`; `Decide` reads it again just before it forwards, and refuses `403`.
 
 ### CLOUD-4
 

@@ -210,9 +210,9 @@ func TestARunStartedWhileOffNeverGetsARoute(t *testing.T) {
 	assert.Empty(t, p.mounts)
 }
 
-// A change asked before the switch turns off is still forwarded once
-// approved: it was already past the door.
-func TestARequestWaitingOnTheUserOutlivesTheSwitch(t *testing.T) {
+// A change asked before the switch turns off is not forwarded, though the user
+// approves it after.
+func TestSwitchingACloudPlatformOffStopsARequestWaitingOnTheUser(t *testing.T) {
 	t.Parallel()
 
 	sw := switchesOn(permissions.AWS)
@@ -235,7 +235,8 @@ func TestARequestWaitingOnTheUserOutlivesTheSwitch(t *testing.T) {
 	sw.set(permissions.AWS, false)
 	a.answers <- true
 	got := testutil.Recv(t, answered, "the change's answer")
-	assert.Equal(t, answer{http.StatusOK, "changed"}, got)
+	assert.Equal(t, http.StatusForbidden, got.code)
+	assert.NotContains(t, got.body, "changed")
 	code, _ := send(t, r, http.MethodGet, "127.0.0.1:6443", token)
 	assert.Equal(t, http.StatusUnauthorized, code, "the next request reads the switch")
 }
