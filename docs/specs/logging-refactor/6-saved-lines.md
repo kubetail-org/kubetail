@@ -31,7 +31,8 @@ A forward read fills a gap between two chunks. The file records that nothing lie
 with a link.
 
 - **The first batch links down** to the line the read went on from, when the GET returned that
-  line's moment whole. Then nothing lies between them.
+  line at its position, with the message the file holds of it: the join of [step
+  2](2-skeleton.md#8-continuity). Then nothing lies between them.
 - **The last batch links up** to the chunk past the gap only when the read reached it.
 - **A read cut short leaves the rest a live gap.** It links to nothing past its last line.
 - **A line two reads found is stored once.**
@@ -73,7 +74,8 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 
 1. **The walk over gaps, and the stamp.** Tested over files a test writes. Status: Planned.
 2. **The queue and the cancel.** Status: Planned.
-3. **The links.** Status: Planned.
+3. **The links.** Moves the joined cases of `kubelet/continuity_test.go` onto the syncer's own
+   read. Status: Planned.
 
 ## Acceptance cases
 

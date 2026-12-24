@@ -16,6 +16,7 @@ migration: each may change the schema, the cursor or the file freely.
 | 3 | [Show a retry while a tail catches up](#3-show-a-retry-while-a-tail-catches-up) | No, once 1 is built |
 | 4 | [A clock that goes backward](#4-a-clock-that-goes-backward) | No |
 | 5 | [Log stream health with no tail](#5-log-stream-health-with-no-tail) | Yes |
+| 6 | [Count a timestamp's lines to narrow G48](#6-count-a-timestamps-lines-to-narrow-g48) | No |
 
 ## 1. Log stream health
 
@@ -143,6 +144,33 @@ Not designed. It came up as the one form of a separate health read that makes se
 - It would sit beside item 1 and replace none of it.
 - By the read contracts it is a keyed state watch, or a collection watch if it must say which
   streams exist.
+
+## 6. Count a timestamp's lines to narrow G48
+
+**The gap.** G48: the node rotates a log between two lines with one timestamp. A later read
+counts that timestamp's lines from the second one, so the second takes the first's position.
+When the two share a message, or the log file no longer holds the first's, the read takes the
+second for the first, which was delivered, and never delivers it. Nothing reports the loss.
+
+**What was decided.**
+
+- A read that passes a timestamp whole records how many lines it held there, beside the
+  position: in the file, at a chunk's edge, and in a page cursor's position.
+- A read that goes on from a line joins only when it returns at least that many lines at the
+  line's timestamp. Fewer means a rotation took some of them. It does not join, and delivers
+  that timestamp's lines again with a hole (G47): a repeat in place of a silent loss.
+- A line cursor carries a short hash of its line's message, so a join compares messages after
+  the file has dropped the line. Two lines with different messages then never join by
+  position alone.
+- It changes the file's schema and the cursor. The app has not shipped, so neither needs a
+  migration.
+- **What it leaves.** A read that stopped inside a timestamp, cut by a limit or a page, does not
+  know its count. And an unchanged count proves nothing on its own: after a complete read of two
+  identical lines, a rotation can drop the first and the container append a third with the same
+  timestamp. The next read again sees two, and can take the third for the second. So G48
+  narrows to identical messages, where either holds.
+- It matters only where a runtime gives two lines one timestamp. Measure that on CRI-O and on a
+  Windows node first: containerd on Linux never did.
 
 ## Other things noted, with no decision
 
