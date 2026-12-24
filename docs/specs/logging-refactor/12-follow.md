@@ -108,13 +108,13 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 
 **The page**
 
-1. On a live window, the newest page sets `Follow` and no `Next`.
-2. After `web-1` writes one more line, a poll shows it and sets `Follow` again.
-3. A poll with nothing new shows no line and sets `Follow` again.
+1. On a live window, the newest page sets `Follow` and no `Next`. (G5)
+2. After `web-1` writes one more line, a poll shows it and sets `Follow` again. (G5)
+3. A poll with nothing new shows no line and sets `Follow` again. (G5)
 4. `web-1`'s clock runs slow. After a page that showed 10:00:12, `web-1` writes a line stamped
-   10:00:08. The next poll shows it, once, and no later poll does.
-5. A view no pod passes answers an empty page with `Follow`.
-6. A page read while a follow of `web-1` holds lines it has not saved shows every line.
+   10:00:08. The next poll shows it, once, and no later poll does. (G12)
+5. A view no pod passes answers an empty page with `Follow`. (G35)
+6. A page read while a follow of `web-1` holds lines it has not saved shows every line. (G18)
 
 **The reader**
 
