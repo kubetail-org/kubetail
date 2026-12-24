@@ -1,0 +1,99 @@
+# Step 17: Lifetime
+
+Step 17 of [the logging refactor](README.md). Answers
+[#2827](https://github.com/kubetail-org/kubetail/issues/2827).
+
+## The goal
+
+**In the app:** the user closes a log tab and opens it again a few seconds later, and it does not
+start a second read of every container. They quit the app, and it exits at once.
+
+Until now a syncer lived as long as one page or one tail held it. This step makes syncers shared,
+makes them end on time, and makes everything shut down clean. It removes the last panic.
+
+## What it fills in
+
+| Layer | File | What |
+| --- | --- | --- |
+| Syncer | `registry.go` | Sharing. The grace. The waits at a start and a stop. Close |
+| Syncer | `syncer.go` | A syncer's end. A retired connection. A closed file |
+| `logs` | `service.go` | A registry per log file, and `Service.Close` |
+
+## Design
+
+### 1. Sharing
+
+- **A registry per log file** hands out syncers by stream row. Two callers of one row share one
+  syncer, and so one queue and one follow.
+- **A syncer holds its row** (`Store.Hold`) from its start until it ends, so the janitor cannot
+  remove a row it may still write to.
+- **A syncer ends** when it has no demand, no follow and no caller holding it.
+- **A tail lets go of the row of a run it has read to its end**, so a sweep can take a gone pod's
+  while the tail runs.
+
+### 2. The grace
+
+- **A follow outlives its last holder by `TailGrace`.** A holder that comes back inside the grace
+  finds it running, and reads nothing new from the kubelet.
+- **A follow in its grace that ends is dropped**, and the next holder starts one afresh.
+- **A follow in its grace that falls behind the file's writer ends**, where a held one would read
+  again from now.
+- **A follow in its grace still holds its row.**
+
+### 3. A start and a stop
+
+- **A caller that arrives while a follow starts** waits for that start and joins it.
+- **A caller that arrives while a follow stops** waits for the stop, then starts a new one. A
+  second follow beside a stopping one would race its chunk's close.
+- **A caller whose context ends while it waits gives up.**
+- **A start that cannot take its claims**, the cluster's or the file's, fails, drops the follow
+  and gives back what it took.
+- **A follow's start is read without the registry's lock.** A walk reads it while holding one of
+  the file's reader connections, and a start reads the file while the registry holds its lock.
+
+### 4. What ends a syncer from outside
+
+- **A connection the cluster service retires** cuts a read with `kubelet.ErrRetired`. A read cut
+  before its first line is tried again as a transient failure is. One cut after lines ends the
+  page where it stopped.
+- **The file closing under a syncer**, as a cache's clear closes it, ends the syncer with an
+  error, and every waiting demand gets it.
+- **Closing the registry** cancels every read and waits for every goroutine.
+- **`Service.Close`** closes every registry, then the files.
+
+### 5. No panic is left
+
+- Every `panic("not implemented")` is gone.
+- The recover at the top of `Fetch` and `TailFromCursor` is removed.
+- No test calls `pending`, and no file carries `//go:build pending`.
+
+## Tasks
+
+Built in this order. Each is one PR into `wip/logging-refactor`.
+
+1. **Sharing and the grace.** Status: Planned.
+2. **A start and a stop.** Status: Planned.
+3. **Retirement, a closed file and shutdown.** Remove the recover. Status: Planned.
+
+## Acceptance cases
+
+All run under `testing/synctest`.
+
+1. Two callers of one row get the same syncer.
+2. A follow whose last holder leaves runs on for the grace, then ends. A holder that returns
+   inside the grace sees no new GET.
+3. A holder that returns after the grace starts a new follow.
+4. A sweep while a syncer lives, or while its follow is in its grace, leaves its row.
+5. A caller that arrives while a follow starts joins that follow.
+6. A caller that arrives while a follow stops gets a new one, after the stop.
+7. A read the connection's retirement cut before its first line is read again.
+8. The file closed under a waiting demand gives that demand an error.
+9. Closing the registry ends every read and leaves no goroutine.
+10. `Service.Close` returns with no goroutine of the engine left, with a page and a tail open.
+11. `grep -rn 'not implemented' local-server/internal/services/logs` finds nothing.
+12. `grep -rn 'pending' --include=*_test.go local-server/internal` finds nothing of this work.
+13. The seeded tests pass with everything turned on.
+
+## What still panics
+
+Nothing.

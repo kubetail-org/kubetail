@@ -1,0 +1,205 @@
+# Step 3: The test ground
+
+Step 3 of [the logging refactor](README.md). Answers
+[#2827](https://github.com/kubetail-org/kubetail/issues/2827).
+
+## The goal
+
+Before any of the skeleton is filled in, the branch has:
+
+1. Test setup that is fast enough to run the suite after every change, and `pending`, the mark
+   for a test of behaviour not built yet.
+2. A **reference model**: a few lines of Go that say what a page should hold, with no file and no
+   kubelet.
+3. The two seeded tests, written against the model and waiting for an engine to run.
+
+## Design
+
+### 1. One shared mirror
+
+A test of the old engine built its own cluster mirror, a SQLite file, in `newMirror`. On
+`ordered-log-reads-1` the `logs` package took 65 to 90 seconds, and about half of the CPU time
+was that setup. Most tests use the same fixture, `webMirror`, and never change it.
+
+- `sharedMirror(t)` returns one read-only `webMirror` for the whole test binary, built on first
+  use.
+- A test that changes the mirror (a pod added, a restart) still builds its own with `newMirror`.
+- The shared mirror refuses a write, so a test that should have built its own fails at once.
+
+### 2. `pending`
+
+```go
+// pending skips a test of behaviour that step builds.
+func pending(t testing.TB, step int)
+```
+
+A test that would reach a `panic("not implemented: step N")` starts with `pending(t, N)`. A panic
+ends the whole test binary, so one unmarked test would hide every other result.
+
+Step N removes every `pending(t, N)`. `grep -c 'pending(t, ' *_test.go` is the work left.
+
+### 3. A scripted backend
+
+Tests of waits need a kubelet they can script without a socket, so they can run under
+`testing/synctest`.
+
+`logstest.Backend` is an in-memory `kubelet.Backend`. A test gives it one container's log and a
+script:
+
+- The log is a list of lines. A test can append to it, rotate away its oldest lines, or end it.
+- The script says how each request is answered: with the lines, with a status, cut after N lines,
+  or held until the test lets it go.
+- It records every request, so a test can check that the file was read and the kubelet was not.
+
+It answers each parameter the way `logstest.Server` does. One table test drives both with the
+same requests and compares the answers, so the two fakes cannot drift apart.
+
+**The first task proves `testing/synctest` works with a `logstore.Store` opened inside the
+bubble.** If it does not, the syncer takes its clock and its timers as fields, and its tests set
+them by hand. Record which in this spec before step 8, the first with a wait.
+
+### 4. The reference model
+
+The model says what the contract promises, in the simplest code that can say it:
+
+```go
+// A world is every line each container instance has written, and what the kubelet
+// still serves of it.
+type world struct{ instances []instance }
+
+// page is the lines a request must return: every readable line of the view inside the
+// window, merged by time, cut to the page.
+func (w world) page(q FetchRequest, cur position) []logline.Record
+```
+
+It holds each rule once:
+
+- Which instances a view reads: the previous and the current run of each container of a living
+  pod.
+- Which lines are readable: those the kubelet serves, or the file was given earlier.
+- Which instances a view has excluded, and that an excluded one gives no more lines.
+- One position per instance.
+- The order: by timestamp, then namespace, pod, container, restart count and place in the log.
+- The window, the padding and the grep, as guarantees 1 to 6 of [the contract](1-contract.md) say.
+- The cut: the page size and the byte cap.
+
+The model knows nothing of chunks, gaps, windows of time or limits. Those are how the engine gets
+the lines, not which lines it owes.
+
+The model has tests of its own, as small tables: one rule, a handful of lines, the expected page.
+
+### 5. The seeded tests
+
+Both generate a random world from a seed, run a random sequence of actions, and check the result
+against the model. Both run fewer seeds under `-short`.
+
+The [guarantees](README.md#the-guarantees) differ for stable history and changing history, so
+the tests do too.
+
+**`TestPagesJoinWithoutLossOrRepeat`** is the test of **stable history**. Nothing is written,
+rotated or broken while it pages. It pages through a window from either end and checks that the
+pages together hold exactly the model's lines, once each, in order.
+
+**`TestChangingHistoryIsReported`** is the test of **changing history**. The world changes
+between and during its pages, and it checks the weaker promises that still hold.
+
+What the first generates:
+
+- Several containers, with ties at one moment, sub-second stamps and long lines.
+- Clocks that disagree between nodes, fixed before paging starts.
+- Containers that are silent.
+- Small limits and a grep, so pages are cut in every way.
+- Restarts, so a container has a previous and a current run.
+- Requests that fail for a moment and work on a later try: a 503, a body cut part way.
+- A tail open on one container while pages are read. This is the case of #2824.
+
+What it checks, on every page:
+
+- No line is repeated and none is skipped along one direction.
+- Lines are in order, across the whole sequence.
+- Nothing is excluded and no notice is sent.
+
+What the second adds to the world:
+
+- Lines that arrive late: a slow clock on one node, writing while pages are read.
+- Restarts and rotations between pages.
+- Requests that fail past their tries, and 403s, so instances are excluded.
+- Pages in both directions after an exclusion, from cursors made before and after it.
+- Reloads: a fresh first page with no exclusions.
+- Two pages and a tail at once over the same containers.
+
+What it checks:
+
+- Each page is in order.
+- No line is given twice along one direction.
+- An excluded instance gives no line on any later page or tail of the view, from any cursor,
+  until a reload. Every response lists it in `Excluded`.
+- A new run of an excluded container is read.
+- Every line the model holds and the caller was not given is accounted for: by an exclusion, a
+  hole on a record, or a notice that names its container.
+- A late line is on a later forward page, once.
+- A page is an error only when the model says no instance could be read.
+
+**`TestTailKeepsItsGuarantees`** opens a tail over a changing world. It is turned on in
+[step 13](13-tail.md). It checks that catching up is in time order, that the live part keeps each
+instance's log order, that no line is sent twice, and that every line not sent is accounted
+for as above.
+
+**`TestTheFileKeepsItsInvariant`** runs pages, appends, rotations, restarts, evictions and broken
+reads, then checks the file:
+
+- Every line inside a chunk's range is a line the kubelet served for that instance.
+- No line the kubelet served inside a chunk's range is missing.
+- A link between two chunks is true: the kubelet held nothing between them when it was written.
+
+**They grow with the engine.** Each is written against a small interface:
+
+```go
+type pager interface {
+	Fetch(ctx context.Context, id cluster.ClusterID, q FetchRequest) (FetchResponse, error)
+}
+```
+
+In this step each runs against a `pager` built from the model itself, which proves the generator
+and the checks.
+
+From step 4 each also runs against `Service`. The generator takes a list of what is built: step
+4 turns on one container read forward, step 5 several containers, step 7 pages from the end, and
+so on. A step that builds a behaviour adds it to the list. So the seeded tests never reach a
+panic, and each step is checked by them as far as it goes.
+
+## Tasks
+
+Built in this order. Each is one PR into `wip/logging-refactor`.
+
+1. **The shared mirror**, `pending`, and the proof that `testing/synctest` works with the store.
+   Status: Planned.
+2. **The scripted backend** in `logstest`, with the table that compares it to `logstest.Server`.
+   Status: Planned.
+3. **The reference model** and its table tests. Status: Planned.
+4. **The seeded tests**, running against the model. Status: Planned.
+
+## Acceptance cases
+
+1. Two tests that call `sharedMirror` get the same mirror. A write to it fails the test.
+2. The scripted backend and `logstest.Server` give the same lines for the same request: forward
+   from a second, forward with an upper bound, the last N lines, and a request for a previous
+   log.
+3. A test under `testing/synctest` opens a store, writes a line after a one-hour timer, and
+   finishes in milliseconds.
+4. The model, given `web-1` (10:00:00, 10:00:05) and `web-2` (10:00:03, 10:00:12) and a page size
+   of 3, returns 10:00:00, 10:00:03, 10:00:05 from the start, and 10:00:03, 10:00:05, 10:00:12
+   from the end.
+5. The model leaves out the lines of a deleted pod and of a run older than the previous one.
+6. `TestPagesJoinWithoutLossOrRepeat` passes against the model. It fails when the model's pager
+   is changed to drop one line, to repeat one, or to swap two.
+7. `TestChangingHistoryIsReported` passes against the model. It fails when the model's pager
+   gives a line of an excluded instance, or drops a line with no exclusion, hole or notice.
+8. `TestTheFileKeepsItsInvariant`'s check fails on a file given a chunk that claims a line the
+   kubelet never served, and on one with a line missing inside a chunk.
+
+Cases 6 to 8 matter most: a seeded test that cannot fail checks nothing.
+
+## When it lands
+
+Nothing outside the branch.
