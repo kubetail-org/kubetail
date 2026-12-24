@@ -28,6 +28,9 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/refusal"
 )
 
+// bookmark closes a mirror watch's snapshot.
+var bookmark = cluster.ClusterCachedDataObjectCollectionWatchFrame{Type: cluster.CollectionWatchFrameBookmark}
+
 // watchStreams opens a stream collection watch of scope over f, ended with the test.
 func watchStreams(t *testing.T, f *fakeService, scope Scope) *cluster.Stream[StreamCollectionWatchFrame] {
 	t.Helper()
