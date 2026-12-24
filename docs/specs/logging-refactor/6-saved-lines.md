@@ -79,8 +79,8 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 
 **The page**
 
-1. A second page over the range the first read asks the kubelet for nothing.
-2. A page over a range the file holds answers while the kubelet is down.
+1. A second page over the range the first read asks the kubelet for nothing. (G18)
+2. A page over a range the file holds answers while the kubelet is down. (G18)
 3. A page stamps the chunks it read from, and none past its cut.
 4. A sweep over budget between a page's read and its walk leaves what the page fetched.
 5. `TestTheFileKeepsItsInvariant` passes over random forward pages and evictions.
@@ -92,7 +92,7 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 7. Over the two spans of section 1's example, a reader that wants 15 lines from 10:00:00
    returns them in order,
    and the backend saw one read of the gap.
-8. A chunk evicted between two walks is demanded again. No line is skipped.
+8. A chunk evicted between two walks is demanded again. No line is skipped. (G18)
 9. A range a demand proved empty is crossed once. A later walk with no new demand stops at it.
 10. A walk that spends its byte budget stops Cut at its last line.
 

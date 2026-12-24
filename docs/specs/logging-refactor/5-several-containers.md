@@ -36,8 +36,9 @@ Nothing in the reader or the syncer changes. Each stream has its own.
 
 The merge takes one ordered run of records per container and returns the first N by time.
 
-- Ties are broken by namespace, pod, container, the run's restart count, then the line's place
-  in its log, so two runs of the same merge agree ([the guarantees](README.md#order)).
+- Ties are broken by namespace, pod, container, the instance's restart count, then the line's place
+  in its log, so two runs of the same merge agree ([the
+  contract](../../../local-server/internal/services/logs/README.md#order), guarantee 11).
 - A merge that has its lines asks no run for more, and the page cancels the readers still going.
 - The merge takes its runs as iterators, so its tests pass slices and open no file.
 
@@ -72,16 +73,16 @@ their step.
 ### 4. Where each instance goes on from (`position.go`)
 
 - **A cursor holds one position per container instance**
-  ([the README](README.md#5-a-container-instance)). Two runs of one container have two.
+  ([the README](README.md#5-a-container-instance)). Two instances of one container have two.
 - **`LogStream` gains `instance`**, an opaque string a restart changes, set on every record.
   `make generate-desktop` follows.
-- **The log viewer keys a container by its instance.** `containerKey` in
-  `lib/log-viewer/lines.ts` takes it in, so the viewer keeps one newest line per run for `Seen`.
+- **The log viewer keys a container by its instance.** `containerKey` in `lib/log-viewer/lines.ts`
+  takes it in, so the viewer keeps one newest line per instance for `Seen`.
 - **Going newer, each instance goes on from its own last line passed.** An instance whose clock
   runs behind may still write a line stamped before another's last one. Its own position keeps
   that line from being lost.
 - **An instance with no position starts from the place the first page started from.** A
-  container that restarts between two pages is read from there, not from its old run's place.
+  container that restarts between two pages is read from there, not from its old instance's place.
 - **The cursor's encoding changes for this.** A cursor of the old encoding is `cursor-invalid`.
 - **A line passed and a line on the page are different.** A line the grep rejects is passed. A
   line past the page's cut is not.
@@ -117,27 +118,29 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 **Pure logic** (no file, no server, no mirror)
 
 1. Three containers' lines merge in time order. Lines stamped alike come out by pod, container,
-   then ordinal.
+   then ordinal. (G11)
 2. A message of 10 bytes under a cap of 6 is cut to at most 6 at a character boundary, and says
-   how many were cut.
-3. With `ForModel`, a secret that straddles the cap is redacted whole, not cut in half.
-4. A first line larger than `MaxPageBytes` is kept alone, with `page-byte-limit-exceeded`.
+   how many were cut. (G8)
+3. With `ForModel`, a secret that straddles the cap is redacted whole, not cut in half. (G8)
+4. A first line larger than `MaxPageBytes` is kept alone, with `page-byte-limit-exceeded`. (G9)
 5. Every cursor in `testdata/cursors.json` decodes, and encodes again to the same string. A
-   cursor of the old engine's version is `cursor-invalid`.
+   cursor of the old engine's version is `cursor-invalid`. (G34)
 6. One window named in two time zones encodes to one string.
-7. A cursor with its bytes changed is `cursor-invalid`.
+7. A cursor with its bytes changed is `cursor-invalid`. (G34)
 8. A line the grep rejects moves its container's position. A line past the page's cut does not.
+   (G12)
 
 **The page**
 
-9. A first page shows 10:00:00, 10:00:03, 10:00:05, 10:00:12, and has no `Next`.
+9. A first page shows 10:00:00, 10:00:03, 10:00:05, 10:00:12, and has no `Next`. (G7, G19)
 10. With a page size of 2, page 1 shows 10:00:00, 10:00:03. Its `Next` shows 10:00:05, 10:00:12.
+    (G18)
 11. Two containers writing three lines each at 10:00:00 are paged through one line at a time,
-    each line once.
-12. `web-1`'s pod is deleted after page 1. Page 2 shows `web-2`'s lines.
-13. A `Next` sent after the log file is cleared shows the same lines.
+    each line once. (G11, G18)
+12. `web-1`'s pod is deleted after page 1. Page 2 shows `web-2`'s lines. (G20)
+13. A `Next` sent after the log file is cleared shows the same lines. (G18)
 14. A page that has its lines waits on no reader still reading.
-15. The seeded tests pass with several containers and `Next`.
+15. The seeded tests pass with several containers and `Next`. (G18)
 
 ## What still panics
 

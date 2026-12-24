@@ -89,13 +89,13 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 
 **The page**
 
-1. From the end with a page size of 10, page 1 shows 10:00:50 to 10:00:59, oldest first.
+1. From the end with a page size of 10, page 1 shows 10:00:50 to 10:00:59, oldest first. (G11)
 2. Its `Prev` shows 10:00:40 to 10:00:49. Six `Prev` pages reach 10:00:00, and the last has no
-   `Prev`.
-3. A `Next` from the second page shows 10:00:50 to 10:00:59 again.
+   `Prev`. (G18, G19)
+3. A `Next` from the second page shows 10:00:50 to 10:00:59 again. (G18)
 4. A log quiet for a day, then 5,000 lines a second for two seconds before the point, pages back
-   with lines on every page and none lost or repeated.
-5. The seeded tests pass with pages from either end.
+   with lines on every page and none lost or repeated. (G18)
+5. The seeded tests pass with pages from either end. (G18)
 
 **The reader**
 
