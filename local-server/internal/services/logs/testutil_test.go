@@ -618,19 +618,19 @@ func lineAt(key logline.StreamKey, d time.Duration, ordinal int) logline.Cursor 
 	return logline.Cursor{Namespace: key.Namespace, PodName: key.PodName, ContainerName: key.ContainerName, ContainerID: containerID("uid-"+key.PodName, key.ContainerName, 0), Timestamp: at(d), Ordinal: ordinal}
 }
 
-// keysOf is each of t's streams' key, in order.
-func keysOf(t target) []logline.StreamKey {
-	keys := make([]logline.StreamKey, len(t.streams))
-	for i, s := range t.streams {
+// keysOf is each of resolved's streams' key, in order.
+func keysOf(resolved resolvedScope) []logline.StreamKey {
+	keys := make([]logline.StreamKey, len(resolved.streams))
+	for i, s := range resolved.streams {
 		keys[i] = s.lineKey()
 	}
 	return keys
 }
 
-// placesOf is each of t's streams' place, in order.
-func placesOf(t target) []logline.Place {
-	places := make([]logline.Place, len(t.streams))
-	for i, s := range t.streams {
+// placesOf is each of resolved's streams' place, in order.
+func placesOf(resolved resolvedScope) []logline.Place {
+	places := make([]logline.Place, len(resolved.streams))
+	for i, s := range resolved.streams {
 		places[i] = s.place
 	}
 	return places

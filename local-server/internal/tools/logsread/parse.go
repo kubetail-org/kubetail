@@ -111,11 +111,11 @@ func momentOf(s string, now time.Time, end logsinput.End, field string) (*time.T
 // request is the page the call reads: a first page of the scope view resolved
 // to, or the cursor alone, each with the caps and for the model.
 func (in input) request(view logs.Scope) logs.FetchRequest {
-	q := logs.FetchRequest{PageSize: in.pageSize, MaxMessageBytes: in.maxMessageBytes, MaxPageBytes: in.maxPageBytes, ForModel: true}
+	req := logs.FetchRequest{PageSize: in.pageSize, MaxMessageBytes: in.maxMessageBytes, MaxPageBytes: in.maxPageBytes, ForModel: true}
 	if in.cursor != nil {
-		q.Cursor = in.cursor
-		return q
+		req.Cursor = in.cursor
+		return req
 	}
-	q.Scope, q.Window, q.PageFrom = view, in.window, in.pageFrom
-	return q
+	req.Scope, req.Window, req.PageFrom = view, in.window, in.pageFrom
+	return req
 }

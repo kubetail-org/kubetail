@@ -186,9 +186,9 @@ type recorder struct {
 	asked []logs.FetchRequest
 }
 
-func (r *recorder) Fetch(ctx context.Context, id cluster.ClusterID, q logs.FetchRequest) (logs.FetchResponse, error) {
-	r.asked = append(r.asked, q)
-	return r.Fetcher.Fetch(ctx, id, q)
+func (r *recorder) Fetch(ctx context.Context, id cluster.ClusterID, req logs.FetchRequest) (logs.FetchResponse, error) {
+	r.asked = append(r.asked, req)
+	return r.Fetcher.Fetch(ctx, id, req)
 }
 
 // Every page is asked for the model, so the service redacts each message before it
@@ -246,10 +246,10 @@ func TestAnOpenUntilWithAfterPrintsWhereThePaddingStarts(t *testing.T) {
 }
 
 // fetchFunc is a log service that answers each request as the func does.
-type fetchFunc func(q logs.FetchRequest) (logs.FetchResponse, error)
+type fetchFunc func(req logs.FetchRequest) (logs.FetchResponse, error)
 
-func (f fetchFunc) Fetch(_ context.Context, _ cluster.ClusterID, q logs.FetchRequest) (logs.FetchResponse, error) {
-	return f(q)
+func (f fetchFunc) Fetch(_ context.Context, _ cluster.ClusterID, req logs.FetchRequest) (logs.FetchResponse, error) {
+	return f(req)
 }
 
 // runOn calls the tool over the webapp mirror and fetch with raw.
@@ -262,8 +262,8 @@ func runOn(t *testing.T, fetch fetchFunc, raw string) (string, bool, *tools.Acti
 
 // echo answers a request with no lines and notices, echoing it.
 func echo(notices ...logs.Notice) fetchFunc {
-	return func(q logs.FetchRequest) (logs.FetchResponse, error) {
-		return logs.FetchResponse{Request: q, ResolvedAt: clock, Notices: append([]logs.Notice{}, notices...)}, nil
+	return func(req logs.FetchRequest) (logs.FetchResponse, error) {
+		return logs.FetchResponse{Request: req, ResolvedAt: clock, Notices: append([]logs.Notice{}, notices...)}, nil
 	}
 }
 
