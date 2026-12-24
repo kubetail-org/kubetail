@@ -107,6 +107,10 @@ type stream struct {
 	fromPrevious bool
 }
 
+// podContainer names one container of one pod. A pod recreated under its name is
+// another pod, whose containers are read afresh.
+type podContainer struct{ podUID, container string }
+
 // generation is which log a stream's path serves now: the pod's UID, since a pod
 // replaced under the same name has a new one; the runtime id of the instance read,
 // since a restart starts a new one, which names the stream in each line's cursor;
@@ -154,16 +158,6 @@ func (st stream) ask() ask {
 // previous is whether a plain request serves another instance than the one st reads.
 // Each of its lines says so, and the source that led to it plays no part.
 func (st stream) previous() bool { return st.ask() != askPlain }
-
-// optional is whether the view reads st only as the instance before the current one:
-// no source asks for the previous log itself.
-func (st stream) optional() bool { return st.ask() == askPrevious && !st.fromPrevious }
-
-// unserved is whether err, the end of a read of st, is the server's answer that it does
-// not serve the previous log st is: the file's lines are all there is of it.
-func (st stream) unserved(err error) bool {
-	return st.ask() == askPrevious && kubelet.FailureKind(err) == kubelet.FailEnded
-}
 
 // lineKey is st's key as a line carries it: with previous, as of st's resolve.
 func (st stream) lineKey() logline.StreamKey {
@@ -237,24 +231,6 @@ func mirrorErr(err error) error {
 		return ErrSyncing
 	}
 	return err
-}
-
-// serves is whether the pod st reads still runs the instance st was resolved as: the
-// pod of its name still the one of its UID, and the instance the kubelet serves for
-// its request, still st's.
-func (r reading) serves(st stream) (bool, error) {
-	rows, err := r.rows(`SELECT p.uid, coalesce(c.container_id, ''), coalesce(c.last_container_id, '')
-FROM objects p JOIN containers c ON c.pod_uid = p.uid
-WHERE p.api_version = 'v1' AND p.kind = 'Pod' AND p.namespace = ? AND p.name = ? AND c.name = ?`,
-		st.key.Namespace, st.key.PodName, st.key.ContainerName)
-	if err != nil || len(rows) == 0 {
-		return false, err
-	}
-	served := cluster.CellText(rows[0][1])
-	if st.ask() == askPrevious || served == "" {
-		served = cluster.CellText(rows[0][2])
-	}
-	return cluster.CellText(rows[0][0]) == st.gen.uid && served == st.gen.instance, nil
 }
 
 // Check is each source's state as resolve would read view over q, refusing the
