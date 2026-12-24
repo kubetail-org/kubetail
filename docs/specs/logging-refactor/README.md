@@ -6,18 +6,17 @@ Local-Server's log service reads container logs, saves them in a file, and answe
 tails from it. Review of that code keeps finding bugs. This work deletes the part that answers
 pages and tails, with its tests, and builds it again in small steps.
 
-It is built **top down**, from the callers to the kubelet. Step 1 writes down what the system
-promises. Step 2 writes the whole engine as a
-skeleton: every type and every function, wired together, each body `panic("not implemented")`.
-Each later step starts from something a person does in the app and fills in the panics along
-that one path, from the caller down, so one more behaviour works from end to end.
+It is built **top down**, from the callers to the kubelet. Step 1 wrote down what the system
+promises, in [the contract](../../../local-server/internal/services/logs/README.md). Step 2 writes
+the whole engine as a skeleton: every type and every function, wired together, each body `panic("not
+implemented")`. Each later step starts from something a person does in the app and fills in the
+panics along that one path, from the caller down, so one more behaviour works from end to end.
 
 Every step shares `wip/logging-refactor`. A step is built after the steps before it have landed
 there.
 
 | Step | Spec | What works after it |
 | --- | --- | --- |
-| 1 | [The contract](1-contract.md) | Nothing. One document says what the log system promises |
 | 2 | [The skeleton](2-skeleton.md) | Nothing. The whole design can be read as code |
 | 3 | [The test ground](3-test-ground.md) | The seeded tests and the reference model exist, and wait for the engine |
 | 4 | [A first page](4-first-page.md) | A first page of one container, read forward into an empty file |
@@ -27,7 +26,7 @@ there.
 | 8 | [Failures and exclusions](8-failures.md) | A container that cannot be read is excluded from the view, and the viewer says so. Tries, notices and refusals |
 | 9 | [Limits](9-limits.md) | A read that stops at a limit or at a loud second |
 | 10 | [Padding and Seen](10-padding-and-seen.md) | Lines around a range, and a start from lines the caller holds |
-| 11 | [Previous runs](11-previous-runs.md) | Restarts, rotated logs and the holes they leave |
+| 11 | [Previous instances](11-previous-instances.md) | Restarts, rotated logs and the holes they leave |
 | 12 | [Follow](12-follow.md) | A poll of a live window, and the syncer's live read |
 | 13 | [The tail](13-tail.md) | A tail that opens, catches up and goes live |
 | 14 | [The view moves](14-the-view-moves.md) | A tail whose pods come and go |
@@ -40,9 +39,10 @@ there.
 decided about each. This work is the core: lines in order, every known omission reported, and
 a failed container that does not hide the others.
 
-**The tests are built from scratch**, from the contract of [step 1](1-contract.md). The old
-tests are read twice and copied never: once to write the contract, so every case they cover is
-in it, and once at the end, as a check ([step 18](18-audit.md)).
+**The tests are built from scratch**, from [the
+contract](../../../local-server/internal/services/logs/README.md). The old tests are read twice and
+copied never: once to write the contract, so every case they cover is in it, and once at the end, as
+a check ([step 18](18-audit.md)).
 
 ## The problem
 
@@ -76,93 +76,26 @@ lines that a running tailer has read but not saved yet.
 
 ## The guarantees
 
-[Step 1](1-contract.md) moves this section into
-`local-server/internal/services/logs/README.md`, which stays in the repo. Until that step lands,
-this is the text.
+They are [the contract](../../../local-server/internal/services/logs/README.md), written in step 1:
+numbered guarantees, each with an example, and what is not promised. A test cites a guarantee by its
+number, and a step's acceptance case names the one it checks ("G26").
 
-One principle governs every read:
+- **A guarantee's number does not change once a test cites one.** A dropped guarantee keeps its
+  number, marked withdrawn. A new one takes the next number.
+- **A step that finds the contract wrong or unclear fixes it in its own pull request**, and says
+  so. The code is never bent to a sentence nobody meant.
+- **A guarantee marked "continuous history" holds only where two reads can be joined.** G47 is
+  the limit where they cannot: a line may be repeated, never lost in silence.
+- **G37, G38 and G43 wait for the continuity spike** ([step 2](2-skeleton.md), task 1). The
+  contract marks G37 as not proved. No test cites one of the three until the spike has landed.
+- **The contract names no type, function or file of the engine.** How the engine works is the
+  package's `CLAUDE.md`, so the contract does not change when the internals do.
 
-> **Return as much useful data as possible. Report every known failure and omission. Say plainly
-> what cannot be detected.**
-
-Kubetail is used during incidents. A container that cannot be read must not stop a user from
-reading the ones that can.
-
-**The three reads**
-
-- **Paging rebuilds history in time order.**
-- **Catching up is paging**, from each container's place to a fixed time.
-- **Live tailing delivers lines as they arrive.**
-
-All three keep serving the containers that work, share one set of exclusions
-([step 8](8-failures.md)), and say what they left out.
-
-### Order
-
-- **A page is in order of the cluster's timestamps.** Ties are broken by namespace, pod,
-  container, the run's restart count, then the line's place in its log. Two reads of the same
-  lines give the same order.
-- **Paging through stable, readable history gives every line once, in that order**, whichever
-  way it goes and however the pages are cut.
-- **A line that arrives late may appear on a later forward page.** It is stamped among lines
-  already shown, so across pages it is out of timestamp order. It is shown once. Going older, a
-  line stamped newer than a place already passed is not shown; a forward read or a reload shows
-  it.
-- **Live tailing preserves log order within each container instance** and delivers lines from
-  different containers as they become available, without imposing a global timestamp order.
-
-**A failing container costs a bounded wait, and never stops the others.** A page's wait on a
-container that sends nothing has a fixed bound, and the page then answers with the rest. A tail
-gives a failing container a fixed time while the others keep streaming. Those are the
-guarantees.
-
-The numbers are first targets, not guarantees: 10 seconds for a page
-([step 8](8-failures.md#2-the-tries)), two minutes for a tail, and the byte and request limits
-of [step 9](9-limits.md#1-the-limits). They are settled against a real cluster
-([next steps](next-steps.md#other-things-noted-with-no-decision)), and
-[the contract](1-contract.md) states the bound, not the figure.
-
-**History is stable** over a range when no line is written into it, rotated out of it or lost
-with its pod while it is paged, and no instance is excluded part way.
-
-### Restart order and timestamp order
-
-A container's runs have an order the pod's status gives: the restart count.
-
-- **A page sorts by timestamp alone.** A later run normally starts after the earlier one ends,
-  so the two orders agree. When a node's clock is set back between two runs, the page shows
-  their lines interleaved by timestamp. Each record carries its run, so a caller can tell them
-  apart.
-- **A live tail sends a container's runs in restart order**, whatever their timestamps
-  ([step 15](15-restart-order.md)).
-
-### Two kinds of wrong clock
-
-- **Skew between nodes.** Two containers' clocks disagree, and each is in order on its own. The
-  engine keeps one position per container instance, so skew loses nothing. It only decides which page a
-  late line is on.
-- **Regression inside one instance.** One container's timestamps go backward in its own log.
-  The engine assumes this does not happen ([the design](#6-one-order-in-the-file)). When it
-  does, that instance is outside the order and completeness guarantees: a page shows its lines
-  by timestamp, and a page or a tail can miss a line stamped behind a place already read.
-  Nothing detects it yet. Supporting it is a
-  [next step](next-steps.md#4-a-clock-that-goes-backward).
-
-### Completeness
-
-**Promised:** every line of stable, readable history, once.
-
-**Not promised, and reported instead:**
-
-| What happened | What the caller is told |
-| --- | --- |
-| The node rotated lines away | A hole on the next record of that container (`Record.Gap`) |
-| A previous log the cluster no longer serves | A `stream-skipped` notice, with what the file holds of it |
-| An instance was excluded | A `stream-excluded` notice, the `Excluded` list, and the viewer's warning |
-| A second too loud to read | A `stream-skipped` notice, `too-loud` |
-| A clock went backward in one instance | Nothing yet ([next steps](next-steps.md#4-a-clock-that-goes-backward)) |
-| A pod was deleted | Nothing. Its lines leave the view, as the contract says |
-| A container restarted within the second it finished in | Nothing can tell the two runs' lines apart in that second. A page read later corrects a tail |
+**The numbers are first targets, not guarantees**: 10 seconds for a page ([step
+8](8-failures.md#2-the-tries)), two minutes for a tail, 30 seconds for an instance that holds up the
+next, and the byte and request limits of [step 9](9-limits.md#1-the-limits). The contract states the
+bound and the target. Both are settled against a real cluster ([next
+steps](next-steps.md#other-things-noted-with-no-decision)).
 
 ## What is kept, and what is built again
 
@@ -306,7 +239,7 @@ syncer holds its stream's row (`Store.Hold`) for as long as it lives.
 | Islands | Stay, as a fact of the file: a window cut part way proves nothing about its newer end |
 | `Store.WriteHeld` | Stays, called by the syncer alone |
 | `Tail.Committed` and the `Tailed` gap | Stay, as the follow's own state. Pages now wait at it too, which fixes #2824 |
-| The `serves` check before a write | Stays, in the syncer alone. The kubelet names no container run, so a write must check the mirror still shows the run it asked for |
+| The `serves` check before a write | Stays, in the syncer alone. The kubelet names no container instance, so a write must check the mirror still shows the instance it asked for |
 | The filler's five flags | Go. `Proved` replaces them |
 | `cursorTail.walk` and the tail's own filler | Go. The reader replaces them |
 | The `registry`, the `tailer` and its `handle` | Go. The syncer and its registry replace them |
@@ -318,19 +251,19 @@ Three things were keyed differently in the old engine: a file row by instance, a
 position by container, a syncer by instance. Here every one is keyed by the instance.
 
 - **A container instance is one start of one container.** Its identity is the pod's UID, the
-  container's name and the runtime's id of the run.
+  container's name and the runtime's id of the instance.
 - **A file row, a syncer, a reader, a position and an exclusion each belong to one instance.**
 - **A cursor holds one position per instance**, not one per container. So does `Seen`: a line
-  cursor already names its run.
+  cursor already names its instance.
 - **A record names its instance on the wire.** `LogStream` gains `instance`, an opaque string
   that a restart changes. A caller keys on it. The log viewer keys a container by namespace, pod
-  and container today (`containerKey` in `lib/log-viewer/lines.ts`), which cannot tell two runs
+  and container today (`containerKey` in `lib/log-viewer/lines.ts`), which cannot tell two instances
   apart: it would keep one `Seen` entry for both, and could not drop a late line of an excluded
-  run.
+  instance.
 
-Why a position per container is not enough: a page sorts by timestamp, so when a node's clock is
-set back between two runs, the page is part way through both runs at once. One position cannot
-say where each stands. A tail then reads the runs in restart order, one reader each, and each
+Why a position per container is not enough: a page sorts by timestamp, so when a node's clock is set
+back between two instances, the page is part way through both instances at once. One position cannot
+say where each stands. A tail then reads the instances in restart order, one reader each, and each
 reader needs its own start.
 
 - **An instance with no position starts from the view's own start**: the window's edge, or the
@@ -447,7 +380,7 @@ same change:
   pattern.
 - **`2026-12-22-a-tail-reads-by-instance-in-restart-order.md`** and
   **`2026-12-22-show-the-previous-and-current-runs-of-living-pods.md`**: update or supersede what
-  each says about a tailer, a skipped run and a reader's retries.
+  each says about a tailer, a skipped instance and a reader's retries.
 - **`apps/desktop/docs/read-contracts/README.md`**, *Cursor tail*: a resume names one cursor
   per container instance, and the view's exclusions.
 - **`apps/desktop/src/lib/log-viewer/README.md`** and

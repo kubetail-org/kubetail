@@ -155,7 +155,7 @@ Each of the nine is one call to a function that panics.
 ### 6. The mirror check is a function
 
 The syncer does not read the cluster mirror. `Instance` carries one function, `Serves`, that says
-whether the mirror still shows the run the syncer reads. `logs` supplies it from `resolve.go`.
+whether the mirror still shows the instance the syncer reads. `logs` supplies it from `resolve.go`.
 
 ### 7. A panic in the running app
 
@@ -186,11 +186,29 @@ The methods follow [the read contracts in Go](../../../apps/desktop/docs/read-co
 
 Built in this order. Each is one PR into `wip/logging-refactor`.
 
-1. **The catch-up edge spike.** Before any type is fixed, prove against `logstest.Server` and a
-   real kubelet that a tail can fix one position in an instance's log when it opens, and
-   split the log into "up to that position" and "past it", with every line in exactly one part
-   ([step 13](13-tail.md#3-catch-up)). The pull request holds a test, and no engine code, that
-   covers:
+1. **The continuity spike.** Before any type is fixed, prove against `logstest.Server` and a
+   real kubelet when two reads of one instance's log can agree on a line's position, for a page
+   and for a tail. It answers four questions:
+   1. What names one line across two reads? Two lines can share a timestamp and a message.
+   2. When can the service establish that two reads join with no line between them?
+   3. What does the service do when it cannot? The rule is the contract's principle: deliver
+      the line, since a repeat is preferred to a silent loss, and report a hole.
+   4. Which guarantees hold when it cannot, and which need the condition stated? The contract
+      already marks those that need continuous history, and G47 states the repeat. The spike
+      confirms each mark or moves it.
+   5. Can two reads of stable history always be joined? The contract defines stable history as
+      continuous, and G18 rests on it. The case that decides it: two identical lines at one
+      timestamp, a page size of 1, and the file evicting them between pages while the kubelet
+      still holds both.
+
+   Continuity is not declared lost because joining two reads is costly. The spike lists the
+   situations in which the engine must establish it, and the reference model
+   ([step 3](3-test-ground.md)) fails an engine that reports a hole in one of them.
+
+   For a tail, it proves that a tail can fix one position in an instance's log when it opens,
+   and split the log into "up to that position" and "past it", with every line in exactly one
+   part ([step 13](13-tail.md#3-catch-up)). The pull request holds a test, and no engine code,
+   that covers:
    - several lines that share the last line's timestamp, so the last line's ordinal is not known
      from one read;
    - a line written at the edge's own timestamp after the edge was read;
@@ -199,12 +217,21 @@ Built in this order. Each is one PR into `wip/logging-refactor`.
    - an empty log, and a log whose only lines share one timestamp;
    - the node rotating the log after the edge is fixed and before the follow opens;
    - a second tail opening while a follow of the instance already runs, whose edge falls inside
-     what that follow has written.
+     what that follow has written;
+   - two identical lines at one timestamp, with a third written between the two reads;
+   - for a page, the node rotating the log between two pages, and a read that goes on from a
+     saved line the kubelet no longer holds;
+   - a pod deleted and created again under its name between the resolve and the read.
 
-   It ends with the mechanism written down: what the edge is (a position, a timestamp, a count
-   of lines at a timestamp), which read finds it, and where the follow starts. If no mechanism
-   gives exactly-once, the pull request says what the nearest one loses, and step 13 and
-   [the contract](1-contract.md) are changed to say so. Status: Planned.
+   It ends with the mechanism written down: what a position is, what the edge is (a position, a
+   timestamp, a count of lines at a timestamp), which read finds it, and where the follow starts.
+   The contract's definition of a position is provisional until then. If no mechanism gives
+   exactly-once, the pull request says what the nearest one loses, and step 13 and [the
+   contract](../../../local-server/internal/services/logs/README.md) are changed to say so.
+
+   G37, G38 and G43 rest on this mechanism. No test cites one of them, and the skeleton fixes no
+   type of the edge, until this task has landed and the contract's note under G37 is removed or
+   the three guarantees are changed. Status: Planned.
 2. **The skeleton.** Positions, exclusions, syncers and readers are keyed by container instance
    ([the README](README.md#5-a-container-instance)). Status: Planned.
 

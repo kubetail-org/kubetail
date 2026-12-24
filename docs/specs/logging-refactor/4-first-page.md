@@ -88,13 +88,13 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 
 **The page**
 
-1. A first page from 10:00:00 with a page size of 10 shows 10:00:00 to 10:00:09, oldest first.
-2. `Since` 10:00:03 and `Until` 10:00:05 show three lines.
-3. A grep that matches five of the lines shows those five.
+1. A first page from 10:00:00 with a page size of 10 shows 10:00:00 to 10:00:09, oldest first. (G11)
+2. `Since` 10:00:03 and `Until` 10:00:05 show three lines. (G1)
+3. A grep that matches five of the lines shows those five. (G6)
 4. `Since` after `Until` is `invalid-range`. A request with a cursor and a scope is
-   `conflicting-parameters`.
+   `conflicting-parameters`. (G1, G34)
 5. The response echoes a page size of 100 when the request left it at 0.
-6. The seeded tests pass with one container read forward.
+6. The seeded tests pass with one container read forward. (G18)
 
 **The reader**
 

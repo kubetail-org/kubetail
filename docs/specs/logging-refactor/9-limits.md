@@ -46,6 +46,24 @@ progress, and that a cut is reported.
   nothing.
 - **A read that ends early gives back what it reserved**, so the other containers may spend it.
 
+**The limits count the bytes of the response bodies the syncer reads.**
+
+**This step shows that five promises hold together**: a byte bound on a page, G11's order across
+instances, a page that always moves, bounded tries, and no exclusion for lack of budget. Each of
+these cases has a test before the contract's G24 stops being provisional:
+
+| Case | What it must show |
+| --- | --- |
+| A line larger than an instance's reserve, met when the shared pool is spent | A bounded read, and a next page that moves |
+| A try that fails after it spent the reserve | No exclusion for lack of budget |
+| Every instance has a loud second | Progress, with no second read twice |
+| A grep that matches nothing | A traversal of stable history that ends |
+| One instance sets the page's cut on every page | The cut moves on each page: no instance is starved |
+| Many lines share the cut's timestamp | G11's order, and no line skipped |
+| The file evicts between every page | Progress wherever the reads can still be joined |
+
+If they cannot all hold, this step says which gives way and changes G19 or G24.
+
 ### 2. A cut
 
 - **A limit that runs out ends the demand Cut**, at the edge the read reached.
@@ -63,7 +81,12 @@ to read.
 query was expensive, not that the container is broken.
 
 - **Every instance keeps a reserve the pool cannot spend**: enough for one line going newer, or
-  one window going older. So every instance moves on every page.
+  one window going older. So every page moves, and no instance is left unread for lack of budget.
+  An instance whose next line lies past the page's last line keeps its position.
+- **A page's bound is the query's bytes plus one reserve per instance.** A reserve going older is
+  one second, at most the loud limit: 64 MiB plus 1 MiB for each instance, 264 MiB for 200
+  instances. Progress is kept over the 64 MiB figure, since paging and catching up end only
+  because every instance moves (G19, G24, G37). The lever on the bound is the loud limit.
 - **A cut therefore always has an edge past the page's start.**
 - **Each page starts with fresh limits.** What one page could not afford, the next reads.
 - **The one stretch no budget crosses is a second larger than the limit**, and that is skipped
@@ -104,18 +127,19 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 **The page**
 
 1. Reading forward, every container is read up to 10:00:03, then `web-1` spends its request
-   limit. The page shows the lines up to 10:00:03 and has a `Next`. It is not an error.
+   limit. The page shows the lines up to 10:00:03 and has a `Next`. It is not an error. (G24)
 2. Reading backward, every container is read back to 10:00:05, then `web-1` spends its request
-   limit. The page shows the lines from 10:00:05 on and has a `Prev`.
+   limit. The page shows the lines from 10:00:05 on and has a `Prev`. (G24)
 3. Reading backward, `web-1` spends its request limit inside its first window. The page is
-   cut at that window's edge, has a `Prev`, and excludes nothing. The next page reads on.
+   cut at that window's edge, has a `Prev`, and excludes nothing. The next page reads on. (G24, G30)
 4. A loud second in `web-1`, going older: the page is cut at that second's top, and a notice
-   names `web-1` with `too-loud`. The next page reads the lines below the second.
-5. A view of one too-loud container answers a page with no lines, the notice and a `Prev`.
+   names `web-1` with `too-loud`. The next page reads the lines below the second. (G23)
+5. A view of one too-loud container answers a page with no lines, the notice and a `Prev`. (G23)
 6. A grep with no match over 100 logs downloads no more than the query's bytes on one page, and
-   its pages reach every container's first line.
+   its pages reach every container's first line. (G24)
 7. A burst in 100 containers at once pages back with lines on every page, none lost or repeated.
-8. The seeded tests pass under small limits.
+   (G18)
+8. The seeded tests pass under small limits. (G24)
 
 **The syncer**
 
