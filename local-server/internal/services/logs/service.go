@@ -18,11 +18,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"sync"
-	"time"
 
 	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster"
-	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/kubelet"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstore"
 )
 
@@ -31,57 +28,13 @@ import (
 type Service struct {
 	clusters cluster.Service
 	files    *logstore.Manager
-	// backends are the cluster's backends in the order a gap is offered to them,
-	// each built over a request's claim: the kubelet, or a test's fakes. A tail
-	// tails through the first.
-	backends []namedBackend
-	now      func() time.Time
-	// retry is how long a tail waits to resolve its view again after the mirror
-	// refused it, to open its watches again or to tail a dropped stream again,
-	// retryCap the longest a stream that keeps dropping waits, settle how long it
-	// waits after a pod frame.
-	retry    time.Duration
-	retryCap time.Duration
-	settle   time.Duration
-	// instanceWait is how long a tail's read of one instance may hold up the lines of
-	// its container's next instance without making progress.
-	instanceWait time.Duration
-	// caps is the limits a page's and a tail's fills keep to: DefaultQuota, or a
-	// test's.
-	caps kubelet.Quota
-	// walkBudget is the bytes one page's walks of the file may read, apart from what
-	// its fills downloaded.
-	walkBudget int64
-	// grace is how long a tailer runs on after its last tail lets go: the files'
-	// TailGrace, or a test's.
-	grace time.Duration
-
-	// afterFill runs once a page's or a tail's fills have committed and before its
-	// walk: a test's, so a sweep can land between them; nil in production.
-	afterFill func()
-
-	// tails is each log file's tailers, by cache id.
-	tailsMu sync.Mutex
-	tails   map[cluster.ClusterCacheID]*registry
-}
-
-// namedBackend is one of the cluster's backends: its name, which a chunk records as
-// its backend, and how to build it over a claim's get.
-type namedBackend struct {
-	name  string
-	build func(get kubelet.Getter) kubelet.Backend
 }
 
 // New is the service over the cluster service, keeping its log files under dir to
 // ret, whose sweeps it tells which pods are gone. It owes a Close.
 func New(clusters cluster.Service, dir string, ret logstore.Retention) *Service {
 	files := logstore.NewManager(dir, ret)
-	s := &Service{
-		clusters: clusters, files: files, backends: []namedBackend{{"kubelet", kubelet.New}}, now: time.Now,
-		retry: tailRetry, retryCap: tailRetryCap, settle: tailSettle, instanceWait: tailInstanceWait,
-		caps: kubelet.DefaultQuota, walkBudget: maxWalkBudget, grace: ret.TailGrace,
-		tails: map[cluster.ClusterCacheID]*registry{},
-	}
+	s := &Service{clusters: clusters, files: files}
 	files.SetPodsGone(s.podsGone)
 	return s
 }
