@@ -165,6 +165,119 @@ stays up. The recover is removed in step 17, when no such panic is left.
 
 This replaces step 0's stubs and `errRebuilding`.
 
+### 8. Continuity
+
+Task 1 found this mechanism, and the limits it is known to have. `kubelet/continuity_test.go`
+checks it over `logstest.Server`, with `probeEdge` and `joinAt` as test helpers until the engine
+builds them. The tests cover the cases found so far, not every log a node can write: step 13's
+edge cases are the checklist the engine's probe is held to.
+
+**What the kubelet does.** Measured against a kind cluster, Kubernetes 1.35 with containerd:
+
+| Request | What it returns |
+| --- | --- |
+| `sinceTime` with nanoseconds | Cut to the whole second |
+| Any read but a follow | The current log file alone. After a rotation, the older lines are gone from the API |
+| A follow | Every line, straight through each rotation. From the kubelet's source, not measured: it reopens the log by path when it sees a new file, so a rotation it sees late or twice can leave it on the old file, skip a file, or read one twice (G50) |
+| A burst of 200,000 lines in one write | 200,000 timestamps, all different, about 1 µs apart |
+| A message over 16 KiB, containerd's default split size | One line, stamped with its first part's time. The runtime splits it into parts, each with a time of its own. From the kubelet's source, not measured: a file that opens with later parts gives them as a line at the first of their times, and a message of the other stream between two parts is merged into it (G51) |
+| `sinceTime` inside a split message | The message's rest with no timestamp. It is not a record unless it begins with text shaped like a timestamp (G49) |
+| `tailLines` that begins inside a split message | The message's rest as a line, stamped with that part's own time. `tailLines` counts parts |
+| A message still being written | Its parts so far, with no final newline. Not measured: it follows from how the kubelet writes parts |
+| A previous log the kubelet cannot read | A 200 whose body is the failure (`reader.lateFailure`) |
+
+**A position** is a line's instance, its timestamp, and its ordinal: its index among the lines at
+that timestamp, counted from the first. A read numbers a moment right when it reads the moment
+from its first line, and reads no line the cluster did not write. A split message's rest that
+opens with a timestamp breaks the second: the read takes it for a line
+(`TestARestThatOpensWithATimestampReadsAsALine`, G49). The kubelet writes its own timestamps
+with nine digits of nanoseconds, so a reader that accepts only that shape would narrow G49 to
+application text written the same way.
+
+- Every read the engine numbers starts at a second's top (`sinceTime`) or at the log's beginning,
+  so it reads each moment from its first line.
+- A `tailLines` window can begin inside a moment, or inside a split message. Its first moment is
+  never numbered: `kubelet.reader.window` drops it already, and a split message's rest has a time
+  no other line has.
+- A file can begin inside a moment only when the node rotates the log between two lines with one
+  timestamp. A Linux node does not stamp two lines alike. Where one does, positions can shift by
+  the lines the rotation dropped (G48).
+- A file can begin inside a message over 16 KiB, when the node rotates the log between its
+  parts. A follow gives the message at its first part's time, a later read the parts the new
+  file holds at the first of their times: one occurrence at two positions (G51).
+- Positions are of the lines the kubelet serves. Where it serves a log other than the container
+  wrote it (G50, G51), the mechanism numbers what it is given, and cannot tell.
+
+**The join.** A read B that goes on from a delivered line P is sent from P's second. B **joins**
+the read before it when B returns a line at P's position with P's message. Where the file no
+longer holds P's message, the position alone joins. Joined, B delivers its lines past P.
+
+- **Not joined, B delivers every line it returned at P's timestamp and later**, and the first
+  carries a hole. B cannot tell which of its lines at P's timestamp were delivered, so it
+  delivers them (G47). Its lines at a later timestamp lie past P and repeat nothing.
+- **The engine must join wherever the cluster still serves P at P's position, with P's
+  message.** The reference model ([step 3](3-test-ground.md)) fails an engine that reports a
+  hole there.
+- **B does not join when the cluster no longer serves P there.** A rotation took P, or took a
+  line before it at P's timestamp and moved P to a lower ordinal, or the pod was created again
+  under its name (G25). A hole is then reported, where nothing may be missing.
+- **A join by position alone can lose a line** (G48). When the file no longer holds P's message
+  and a rotation inside P's timestamp moved a later line to P's position, B takes that line for
+  P and never delivers it. `TestARotationInsideATimestampLosesALineTheFileNoLongerHolds` pins
+  it. [Next steps](next-steps.md#6-count-a-timestamps-lines-to-narrow-g48) narrows it.
+- **Two reads of stable history always join** (G18): every line stays readable, so B returns P.
+  When the file evicted both of two identical lines and the cluster still holds them, B joins by
+  position alone.
+
+**The edge** is the newest finished line. `Syncer.ProbeEdge` sends its GETs to the instance
+asked for, the previous one included. A failure of any fails the probe, as any read fails
+(`TestAFailedProbeIsNoEdge`, `TestALateFailureOfAPreviousLogFailsTheProbe`): a read that failed
+before its first line is no edge with no line, one that failed part way is no older edge, and a
+late failure, alone or after finished lines, is no empty log and no edge.
+
+1. `tailLines=1` gives the newest line's timestamp T. It cannot number the line, and when the
+   newest message is split, T is its last part's time, which no other read gives a line. An
+   empty body means an empty log, which has no edge.
+   - **When the newest message is still being written**, the body is its parts so far with no
+     newline. The reader drops such a line, and the message belongs to the live part. The probe
+     asks again for twice as many lines, since `tailLines` counts parts, until the body holds a
+     finished line: T is the newest one's time. A read from the log's start, up to its first
+     newline, tells whether the log holds a finished line at all. When its body ends first,
+     the log is the unfinished message alone, however long, and has no edge. Neither a time
+     nor a prefix can tell: a finished line before the message can share its timestamp and
+     open with its text (`TestAnUnfinishedNewestMessageIsLive`). That read checks for a late
+     failure too (`TestALateFailureOfTheLogsStartFailsTheProbe`).
+2. A read from the second before T's, cut at T. **The edge is the last line it returns**: a
+   position. It numbers T's lines from the first, and returns whole a split message that began
+   in either second, at its first part's time.
+
+- **Catching up reads each instance up to its edge**, edge included. Its lines come from the
+  file or from demands, as a page's do.
+- **The follow starts from the edge's second** (`sinceTime`), so it numbers the edge's moment as
+  the probe did. It reads again the lines from that second's top up to the edge, which are
+  catching up's, and sends none of them. A line past the edge is live. That includes a line
+  stamped with the edge's time after the probe, whose ordinal is past the edge's.
+- **The follow joins the edge as a page joins a line.** A rotation between the probe and the
+  follow can take the edge from the cluster. The follow then does not join, and its first live
+  line carries a hole.
+- **An empty log has no edge.** The follow starts at the log's beginning, and every line is live.
+- **A second tail's probe agrees with a follow already running.** Both read T's moment from its
+  first line, so a line the follow saved has the position the probe gives it.
+- **The probe's read can return no line.** A rotation between the two GETs took the newest
+  lines, or the newest message's parts were stamped more than a second apart, so it began
+  before the read's second and reaches the read as a rest with no timestamp. A writer that sends
+  over 64 KiB of one line slowly causes the second. The edge is then the moment T, with no line:
+  catching up takes every line before T, and the live part every line from T on, so a line
+  stamped T after the probe is sent once (`TestALineAtAnEdgeWithNoLineIsLiveOnce`). The follow
+  cannot join a moment, so its first live line carries a hole. `TestAnEdgeWithNoLine` covers
+  both causes.
+
+**Where the tests go.** `continuity_test.go` runs in CI until the engine builds what its
+helpers stand in for. Each case then moves onto the engine's own code, so it keeps running
+against what ships: the joins to step 6, task 3, the holes where a read cannot join to step 11,
+task 3, and the edge to step 13, task 2, which deletes the file. A copy of the mechanism left
+beside the engine would drift from it, and pass while the engine fails.
+
 ### Names
 
 The methods follow [the read contracts in Go](../../../apps/desktop/docs/read-contracts/go.md).
@@ -231,7 +344,10 @@ Built in this order. Each is one PR into `wip/logging-refactor`.
 
    G37, G38 and G43 rest on this mechanism. No test cites one of them, and the skeleton fixes no
    type of the edge, until this task has landed and the contract's note under G37 is removed or
-   the three guarantees are changed. Status: Planned.
+   the three guarantees are changed. Status: Done ([#2832](https://github.com/kubetail-org/kubetail/pull/2832)). The mechanism is
+   [Continuity](#8-continuity).
+   Outside its known limits it sends each line once at the edge. Where it can lose a line, the
+   contract says so (G48 to G51).
 2. **The skeleton.** Positions, exclusions, syncers and readers are keyed by container instance
    ([the README](README.md#5-a-container-instance)). Status: Planned.
 

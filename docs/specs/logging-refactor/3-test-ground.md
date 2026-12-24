@@ -54,6 +54,16 @@ script:
 It answers each parameter the way `logstest.Server` does. One table test drives both with the
 same requests and compares the answers, so the two fakes cannot drift apart.
 
+**Both fakes answer as the kubelet answered the continuity spike** ([step
+2](2-skeleton.md#8-continuity)). `logstest.Server` does not yet in two ways, and this task fixes
+both, with a case in `server_test.go` each:
+
+- A message over 16 KiB is parts, each with a time of its own. `tailLines` that begins inside
+  one returns its rest stamped with that part's time. `sinceTime` inside one returns its rest
+  with no timestamp.
+- A follow runs straight through a rotation. Today it counts lines from the log's start, so a
+  `Rotate` under it skips as many lines as the rotation dropped.
+
 **The first task proves `testing/synctest` works with a `logstore.Store` opened inside the
 bubble.** If it does not, the syncer takes its clock and its timers as fields, and its tests set
 them by hand. Record which in this spec before step 8, the first with a wait.
@@ -83,13 +93,43 @@ It holds each rule once:
 - The window, the padding and the grep, as guarantees 1 to 6 of [the
   contract](../../../local-server/internal/services/logs/README.md) say.
 - The cut: the page size and the byte cap.
+- Where a hole may be. A lost gap the file records is reported as G21 says, whatever read
+  meets it. A read that goes on from a delivered line adds a hole only where it cannot join
+  that line: the kubelet no longer serves it at the position it was delivered at, with its
+  message ([step 2](2-skeleton.md#8-continuity)), or a rotation moved it to a lower ordinal
+  (G47). A tail's first live line past an edge with no line carries one too, as nothing
+  anchors it. The model fails an engine that adds a hole at a read that joins.
 
 The model knows nothing of chunks, gaps, windows of time or limits. Those are how the engine gets
 the lines, not which lines it owes.
 
 The model has tests of its own, as small tables: one rule, a handful of lines, the expected page.
 
-### 5. The seeded tests
+### 5. The kubelet, checked on a real cluster
+
+Both fakes, the reference model and [step 2's mechanism](2-skeleton.md#8-continuity) rest on how
+the kubelet answers. Step 2 measured that once, by hand. This task makes it a test that runs
+again on every Kubernetes version CI covers.
+
+- **One table of kubelet behaviour**: each row a request and the answer expected. `sinceTime`
+  rounds down to the second. A read that does not follow serves the current file alone. A follow
+  runs through a rotation. A message over 16 KiB is parts: `tailLines` inside one returns a
+  stamped rest, `sinceTime` inside one a rest with no timestamp. A message still being written
+  ends with no newline. A previous log the kubelet cannot read answers a 200 whose body is the
+  failure. A file that opens inside a message gives the parts it holds as a line, at the first
+  of their times (G51).
+- **G50's follow and G51's mixed streams need races the table cannot set up on demand.** A row
+  for each runs where kind can force it, and is marked by hand where it cannot.
+- **The same table drives `logstest.Server` and a real cluster.** The real side is a pytest file
+  in `e2e/`, which already stands up kind on the oldest and the latest Kubernetes CI covers. It
+  needs a pod that writes on command and the raw log endpoint, not the rest of Kubetail.
+- **A row the real cluster fails is a finding**: the table, the fake and step 2's mechanism are
+  changed together.
+- **What it cannot cover**: kind runs containerd alone. Whether CRI-O or a Windows node gives two
+  lines one timestamp, which G48 rests on, stays a check by hand.
+- A new edge case anyone suspects is a new row.
+
+### 6. The seeded tests
 
 Both generate a random world from a seed, run a random sequence of actions, and check the result
 against the model. Both run fewer seeds under `-short`.
@@ -116,7 +156,9 @@ What the first generates:
 
 What it checks, on every page:
 
-- No line is repeated and none is skipped along one direction.
+- No line is repeated and none is skipped along one direction, except a line a read loses or
+  invents inside a split message whose rest opens with a timestamp (G49). The model knows
+  when that holds, and fails any other.
 - Lines are in order, across the whole sequence.
 - Nothing is excluded and no notice is sent.
 
@@ -132,19 +174,25 @@ What the second adds to the world:
 What it checks:
 
 - Each page is in order.
-- No line is given twice along one direction.
+- No line is given twice along one direction, except where the contract allows it: the lines
+  at the meeting timestamp of a read that cannot join (G47), a file a follow read twice (G50),
+  and the parts of a message a rotation split (G51). The model knows when each of those holds,
+  and fails a repeat anywhere else.
 - An excluded instance gives no line on any later page or tail of the view, from any cursor,
   until a reload. Every response lists it in `Excluded`.
 - A new instance of an excluded container is read.
 - Every line the model holds and the caller was not given is accounted for: by an exclusion, a
-  hole on a record, or a notice that names its container.
+  hole on a record, or a notice that names its container. Or by a limit the contract names,
+  where its conditions hold: a join by position after a rotation (G48), a long message's rest
+  that opens with a timestamp (G49), a line of a file a follow skipped or stayed behind that the
+  log file was not given by another read (G50), a message merged into a split one (G51). The model fails a silent loss anywhere else.
 - A late line is on a later forward page, once.
 - A page is an error only when the model says no instance could be read.
 
 **`TestTailKeepsItsGuarantees`** opens a tail over a changing world. It is turned on in
 [step 13](13-tail.md). It checks that catching up is in time order, that the live part keeps each
 instance's log order, that no line is sent twice, and that every line not sent is accounted
-for as above.
+for, each with the same exceptions as above.
 
 **`TestTheFileKeepsItsInvariant`** runs pages, appends, rotations, restarts, evictions and broken
 reads, then checks the file:
@@ -212,6 +260,8 @@ Built in this order. Each is one PR into `wip/logging-refactor`.
    Status: Planned.
 3. **The reference model** and its table tests. Status: Planned.
 4. **The seeded tests**, running against the model. Status: Planned.
+5. **The kubelet table**, against `logstest.Server` in `logstest` and against kind in `e2e/`.
+   Status: Planned.
 
 ## Acceptance cases
 
@@ -233,6 +283,10 @@ Built in this order. Each is one PR into `wip/logging-refactor`.
    G29)
 8. `TestTheFileKeepsItsInvariant`'s check fails on a file given a chunk that claims a line the
    kubelet never served, and on one with a line missing inside a chunk.
+
+9. The kubelet table passes against `logstest.Server` and against kind on the oldest and the
+   latest Kubernetes CI covers. A row changed to expect `sinceTime` in nanoseconds fails on
+   both.
 
 Cases 6 to 8 matter most: a seeded test that cannot fail checks nothing.
 

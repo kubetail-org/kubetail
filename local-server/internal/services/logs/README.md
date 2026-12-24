@@ -58,11 +58,16 @@ The service answers two reads. `Service.Fetch` answers one **page** of lines.
   instance is the one before the last restart. A record names its instance
   (`stream.instance` on the wire), and a caller keys on that.
 - A **line** is one occurrence of a log entry in one instance. Two occurrences are two lines,
-  even when their timestamps and messages are the same.
+  even when their timestamps and messages are the same. The service knows a log only as the
+  cluster serves it. Where the cluster serves it other than the container wrote it, G50 and G51
+  say how.
+- A **split message** is one the node's container runtime stores in parts, each stamped with its
+  own time. containerd splits a message over 16 KiB by default; a node can set another size.
 - A **position** is a line's place: its instance, its timestamp, and its place among the lines
   of that instance with that timestamp. Positions of one instance are ordered by timestamp, then
-  by that place. This definition is provisional. Step 2 of the spec proves when two reads of
-  the cluster can agree on a position.
+  by that place. Two reads of the cluster agree on a line's position unless the node rotated
+  the log between two lines with one timestamp (G48), or the cluster served them differently
+  (G50, G51).
 - A **page** is one answer of `Fetch`: up to a page size of lines, in timestamp order.
 - A **page cursor** is an opaque string a page hands out, to read the page before it, the page
   after it, or the lines written since. A **line cursor** is an opaque string that holds one
@@ -252,15 +257,13 @@ A number marked as a target is a bound whose value is not final.
 | Exclusions and the caller's positions | G26 to G33 |
 | Errors | G34, G35 |
 | Tails | G36 to G46 |
-| Lost continuity | G47 |
+| Lost continuity | G47 to G51 |
 
-These rules are provisional:
+This rule is provisional:
 
 | Rule | What must be shown | Spec |
 | --- | --- | --- |
-| A position, and continuity (G18, G47) | That two reads can recognise the same line, and that stable history can always be joined | Step 2 |
 | G24 | That a byte bound, order, progress, bounded tries and no exclusion hold together | Step 9 |
-| G37, G38, G43 | That a tail splits each log at its edge, and resumes | Steps 2 and 13 |
 
 ### The window
 
@@ -496,13 +499,11 @@ that reads newer lines from 10:00:04 may never show 10:00:02.
 **A traversal of stable history gives every eligible line once, in G11's order, in either
 direction and whatever each page's caps.** Guarantee, stable history.
 
-This rule is provisional: step 2 of the spec must show that the service can join any two reads
-of stable history, so that it never has to repeat a line there (G47).
-
 Toward older lines, the pages come newest first, and the records of each page are still oldest
 first.
 
-The one exception is a line of a second too large to read, which a notice names (G23). A hole
+The exceptions are a line of a second too large to read, which a notice names (G23), a line G48
+loses, and a line a read loses or invents inside a split message (G49). A hole
 the cluster left before the paging began is on a record (G21).
 
 `Prev` from the window's end reaches its start. `Next` from its start reaches its end. A page
@@ -892,8 +893,8 @@ both.
 **A tail starts from now, from `Since`, or from a page's `Next` or `Follow` cursor.** Guarantee,
 any history.
 
-- A tail from now starts each instance just past its edge (G37): the newest line the instance
-  holds when the tail opens. It is not the time on the user's machine.
+- A tail from now starts each instance just past its edge (G37): the newest finished line the
+  instance holds when the tail opens. It is not the time on the user's machine.
 - `Seen` may go beside `Since` or any cursor a tail takes, one whose window has a counted `After`
   among them. So every tail can be resumed (G43). `Seen` with neither is
   `conflicting-parameters`.
@@ -914,24 +915,28 @@ Example: a tail from a page's `Follow` takes the page's scope and ignores its `U
 
 **A tail first catches up, in timestamp order, then goes live.** Guarantee, continuous history.
 
-1. When the tail opens, it finds each instance's newest line, one instance after another. The
-   position of that line is the instance's **edge**. It is fixed for the life of the tail. An
-   instance with no line has no edge, and all its lines are live.
+1. When the tail opens, it finds each instance's newest finished line, one instance after
+   another. The position of that line is the instance's **edge**. It is fixed for the life of
+   the tail. A message still being written is live. An instance with no finished line has no
+   edge, and all its lines are live.
+   - When the newest finished line cannot be read at its own time, the edge is that time
+     alone. This happens when a split message was written over more than a second, or
+     the log rotated while the edge was found. Lines at that time are then live, not caught up.
 2. Catching up sends every line from the tail's start up to each instance's edge, merged as
-   pages are (G11).
+   pages are (G11). An edge that is a time alone is not included.
 3. Live, the tail sends each line past an instance's edge as it is saved (G15).
 
 - An instance's line is either up to its edge or past it, so it is sent in one part only.
-  Nothing is skipped or repeated where the two parts meet. G45 and G47 state the exceptions.
+  Nothing is skipped or repeated where the two parts meet. G21, G45, G47 and G50 state the
+  exceptions: a rotation between finding the edge and going live can drop lines, and the first
+  live line then carries a hole. Past an edge that is a time alone, the first live line carries a
+  hole too, since nothing shows the two parts met.
 - No frame marks the change from catching up to live.
 - A line written past an instance's edge never adds to catching up: an edge does not move. So
   a tail whose reads and whose caller keep going reaches live delivery, however fast a
   container writes.
 - An edge's timestamp is the instance's own node's. The clock of the user's machine plays no
   part.
-
-The split at the edge is not proved yet. Step 2 of the spec proves it, or changes this
-guarantee, G38 and G43 to say what is lost.
 
 Example: a tail opened at 10:00:20 from `Since` 10:00:00 sends 10:00:00, 10:00:03, 10:00:05 and
 10:00:12, then each new line as it arrives.
@@ -1137,19 +1142,104 @@ and a hole on the first line after any the cluster dropped.
 
 #### G47. Repeated lines
 
-**A loss of continuity can cause a line to be repeated.** Limit.
+**Where continuity is lost, a line with the timestamp at which two reads meet can be
+repeated.** Limit.
 
-When the service cannot establish whether a readable line was already delivered, it delivers
-the line and reports a hole at that place. This happens when the cluster drops lines between
-two reads and the service no longer holds enough of the log to join them.
+A read that goes on from a line already delivered joins the read before it when the cluster
+still serves that line at its position, with the message the log file holds of it. When it
+does not, the service cannot establish which of the read's lines at that timestamp were
+delivered. It delivers them all, and the first carries a hole. Lines at later timestamps are
+never repeated.
 
-Two histories can look the same to the service and need different answers. In one, a line is
-read twice. In the other, the cluster dropped the first line and the container wrote another
-with the same timestamp and message. The service cannot tell them apart, so it delivers.
+So a line is repeated only where several lines share a timestamp, and the cluster dropped some
+of them or the instance behind the log changed (G25).
 
-Example: Kubetail saved `web-1`'s lines up to 10:00:09, and the log file then dropped them. The
-cluster dropped lines too. A tail that goes on past 10:00:09 may send again a line the caller
-already has, with a hole on it.
+Example: `web-1` wrote `x` and `y` with one timestamp, 10:00:09.5. A page ended on `y`. The
+node then rotated the log between the two, so the cluster serves `y` as the first line at
+10:00:09.5. The next page cannot join, and delivers `y` again, with a hole.
+
+#### G48. A timestamp split by a rotation
+
+**Two lines with one timestamp, on either side of a rotation, can lose a line in silence.**
+Limit.
+
+The node rotates a log by starting a new file, and the cluster serves the newest file alone. A
+read then counts the lines at a timestamp from the first one the new file holds, so a line can
+take the position of one delivered before it. The service takes the two for one line when they
+share a message, or when the log file no longer holds the delivered line's message. It then
+delivers none of the lines at that timestamp up to the delivered position. It is not detected.
+
+It needs a runtime that gives two lines of one instance the same timestamp. containerd on a
+Linux node gave each of 200,000 lines written at once a timestamp of its own.
+
+Example: `web-1` wrote `x` and `y` with one timestamp, 10:00:09.5. A page ended on `x`, and the
+log file then dropped it. The node rotated the log between the two, so the cluster serves `y`
+as the first line at 10:00:09.5. The next page takes it for `x`, and never shows it.
+
+#### G49. A long message that holds a timestamp
+
+**Part of a split message can be read as a line of its own, and can end a read.** Limit.
+
+A read that starts inside a split message gets
+the rest of it with no timestamp, and drops it. But when the rest begins with text shaped like
+a timestamp and a space, the service reads it as a line, at that time. It is not detected.
+
+- Inside the read's window, it is a line the container never wrote. It can move the place of
+  the real lines at that time, so a later read may not join (G47) or may join wrongly (G48).
+- Past the read's window, the read takes it for the end of the window and stops. Every real
+  line of the read after it is lost from that read, with no hole. A later read that starts
+  past the message gets them.
+
+It needs a split message, a read that starts inside it, and a timestamp at the start of one of
+its parts.
+
+Example: `web-1` writes a 40 KiB message whose second part begins `2026-10-08T10:00:05Z`. A page
+read from 10:00:05 shows that part as a line at 10:00:05, beside the real lines of that second.
+
+#### G50. A follow is not a full copy of the log
+
+**A tail's follow can miss the lines of a log file, or give them twice, in silence.** Limit.
+
+The node rotates a log by starting a new file. The cluster's follow reads one file at a time, and
+reopens the log by its path when it sees a new file start. It can see that too late, or once too
+often:
+
+- **It can stay on the old file.** The node rotates while the follow is still reading the old
+  file's backlog. The follow misses the new file's start, and keeps reading the old file while
+  the new one fills.
+- **It can skip a file.** The node rotates twice before the follow reopens. The follow opens
+  the newest file, and never reads the one between.
+- **It can read a file twice.** The same two rotations make the follow reopen the newest file
+  twice, and read it again from its start. Lines with one timestamp then get new positions, and
+  look new.
+
+The follow stays open through each, so nothing fails or joins, and no hole is reported. The
+cluster serves only the newest file to any later read, so no read can give the lines of a file
+the follow skipped. A page still gives those the log file was given by an earlier read.
+
+It needs a rotation the follow sees late: before it has read to the end of the file and begun
+to watch it, or twice before it reopens the log. A busy container makes that likelier, but a
+quiet one rotated at the wrong moment is enough. This comes from the kubelet's source; it has
+not been seen on a cluster.
+
+#### G51. The cluster puts a long message together
+
+**A split message can reach the service merged, cut short or at another time.** Limit.
+
+The cluster joins a split message's parts back into one line as it serves the log. Where that goes wrong, the service
+cannot tell:
+
+- **A rotation between its parts.** A follow that read the first part gives the whole message,
+  at the first part's time. A later read of the new file gives the parts the file holds as a
+  line of their own, at the first of those parts' time. Part of the message is given twice, at
+  two positions, and the second looks like a new line.
+- **Its parts mixed with the other stream's.** stdout and stderr share one file. A message from
+  one stream that lands between the parts of a message from the other is joined into it: the
+  long message gains the other message's text at its first part's time, and its own later parts
+  become a line of their own. One line is lost, and one the container never wrote is given.
+
+Neither is detected. Each needs a split message: written over a rotation, or while the other
+stream writes. This comes from the kubelet's source; it has not been seen on a cluster.
 
 ## What is not promised
 
@@ -1160,6 +1250,10 @@ already has, with a hole on it.
 | A hole was found after the later line was delivered | Nothing to that caller. A later read of the record carries the hole (G21) |
 | A traversal toward older lines, and a line written after it began | Nothing. A forward read or a new first page shows it (G12) |
 | Continuity was lost between two reads | A hole. A line may be repeated (G47) |
+| The node rotated a log between two lines with one timestamp | Nothing. One of them may be lost (G48) |
+| The node rotated a log while a tail's follow was busy | Nothing. A file's lines may be missing or given twice (G50) |
+| A split message was written over a rotation, or while the other stream wrote | Nothing. Part of it may be given twice, or another message merged into it (G51) |
+| A read started inside a split message that holds a timestamp | Nothing. Part of the message may show as a line, or the read may end early and miss lines (G49) |
 | A previous log the cluster no longer serves | A `stream-skipped` notice, with what the log file holds of it (G22) |
 | An instance was excluded | A `stream-excluded` notice and the `Excluded` list. The viewer shows a warning (G26 to G32) |
 | A second too loud for a page to read | A `stream-skipped` notice, `too-loud` (G23) |
