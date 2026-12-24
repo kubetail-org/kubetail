@@ -48,12 +48,25 @@ real `logs.Service` through `logsinputtest`. Those that read a page or a tail fa
 is a stub.
 
 - These tests are not part of the engine and are not rewritten.
-- Each file that fails gets `//go:build pending` as its first line, and nothing else changes in
-  it.
+- Each file that fails gets `//go:build pending` after its license header, and nothing else
+  changes in it. The license check needs the header on the first line.
+- A test in a file that holds other tests that still pass moves, unchanged, to a file of its own,
+  and that file is tagged. `graph/logs_fetch_test.go` holds the one such test.
 - From step 4 on, each step runs the tagged files and removes the line from every file that
   passes. Step 17 removes the last.
 
 List the files this task tags in its pull request, so later steps know what to turn back on.
+
+### 3a. The security model
+
+A row of [the desktop's security model](../../../apps/desktop/docs/security-model.md) that cites
+a deleted test, or one in a tagged file, no longer has a test that runs. Each such row becomes
+**Pending rebuild**, was its old status, and keeps the tests it cites: they say what the rebuild
+must prove again. A *Where* line that names a deleted file names
+`local-server/internal/services/logs` instead.
+
+The rows are KUBE-57, LOG-19, LOG-20, LOG-22, LOG-23, LOG-24, LOG-34, LOG-35 and MON-8. LOG-12
+keeps **Enforced**: its tests are in `logline` and `kubelet`.
 
 ### 4. The tiers and the patterns (#2825)
 
@@ -86,7 +99,9 @@ Built in this order. Each is one PR into `wip/logging-refactor`.
 2. `Service.Fetch` returns `errRebuilding` for any request. So does `Service.TailFromCursor`.
 3. `make lint-local-server vet-local-server test-local-server` passes with `FULL=1`.
 4. Every file tagged `pending` is listed in the pull request.
-5. After task 2, no function in `logs` or `logstore` takes a tier or a pattern, and a file a
+5. `make lint-desktop-security-model` passes, and no row marked **Enforced** cites a deleted
+   test or one in a tagged file.
+6. After task 2, no function in `logs` or `logstore` takes a tier or a pattern, and a file a
    release wrote still opens and reads.
 
 The coverage gate reports this step's total against `main`'s. A fall from deleting tested code is
