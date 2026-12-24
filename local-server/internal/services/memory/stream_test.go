@@ -27,7 +27,7 @@ import (
 
 func (h *harness) watch(t *testing.T, cluster apimeta.ClusterID) *Stream[MemoryCollectionWatchFrame] {
 	t.Helper()
-	st, err := h.svc.WatchCollectionByCluster(t.Context(), cluster)
+	st, err := h.svc.WatchCollectionByCluster(t.Context(), &cluster)
 	require.NoError(t, err)
 	return st
 }
@@ -76,6 +76,35 @@ func TestMemoriesWatch(t *testing.T) {
 	expect(t, st, apimeta.CollectionWatchFrameAdded, "elsewhere")
 }
 
+// With no cluster record at all, the global memories are still read and changed. A
+// cluster's own never arrive: each is followed by a global one, which must be the next
+// frame.
+func TestAWatchOfNoClusterIsTheGlobalMemoriesAlone(t *testing.T) {
+	h := newHarness(t)
+	h.save(t, clusterA, "own")
+	h.global(t, "shared")
+
+	st, err := h.svc.WatchCollectionByCluster(t.Context(), nil)
+	require.NoError(t, err)
+	expect(t, st, apimeta.CollectionWatchFrameAdded, "shared")
+	expect(t, st, apimeta.CollectionWatchFrameBookmark, "")
+
+	h.save(t, clusterA, "another")
+	h.global(t, "second")
+	expect(t, st, apimeta.CollectionWatchFrameAdded, "second")
+
+	exec(t, h.db, `DELETE FROM clusters`)
+	h.db.Notify(appdb.KeyClusters)
+	h.global(t, "third")
+	expect(t, st, apimeta.CollectionWatchFrameAdded, "third")
+
+	require.NoError(t, h.svc.Clear(t.Context(), nil))
+	for range 3 {
+		f := testutil.Recv(t, st.Frames, "a memory frame")
+		assert.Equal(t, apimeta.CollectionWatchFrameDeleted, f.Type)
+	}
+}
+
 func TestAClustersDeleteLeavesItsWatchAsDeleted(t *testing.T) {
 	h := newHarness(t)
 	h.save(t, clusterA, "n")
@@ -112,7 +141,7 @@ func TestAWatchEndsWithTheService(t *testing.T) {
 	testutil.WaitClosed(t, st.Frames, "the frames")
 	require.NoError(t, st.Err())
 
-	_, err := h.svc.WatchCollectionByCluster(t.Context(), clusterA)
+	_, err := h.svc.WatchCollectionByCluster(t.Context(), new(clusterA))
 	require.ErrorIs(t, err, ErrStopping)
 }
 

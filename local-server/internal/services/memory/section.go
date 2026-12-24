@@ -71,7 +71,7 @@ func (s *service) Section(ctx context.Context, cluster apimeta.ClusterID) json.R
 		slog.Warn("memory section unavailable", "err", err)
 		return UnavailableSection
 	}
-	ms, err := visible(ctx, s.store.Stmts(), cluster)
+	ms, err := visible(ctx, s.store.Stmts(), &cluster)
 	if err != nil {
 		slog.Warn("memory section unavailable", "err", err)
 		return UnavailableSection

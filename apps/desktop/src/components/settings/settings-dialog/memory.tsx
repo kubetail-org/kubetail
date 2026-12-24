@@ -23,7 +23,6 @@ import { CustomInstructions } from '@/components/cluster/custom-instructions';
 import { MemoryList } from '@/components/cluster/memory-list';
 import { Dialog } from '@/components/primitives/dialog';
 import { VisibleText } from '@/components/primitives/visible-text';
-import { useActiveCluster } from '@/lib/active-cluster';
 import { EVERY, useScope } from '@/lib/cluster-scope';
 import { displayName, useClusters } from '@/lib/clusters';
 import { useDialogHost } from '@/lib/dialog';
@@ -38,7 +37,6 @@ const memoryCount = (_scope: string): number | undefined => undefined;
 
 export function MemorySettings() {
   const { clusters, phase: clustersPhase } = useClusters();
-  const { clusterID: activeID } = useActiveCluster();
   // The scope the dialog was opened on (a chat's cluster, from its Context panel), else
   // every cluster.
   const host = useDialogHost();
@@ -61,9 +59,7 @@ export function MemorySettings() {
   // until the user picks another.
   const unavailable = picked !== EVERY && !cluster;
 
-  // Every cluster's memories ride on any cluster's watch.
-  const watchID = cluster?.id ?? activeID ?? clusters?.[0]?.id;
-  const { memories, phase } = useMemories(watchID);
+  const { memories, phase } = useMemories(unavailable ? undefined : clusterID);
   const scopeMemories = memories.filter((m) => m.clusterID === clusterID);
   // A reconnecting watch's count may be stale: the clear deletes the rows as they are now.
   const live = phase === 'live';
@@ -96,12 +92,9 @@ export function MemorySettings() {
   let pending;
   if (unavailable && hasSnapshot(clustersPhase)) {
     pending = <p className="text-xs text-muted-foreground">This cluster is no longer available.</p>;
-  } else if (!watchID && clusters !== null) {
-    pending = <p className="text-xs text-muted-foreground">Kubetail has not reached a cluster yet.</p>;
-  } else if ((unavailable || !watchID) && snapshotState(clustersPhase) === 'failed') {
-    // The memories watch waits on a cluster to name.
+  } else if (unavailable && snapshotState(clustersPhase) === 'failed') {
     pending = <p className="text-xs text-muted-foreground">The clusters could not be loaded.</p>;
-  } else if (unavailable || !watchID) {
+  } else if (unavailable) {
     pending = <Spinner />;
   } else {
     switch (snapshotState(phase)) {

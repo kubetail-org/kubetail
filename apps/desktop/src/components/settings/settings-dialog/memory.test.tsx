@@ -22,16 +22,15 @@ import type { Memory } from '@/lib/memories';
 import { clusterRecord } from '@/test-utils';
 
 // The seams: the cluster records, the kubeconfig's contexts (none before the
-// records), the window's cluster, the memories watch, each scope's stored
-// instructions, urql's mutation hook and the clear.
+// records), the memories watch, each scope's stored instructions, urql's mutation
+// hook and the clear.
 const { state, watched, instructions, instructionsChanged, saveMock, clearMock } = vi.hoisted(() => ({
   state: {
     clusters: null as Cluster[] | null,
     contexts: [] as string[],
-    activeID: undefined as string | undefined,
     clustersFailed: false,
   },
-  watched: { ids: [] as (string | undefined)[], memories: [] as unknown[], phase: 'live' },
+  watched: { ids: [] as (string | null | undefined)[], memories: [] as unknown[], phase: 'live' },
   instructions: {} as Record<string, string>,
   instructionsChanged: new Set<() => void>(),
   saveMock: vi.fn(),
@@ -50,9 +49,8 @@ vi.mock('@/lib/kube-config', () => ({
     phase: state.clusters === null ? 'connecting' : 'live',
   }),
 }));
-vi.mock('@/lib/active-cluster', () => ({ useActiveCluster: () => ({ clusterID: state.activeID }) }));
 vi.mock('@/lib/memories', () => ({
-  useMemories: (clusterID: string | undefined) => {
+  useMemories: (clusterID: string | null | undefined) => {
     watched.ids.push(clusterID);
     return { memories: watched.memories, phase: watched.phase };
   },
@@ -117,7 +115,6 @@ beforeEach(() => {
     cluster('zeta-old', { present: false }),
     cluster('alpha-old', { present: false }),
   ];
-  state.activeID = 'id-dev';
   state.clustersFailed = false;
   state.contexts = ['prod', 'dev'];
   watched.ids = [];
@@ -335,9 +332,8 @@ describe('MemorySettings', () => {
       expect(screen.queryByText('Dev is shared.')).toBeNull();
     });
 
-    it('subscribes no memory watch before the clusters arrive', () => {
+    it('subscribes no memory watch for a picked cluster before the clusters arrive', () => {
       state.clusters = null;
-      state.activeID = undefined;
       host.settingsClusterId = 'id-prod';
       render(<MemorySettings />);
       expect(watched.ids.every((id) => id === undefined)).toBe(true);
@@ -373,19 +369,13 @@ describe('MemorySettings', () => {
       ).toBeInTheDocument();
     });
 
-    it("shows every cluster's memories alone, off the window's cluster's watch", () => {
+    it("shows every cluster's memories alone, off a watch that names no cluster", () => {
       watched.memories = ALL;
       render(<MemorySettings />);
-      expect(watched.ids.at(-1)).toBe('id-dev');
+      expect(watched.ids.at(-1)).toBeNull();
       expect(screen.getByText('Answer briefly.')).toBeInTheDocument();
       expect(screen.queryByText('Treat its pods as prod.')).toBeNull();
       expect(screen.queryByText('Dev is shared.')).toBeNull();
-    });
-
-    it('watches the first record for every cluster when the window has none', () => {
-      state.activeID = undefined;
-      render(<MemorySettings />);
-      expect(watched.ids.at(-1)).toBe('id-prod');
     });
 
     it("shows a cluster's own memories alone, off its own watch", async () => {
@@ -416,30 +406,36 @@ describe('MemorySettings', () => {
       expect(screen.getByRole('button', { name: 'Add memory' })).toBeDisabled();
     });
 
-    it('waits for the clusters, never saying none was reached', () => {
+    it('waits for the clusters while a cluster is picked', () => {
       state.clusters = null;
-      state.activeID = undefined;
+      host.settingsClusterId = 'id-prod';
       render(<MemorySettings />);
-      expect(screen.queryByText('Kubetail has not reached a cluster yet.')).toBeNull();
+      expect(screen.queryByText('This cluster is no longer available.')).toBeNull();
       expect(screen.getByText('Loading...')).toBeInTheDocument();
     });
 
-    it('says the clusters could not be loaded when they are refused before any arrive', () => {
+    it('says the clusters could not be loaded when they are refused before a picked one arrives', () => {
       state.clusters = null;
       state.clustersFailed = true;
-      state.activeID = undefined;
+      host.settingsClusterId = 'id-prod';
       render(<MemorySettings />);
       expect(screen.getByText('The clusters could not be loaded.')).toBeInTheDocument();
       expect(screen.queryByText('Loading...')).toBeNull();
     });
 
-    it('says so when Kubetail has no cluster record', () => {
-      state.clusters = [];
-      state.activeID = undefined;
+    // Every cluster's memories outlast the last cluster record, and depend on none.
+    it.each([
+      ['there is no cluster record', { clusters: [] }],
+      ['the clusters are loading', { clusters: null }],
+      ['the clusters could not be loaded', { clustersFailed: true }],
+    ])("lists every cluster's memories while %s", (_, clusters) => {
+      Object.assign(state, clusters);
+      watched.memories = [ALL[1]];
       render(<MemorySettings />);
-      expect(watched.ids.at(-1)).toBeUndefined();
-      expect(screen.getByText('Kubetail has not reached a cluster yet.')).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Add memory' })).toBeDisabled();
+      expect(watched.ids.at(-1)).toBeNull();
+      expect(screen.getByText('Answer briefly.')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Add memory' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Clear memory' })).toBeEnabled();
     });
   });
 
@@ -496,6 +492,20 @@ describe('MemorySettings', () => {
       );
       expect(newMemory()).toBeNull();
       expect(add()).toBeEnabled();
+    });
+
+    it('saves a memory for every cluster with no cluster record', async () => {
+      state.clusters = [];
+      const user = userEvent.setup();
+      render(<MemorySettings />);
+      await user.click(add());
+      await user.type(newMemory()!, 'Use traefik.');
+      await user.keyboard('{Meta>}{Enter}{/Meta}');
+
+      expect(saveMock).toHaveBeenCalledWith(
+        { input: { id: null, clusterID: null, name: 'use-traefik', body: 'Use traefik.' } },
+        SHOWS_OWN_ERROR,
+      );
     });
 
     it('closes an open editor on a scope switch', async () => {
@@ -572,13 +582,6 @@ describe('MemorySettings', () => {
           watched.phase = 'reconnecting';
         },
       ],
-      [
-        'no cluster is reached',
-        () => {
-          state.clusters = [];
-          state.activeID = undefined;
-        },
-      ],
     ])('holds Clear memory while %s', (_, arrange) => {
       arrange();
       render(<MemorySettings />);
@@ -638,6 +641,18 @@ describe('MemorySettings', () => {
       rerender(<MemorySettings />);
       expect(screen.queryByRole('dialog')).toBeNull();
       expect(clearMock).not.toHaveBeenCalled();
+    });
+
+    it("clears every cluster's memory with no cluster record", async () => {
+      state.clusters = [];
+      watched.memories = [MEMORIES[2]];
+      const user = userEvent.setup();
+      render(<MemorySettings />);
+
+      const confirm = await openConfirm(user);
+      expect(confirm).toHaveAccessibleDescription(/1 memory for every cluster/);
+      await user.click(within(confirm).getByRole('button', { name: 'Clear' }));
+      expect(clearMock).toHaveBeenCalledWith(null);
     });
 
     it('Cancel closes, clearing nothing', async () => {

@@ -86,7 +86,9 @@ type Service interface {
 
 	// Visible is every memory cluster sees: its own, then the global ones, each by name.
 	Visible(ctx context.Context, cluster apimeta.ClusterID) ([]Memory, error)
-	WatchCollectionByCluster(ctx context.Context, clusterID apimeta.ClusterID) (*Stream[MemoryCollectionWatchFrame], error)
+	// WatchCollectionByCluster streams what Visible lists, or the global memories
+	// alone for nil.
+	WatchCollectionByCluster(ctx context.Context, clusterID *apimeta.ClusterID) (*Stream[MemoryCollectionWatchFrame], error)
 
 	// Create, Update and Delete are the user's writes, from the dialog.
 	Create(ctx context.Context, in Input) (Memory, error)
@@ -231,7 +233,7 @@ func checkRoom(ctx context.Context, st stmts, m Memory) error {
 
 // Visible is every memory cluster sees: its own, then the global ones, each by name.
 func (s *service) Visible(ctx context.Context, cluster apimeta.ClusterID) ([]Memory, error) {
-	return visible(ctx, s.store.Stmts(), cluster)
+	return visible(ctx, s.store.Stmts(), &cluster)
 }
 
 // Save is the model's write, from chatID: body under name in cluster.

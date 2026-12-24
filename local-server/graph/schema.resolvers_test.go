@@ -2821,6 +2821,19 @@ func TestMemoryCollectionWatchOpensWithASnapshot(t *testing.T) {
 	assert.Equal(t, "Bookmark", firstChatFrameType(t, events))
 }
 
+func TestMemoryCollectionWatchWithNoClusterIsEveryClustersAlone(t *testing.T) {
+	srv := newMemoryServer(t)
+	mutate(t, srv, memorySave(`clusterID: "1", name: "pages", body: "b"`))
+	mutate(t, srv, memorySave(`name: "prefs", body: "b"`))
+
+	resp, events := chatFrames(t, srv, `subscription { memoryCollectionWatch { type memory { name clusterID } } }`)
+	defer resp.Body.Close()
+
+	first := awaitChatFrame(t, events, func(map[string]any) bool { return true })
+	assert.Equal(t, map[string]any{"type": "Added", "memory": map[string]any{"name": "prefs", "clusterID": nil}}, first)
+	assert.Equal(t, "Bookmark", firstChatFrameType(t, events))
+}
+
 // A plan's usage limit reaches the wire as its kind, which the transcript branches
 // on; error is the text it draws.
 func TestAUsageLimitArrivesWithItsKind(t *testing.T) {

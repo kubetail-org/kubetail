@@ -1619,7 +1619,7 @@ func (r *subscriptionResolver) TimestampSettingsStateWatch(ctx context.Context) 
 }
 
 // MemoryCollectionWatch is the resolver for the memoryCollectionWatch field.
-func (r *subscriptionResolver) MemoryCollectionWatch(ctx context.Context, clusterID apimeta.ClusterID) (<-chan *memory.MemoryCollectionWatchFrame, error) {
+func (r *subscriptionResolver) MemoryCollectionWatch(ctx context.Context, clusterID *apimeta.ClusterID) (<-chan *memory.MemoryCollectionWatchFrame, error) {
 	st, err := r.MemorySvc.WatchCollectionByCluster(ctx, clusterID)
 	if err != nil {
 		return nil, memoryErr(err)
