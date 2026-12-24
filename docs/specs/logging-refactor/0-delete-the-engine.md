@@ -75,7 +75,8 @@ whose instance the kubelet does not serve. That is today's rule with one backend
 
 Built in this order. Each is one PR into `wip/logging-refactor`.
 
-1. **Delete the engine and its tests.** Sections 1 to 3. Status: Planned.
+1. **Delete the engine and its tests.** Sections 1 to 3. Status: In review,
+   [#2829](https://github.com/kubetail-org/kubetail/pull/2829).
 2. **Remove the tiers and the patterns.** Section 4, with the `logstore` tests that exist only
    for a second backend or a labelled chunk. Status: Planned.
 
