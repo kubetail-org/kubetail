@@ -36,7 +36,7 @@ func TestAPageStampsWhatItRead(t *testing.T) {
 	big := Line{Pos: at(1, 0), Message: string(make([]byte, ret.ChunkBytes))}
 	require.NoError(t, tail.Close(t.Context(), []Line{big, {Pos: at(2, 0), Message: "m"}}))
 	read := func() []Chunk {
-		chunks, err := s.Chunks(t.Context(), id, "")
+		chunks, err := s.Chunks(t.Context(), id)
 		require.NoError(t, err)
 		require.Len(t, chunks, 2)
 		return chunks[:1]
@@ -61,9 +61,9 @@ func TestAStampTheFileRefusesFails(t *testing.T) {
 	c := newClock(1_000)
 	s := newClockedStore(t, testRetention, c)
 	id := streamOf(t, s)
-	write(t, s, Fill{Stream: id, Backend: "kubelet", Lines: lines(at(1, 0))})
+	write(t, s, Fill{Stream: id, Lines: lines(at(1, 0))})
 	c.set(1_000 + testRetention.ReadTTL.Milliseconds())
-	chunks, err := s.Chunks(t.Context(), id, "")
+	chunks, err := s.Chunks(t.Context(), id)
 	require.NoError(t, err)
 	refuse(t, s, "UPDATE", "chunks")
 

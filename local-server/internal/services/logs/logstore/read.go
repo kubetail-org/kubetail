@@ -44,9 +44,9 @@ type Reader struct {
 	st  stmts
 }
 
-// Chunks is the stream id's chunks that cover pattern, as Store.Chunks reads them.
-func (r Reader) Chunks(id int64, pattern string) ([]Chunk, error) {
-	return queryChunks(r.ctx, r.st, stmtSelectChunks, id, pattern)
+// Chunks is the stream id's chunks, as Store.Chunks reads them.
+func (r Reader) Chunks(id int64) ([]Chunk, error) {
+	return queryChunks(r.ctx, r.st, stmtSelectChunks, id)
 }
 
 // Lines hands each of the stream id's lines past from and up to to, from excluded

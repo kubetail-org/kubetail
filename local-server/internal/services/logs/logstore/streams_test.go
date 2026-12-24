@@ -203,7 +203,7 @@ func TestAFilingTheFileRefusesFails(t *testing.T) {
 			switch c.table {
 			case "lines":
 				id := streamOf(t, s)
-				write(t, s, Fill{Stream: id, Backend: "kubelet", Lines: lines(at(6, 0))})
+				write(t, s, Fill{Stream: id, Lines: lines(at(6, 0))})
 			case "streams":
 				_, err := s.PutStreams(t.Context(), []Stream{sidecar})
 				require.NoError(t, err)

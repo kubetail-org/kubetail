@@ -106,11 +106,11 @@ var statements = []sqlstmt.Statement{
 		SELECT ` + streamColumns + ` FROM streams
 		WHERE namespace = ?1 AND pod_name = ?2 AND (?3 = '' OR pod_uid = ?3)
 		ORDER BY container_name, started_at DESC, id DESC`),
-	// A pattern is covered by its own chunks and the unlabelled ones, since every line
-	// is a superset of the matches.
+	// Every chunk's pattern is '', which the chunk statements name so the unique
+	// index on (stream_id, pattern, from_ns, from_ord) serves them.
 	stmtSelectChunks: sqlstmt.OnBoth(`
 		SELECT ` + chunkColumns + ` FROM chunks
-		WHERE stream_id = ?1 AND (pattern = ?2 OR pattern = '')
+		WHERE stream_id = ?1 AND pattern = ''
 		ORDER BY from_ns, from_ord, id`),
 	stmtInsertLine: sqlstmt.OnWriter(`
 		INSERT OR IGNORE INTO lines (stream_id, ts_ns, ord, message) VALUES (?, ?, ?, ?)`),
@@ -123,7 +123,7 @@ var statements = []sqlstmt.Statement{
 		INSERT INTO chunks (
 			stream_id, pattern, from_ns, from_ord, to_ns, to_ord, prev_ns, prev_ord,
 			backend, at_beginning, at_end, is_open, byte_count
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		) VALUES (?, '', ?, ?, ?, ?, ?, ?, 'kubelet', ?, ?, ?, ?)
 		ON CONFLICT (stream_id, pattern, from_ns, from_ord) DO UPDATE SET
 			at_end = CASE
 				WHEN (excluded.to_ns, excluded.to_ord) > (to_ns, to_ord) THEN excluded.at_end
@@ -137,16 +137,15 @@ var statements = []sqlstmt.Statement{
 			prev_ord = coalesce(prev_ord, excluded.prev_ord),
 			is_open = max(is_open, excluded.is_open)
 		RETURNING id, to_ns, to_ord, at_end, is_open, byte_count`),
-	// A fill's proof holds for its own pattern alone, so it links and marks no other.
 	stmtMarkAtBeginning: sqlstmt.OnWriter(`
 		UPDATE chunks SET at_beginning = 1
-		WHERE stream_id = ?1 AND pattern = ?2 AND backend = ?3 AND from_ns = ?4 AND from_ord = ?5`),
+		WHERE stream_id = ?1 AND pattern = '' AND from_ns = ?2 AND from_ord = ?3`),
 	stmtMarkAtEnd: sqlstmt.OnWriter(`
 		UPDATE chunks SET at_end = 1
-		WHERE stream_id = ?1 AND pattern = ?2 AND backend = ?3 AND to_ns = ?4 AND to_ord = ?5`),
+		WHERE stream_id = ?1 AND pattern = '' AND to_ns = ?2 AND to_ord = ?3`),
 	stmtLinkChunk: sqlstmt.OnWriter(`
-		UPDATE chunks SET prev_ns = ?5, prev_ord = ?6
-		WHERE stream_id = ?1 AND pattern = ?2 AND from_ns = ?3 AND from_ord = ?4`),
+		UPDATE chunks SET prev_ns = ?4, prev_ord = ?5
+		WHERE stream_id = ?1 AND pattern = '' AND from_ns = ?2 AND from_ord = ?3`),
 	stmtSelectFinishedAt: sqlstmt.OnBoth(`SELECT finished_at FROM streams WHERE id = ?`),
 	stmtTrimLines:        sqlstmt.OnWriter(`DELETE FROM lines WHERE stream_id = ?1 AND ts_ns > ?2`),
 	stmtTrimChunks:       sqlstmt.OnWriter(`DELETE FROM chunks WHERE stream_id = ?1 AND from_ns > ?2`),
@@ -212,7 +211,7 @@ var statements = []sqlstmt.Statement{
 	// An open chunk is its tailer's alone to extend.
 	stmtSelectChunkEndingAt: sqlstmt.OnBoth(`
 		SELECT ` + chunkColumns + ` FROM chunks
-		WHERE stream_id = ? AND pattern = ? AND backend = ? AND to_ns = ? AND to_ord = ? AND is_open = 0`),
+		WHERE stream_id = ? AND pattern = '' AND to_ns = ? AND to_ord = ? AND is_open = 0`),
 	stmtCloseOpenChunks: sqlstmt.OnWriter(`UPDATE chunks SET is_open = 0 WHERE is_open = 1`),
 	stmtCloseChunk:      sqlstmt.OnWriter(`UPDATE chunks SET is_open = 0 WHERE id = ?`),
 	stmtStreamExists:    sqlstmt.OnWriter(`SELECT 1 FROM streams WHERE id = ?`),
@@ -246,7 +245,7 @@ func idList(ids []int64) string {
 
 // chunkColumns is a chunk row as chunksOf reads it.
 const chunkColumns = `
-	id, pattern, from_ns, from_ord, to_ns, to_ord, prev_ns, prev_ord, backend, at_beginning, at_end, is_open, byte_count,
+	id, from_ns, from_ord, to_ns, to_ord, prev_ns, prev_ord, at_beginning, at_end, is_open, byte_count,
 	coalesce(read_at, 0)`
 
 // streamColumns is a stream row as scanStream reads it.
