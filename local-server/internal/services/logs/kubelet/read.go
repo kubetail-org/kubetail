@@ -46,6 +46,10 @@ const minBatch = 10
 // than the longest timestamp and the space after it.
 const firstBytes = 100
 
+// maxRest is the most of a split message's rest that finding a log's first line
+// reads past.
+const maxRest = 1 << 20
+
 // timestampSpan is the longest RFC 3339 timestamp with nanoseconds, plus the space
 // after it.
 const timestampSpan = 36
@@ -53,6 +57,9 @@ const timestampSpan = 36
 // errPastUntil ends a GET at a line past its upper bound before the line is read
 // whole.
 var errPastUntil = errors.New("logs: past the read's upper bound")
+
+// errLongRest is a log that opens with more than maxRest of a split message's rest.
+var errLongRest = errors.New("logs: the log opens inside a message whose rest is over 1 MiB")
 
 // errShort is a read a limit cut before the end of its range.
 var errShort = errors.New("logs: the read stopped short")
@@ -631,30 +638,91 @@ func (r *reader) span(from time.Time, end logline.Bound, each func(rec logline.R
 }
 
 // firstTimestamp is the time of the log's first line from since's second, zero for
-// an empty log or a read its context ended.
+// an empty log or a read its context ended. A read from inside a message the runtime
+// split opens with the message's rest, which has no timestamp: the first line is the
+// one after it, read past in a second GET.
 func (r *reader) firstTimestamp() (time.Time, error) {
+	first, inRest, err := r.head(firstBytes, r.openingOf)
+	if !inRest || err != nil {
+		return first, err
+	}
+	first, _, err = r.head(maxRest+firstBytes, r.pastRest)
+	return first, err
+}
+
+// head is what read makes of one GET of the log from since's second, limited to
+// limit bytes: zero once the read's context has ended.
+func (r *reader) head(limit int, read func(io.Reader) (time.Time, bool, error)) (time.Time, bool, error) {
 	q := r.query(r.o.Since.At.Timestamp)
-	q.Set("limitBytes", strconv.Itoa(firstBytes))
+	q.Set("limitBytes", strconv.Itoa(limit))
 	r.o.Limits.get()
 	body, err := r.get(r.ctx, logPath(r.Key), q)
 	if err != nil {
-		return time.Time{}, r.cleanEnd(err)
+		return time.Time{}, false, r.cleanEnd(err)
 	}
 	defer body.Close()
-	src := counted{body, r.o.Limits}
+	return read(counted{body, r.o.Limits})
+}
+
+// pastRest is openingOf past the split message's rest src opens with: past its first
+// newline, which lies within maxRest. A src that opens with a line or a failure is
+// taken as opening does, since the log may have rotated, or failed, since the GET
+// that found the rest. Zero for a rest no line follows.
+func (r *reader) pastRest(src io.Reader) (time.Time, bool, error) {
+	// Limited to maxRest, so no byte past the rest is read before the line after it.
+	lr := &io.LimitedReader{R: src, N: maxRest}
+	br := bufio.NewReaderSize(lr, maxStatusBody)
+	text, err := br.Peek(maxStatusBody)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return time.Time{}, false, r.cleanEnd(err)
+	}
+	if first, inRest, err := r.opening(text); !inRest || err != nil {
+		return first, inRest, err
+	}
+	_, err = br.ReadSlice('\n')
+	for errors.Is(err, bufio.ErrBufferFull) {
+		_, err = br.ReadSlice('\n')
+	}
+	switch {
+	case err == nil:
+		return r.openingOf(io.MultiReader(br, src))
+	case !errors.Is(err, io.EOF):
+		return time.Time{}, false, r.cleanEnd(err)
+	case lr.N == 0:
+		return time.Time{}, false, errLongRest
+	default:
+		return time.Time{}, false, nil
+	}
+}
+
+// openingOf is opening over the first bytes src holds: firstBytes of the log, and
+// past them a failure's message, which limitBytes did not cut, being no part of the
+// log.
+func (r *reader) openingOf(src io.Reader) (time.Time, bool, error) {
 	buf, err := io.ReadAll(io.LimitReader(src, firstBytes))
 	if err != nil {
-		return time.Time{}, r.cleanEnd(err)
+		return time.Time{}, false, r.cleanEnd(err)
 	}
-	if rec, ok := ParseLine(buf); ok {
-		return rec.Timestamp, nil
+	if ts, ok := timeOf(buf); ok {
+		return ts, false, nil
 	}
-	// A failure's message is no part of the log, so limitBytes did not cut it.
 	rest, err := io.ReadAll(io.LimitReader(src, maxStatusBody))
 	if err != nil {
-		return time.Time{}, r.cleanEnd(err)
+		return time.Time{}, false, r.cleanEnd(err)
 	}
-	return time.Time{}, r.lateFailure(append(buf, rest...))
+	return r.opening(append(buf, rest...))
+}
+
+// opening is the time of the line text opens with, or the failure it holds, or with
+// neither, whether it opens with text at all: a split message's rest.
+func (r *reader) opening(text []byte) (time.Time, bool, error) {
+	if ts, ok := timeOf(text); ok {
+		return ts, false, nil
+	}
+	if err := r.lateFailure(text); err != nil {
+		return time.Time{}, false, err
+	}
+	return time.Time{}, len(text) > 0, nil
 }
 
 // lateFailures is how the messages open that a kubelet ends a body with when it cannot

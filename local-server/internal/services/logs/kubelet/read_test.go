@@ -18,10 +18,12 @@ import (
 	"context"
 	"errors"
 	"io"
+	"maps"
 	"math"
 	"net/url"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/iotest"
 	"time"
@@ -906,6 +908,151 @@ func TestFindingTheFirstLineReadsItsLimit(t *testing.T) {
 	drain(r)
 	require.NoError(t, r.Err)
 	assert.LessOrEqual(t, read, firstBytes)
+}
+
+// A backward read from inside a message the runtime split finds its first line past
+// the message's rest, which has no timestamp, however long the rest is.
+func TestABackwardReadFromInsideASplitMessageReadsPastItsRest(t *testing.T) {
+	t.Parallel()
+	for name, rest := range map[string]string{"short": "the end of a long message", "long": strings.Repeat("x", 20<<10)} {
+		t.Run(name, func(t *testing.T) {
+			s := newLogServer()
+			s.Add("prod/web/app", logstest.Stamped(900*time.Millisecond, "the start of a long message"), logstest.Stamped(2*time.Second, "x"), logstest.Stamped(3*time.Second, "y"))
+			o := backwardOpts()
+			o.Since = from(time.Second)
+
+			r := readBackward(t.Context(), openingInRest(s, rest), web, o)
+
+			assert.Equal(t, []string{"y", "x"}, messages(newestFirst(drain(r))))
+			assert.NoError(t, r.Err)
+			assert.False(t, r.Short)
+		})
+	}
+}
+
+// A backward read from inside a split message whose rest runs past maxRest fails, and
+// one whose rest runs to the end of the log reads nothing.
+func TestABackwardReadFromInsideASplitMessageStopsAtItsRest(t *testing.T) {
+	t.Parallel()
+	o := backwardOpts()
+	o.Since = from(time.Second)
+
+	t.Run("past maxRest", func(t *testing.T) {
+		s := newLogServer()
+		s.Add("prod/web/app", logstest.Stamped(2*time.Second, "x"))
+		r := readBackward(t.Context(), openingInRest(s, strings.Repeat("x", maxRest+1)), web, o)
+		assert.Empty(t, drain(r))
+		assert.ErrorIs(t, r.Err, errLongRest)
+	})
+	t.Run("to the end of the log", func(t *testing.T) {
+		r := readBackward(t.Context(), restOnly, web, o)
+		assert.Empty(t, drain(r))
+		assert.NoError(t, r.Err)
+		assert.True(t, r.AtBeginning)
+	})
+}
+
+// A body that fails at its opening, inside a split message's rest or just past it,
+// ends the read with the failure.
+func TestABackwardReadThatFailsAtASplitMessagesRestEndsWithTheFailure(t *testing.T) {
+	t.Parallel()
+	for name, opening := range map[string]string{
+		"opening": "the end",
+		"inside":  strings.Repeat("x", 2*maxStatusBody),
+		"past":    strings.Repeat("x", maxStatusBody) + "\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			broken := func(context.Context, string, url.Values) (io.ReadCloser, error) {
+				return io.NopCloser(io.MultiReader(strings.NewReader(opening), iotest.ErrReader(logstest.ErrBroken))), nil
+			}
+
+			r := readBackward(t.Context(), restThen(broken), web, backwardOpts())
+
+			assert.Empty(t, drain(r))
+			assert.ErrorIs(t, r.Err, logstest.ErrBroken)
+		})
+	}
+}
+
+// A read past a split message's rest checks how its own body opens, which the log
+// rotating or failing between the two GETs can change: a line it opens with is the
+// first, and a failure ends the read.
+func TestAReadPastASplitMessagesRestChecksItsOwnOpening(t *testing.T) {
+	t.Parallel()
+	const gone = "unable to retrieve container logs for containerd://a"
+	previous := web
+	previous.Previous = true
+	for name, c := range map[string]struct {
+		l       Log
+		lines   []string
+		refusal *logstest.Denial
+		want    []string
+		err     string
+	}{
+		"rotated": {l: web, lines: []string{logstest.Stamped(2*time.Second, "x")}, want: []string{"x"}},
+		"failed":  {l: previous, refusal: &logstest.Denial{Late: true, Message: gone}, want: []string{}, err: gone},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newLogServer()
+			s.Add("prod/web/app/previous", c.lines...)
+			s.Add("prod/web/app", c.lines...)
+			s.SetRefusal("prod/web/app/previous", c.refusal)
+
+			r := readBackward(t.Context(), restThen(s.Get), c.l, backwardOpts())
+
+			assert.Equal(t, c.want, messages(drain(r)))
+			if c.err == "" {
+				assert.NoError(t, r.Err)
+			} else {
+				assert.EqualError(t, r.Err, c.err)
+			}
+		})
+	}
+}
+
+// restOnly is a log that is the rest of a message the runtime split, and nothing
+// after it.
+func restOnly(context.Context, string, url.Values) (io.ReadCloser, error) {
+	return io.NopCloser(strings.NewReader("the end of a long message")), nil
+}
+
+// restThen is a log whose first GET is restOnly's and whose later ones are get's.
+func restThen(get Getter) Getter {
+	var calls atomic.Int32
+	return func(ctx context.Context, path string, q url.Values) (io.ReadCloser, error) {
+		if calls.Add(1) == 1 {
+			return restOnly(ctx, path, q)
+		}
+		return get(ctx, path, q)
+	}
+}
+
+// openingInRest is s's log, where a read from the second at 10:00:01 opens with rest
+// and a newline: the end of a message the runtime split, which has no timestamp.
+func openingInRest(s *logstest.Server, rest string) Getter {
+	return func(ctx context.Context, path string, q url.Values) (io.ReadCloser, error) {
+		q = maps.Clone(q)
+		limit := q.Get("limitBytes")
+		q.Del("limitBytes")
+		body, err := s.Get(ctx, path, q)
+		if err != nil {
+			return nil, err
+		}
+		data, err := io.ReadAll(body)
+		body.Close()
+		if err != nil {
+			return nil, err
+		}
+		text := string(data)
+		if q.Get("sinceTime") == at(time.Second).Format(time.RFC3339) {
+			text = rest + "\n" + text
+		}
+		if limit != "" {
+			n, _ := strconv.Atoi(limit)
+			text = text[:min(n, len(text))]
+		}
+		return io.NopCloser(strings.NewReader(text)), nil
+	}
 }
 
 // countingReader adds every byte it reads to n.
