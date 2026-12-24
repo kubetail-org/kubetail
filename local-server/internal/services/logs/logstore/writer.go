@@ -272,7 +272,7 @@ func writeBatch(ctx context.Context, st stmts, ret Retention, b batch, s tailSta
 		cur = *s.chunk
 	} else {
 		var err error
-		if cur, fresh, err = startChunk(ctx, st, ret, b.tail.stream, "", b.tail.backend, s.prev, true, b.lines[0]); err != nil {
+		if cur, fresh, err = startChunk(ctx, st, ret, b.tail.stream, s.prev, true, b.lines[0]); err != nil {
 			return s, err
 		}
 		if fresh {
@@ -308,16 +308,15 @@ func batchStreams(batches []batch) []int64 {
 }
 
 // Tail is one tailer's way into its file's writer: the lines it hands over go into one
-// open chunk at a time, unlabelled, from the line it continues, and the chunk closes
+// open chunk at a time, from the line it continues, and the chunk closes
 // when the tail does.
 type Tail struct {
 	tx *mpsc.Sender[batch]
 	// file ends when the file closes, which ends every tail with it.
-	file    context.Context
-	stream  int64
-	backend string
+	file   context.Context
+	stream int64
 	// prev is the last line of the chunk the tail extends, nil when it starts on a
-	// gap, and atBeginning whether its read began at the backend's oldest line, which
+	// gap, and atBeginning whether its read began at the kubelet's oldest line, which
 	// opens an at-beginning chunk.
 	prev        *Pos
 	atBeginning bool
@@ -329,16 +328,16 @@ type Tail struct {
 	err    error
 }
 
-// OpenTail opens a tail of the stream id for backend, extending the chunk ending at
+// OpenTail opens a tail of the stream id, extending the chunk ending at
 // prev, or opening an at-beginning chunk. Close it.
-func (s *Store) OpenTail(id int64, backend string, prev *Pos, atBeginning bool) (*Tail, error) {
+func (s *Store) OpenTail(id int64, prev *Pos, atBeginning bool) (*Tail, error) {
 	f, done, err := s.use()
 	if err != nil {
 		return nil, fmt.Errorf("open tail: %w", err)
 	}
 	defer done()
 	return &Tail{
-		tx: f.w.queue.Sender(), file: f.ctx, stream: id, backend: backend, prev: prev, atBeginning: atBeginning,
+		tx: f.w.queue.Sender(), file: f.ctx, stream: id, prev: prev, atBeginning: atBeginning,
 		failed: make(chan struct{}),
 	}, nil
 }

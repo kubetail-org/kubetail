@@ -28,18 +28,14 @@ type Line struct {
 	Message string
 }
 
-// Fill is one backend read of one gap of a stream, buffered for Write: the lines it
+// Fill is one kubelet read of one gap of a stream, buffered for Write: the lines it
 // returned, oldest first, all inside the gap, and what the read proved about the range
 // around them.
 type Fill struct {
 	Stream int64
-	// Pattern is the grep the backend read under, "" for every line, and Backend the
-	// backend, by name.
-	Pattern string
-	Backend string
-	Lines   []Line
+	Lines  []Line
 	// Prev is the last line of the chunk the gap starts at, when the read began there:
-	// the backend holds nothing between it and the first line, so the first chunk
+	// the kubelet holds nothing between it and the first line, so the first chunk
 	// continues from it. Merge is the read returning Prev's moment whole, so the first
 	// chunk extends the one ending at Prev.
 	Prev  *Pos
@@ -48,7 +44,7 @@ type Fill struct {
 	// line up to it: that chunk then continues from the last line, or from Prev when the
 	// read returned none.
 	Next *Pos
-	// AtBeginning is the read reaching the backend's oldest line, which marks the oldest chunk
+	// AtBeginning is the read reaching the kubelet's oldest line, which marks the oldest chunk
 	// it wrote, or Next's with none. AtEnd is it reaching a finished instance's last
 	// line, which marks the newest chunk it wrote, or Prev's with none.
 	AtBeginning bool
@@ -182,18 +178,18 @@ func writeFill(ctx context.Context, st stmts, ret Retention, f Fill) ([]int64, e
 		last = &f.Lines[len(f.Lines)-1].Pos
 	} else {
 		if f.AtBeginning && f.Next != nil {
-			if _, err := st.Exec(ctx, stmtMarkAtBeginning, f.Stream, f.Pattern, f.Backend, f.Next.TS, f.Next.Ord); err != nil {
+			if _, err := st.Exec(ctx, stmtMarkAtBeginning, f.Stream, f.Next.TS, f.Next.Ord); err != nil {
 				return nil, err
 			}
 		}
 		if f.AtEnd && f.Prev != nil {
-			if _, err := st.Exec(ctx, stmtMarkAtEnd, f.Stream, f.Pattern, f.Backend, f.Prev.TS, f.Prev.Ord); err != nil {
+			if _, err := st.Exec(ctx, stmtMarkAtEnd, f.Stream, f.Prev.TS, f.Prev.Ord); err != nil {
 				return nil, err
 			}
 		}
 	}
 	if f.Next != nil && last != nil {
-		_, err := st.Exec(ctx, stmtLinkChunk, f.Stream, f.Pattern, f.Next.TS, f.Next.Ord, last.TS, last.Ord)
+		_, err := st.Exec(ctx, stmtLinkChunk, f.Stream, f.Next.TS, f.Next.Ord, last.TS, last.Ord)
 		return ids, err
 	}
 	return ids, nil
@@ -213,7 +209,7 @@ func insertLines(ctx context.Context, st stmts, stream int64, lines []Line) erro
 // to the one before it: the first continuing from Prev, and extending the chunk that ends
 // there when f merges and that chunk has room.
 func chunksFor(ctx context.Context, st stmts, ret Retention, f Fill) ([]Chunk, error) {
-	cur, fresh, err := startChunk(ctx, st, ret, f.Stream, f.Pattern, f.Backend, f.Prev, f.Merge, f.Lines[0])
+	cur, fresh, err := startChunk(ctx, st, ret, f.Stream, f.Prev, f.Merge, f.Lines[0])
 	if err != nil {
 		return nil, err
 	}
@@ -225,17 +221,17 @@ func chunksFor(ctx context.Context, st stmts, ret Retention, f Fill) ([]Chunk, e
 	return out, nil
 }
 
-// startChunk is the chunk a run of lines from first goes in: the closed chunk of
-// pattern and backend ending at prev when the run merges and that chunk has room, else
+// startChunk is the chunk a run of lines from first goes in: the closed chunk ending
+// at prev when the run merges and that chunk has room, else
 // a fresh one linked to prev, which fresh says.
-func startChunk(ctx context.Context, st stmts, ret Retention, stream int64, pattern, backend string, prev *Pos, merge bool, first Line) (Chunk, bool, error) {
+func startChunk(ctx context.Context, st stmts, ret Retention, stream int64, prev *Pos, merge bool, first Line) (Chunk, bool, error) {
 	if merge && prev != nil {
-		c, ok, err := chunkEndingAt(ctx, st, stream, pattern, backend, *prev)
+		c, ok, err := chunkEndingAt(ctx, st, stream, *prev)
 		if err != nil || ok && !full(ret, c, first.TS) {
 			return c, false, err
 		}
 	}
-	return Chunk{Pattern: pattern, Backend: backend, From: first.Pos, Prev: prev}, true, nil
+	return Chunk{From: first.Pos, Prev: prev}, true, nil
 }
 
 // cutChunks is lines added to cur, fresh when it holds none yet, cut at ret's
@@ -247,7 +243,7 @@ func cutChunks(ret Retention, cur Chunk, fresh bool, lines []Line) []Chunk {
 		if !fresh && full(ret, cur, l.TS) {
 			out = append(out, cur)
 			prev := cur.To
-			cur = Chunk{Pattern: cur.Pattern, Backend: cur.Backend, From: l.Pos, Prev: &prev}
+			cur = Chunk{From: l.Pos, Prev: &prev}
 		}
 		// A line at or before the end is one the row already holds, a fill's that
 		// merged into it; one past the end moves it off the instance's last line.
@@ -266,10 +262,9 @@ func full(ret Retention, c Chunk, ts int64) bool {
 	return c.Bytes >= ret.ChunkBytes || ts-c.From.TS >= int64(ret.ChunkSpan)
 }
 
-// chunkEndingAt is the stream's closed chunk of pattern and backend whose last line is
-// at, false with none.
-func chunkEndingAt(ctx context.Context, st stmts, stream int64, pattern, backend string, at Pos) (Chunk, bool, error) {
-	chunks, err := queryChunks(ctx, st, stmtSelectChunkEndingAt, stream, pattern, backend, at.TS, at.Ord)
+// chunkEndingAt is the stream's closed chunk whose last line is at, false with none.
+func chunkEndingAt(ctx context.Context, st stmts, stream int64, at Pos) (Chunk, bool, error) {
+	chunks, err := queryChunks(ctx, st, stmtSelectChunkEndingAt, stream, at.TS, at.Ord)
 	if err != nil || len(chunks) == 0 {
 		return Chunk{}, false, err
 	}
@@ -277,15 +272,15 @@ func chunkEndingAt(ctx context.Context, st stmts, stream int64, pattern, backend
 }
 
 // putChunk writes c and answers its row as it now stands: a new row, or the row of
-// its pattern that already starts at its first line, which the write merges into. It
+// that already starts at its first line, which the write merges into. It
 // never touches read_at: a stamp is a page's, and Write sets it apart.
 func putChunk(ctx context.Context, st stmts, stream int64, c Chunk) (Chunk, error) {
 	var prevNS, prevOrd any
 	if c.Prev != nil {
 		prevNS, prevOrd = c.Prev.TS, c.Prev.Ord
 	}
-	err := st.QueryRow(ctx, stmtInsertChunk, stream, c.Pattern, c.From.TS, c.From.Ord, c.To.TS, c.To.Ord,
-		prevNS, prevOrd, c.Backend, c.AtBeginning, c.AtEnd, c.Open, c.Bytes).
+	err := st.QueryRow(ctx, stmtInsertChunk, stream, c.From.TS, c.From.Ord, c.To.TS, c.To.Ord,
+		prevNS, prevOrd, c.AtBeginning, c.AtEnd, c.Open, c.Bytes).
 		Scan(&c.ID, &c.To.TS, &c.To.Ord, &c.AtEnd, &c.Open, &c.Bytes)
 	return c, err
 }
