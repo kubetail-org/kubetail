@@ -696,7 +696,7 @@ func seedStamped(t *testing.T, svc *Service, f *fakeService, row logstore.Stream
 	// Callers pass shared fixtures (twoHoles), so stamp a copy: parallel tests would race.
 	fills = slices.Clone(fills)
 	for i := range fills {
-		fills[i].Stream, fills[i].Backend = ids[0], "kubelet"
+		fills[i].Stream = ids[0]
 	}
 	_, err = file.Write(t.Context(), fills, stamp)
 	require.NoError(t, err)

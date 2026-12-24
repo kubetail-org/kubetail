@@ -316,7 +316,7 @@ func TestEveryOperationOnAClosedClaimIsRefused(t *testing.T) {
 			return err
 		},
 		"chunks": func() error {
-			_, err := s.Chunks(ctx, 1, "")
+			_, err := s.Chunks(ctx, 1)
 			return err
 		},
 		"write": func() error {
@@ -375,8 +375,8 @@ func TestAWriteOfLinesPingsItsStreams(t *testing.T) {
 	a, b := twoStreams(t, s)
 	pings := subscribe(t, s, a, b)
 
-	write(t, s, Fill{Stream: b, Backend: "kubelet", Next: new(at(1, 0))})
-	write(t, s, Fill{Stream: a, Backend: "kubelet", Lines: lines(at(1, 0))})
+	write(t, s, Fill{Stream: b, Next: new(at(1, 0))})
+	write(t, s, Fill{Stream: a, Lines: lines(at(1, 0))})
 
 	// First touch orders the pings, so b's would come first.
 	assert.Equal(t, a, testutil.Recv(t, pings, "a's ping").Key)

@@ -27,7 +27,7 @@ func TestAReadWalksLinesInPositionOrder(t *testing.T) {
 	t.Parallel()
 	s := newTestStore(t)
 	id := streamOf(t, s)
-	write(t, s, Fill{Stream: id, Backend: "kubelet", Lines: lines(at(1, 0), at(2, 0), at(2, 1), at(3, 0), at(4, 0))})
+	write(t, s, Fill{Stream: id, Lines: lines(at(1, 0), at(2, 0), at(2, 1), at(3, 0), at(4, 0))})
 	walk := func(from, to Pos, n int) []Pos {
 		var out []Pos
 		require.NoError(t, s.Read(t.Context(), func(r Reader) error {
@@ -47,7 +47,7 @@ func TestAReadWalksLinesInPositionOrder(t *testing.T) {
 	var chunks []Chunk
 	require.NoError(t, s.Read(t.Context(), func(r Reader) error {
 		var err error
-		chunks, err = r.Chunks(id, "")
+		chunks, err = r.Chunks(id)
 		return err
 	}))
 	assert.Len(t, chunks, 1)
