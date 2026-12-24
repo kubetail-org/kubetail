@@ -1,0 +1,120 @@
+# Step 4: A first page
+
+Step 4 of [the logging refactor](README.md). Answers
+[#2827](https://github.com/kubetail-org/kubetail/issues/2827).
+
+## The goal
+
+**In the app:** the user opens the logs of one pod, and its first lines appear.
+
+One request works from end to end: a first page of one container, read forward from `Since`, on
+a log file that holds nothing of it.
+
+This is the thinnest path through every layer. `Fetch` resolves the view, a reader walks an empty
+file and meets a gap, the syncer reads the gap from the kubelet and writes it, the reader walks
+again, and `Fetch` answers.
+
+Every example uses one container, `web-1`, with a line every second from 10:00:00 to 10:00:59.
+
+## What it fills in
+
+| Layer | File | What |
+| --- | --- | --- |
+| Fetch | `fetch.go` | The nine steps of a page, for a first page, `PageFromFirst`, one stream |
+| Fetch | `window.go` | `Since` and `Until`, with no padding |
+| Fetch | `cursor.go` | Building a first page's cursor. Not its encoding |
+| Reader | `reader.go` | A walk going newer over one span, and the demand at a gap |
+| Syncer | `syncer.go`, `demand.go` | The loop, for one demand at a time |
+| Syncer | `forward.go` | One forward read, written a batch at a time |
+| Syncer | `registry.go` | A syncer per row, alive while a page holds it |
+
+## Design
+
+### 1. The page
+
+- **A request is a first page or a continuation.** This step answers a first page and refuses
+  one that sends both, or neither, as `conflicting-parameters`.
+- **A bound includes its own moment.** `Since` 10:00:03 and `Until` 10:00:05 are three lines.
+  `Since` after `Until` is `invalid-range`.
+- **The grep keeps matching lines**, as Go's `regexp` does, over the stored text without its
+  colors. The record keeps them.
+- **The scope is resolved inside one reading of the mirror**, and the reading ends before any
+  kubelet request starts: a reading holds one of the mirror's connections.
+- **The response echoes the request as it ran**, defaults filled, and `ResolvedAt`, the page's
+  clock.
+- **Records come out oldest first**, each with its line cursor.
+
+### 2. The walk
+
+One walk is one read transaction: it reads the stream's chunks and the lines inside them
+together.
+
+1. Work out coverage: the spans the file holds and the gaps between them.
+2. From the reader's place, read lines through the span it stands in.
+3. At a live gap, stop, send a demand, and walk again when it ends.
+4. Stop when the caller has its lines or the far bound is reached.
+
+**A walk never passes a line it did not read.** It keeps only lines inside a chunk.
+
+### 3. A forward read
+
+A forward read is one GET from a second, oldest line first.
+
+- **A chunk claims coverage only from the first line the read returned.** The kubelet's
+  `sinceTime` is whole seconds, so a read from 10:00:05.300 is a GET from 10:00:05, and the lines
+  before .300 are dropped.
+- **The read is written a batch at a time as it arrives.**
+- **Before each batch is written, the syncer asks `Serves`.** In this step it is always true.
+- **A read stops at the demand's far bound.** It never asks for a line past it.
+- **A read that returned no line** ends Covered, and `Proved` is the range it read.
+- **A page's write is stamped as read now.**
+
+### 4. The syncer's life, for now
+
+A page takes each stream's syncer from the registry and releases it when it has answered. A
+syncer with no holder ends. Sharing, the grace and shutdown are step 17.
+
+## Tasks
+
+Built in this order, top down. Each is one PR into `wip/logging-refactor`.
+
+1. **`Fetch` answers a first page.** The nine steps of a page, over a reader that still panics.
+   Its tests are written and stay `pending`. Status: Planned.
+2. **The reader walks and demands**, over a syncer that still panics. Status: Planned.
+3. **The syncer reads one forward gap.** The last panic on the path goes, and the tests of tasks
+   1 and 2 are turned on. Status: Planned.
+
+## Acceptance cases
+
+**The page**
+
+1. A first page from 10:00:00 with a page size of 10 shows 10:00:00 to 10:00:09, oldest first.
+2. `Since` 10:00:03 and `Until` 10:00:05 show three lines.
+3. A grep that matches five of the lines shows those five.
+4. `Since` after `Until` is `invalid-range`. A request with a cursor and a scope is
+   `conflicting-parameters`.
+5. The response echoes a page size of 100 when the request left it at 0.
+6. The seeded tests pass with one container read forward.
+
+**The reader**
+
+7. On an empty file, a reader going newer from 10:00:00 that wants 10 lines returns 10:00:00 to
+   10:00:09, Full.
+8. A reader with a far bound of 10:00:20 returns nothing past it and stops Far.
+9. With a test that keeps only even seconds, a reader that wants 3 lines returns 10:00:00,
+   10:00:02, 10:00:04.
+
+**The syncer**
+
+10. On an empty file, a demand going newer from 10:00:10 to 10:00:19 leaves one chunk holding
+    those ten lines, and the backend saw one request.
+11. A demand over a range with no line in it ends Covered, and `Proved` is that range.
+12. A demand with a far bound of 10:00:19 saves no line past 10:00:19.
+
+## What still panics
+
+- A page that has more than it shows: its `Next` needs the cursor's encoding (step 5).
+- More than one container (step 5).
+- A file that already holds some of the range (step 6).
+- `PageFromLast` (step 7).
+- Any failed read (step 8).

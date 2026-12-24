@@ -1,0 +1,120 @@
+# Step 7: Backward
+
+Step 7 of [the logging refactor](README.md). Answers
+[#2827](https://github.com/kubetail-org/kubetail/issues/2827).
+
+## The goal
+
+**In the app:** the user opens a log and sees its newest lines, then scrolls up for older ones.
+This is what the log viewer opens with.
+
+A page can start from the end of its window (`PageFromLast`) and go on toward older lines with
+`Prev`.
+
+The kubelet cannot seek, so reading backward is the hardest read there is. This step builds it.
+
+Every example uses `web-1`, with a line every second from 10:00:00 to 10:00:59.
+
+## What it fills in
+
+| Layer | File | What |
+| --- | --- | --- |
+| Fetch | `fetch.go` | `PageFromLast`. `Prev`. A turn back with `Next` |
+| Fetch | `position.go` | Where a page goes on from, going older |
+| Fetch | `merge.go` | The merge newest first, answered oldest first |
+| Reader | `reader.go` | A walk going older |
+| Syncer | `backward.go` | One backward read, in windows |
+
+## Design
+
+### 1. Windows
+
+A backward read is a run of **windows**. Each is one GET over a stretch of time, newest window
+first. The lines inside a window arrive oldest first. `kubelet` already sizes the windows from
+nearby rates (`sizing.go`), and reads the first one off the log's end with `tailLines`.
+
+- **A window links up, and counts, only when it completes.** Its newest line then joins the chunk
+  above it.
+- **A window cut part way is an island**: a chunk linked to nothing. The lines between its last
+  line and the window's end were never read.
+- **An empty window writes nothing.** The window older than it links up over it.
+- **The read's link down is written once it ends.**
+- **A window is written when it completes**, before the read has ended, so a syncer holds about
+  two windows in memory and never the whole read.
+- **A read stops between two windows, never inside one.**
+- **A finished instance's first window, read from the end, marks its newest chunk at-end.** A
+  first window cut part way does not: it may not hold the log's last line.
+- **A read that reaches the log's first line** marks its oldest chunk at-beginning.
+- **A read that needs the rate of the lines above its gap and cannot sample it fails.** It does
+  not guess.
+
+A demand going older says how many kept lines it wants. The read goes on, window by window, until
+the file holds that many past the demand's place, or the gap ends.
+
+Example: a demand wants 20 lines before 10:00:59. The first window covers 10:00:45 to 10:00:59
+and holds 15. The second covers 10:00:30 to 10:00:44. The read stops after it, with 30 lines
+saved.
+
+### 2. A sparse grep
+
+With a grep that matches few lines, a page needs many windows to find its lines.
+
+- **The read goes on until the file holds the page's kept lines plus one**, the one that says
+  more lies older.
+- **A grep with no match reads back to the log's first line.**
+- **Windows are sized by bytes**, from the lines next to the point, not by the count of matches.
+
+### 3. The page
+
+- **`PageFromLast` reads the window's newest lines**, and answers them oldest first.
+- **`Prev` is set only when a line is known to lie older** inside the window.
+- **Going older, one position is exact.** Every container reads from strictly before it.
+- **A `Prev` chain from the window's end reaches its start.**
+- **A `Next` that turns back** delivers again what lies past the page.
+- **A page that needs fewer lines than the log's first moment holds** leaves the rest of that
+  moment to the next page.
+
+## Tasks
+
+Built in this order, top down. Each is one PR into `wip/logging-refactor`.
+
+1. **`PageFromLast` and `Prev`.** The page and its positions, over a reader that panics going
+   older. Status: Planned.
+2. **The reader going older.** Tested over files a test writes. Status: Planned.
+3. **One window off the end.** The syncer's first backward window. Status: Planned.
+4. **Windows of time.** Links, islands, the empty window, the stop between windows.
+   Status: Planned.
+
+## Acceptance cases
+
+**The page**
+
+1. From the end with a page size of 10, page 1 shows 10:00:50 to 10:00:59, oldest first.
+2. Its `Prev` shows 10:00:40 to 10:00:49. Six `Prev` pages reach 10:00:00, and the last has no
+   `Prev`.
+3. A `Next` from the second page shows 10:00:50 to 10:00:59 again.
+4. A log quiet for a day, then 5,000 lines a second for two seconds before the point, pages back
+   with lines on every page and none lost or repeated.
+5. The seeded tests pass with pages from either end.
+
+**The reader**
+
+6. Going older from 10:00:59 for 10 lines returns 10:00:50 to 10:00:59.
+7. A reader does not cross an island's newer edge without a demand.
+
+**The syncer**
+
+8. A demand for 20 lines before 10:00:59 leaves at least 20 saved lines ending at 10:00:59, in
+   one span.
+9. A window whose GET is cut after half its lines leaves an island.
+10. A window with no line writes nothing, and the next older window links up over it.
+11. A demand that reaches the log's first line marks the oldest chunk at-beginning.
+12. A demand cancelled inside a window stops only when that window has ended.
+13. With a test that keeps one line a minute, a demand for 3 lines reads back until the file holds
+    4 kept lines, or the log's first line.
+
+## What still panics
+
+- A window that fails part way (step 8).
+- A read that spends its limits (step 9).
+- Padding read backward from `Since` (step 10).
