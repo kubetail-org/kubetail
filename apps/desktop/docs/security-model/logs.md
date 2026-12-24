@@ -28,12 +28,12 @@ A log view in a window of its own is reviewed in [log windows](../security/2026-
 | LOG-16 | The viewer draws a message's colours through `AnsiText`, which takes text and style objects from fancy-ansi's `toRuns` and builds or parses no HTML. | **Enforced** | Colour can hide text from the eye. |
 | LOG-17 | A selected log line reaches the model escaped, stripped, redacted and capped. | **Enforced** | Redaction is hygiene, never a boundary: the boundary is the user's selection. |
 | LOG-18 | A selected log line reaches the model only as this chat's view. | **Enforced** | — |
-| LOG-19 | A log line the model reads through `LogsRead` reaches it stripped, redacted, then cut by the service at the call's cap, 2 KiB by default. | **Enforced** | Redaction is hygiene, never a boundary: the lines are the ones `kubectl logs` would show. |
-| LOG-20 | A `LogsRead` page holds at most 100 lines and 16 KiB of messages. | **Enforced** | — |
+| LOG-19 | A log line the model reads through `LogsRead` reaches it stripped, redacted, then cut by the service at the call's cap, 2 KiB by default. | **Pending rebuild**, was Enforced | Redaction is hygiene, never a boundary: the lines are the ones `kubectl logs` would show. |
+| LOG-20 | A `LogsRead` page holds at most 100 lines and 16 KiB of messages. | **Pending rebuild**, was Enforced | — |
 | LOG-21 | A `LogsRead` page never starts a line as Local-Server's. | **Enforced** | — |
-| LOG-22 | A `LogsRead` page carries a token the service checks. | **Enforced** | — |
-| LOG-23 | A watch the model starts through `LogsWatch` follows a scope unasked, held by the chat's task slots and a day's cap. | **Enforced** | — |
-| LOG-24 | A watch's lines reach the model stripped, redacted, then cut by the service at the call's cap, 2 KiB by default, at most 100 lines and 16 KiB in one escaped notice. | **Enforced** | — |
+| LOG-22 | A `LogsRead` page carries a token the service checks. | **Pending rebuild**, was Enforced | — |
+| LOG-23 | A watch the model starts through `LogsWatch` follows a scope unasked, held by the chat's task slots and a day's cap. | **Pending rebuild**, was Enforced | — |
+| LOG-24 | A watch's lines reach the model stripped, redacted, then cut by the service at the call's cap, 2 KiB by default, at most 100 lines and 16 KiB in one escaped notice. | **Pending rebuild**, was Enforced | — |
 | LOG-25 | A watch's end starts a turn only under a user's send. | **Enforced** | A pattern that matches at once costs one turn. |
 | LOG-26 | Neither a subagent nor the monitor can start a watch. | **Enforced** | — |
 | LOG-27 | What the host tells an app window about its log windows rides a channel that window's page made, and every lookup starts from the caller's label. No page reaches another window's log windows or hears its frames. | **Enforced** | — |
@@ -44,8 +44,8 @@ A log view in a window of its own is reviewed in [log windows](../security/2026-
 | LOG-32 | A log window's viewport is bounded: 192 KiB of lines by the page, 256 KiB in all by the host. | **Enforced** | — |
 | LOG-33 | A log window's viewport is stamped with a generation only the host steps, so a reloaded page's old lines cannot ride. | **Enforced** | — |
 | LOG-36 | A log window on an object attaches none of its lines through its paired app window: the host refuses its viewport push and its *Show chat*. | **Enforced** | The window's page holds `graphql_query`, as every window's does. |
-| LOG-34 | A cluster cache's log file holds the log lines its pages read, in the clear, under `<cache>/server/logs/`, a secret a container wrote included, as `kubectl logs` would show it. | **By decision** | A line reaches the model through `LogsRead` and the View section. The grep a page or a follow runs is the user's or the model's pattern over text the cluster wrote. |
-| LOG-35 | A container's log can stop its own stream and slow the pages that read it, and can make a page read about one second, at most 1 MiB, past a window's reservation; no more. | **By decision** | A reservation is charged, not enforced, and a window is not stopped in its last second. |
+| LOG-34 | A cluster cache's log file holds the log lines its pages read, in the clear, under `<cache>/server/logs/`, a secret a container wrote included, as `kubectl logs` would show it. | **Pending rebuild**, was By decision | A line reaches the model through `LogsRead` and the View section. The grep a page or a follow runs is the user's or the model's pattern over text the cluster wrote. |
+| LOG-35 | A container's log can stop its own stream and slow the pages that read it, and can make a page read about one second, at most 1 MiB, past a window's reservation; no more. | **Pending rebuild**, was By decision | A reservation is charged, not enforced, and a window is not stopped in its last second. |
 
 ## Evidence
 
@@ -114,7 +114,7 @@ A log view in a window of its own is reviewed in [log windows](../security/2026-
 
 ### LOG-12
 
-- **Where:** `local-server/internal/services/logs/logline/clean.go`, `local-server/internal/services/logs/kubelet/read.go`, `local-server/internal/services/logs/fetch.go`
+- **Where:** `local-server/internal/services/logs/logline/clean.go`, `local-server/internal/services/logs/kubelet/read.go`
 - **Records:** [log lines keep their colours](../security/2026-10-19-log-lines-keep-their-colours.md)
 - `TestStripControlRemovesSequences`, `TestStripControlCutsALongLine`, `TestKeepColorKeepsOnlySGR`, `TestKeepColorCutsBeforeASequence`, `TestALineIsCleaned` — no control sequence but the SGR ones, cut at 16 KiB.
 - `TestARefusalIsItsStatus` — the API server's refusal text.
@@ -166,14 +166,14 @@ A log view in a window of its own is reviewed in [log windows](../security/2026-
 
 ### LOG-19
 
-- **Where:** `local-server/internal/tools/logsread`, `local-server/internal/services/logs/fetch.go`, `local-server/internal/services/logs/logline/formodel.go`
+- **Where:** `local-server/internal/tools/logsread`, `local-server/internal/services/logs`, `local-server/internal/services/logs/logline/formodel.go`
 - **Records:** [the model reads logs](../security/2026-10-17-the-model-reads-logs.md)
 - `TestAMessageIsRedactedBeforeItIsCut` — the service, under `ForModel`.
 - `TestEveryPageIsForTheModel` — every page is asked for the model.
 
 ### LOG-20
 
-- **Where:** `local-server/internal/tools/logsread`, `local-server/internal/services/logs/fetch.go`
+- **Where:** `local-server/internal/tools/logsread`, `local-server/internal/services/logs`
 - **Records:** [the model reads logs](../security/2026-10-17-the-model-reads-logs.md)
 - `TestTheActionIsThePage` — the action is the page.
 - `TestNotesStopAtTheirBudget`, `TestNoticesStopAtTheirBudget` — the notes and the notices stop at their budgets.
@@ -188,7 +188,7 @@ A log view in a window of its own is reviewed in [log windows](../security/2026-
 
 ### LOG-22
 
-- **Where:** `local-server/internal/tools/logsread`, `local-server/internal/services/logs/fetch.go`
+- **Where:** `local-server/internal/tools/logsread`, `local-server/internal/services/logs`
 - **Records:** [the model reads logs](../security/2026-10-17-the-model-reads-logs.md)
 - `TestABadCursorIsRefused` — a token the service did not write is refused.
 - `TestAServiceRefusalKeepsItsCodeAndReason` — a refusal of the service keeps its code and reason.
@@ -203,7 +203,7 @@ A log view in a window of its own is reviewed in [log windows](../security/2026-
 
 ### LOG-24
 
-- **Where:** `local-server/internal/tools/logswatch`, `local-server/internal/services/logs/tail.go`, `local-server/internal/agent/chat/notices.go`
+- **Where:** `local-server/internal/tools/logswatch`, `local-server/internal/services/logs`, `local-server/internal/agent/chat/notices.go`
 - **Records:** [the model watches logs](../security/2026-10-18-the-model-watches-logs.md)
 - `TestATailRedactsAMessageBeforeItIsCut` — the service, under `ForModel`.
 - `TestTheByteLimitEndsItOnTheLineThatReachesIt`, `TestNoSamplePassesTheInlineLimit` — the limits on a watch's lines.
@@ -267,7 +267,7 @@ A log view in a window of its own is reviewed in [log windows](../security/2026-
 
 ### LOG-34
 
-- **Where:** `local-server/internal/services/logs/logstore`, `local-server/internal/services/logs/fetch.go`
+- **Where:** `local-server/internal/services/logs/logstore`, `local-server/internal/services/logs`
 - **Records:** [the log cache](../../../../local-server/docs/adr/2026-10-17-the-log-cache.md), [backward log reads assume normal logs](../../../../local-server/docs/adr/2026-10-18-backward-reads-assume-normal-logs.md), [the cache is ordinary application data](../../../../local-server/docs/adr/2026-09-02-the-cache-is-ordinary-application-data.md), [the model reads logs](../security/2026-10-17-the-model-reads-logs.md), [the view rides the question](../security/2026-10-17-the-view-rides-the-question.md)
 - `TestALogFileIsOwnerOnly` — the file is owner-only like every other SQLite file we open.
 - `TestAGrepPastMaxGrepIsRefused` — a grep is capped at `MaxGrep` on the wire as in the tool.

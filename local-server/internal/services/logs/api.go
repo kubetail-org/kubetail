@@ -1,0 +1,167 @@
+// Copyright 2024 The Kubetail Authors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package logs
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/refusal"
+)
+
+// A page's limits.
+const (
+	// MaxPageSize is the most lines one page holds, and DefaultPageSize the lines a
+	// page holds when the request names none.
+	MaxPageSize     = 500
+	DefaultPageSize = 100
+	// MaxPageBytesCap is the most a page's messages may sum to.
+	MaxPageBytesCap = 1 << 20
+	// MaxMessageBytesCap is the longest message a page carries: the file's own cap
+	// plus the ellipsis clean writes, so a line the file cut arrives whole at the
+	// default cap.
+	MaxMessageBytesCap = logline.MaxMessage + len("…")
+	// MaxPaddingSpan is the most a span of padding may be.
+	MaxPaddingSpan = 7 * 24 * time.Hour
+)
+
+// PageFrom is where a window's first page comes from.
+type PageFrom string
+
+const (
+	PageFromFirst PageFrom = "first" // the window's oldest lines
+	PageFromLast  PageFrom = "last"  // the window's newest lines
+)
+
+// Padding is how far a window extends past one end of its range, to show the
+// lines around it: a number of lines or a span of time. At most one is set; both
+// zero means none.
+type Padding struct {
+	Lines int
+	Span  time.Duration
+}
+
+// Window is when a read looks: Since and Until, the range's bounds, each a moment
+// that includes every line at it, nil for open; and Before and After, its padding.
+type Window struct {
+	Since, Until  *time.Time
+	Before, After Padding
+}
+
+// Notice is something this page wants the caller to know: a Code, and a Message
+// for people. It is about this page alone; a continuation carries none forward,
+// and raises its own.
+type Notice struct {
+	Code    refusal.Code
+	Message string
+}
+
+// FetchRequest is one page. A first page sets Scope, what is read, Window, when, and
+// PageFrom; with no padding it may set Seen, a line the caller has of each stream,
+// so that stream reads from strictly past its line (PageFromFirst) or before it
+// (PageFromLast), and every other from the window's edge. A continuation sets
+// Cursor, one of a page's Prev, Next or Follow as it came: the cursor holds the
+// scope and the window. Beside a Next or Follow it may set Seen, merged into the
+// cursor's entries, the newer line standing. PageSize is the
+// lines a page holds, 1 to MaxPageSize, 0 for DefaultPageSize. MaxMessageBytes
+// cuts each message, 0 for the service's own cap. MaxPageBytes caps the sum of a
+// page's messages, 0 for MaxPageBytesCap. The three are read on every page.
+// ForModel, read on every page too, passes each message through logline.ForModel
+// before the cut, so the cut falls on the redacted text. ServerUID, read on every
+// page, is the one server the page may read, "" for whichever the cluster reaches:
+// a page resolved against another's cache is cluster.ErrIdentityMismatch.
+type FetchRequest struct {
+	Scope
+	Window
+	Seen     []string
+	PageFrom PageFrom
+	Cursor   *string
+
+	PageSize        int
+	MaxMessageBytes int
+	MaxPageBytes    int
+	ForModel        bool
+	ServerUID       string
+}
+
+// Page is the page's place in the window, each a page cursor, nil where there is
+// none: Prev goes on toward older lines, Next toward newer, and Follow polls a
+// live window's end for lines written since.
+type Page struct {
+	Prev   *string
+	Next   *string
+	Follow *string
+}
+
+// FetchResponse is one page of the window, oldest first. Request is the request as it
+// ran: defaults filled, caps applied, and for a continuation the Scope and Window
+// the page cursor holds. ResolvedAt is the first page's clock. Notices is never
+// nil: empty with nothing to say.
+type FetchResponse struct {
+	Request    FetchRequest
+	ResolvedAt time.Time
+	Page       Page
+	Records    []logline.Record
+	Notices    []Notice
+}
+
+// TailRequest is one tail. It starts from now, or from Since, that moment's
+// lines included, or from Cursor, a page's Next or Follow: each stream reads past
+// where the page left it, and the scope is the cursor's. Seen, sent with either,
+// is the last line the caller has of each container: that container reads past its
+// line, and one not in Seen reads from the start. MaxMessageBytes cuts each
+// message, 0 for the service's own cap; ForModel redacts it first, as a page's.
+type TailRequest struct {
+	Scope
+	Since           *time.Time
+	Seen            []string
+	Cursor          *string
+	MaxMessageBytes int
+	ForModel        bool
+}
+
+// TailResponse is a tail as it opened: Request as it ran, the scope decoded from
+// the cursor on a token start; ResolvedAt, the first page's clock the cursor carries,
+// or now; and Frames, the tail itself.
+type TailResponse struct {
+	Request    TailRequest
+	ResolvedAt time.Time
+	Frames     *cluster.Stream[TailFrame]
+}
+
+// TailFrame is one frame of a tail, exactly one field set. Record is a line.
+// Notice is something the tail wants the caller to know. Ended is why the
+// tail ended, and is the last frame: tailing again would end the same way.
+type TailFrame struct {
+	Record *logline.Record
+	Notice *Notice
+	Ended  *refusal.Refusal
+}
+
+// errRebuilding answers every page and tail while the engine is rebuilt.
+var errRebuilding = errors.New("logs: the log engine is being rebuilt")
+
+// Fetch is one page of q's window on cluster id.
+func (s *Service) Fetch(ctx context.Context, id cluster.ClusterID, q FetchRequest) (FetchResponse, error) {
+	return FetchResponse{}, errRebuilding
+}
+
+// TailFromCursor is q's scope's lines on cluster id as they are written, from q's start.
+func (s *Service) TailFromCursor(ctx context.Context, id cluster.ClusterID, q TailRequest) (TailResponse, error) {
+	return TailResponse{}, errRebuilding
+}
