@@ -12,7 +12,8 @@ and against load. This step finds what the earlier steps missed. It adds no feat
 
 ### 1. Check each guarantee has its test
 
-The tests were built from [the contract](1-contract.md), not from the old tests.
+The tests were built from [the contract](../../../local-server/internal/services/logs/README.md),
+not from the old tests.
 
 - Every numbered guarantee is cited by at least one test. A guarantee with none gets one, or is
   withdrawn with its reason.
@@ -35,7 +36,7 @@ The scratch branch is never merged. Its result, a table of the failures and how 
 goes in the landing pull request. That table is the record of what changed on purpose.
 
 The old `tail_test.go` reaches into internals too often for this to pay. Its situations were
-read into the contract in [step 1](1-contract.md#4-reading-the-old-tests).
+read into the contract in step 1, and its pull request lists them.
 
 ### 3. Stress
 

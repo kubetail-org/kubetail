@@ -102,13 +102,13 @@ the edge the read reached.
 // An Exclusion is a container instance a view has stopped reading, and why.
 type Exclusion struct {
 	Stream   refusal.Stream // namespace, pod, container, previous
-	Instance string         // the runtime's id of the run
+	Instance string         // the runtime's id of the instance
 	Reason   refusal.Code   // read-failed or denied
 	Message  string
 }
 ```
 
-- **An exclusion names one run of one container**, by the runtime's id. A restart of the
+- **An exclusion names one instance of one container**, by the runtime's id. A restart of the
   container, or a pod that replaces its pod, is another instance and is read normally.
 - **An excluded instance gives the view no more lines**, from the kubelet or from the file. A
   line of it that turned up later could land among lines already shown.
@@ -227,7 +227,7 @@ The request's own refusals, each with its code from `refusal.go`:
   gains `Stream`. `refusal.Refusal` gains `Streams`, set on a `read-failed` error.
 - **In GraphQL**, `LogsFetchInput` gains `excluded: [String!]`, `LogsFetchResult` gains
   `excluded: [LogExclusion!]!`, and `LogNotice` gains `stream` and `exclusion`. A `LogExclusion`
-  is the container and its run (`stream`, with its `instance`), a `code`, a `message`, and
+  is the container and its instance (`stream`, with its `instance`), a `code`, a `message`, and
   `exclusion`: the opaque string a
   caller sends back.
 - **`LogsRead`** tells the model which containers a page left out and why, through
@@ -261,64 +261,67 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 **The viewer**
 
 1. A page comes back with `web-1` excluded. The viewer shows `web-2`'s lines and a warning that
-   names `web-1`, its reason, and a Reload button.
-2. The warning is still there after ten more pages, each way.
+   names `web-1`, its reason, and a Reload button. (G32)
+2. The warning is still there after ten more pages, each way. (G32)
 3. Every request after that carries `web-1`'s exclusion, including one from a cursor made before
-   it and one that reads dropped lines again.
+   it and one that reads dropped lines again. (G31, G32)
 4. A jump to a timestamp, and a change of the grep, each send no exclusions and clear the
-   warning.
-5. Reload sends a first page with no exclusions, and the warning goes if `web-1` now works.
+   warning. (G32)
+5. Reload sends a first page with no exclusions, and the warning goes if `web-1` now works. (G32)
 6. `LogsRead`'s result for such a page names the container and the reason.
 
 **Pure logic**
 
-7. A cursor with no exclusions decodes to an empty set.
-8. A request's exclusions and its cursor's merge to their union.
-9. An exclusion the service did not write is `cursor-invalid`.
+7. A cursor with no exclusions decodes to an empty set. (G31)
+8. A request's exclusions and its cursor's merge to their union. (G31)
+9. An exclusion the service did not write is `cursor-invalid`. (G31)
 
 **The page**
 
-10. `web-1` answers 503 once. The page shows the four lines, with no notice and no exclusion.
+10. `web-1` answers 503 once. The page shows the four lines, with no notice and no exclusion. (G27)
 11. `web-1` answers 503 three times. The page shows 10:00:03 and 10:00:12, a `stream-excluded`
-    notice that names `web-1`, and `Excluded` lists it.
-12. The `Next` of that page, sent after `web-1` works again, shows no line of `web-1`.
+    notice that names `web-1`, and `Excluded` lists it. (G26)
+12. The `Next` of that page, sent after `web-1` works again, shows no line of `web-1`. (G29)
 13. The `Prev` of a page read before the exclusion, sent with the exclusion, shows no line of
-    `web-1`, though the file holds some.
-14. A fresh first page, sent after `web-1` works again, shows the four lines.
-15. `web-1` restarts after it was excluded. The next page shows the new run's lines.
+    `web-1`, though the file holds some. (G31)
+14. A fresh first page, sent after `web-1` works again, shows the four lines. (G29)
+15. `web-1` restarts after it was excluded. The next page shows the new instance's lines. (G28)
 16. Reading forward, `web-1` sends 10:00:00 and then fails three times. The page shows 10:00:00,
-    10:00:03 and 10:00:12, and excludes `web-1`.
+    10:00:03 and 10:00:12, and excludes `web-1`. (G26)
 17. `web-1` answers 403. The page shows 10:00:03 and 10:00:12, and excludes `web-1` as `denied`
-    after one request.
-18. `web-1` and `web-2` both answer 403. The page is the error `unauthorized`.
+    after one request. (G27)
+18. `web-1` and `web-2` both answer 403. The page is the error `unauthorized`. (G35)
 19. `web-1` and `web-2` both answer 503 three times. The page is the error `read-failed` and
-    lists both.
-20. `web-1` answers 429 with `Retry-After: 30`. The page excludes `web-1` after one try.
+    lists both. (G35)
+20. `web-1` answers 429 with `Retry-After: 30`. The page excludes `web-1` after one try. (G27)
 21. `web-1` answers 401. The page is the error `unauthorized`, and `web-2`'s read is cancelled.
+    (G35)
 22. `web-1` stops Cut at 10:00:04. The page shows 10:00:00 and 10:00:03, has a `Next`, and does
-    not show 10:00:12.
+    not show 10:00:12. (G30)
 23. With a server that never answers `web-1`, the page answers within 10 seconds with `web-2`'s
-    lines and `web-1` excluded. A test pins the bound.
-24. `web-1` sends a line every two seconds for a minute. It is not excluded.
-25. A first page with a start, `Seen` and `web-1`'s exclusion shows no line of `web-1`.
-26. Each request code of section 6 is returned for a request that earns it.
+    lines and `web-1` excluded. A test pins the bound. (G26)
+24. `web-1` sends a line every two seconds for a minute. It is not excluded. (G26)
+25. A first page with a start, `Seen` and `web-1`'s exclusion shows no line of `web-1`. (G31)
+26. Each request code of section 6 is returned for a request that earns it. (G34)
+27. The `Prev` of a page read before the exclusion, sent without the exclusion, reads `web-1`
+    again and shows its lines. (G29)
 
 **The syncer**
 
-27. A 503, then a 200: the demand ends Covered after at least 250 ms.
-28. Three 503s: the demand ends Failed after at least 750 ms.
-29. A 429 with `Retry-After: 30`: the demand ends Failed after one request.
-30. A body that breaks after its first line, three times: the demand ends Failed with its edge at
+28. A 503, then a 200: the demand ends Covered after at least 250 ms.
+29. Three 503s: the demand ends Failed after at least 750 ms.
+30. A 429 with `Retry-After: 30`: the demand ends Failed after one request.
+31. A body that breaks after its first line, three times: the demand ends Failed with its edge at
     that line, and the line is saved once.
-31. A backward window that breaks, then works: the file holds each line once.
-32. A 403 ends the demand Ended, denied, after one request. A 401 is a Go error.
-33. A request the server never answers is a failed try after the answer wait.
-34. A demand whose context ends while it waits for a try ends with the context.
+32. A backward window that breaks, then works: the file holds each line once.
+33. A 403 ends the demand Ended, denied, after one request. A 401 is a Go error.
+34. A request the server never answers is a failed try after the answer wait.
+35. A demand whose context ends while it waits for a try ends with the context.
 
 **The seeded tests**
 
-35. They pass with random containers refused or broken off on random pages, under the rules for
-    changing history ([step 3](3-test-ground.md)).
+36. They pass with random containers refused or broken off on random pages, under the rules for
+    changing history ([step 3](3-test-ground.md)). (G18, G26)
 
 ## What comes later
 

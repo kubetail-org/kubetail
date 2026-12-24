@@ -28,8 +28,13 @@ makes them end on time, and makes everything shut down clean. It removes the las
 - **A syncer holds its row** (`Store.Hold`) from its start until it ends, so the janitor cannot
   remove a row it may still write to.
 - **A syncer ends** when it has no demand, no follow and no caller holding it.
-- **A tail lets go of the row of a run it has read to its end**, so a sweep can take a gone pod's
-  while the tail runs.
+- **A tail lets go of the row of an instance it has read to its end**, so a sweep can take a gone
+  pod's while the tail runs.
+- **What a tail holds unread yields to the file's budget**, so a caller that stops taking
+  frames cannot grow the file past it. No setting is added:
+  - A held chunk may be evicted once its stream is over `Retention.StreamShare`.
+  - When the file is over `Retention.Bytes` and no unheld chunk is left to evict, held chunks
+    go, oldest first.
 
 ### 2. The grace
 
@@ -84,6 +89,8 @@ All run under `testing/synctest`.
    inside the grace sees no new GET.
 3. A holder that returns after the grace starts a new follow.
 4. A sweep while a syncer lives, or while its follow is in its grace, leaves its row.
+   A sweep of a stream over its share evicts chunks a stalled tail holds, oldest first, and the
+   file stays within its budget. (G46)
 5. A caller that arrives while a follow starts joins that follow.
 6. A caller that arrives while a follow stops gets a new one, after the stop.
 7. A read the connection's retirement cut before its first line is read again.
@@ -92,7 +99,7 @@ All run under `testing/synctest`.
 10. `Service.Close` returns with no goroutine of the engine left, with a page and a tail open.
 11. `grep -rn 'not implemented' local-server/internal/services/logs` finds nothing.
 12. `grep -rn 'pending' --include=*_test.go local-server/internal` finds nothing of this work.
-13. The seeded tests pass with everything turned on.
+13. The seeded tests pass with everything turned on. (G18)
 
 ## What still panics
 

@@ -46,7 +46,9 @@ reader is started or stopped.
 - **Pod frames settle.** The first frame of a burst arms one wait, the frames after it share it,
   and one resolve follows.
 - **A stream that joins starts from the tail's start**, or from its `Seen` entry, not from the
-  moment it joined.
+  moment it joined. The start is the tail's `Since`; for a tail from a cursor, the `Since` of
+  the cursor's window, or the stream's first line when that is open; and `ResolvedAt` for a tail
+  from now. A resumed tail uses the same rule, so it reads a joiner as the first tail did.
 - **A pod that leaves and comes back** is read again past the last line it sent.
 - **A pod whose node's labels move keeps its reader**, and its next line carries the new labels.
 - **A resolve reads one state of the mirror**, whatever commits between its statements.
@@ -87,26 +89,27 @@ Built in this order. Each is one PR into `wip/logging-refactor`.
 
 ## Acceptance cases
 
-1. A pod added to the Deployment after the tail opened is read from the tail's start.
-2. `web-1` is deleted during a tail. The tail goes on with `web-2`.
+1. A pod added to the Deployment after the tail opened is read from the tail's start. A tail
+   from a `Follow` whose window has an open `Since` reads it from its first line. (G39)
+2. `web-1` is deleted during a tail. The tail goes on with `web-2`. (G39)
 3. A pod that joined between the tail's resolve and its watch opening is followed once the
-   watch's snapshot closes.
+   watch's snapshot closes. (G39)
 4. Ten pod frames in a burst cause one resolve.
-5. A pod that leaves the view and comes back is read past the last line it sent.
+5. A pod that leaves the view and comes back is read past the last line it sent. (G39)
 6. Under a zone filter, a node that leaves the zone ends its pod's stream, and one that enters
-   opens one.
+   opens one. (G39)
 7. A tail of the pod `web-1` alone ends when `web-1` is deleted, and when a pod of that name with
-   another UID stands in its place.
-8. A Deployment scaled to zero and back: the tail waits, then reads the new pods.
-9. A view of two pods, both deleted, ends naming both.
-10. A tail of a view with no pod yet waits, and reads the first pod from the tail's start.
+   another UID stands in its place. (G42)
+8. A Deployment scaled to zero and back: the tail waits, then reads the new pods. (G42)
+9. A view of two pods, both deleted, ends naming both. (G42)
+10. A tail of a view with no pod yet waits, and reads the first pod from the tail's start. (G39)
 11. A pod that joins while the mirror is syncing is followed once it is ready, with no frame
-    after.
-12. A mirror watch that ends clean is opened again, and the tail goes on.
-13. A mirror watch that fails ends the tail with the watch's reason.
-14. A view that grows to 101 containers ends the tail, saying so.
+    after. (G39)
+12. A mirror watch that ends clean is opened again, and the tail goes on. (G42)
+13. A mirror watch that fails ends the tail with the watch's reason. (G42)
+14. A view that grows to 101 containers ends the tail, saying so. (G42)
 
 ## What still panics
 
-- A container with more than one run (step 15).
+- A container with more than one instance (step 15).
 - A follow that reports a failure (step 16).

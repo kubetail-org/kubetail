@@ -149,12 +149,16 @@ Not designed. It came up as the one form of a separate health read that makes se
 - **The numbers.** A page waits at most 10 seconds on a silent container. A tail retries for 2
   minutes, and a connection must stay open 10 seconds to count as recovered. They were picked
   or inherited, not measured.
-- **Step 15's "Stopped" reader state** says a run answered 403 is read again "at another
+- **Step 15's "Stopped" reader state** says an instance answered 403 is read again "at another
   generation". With exclusions keyed by instance, another generation is a new instance, so the
   state may be redundant.
-- **The reserve against the query's budget.** Every instance keeps a reserve the shared pool
-  cannot spend, enough for one window going older. A window can be a second of up to 1 MiB, and
-  a view can hold 200 instances. That is up to 200 MiB of reserve against a 64 MiB budget for
-  the query. The numbers are first targets. Settle them against a real cluster.
+- **The size of a page's bound.** A page downloads at most the query's bytes plus one reserve
+  per instance: 64 MiB plus up to 1 MiB for each of up to 200 instances
+  ([step 9](9-limits.md#2-a-cut)). The numbers are first targets. Settle them against a real
+  cluster. A lower loud limit lowers the bound.
+- **An exact resume of a tail that started from now.** An instance that sent nothing before the
+  drop, on a node with a skewed clock, is read from `ResolvedAt` by its own timestamps (G43). A
+  cursor in the tail's response that carries each instance's edge would make it exact, at the
+  cost of a field and a frame on the wire.
 - **Two demands for different stretches of one instance wait for each other.** It costs time,
   never correctness. A later change may run them side by side.

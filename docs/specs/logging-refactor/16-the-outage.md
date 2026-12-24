@@ -58,8 +58,8 @@ Lines saved before the outage and sent during it are not a try that worked.
 - A wait between tries is cut short, and the instance is excluded.
 - A try that is connected, but for less than 10 seconds, is left to finish its 10 seconds.
 
-**An outage that ends in recovery sends nothing.** An outage starts at the first failed try and ends when a try works or
-the instance is excluded.
+**An outage that ends in recovery sends nothing.** An outage starts at the first failed try and ends
+when a try works or the instance is excluded.
 
 **The backoff**: a failed follow waits the retry, doubled for each failure in a row up to a cap.
 A follow that ran for the cap, or saved a line, starts the count again.
@@ -89,7 +89,7 @@ A tail follows the rules of [step 8](8-failures.md#3-an-exclusion), with these o
 | A container has not started | Waits for it, and says nothing |
 | A quiet connection closed with no error | Opens it again, and says nothing |
 | A finished container | Reads it to its end once |
-| An earlier run that holds up a later one | Gives it up after 30 seconds, and marks the hole (step 15) |
+| An earlier instance that holds up a later one | Gives it up after 30 seconds, and marks the hole (step 15) |
 
 ### 4. What ends a tail
 
@@ -98,23 +98,31 @@ A tail follows the rules of [step 8](8-failures.md#3-an-exclusion), with these o
 | Every instance in the view is excluded | `Ended`, `read-failed` listing them, or `unauthorized` when all are `denied` |
 | A 401 | `Ended`, `unauthorized` |
 | The cluster is disabled, or its identity moved | `Ended`, `revoked` |
-| Every container has finished | `Ended`, `finished`, after their last lines |
-| Every source is gone (step 14) | `Ended`, naming each |
+| Every source is finished or gone (step 14) | `Ended`, `finished`, after their last lines, naming each gone source |
 | The view grows past 100 containers | `Ended`, `too-many` |
 | The log file closes under it, or a mirror watch fails | An error, with no frame |
 | The caller cancels | Nothing: no frame and no error |
 
+- **A source is finished when no new line can come from it.** A pod is finished when its phase
+  is Succeeded or Failed: a stopped container in a pod that will restart it is not. A Job is
+  finished when it is Complete or Failed and its pods are finished. No other workload is ever
+  finished, since it can get new pods.
+- **The first row waits for new pods, not new instances.** A tail of pods named by themselves
+  ends when every instance is excluded, though a container could restart. The caller opens a new
+  tail to read the new instance.
 - **A view whose every instance is excluded but whose workload may still get new pods does not
   end.** It waits for them, as a Deployment scaled to zero does.
 - **An ending the user can read is an `Ended` frame, not an error.** Any refusal is one.
 - **A tail delivers what it holds before it ends.**
 - **A tail that ends releases what it holds**: its follows, its rows, its watches.
 
-**To resume after a drop or a close**, the caller opens a new tail with the same start, the
-cursor of the last line it has from each instance as `Seen`, and the view's exclusions.
+**To resume after a drop or a close**, the caller opens a new tail with the same `Since` or
+cursor, the cursor of the last line it has from each instance as `Seen`, and the view's
+exclusions. A tail that started from now resumes with its `ResolvedAt` as `Since` (G43).
 
-**A tail that sent `Ended` is not opened again from the same place.** It would end the same
-way. That is the cursor tail's contract, and every ending in the table above keeps it.
+**A caller does not open a tail again by itself after `Ended`.** The cause usually still holds,
+so the new tail would end the same way. A person may try again. That is the cursor tail's
+contract, and every ending in the table above keeps it.
 
 ### 5. The viewer
 
@@ -141,55 +149,61 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 **The viewer**
 
 1. A tail sends `stream-excluded` for `web-1`. The warning names `web-1`, and the next page the
-   viewer asks for carries the exclusion.
-2. The wire sends `Ended` with `read-failed`. The view stops following and stays usable.
+   viewer asks for carries the exclusion. (G32)
+2. The wire sends `Ended` with `read-failed`. The view stops following and stays usable. (G42)
 3. `LogsWatch`'s result names each container the tail excluded, and why the tail ended.
 
 **The outage** (under `testing/synctest`)
 
 4. The connection to `web-1` fails, and a try works one minute later. The tail sent `web-2`'s
-   lines all along, no notice, and then `web-1`'s lines with none missing.
+   lines all along, no notice, and then `web-1`'s lines with none missing. (G40)
 5. `web-1` fails for two minutes. The tail sends `stream-excluded` for `web-1`, and goes on
-   sending `web-2`'s lines for an hour.
-6. `web-1` works again after it was excluded. The tail sends none of its lines.
-7. `web-1` restarts after it was excluded. The tail sends the new run's lines.
+   sending `web-2`'s lines for an hour. (G40)
+6. `web-1` works again after it was excluded. The tail sends none of its lines. (G29)
+7. `web-1` restarts after it was excluded. The tail sends the new instance's lines. (G28)
 8. A try to `web-1` hangs with no answer. `web-1` is excluded two minutes after the first failed
-   try.
+   try. (G40)
 9. Every try to `web-1` is answered 200 and breaks a second later with no line. `web-1` is
-   excluded when the two minutes are up.
+   excluded when the two minutes are up. (G40)
 10. A try to `web-1` connects five seconds before the two minutes are up and stays open. `web-1`
-    is not excluded.
+    is not excluded. (G40)
 11. `web-1` is quiet, fails, and connects again without writing a line. Ten seconds later it has
-    recovered. An hour later it fails again, and it has two minutes again.
-12. `web-1`'s pod is deleted during its outage. Nothing is excluded.
+    recovered. An hour later it fails again, and it has two minutes again. (G40)
+12. `web-1`'s pod is deleted during its outage. Nothing is excluded. (G27)
 
 **Exclusions**
 
 13. A tail opened with `web-1` excluded sends no line of `web-1`, and the kubelet is asked for
-    none.
+    none. (G40)
 14. `web-1` fails three times while a tail catches up. The tail sends `stream-excluded`, the rest
-    of the old lines in time order, and goes live with `web-2`.
+    of the old lines in time order, and goes live with `web-2`. (G40)
 15. `web-1` answers 403 during a tail. The tail excludes it as `denied` and goes on with `web-2`.
+    (G40)
 
 **The endings**
 
 16. `web-1` and `web-2` are pods named by themselves, and both are excluded. The tail ends with
-    `read-failed` listing both.
+    `read-failed` listing both. (G42)
 17. Both pods of a Deployment are excluded. The tail does not end, and reads a pod the Deployment
-    adds.
-18. `web-1` answers 401. The tail ends at once with `unauthorized`.
-19. `web-1`'s quiet connection is closed with no error. The tail goes on, with no notice.
-20. Every container finishes. The tail sends each one's last lines, then `Ended`.
-21. The log file is closed under a tail. The tail ends with an error and no frame.
+    adds. (G42)
+18. `web-1` answers 401. The tail ends at once with `unauthorized`. (G42)
+19. `web-1`'s quiet connection is closed with no error. The tail goes on, with no notice. (G42)
+20. `web-1` and `web-2` are pods named by themselves, and both reach Succeeded. The tail sends
+    each one's last lines, then `Ended` with `finished`. (G42)
+21. The log file is closed under a tail. The tail ends with an error and no frame. (G42)
 22. A tail that ends on its own closes its mirror watches.
+23. Every container of a Deployment's pods stops. The tail does not end, and reads the instances
+    that restart. (G42)
+24. A tail of a Job ends with `finished` once the Job is Complete and its pods are finished. A
+    tail of a CronJob does not end when one of its Jobs completes. (G42)
 
 **By hand**, with the desktop app on a real cluster, before the landing:
 
-23. Open a view of two pods on two nodes, and stop the kubelet on one node. The tail goes on with
+25. Open a view of two pods on two nodes, and stop the kubelet on one node. The tail goes on with
     the other pod, and after two minutes shows a warning that names the
-    container. It keeps following.
-24. Start the kubelet again. No line of the excluded container appears. Reload, and the view has
-    every line of both.
+    container. It keeps following. (G40)
+26. Start the kubelet again. No line of the excluded container appears. Reload, and the view has
+    every line of both. (G29)
 
 ## What still panics
 

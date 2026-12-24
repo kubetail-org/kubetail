@@ -59,6 +59,16 @@ compile, a log file that is closed.
 The response echoes the request as it ran, and `ResolvedAt`: the cursor's first page's clock, or
 now.
 
+**A resumed tail is a tail from the same start with `Seen`**, and needs nothing of its own.
+
+- A `Seen` entry older than the start still applies: its instance reads past that line. A page
+  reads such an entry from the window's edge (step 10), and a tail does not.
+- A tail from now resumes with its `ResolvedAt` as `Since`. That is approximate for an instance
+  that sent nothing: the first tail read it from its edge, which the caller does not hold.
+- **A tail takes `Seen` beside a cursor whose window has a counted `After`**, which a page
+  refuses ([step 10](10-padding-and-seen.md)). The tail drops the padding before it checks
+  `Seen`, so every tail it opens can be resumed.
+
 ### 3. Catch up
 
 A tail has two parts.
@@ -70,7 +80,8 @@ instance when the tail opens, as pages, and sends them in time order.
 
 **The line between the two is drawn in the cluster's own timestamps, one per instance.** When
 the tail opens, it asks each instance's syncer for the instance's **edge**: the newest line its
-log holds right now (`Syncer.ProbeEdge`). That is one small read, the log's last line.
+log holds right now (`Syncer.ProbeEdge`). That is one small read, the log's last line. The edge
+is that line's position, not its timestamp alone.
 
 - **Each edge is an observation, made on its own.** The instances are asked one after another,
   so their edges are fixed at slightly different moments. Nothing takes one snapshot of the
@@ -120,10 +131,11 @@ Catching up is complete when every instance is.
 last line gives its timestamp, not its place among lines that share that timestamp, and the
 kubelet takes `sinceTime` in whole seconds. So "up to the edge" and "just past the edge" need a
 mechanism that puts every line in exactly one of the two parts. This section states what the
-mechanism must do. The spike says how, and this section is rewritten to match.
+mechanism must do. The spike says how, and this section is rewritten to match. Until it has,
+G37, G38 and G43 are targets, and this step's cases that cite them are not built.
 
 **What is not promised.** An instance whose clock goes backward is outside the guarantees
-([step 11](11-previous-runs.md#5-a-clock-that-goes-backward)).
+([step 11](11-previous-instances.md#5-a-clock-that-goes-backward)).
 
 ### 4. The live part
 
@@ -137,7 +149,14 @@ mechanism must do. The spike says how, and this section is rewritten to match.
 - **A tail's demand reads every second whole** (`kubelet.FollowLimits`) and is cut only at a
   second's end. Its write is held, not stamped, until the walk returns.
 - **`MaxMessageBytes` and `ForModel` cut each message as a page's do.**
-- **A hole rides on the next line sent** ([step 11](11-previous-runs.md#4-holes)).
+- **A hole rides on the next line sent** ([step 11](11-previous-instances.md#4-holes)).
+- **A caller that stops taking frames delays only its own tail.** Its readers stop walking, and
+  nothing else waits for them: other tails, pages and the follow go on. The lines wait in the
+  file, held within its budget ([step 17](17-lifetime.md#1-sharing)). Past it they may be evicted,
+  and the reader's next walk demands them again, or crosses a lost gap and marks the hole.
+- **A hole with no later line to ride on is a `stream-skipped` notice**, sent before the tail
+  ends.
+- **A line whose delivery cannot be established is sent**, with a hole on it (G47).
 - **A cancelled tail ends clean**, with no `Ended` frame and no error.
 
 ## Tasks
@@ -153,56 +172,74 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 
 **Open**
 
-1. A tail opened with `Seen` and no start is refused. So is one from a `Prev` cursor.
-2. A tail of more than 100 containers is refused before any is read.
+1. A tail opened with `Seen` and no start is refused. So is one from a `Prev` cursor. (G36)
+2. A tail of more than 100 containers is refused before any is read. (G34, G36)
 3. A tail from a page's `Follow` takes the cursor's scope and positions, and ignores its `Until`.
-4. The response echoes the request as it ran and its `ResolvedAt`.
+   (G36)
+4. The response echoes the request as it ran and its `ResolvedAt`. (G36)
+5. `web-1`'s node clock is five minutes behind. A tail from now sends one of its lines and
+   drops. A tail opened with the first's `ResolvedAt` as `Since` and that line as `Seen` sends
+   `web-1`'s next line. (G43)
+6. A tail from a `Follow` whose window has a counted `After` sends lines and drops. A tail from
+   the same cursor with `Seen` is not refused, and sends the next line. (G36, G43)
+7. A tail drops while it catches up, after a line of `web-1`'s instance B and before any of
+   instance A, whose lines are stamped later. A tail opened from the same start with B's line as
+   `Seen` sends A's lines. (G14, G43)
 
 **Catch up**
 
-5. A tail opened at 10:00:20 from 10:00:00 sends 10:00:00, 10:00:03, 10:00:05, 10:00:12, and then
-   new lines as they arrive.
-6. `web-2` writes without a pause while a tail catches up from an hour ago. The tail reaches its
-   live part, and sends no line twice.
-7. `web-2`'s node clock is an hour behind and it writes without a pause. The tail reaches its
-   live part as fast as with a right clock.
-8. `web-1`'s node clock is five minutes ahead. Its lines are caught up in time order with the
-   rest, up to its edge, and sent once.
-9. A catch-up page comes back short because its byte cap ran out, with `web-1` not at its edge.
-   The tail reads another page before it goes live.
-10. A grep matches one line in an hour of 100 logs. Catching up reads on until every instance
-    is at its edge, however short its pages.
-11. A line is written between the read of `web-1`'s edge and the start of its follow. It is sent
-    once, live.
-12. `web-1`'s log is empty when the tail opens. No catch-up read is made for it, and its first
-    line is sent live.
-13. A tail from a page's `Next` with two pages left sends those lines in time order, then goes
-    live.
-14. A tail from a page's `Follow` with `Seen`, opened two minutes after the last one ended, sends
-    the lines written in between in time order, repeats none, and goes live.
-15. `web-1` fails three times while a tail catches up. The tail sends a `stream-excluded` notice
+8. A tail opened at 10:00:20 from 10:00:00 sends 10:00:00, 10:00:03, 10:00:05, 10:00:12, and then
+   new lines as they arrive. (G37)
+9. `web-2` writes without a pause while a tail catches up from an hour ago. The tail reaches its
+   live part, and sends no line twice. (G37, G38)
+10. `web-2`'s node clock is an hour behind and it writes without a pause. The tail reaches its
+   live part as fast as with a right clock. (G37)
+11. `web-1`'s node clock is five minutes ahead. Its lines are caught up in time order with the
+   rest, up to its edge, and sent once. (G13, G37)
+12. A catch-up page comes back short because its byte cap ran out, with `web-1` not at its edge.
+   The tail reads another page before it goes live. (G37)
+13. A grep matches one line in an hour of 100 logs. Catching up reads on until every instance
+    is at its edge, however short its pages. (G37)
+14. A line is written between the read of `web-1`'s edge and the start of its follow. It is sent
+    once, live. (G37, G38)
+15. `web-1`'s log is empty when the tail opens. No catch-up read is made for it, and its first
+    line is sent live. (G37)
+16. A tail from a page's `Next` with two pages left sends those lines in time order, then goes
+    live. (G37)
+17. A tail from a page's `Follow` with `Seen`, opened two minutes after the last one ended, sends
+    the lines written in between in time order, repeats none, and goes live. (G43)
+18. `web-1` fails three times while a tail catches up. The tail sends a `stream-excluded` notice
     for `web-1`, the rest of the old lines in time order, and goes live with
-    `web-2`.
-16. A tail with a grep, from a cursor whose page had padding, sends only the lines that match.
-17. `TestTailKeepsItsGuarantees` passes.
+    `web-2`. (G40)
+19. A tail with a grep, from a cursor whose page had padding, sends only the lines that match. (G38)
+20. `TestTailKeepsItsGuarantees` passes. (G15, G37)
 
 **The live part**
 
-18. Two tails of `web-1` open at once. The kubelet sees one follow, and each tail gets every
-    line.
-19. A page writes lines below a tail's place. The tail sends none of them.
-20. A tail that meets a gap sends the gap's lines before the lines past it.
-21. A demand for `web-1`'s gap is held open. `web-2`'s lines go on.
-22. A tail's walk stamps nothing, and neither does its catching up.
-23. A cancelled tail ends with no `Ended` frame and no error.
+21. Two tails of `web-1` open at once. The kubelet sees one follow, and each tail gets every
+    line. (G38)
+22. A page writes lines below a tail's place. The tail sends none of them. (G38)
+23. A tail that meets a gap sends the gap's lines before the lines past it. (G15)
+24. A demand for `web-1`'s gap is held open. `web-2`'s lines go on. (G15)
+25. A tail's walk stamps nothing, and neither does its catching up.
+26. A cancelled tail ends with no `Ended` frame and no error. (G42)
+27. One tail's caller stops taking frames. A second tail of the same container gets every line
+    with no delay, and the follow keeps saving. (G46)
+28. The caller takes frames again after the file evicted held lines and the node rotated them
+    away. It gets the lines still readable, and a hole on the first line past the loss. (G46)
+29. The same, with a container that then finished: no later line comes, and the tail sends a
+    `stream-skipped` notice for the loss before it ends. (G21, G46)
+30. The file evicted a reader's last saved lines and the node rotated the log. The reader sends
+    the first line the kubelet still holds, with a hole, though the caller may already have it.
+    (G47)
 
 **The syncer**
 
-24. A tail's demand leaves its chunks unstamped and held until its release is called.
-25. A tail's demand reads a second larger than the loud limit whole.
+31. A tail's demand leaves its chunks unstamped and held until its release is called.
+32. A tail's demand reads a second larger than the loud limit whole.
 
 ## What still panics
 
 - A mirror event: a pod that joins or leaves (step 14).
-- A container with more than one run (step 15).
+- A container with more than one instance (step 15).
 - A follow that reports a failure, and every ending but a cancel (step 16).

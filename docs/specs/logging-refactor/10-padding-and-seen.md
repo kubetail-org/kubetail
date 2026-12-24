@@ -94,8 +94,8 @@ the padding going older.
   Every `Prev` from there carries the entries on.
 - **An entry positions a stream and adds none.**
 - **Of two entries for one instance, the farther one stands.**
-- **Two runs of one container have an entry each.** A run with no entry reads from the window's
-  start.
+- **Two instances of one container have an entry each.** An instance with no entry reads from the
+  window's start.
 - **Beside a `Next` or a `Follow`**, `Seen` merges into the cursor's own entries, the newer line
   standing. Not beside a `Prev`, and not when the window's `After` is a count.
 
@@ -114,28 +114,29 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 **Pure logic**
 
 1. Padding with both a count and a span is `conflicting-parameters`. A count over 500 or a span
-   over 7 days is `bad-padding`.
-2. A line stamped exactly at `Since` or at `Until` is in the range.
-3. With an open `Until` and `After` set, a line at the first page's clock is padding.
-4. A window with `Before` of one minute starts one minute before `Since`.
+   over 7 days is `bad-padding`. (G3, G34)
+2. A line stamped exactly at `Since` or at `Until` is in the range. (G1)
+3. With an open `Until` and `After` set, a line at the first page's clock is padding. (G2)
+4. A window with `Before` of one minute starts one minute before `Since`. (G3)
 
 **The page**
 
 5. `Until` 10:00:04 with `After` of 1 line shows 10:00:00, 10:00:03, 10:00:05, whatever the grep.
-6. `Since` 10:00:04 with `Before` of 1 line shows 10:00:03, 10:00:05, 10:00:12.
-7. A grep that matches only 10:00:05, with `Before` and `After` of 1 line, shows 10:00:03,
-   10:00:05, 10:00:12.
+   (G3, G6)
+6. `Since` 10:00:04 with `Before` of 1 line shows 10:00:03, 10:00:05, 10:00:12. (G3)
+7. `Since` 10:00:04 and `Until` 10:00:06, with `Before` and `After` of 1 line and a grep that
+   matches only 10:00:05, show 10:00:03, 10:00:05, 10:00:12. (G6)
 8. `After` of 2 lines with a page size of 1: the pages deliver two padding lines in all, and the
-   last has no `Next`.
-9. `Since` 10:00:00 with `Before` of 3 lines shows the four lines and `padding-short`.
+   last has no `Next`. (G3)
+9. `Since` 10:00:00 with `Before` of 3 lines shows the four lines and `padding-short`. (G4)
 10. A first page's two reads leave one span across `Since` in the file.
 11. `web-1` fails three times under a counted padding. The page excludes `web-1` and counts its
-    padding over `web-2`, on either side.
-12. `Seen` naming `web-1`'s 10:00:00, from the start, shows 10:00:03, 10:00:05, 10:00:12.
-13. `Seen` naming `web-2`'s 10:00:12, from the end, shows 10:00:00, 10:00:03, 10:00:05.
-14. `Seen` naming a container the view does not hold adds no line.
-15. `Seen` with padding, or beside a `Prev`, is `conflicting-parameters`.
-16. The seeded tests pass with padding and `Seen`.
+    padding over `web-2`, on either side. (G3, G26)
+12. `Seen` naming `web-1`'s 10:00:00, from the start, shows 10:00:03, 10:00:05, 10:00:12. (G33)
+13. `Seen` naming `web-2`'s 10:00:12, from the end, shows 10:00:00, 10:00:03, 10:00:05. (G33)
+14. `Seen` naming a container the view does not hold adds no line. (G33)
+15. `Seen` with padding, or beside a `Prev`, is `conflicting-parameters`. (G34)
+16. The seeded tests pass with padding and `Seen`. (G18)
 
 ## What still panics
 
