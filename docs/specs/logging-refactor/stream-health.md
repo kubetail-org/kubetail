@@ -186,7 +186,7 @@ one key:
 ```graphql
 type LogStream {
   # the existing fields
-  "Names this run of the container. Opaque. A restart gives another."
+  "Names this instance of the container. Opaque. A restart gives another."
   instance: String!
 }
 ```
@@ -196,13 +196,13 @@ type LogStream {
 ```graphql
 type LogsFetchResult {
   # the existing fields
-  "Every instance the page resolved, sorted by namespace, pod, container and run, with its health. Never null."
+  "Every instance the page resolved, sorted by namespace, pod, container and instance, with its health. Never null."
   streams: [LogStreamHealth!]!
 }
 ```
 
 It lists every instance, the ones that gave no line and the excluded ones included. At most 100
-containers are in scope, each with a previous and a current run, so at most 200 entries.
+containers are in scope, each with a previous and a current instance, so at most 200 entries.
 
 **A tail**
 
@@ -343,7 +343,7 @@ reasons and failures, through `logline.ForModel`.
 
 | Step | What it builds |
 | --- | --- |
-| [1, the contract](1-contract.md) | The verdicts, the reasons, the transitions, and what a page and a tail each report, as numbered guarantees |
+| 1, [the contract](../../../local-server/internal/services/logs/README.md) | The verdicts, the reasons, the transitions, and what a page and a tail each report, as numbered guarantees |
 | [2, the skeleton](2-skeleton.md) | `StreamHealth`, `HealthReason` and `HealthStatus` in `api.go`. `LogStream.instance` |
 | [3, the test ground](3-test-ground.md) | The model holds each instance's health. The seeded tests check that `Excluded` is never left |
 | [8, failures](8-failures.md) | A page's `streams`, the wire types, the reasons file, the viewer's map and toolbar |
@@ -362,7 +362,8 @@ After a schema change: `make generate-desktop`, then `make vet-desktop test-desk
    excluded, and the list names `web-2`, its message and Reload.
 2. An older page then arrives that says `web-2` is `Reading`. The toolbar still shows it
    excluded.
-3. A tail sends a `Streams` frame with `web-2` `Retrying`, then one with it `Reading`. The retrying count moves and moves back.
+3. A tail sends a `Streams` frame with `web-2` `Retrying`, then one with it `Reading`. The retrying
+   count moves and moves back.
 4. A `Streams` frame without `web-3` removes `web-3` from the map.
 5. A reason the viewer does not know is drawn as degraded.
 
@@ -380,7 +381,7 @@ After a schema change: `make generate-desktop`, then `make vet-desktop test-desk
     failure `read-failed`, an exclusion string and a `since`.
 11. No page reports `Retrying`.
 12. `streams` lists an instance that gave the page no line.
-13. A container with a previous and a current run has two entries, with different `instance`s.
+13. A container with a previous and a current instance has two entries, with different `instance`s.
 
 **The tail**
 
