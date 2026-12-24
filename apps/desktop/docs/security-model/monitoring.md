@@ -14,7 +14,7 @@ The monitor reads each cluster's local cache with no model, records what it find
 | MON-4 | An automatic triage runs only under the setting it was queued for; a write of the setting fails every one not yet started. | **Enforced** | — |
 | MON-5 | At most 6 automatic triages start per target per hour, counted across restarts. | **Enforced** | The cap is per target, so many targets can each spend 6 an hour. |
 | MON-7 | An automatic triage that fails, cannot start, is cancelled or is stranded alerts its incident. | **Enforced** | — |
-| MON-8 | A triage reads only the server its incident opened on, and ends `server_changed` on reaching another. | **Enforced** | A connection vouches for the server a probe last reached over it, as for a chat. |
+| MON-8 | A triage reads only the server its incident opened on, and ends `server_changed` on reaching another. | **Pending rebuild**, was Enforced | A connection vouches for the server a probe last reached over it, as for a chat. |
 | MON-9 | Every cluster string in a triage's brief is a JSON string inside one fenced block, within the brief's cap. | **Enforced** | The fence keeps the structure alone: a model can still act on what a value says, inside the read-only session. |
 | MON-10 | A triage's report is drawn as text, and its verdict is a fixed word: only a first line of `DISMISS` dismisses. | **Enforced** | — |
 | MON-11 | Each reading is bounded before it is stored: a label, the attributes and the detail over their bounds make the signal `invalid`. Every label a notification carries is within 256 bytes: a target's is cut where it is stored, and a signal's over it is refused at registration. | **Enforced** | — |
