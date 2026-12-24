@@ -33,8 +33,8 @@ func TestATrimCutsAtTheEndOfFinishedAtsSecond(t *testing.T) {
 	t.Parallel()
 	s := newTestStore(t)
 	id := streamOf(t, s)
-	write(t, s, Fill{Stream: id, Backend: "kubelet", Lines: lines(at(1, 0), halfPast(5, 0), at(6, 0)), AtEnd: true},
-		Fill{Stream: id, Backend: "kubelet", Lines: lines(at(8, 0), at(9, 0))})
+	write(t, s, Fill{Stream: id, Lines: lines(at(1, 0), halfPast(5, 0), at(6, 0)), AtEnd: true},
+		Fill{Stream: id, Lines: lines(at(8, 0), at(9, 0))})
 
 	done := app()
 	done.FinishedAt = second(5)
@@ -56,7 +56,7 @@ func TestATrimThatRemovesNothingKeepsAtEnd(t *testing.T) {
 	t.Parallel()
 	s := newTestStore(t)
 	id := streamOf(t, s)
-	write(t, s, Fill{Stream: id, Backend: "kubelet", Lines: lines(at(1, 0), halfPast(5, 0)), AtEnd: true})
+	write(t, s, Fill{Stream: id, Lines: lines(at(1, 0), halfPast(5, 0)), AtEnd: true})
 
 	done := app()
 	done.FinishedAt = second(5)
@@ -76,7 +76,7 @@ func TestAWriteToAFinishedStreamIsTrimmed(t *testing.T) {
 	ids, err := s.PutStreams(t.Context(), []Stream{done})
 	require.NoError(t, err)
 
-	write(t, s, Fill{Stream: ids[0], Backend: "kubelet", Lines: lines(at(4, 0), at(7, 0)), AtEnd: true})
+	write(t, s, Fill{Stream: ids[0], Lines: lines(at(4, 0), at(7, 0)), AtEnd: true})
 
 	assert.Equal(t, []Pos{at(4, 0)}, positions(t, s, ids[0]))
 	assert.Equal(t, []Chunk{chunk(at(4, 0), at(4, 0))}, chunksOfStream(t, s, ids[0]))
@@ -88,7 +88,7 @@ func TestAFilingThatFinishesAStreamTrimsWhatTheFileHolds(t *testing.T) {
 	t.Parallel()
 	s := newTestStore(t)
 	id := streamOf(t, s)
-	write(t, s, Fill{Stream: id, Backend: "kubelet", Lines: lines(at(1, 0), at(6, 0))})
+	write(t, s, Fill{Stream: id, Lines: lines(at(1, 0), at(6, 0))})
 	for _, finished := range []int64{second(5), second(9)} {
 		done := app()
 		done.FinishedAt = finished
@@ -132,8 +132,8 @@ func TestARestartInsideTheFinishSecondDropsWhatItCannotProve(t *testing.T) {
 	s := newTestStore(t)
 	id := streamOf(t, s)
 	early, late := Pos{TS: second(5) + 100_000_000}, Pos{TS: second(5) + 800_000_000}
-	write(t, s, Fill{Stream: id, Backend: "kubelet", Lines: lines(at(1, 0), at(5, 0), early)},
-		Fill{Stream: id, Backend: "kubelet", Lines: lines(halfPast(5, 0), late), AtBeginning: true, AtEnd: true})
+	write(t, s, Fill{Stream: id, Lines: lines(at(1, 0), at(5, 0), early)},
+		Fill{Stream: id, Lines: lines(halfPast(5, 0), late), AtBeginning: true, AtEnd: true})
 
 	_, err := s.PutStreams(t.Context(), restarted(5))
 	require.NoError(t, err)
@@ -147,7 +147,7 @@ func TestARestartIsFoundWhicheverInstanceIsFiledFirst(t *testing.T) {
 	t.Parallel()
 	s := newTestStore(t)
 	id := streamOf(t, s)
-	write(t, s, Fill{Stream: id, Backend: "kubelet", Lines: lines(halfPast(5, 0))})
+	write(t, s, Fill{Stream: id, Lines: lines(halfPast(5, 0))})
 
 	rows := restarted(5)
 	slices.Reverse(rows)
@@ -165,8 +165,8 @@ func TestASecondRestartInsideTheSecondDropsFromTheOneBeforeItAlone(t *testing.T)
 	rows := restarted(5)
 	ids, err := s.PutStreams(t.Context(), rows)
 	require.NoError(t, err)
-	write(t, s, Fill{Stream: ids[0], Backend: "kubelet", Lines: lines(halfPast(5, 0)), AtEnd: true},
-		Fill{Stream: ids[1], Backend: "kubelet", Lines: lines(halfPast(5, 0))})
+	write(t, s, Fill{Stream: ids[0], Lines: lines(halfPast(5, 0)), AtEnd: true},
+		Fill{Stream: ids[1], Lines: lines(halfPast(5, 0))})
 
 	middle, third := rows[1], rows[1]
 	middle.FinishedAt, third.ContainerID = second(5), "containerd://3"
@@ -186,8 +186,8 @@ func TestAnUnknownStartHidesNoRestart(t *testing.T) {
 	rows[1].StartedAt = 0
 	ids, err := s.PutStreams(t.Context(), rows)
 	require.NoError(t, err)
-	write(t, s, Fill{Stream: ids[0], Backend: "kubelet", Lines: lines(halfPast(5, 0))},
-		Fill{Stream: ids[1], Backend: "kubelet", Lines: lines(halfPast(5, 0))})
+	write(t, s, Fill{Stream: ids[0], Lines: lines(halfPast(5, 0))},
+		Fill{Stream: ids[1], Lines: lines(halfPast(5, 0))})
 
 	middle, third := rows[1], rows[1]
 	middle.FinishedAt = second(5)
@@ -199,7 +199,7 @@ func TestAnUnknownStartHidesNoRestart(t *testing.T) {
 	assert.Empty(t, positions(t, s, ids[1]))
 
 	// The start that comes late settles nothing again.
-	write(t, s, Fill{Stream: ids[1], Backend: "kubelet", Lines: lines(halfPast(5, 0))})
+	write(t, s, Fill{Stream: ids[1], Lines: lines(halfPast(5, 0))})
 	middle.StartedAt = second(5)
 	_, err = s.PutStreams(t.Context(), inOrder(middle, third))
 	require.NoError(t, err)
@@ -215,7 +215,7 @@ func TestAnOlderInstanceHidesNoRestart(t *testing.T) {
 	rows[0].StartedAt = 0
 	ids, err := s.PutStreams(t.Context(), inOrder(older, rows[0]))
 	require.NoError(t, err)
-	write(t, s, Fill{Stream: ids[1], Backend: "kubelet", Lines: lines(halfPast(5, 0))})
+	write(t, s, Fill{Stream: ids[1], Lines: lines(halfPast(5, 0))})
 
 	_, err = s.PutStreams(t.Context(), rows)
 	require.NoError(t, err)
@@ -231,7 +231,7 @@ func TestAFinishFiledAloneSettlesTheRestart(t *testing.T) {
 	rows[0].FinishedAt = 0
 	ids, err := s.PutStreams(t.Context(), rows)
 	require.NoError(t, err)
-	write(t, s, Fill{Stream: ids[0], Backend: "kubelet", Lines: lines(halfPast(5, 0))})
+	write(t, s, Fill{Stream: ids[0], Lines: lines(halfPast(5, 0))})
 
 	_, err = s.PutStreams(t.Context(), restarted(5)[:1])
 	require.NoError(t, err)
@@ -254,7 +254,7 @@ func TestARestartIsSettledOnceItsTimesAreKnown(t *testing.T) {
 			forget(rows)
 			ids, err := s.PutStreams(t.Context(), rows)
 			require.NoError(t, err)
-			fill := Fill{Stream: ids[0], Backend: "kubelet", Lines: lines(halfPast(5, 0))}
+			fill := Fill{Stream: ids[0], Lines: lines(halfPast(5, 0))}
 			write(t, s, fill)
 
 			rows = restarted(5)
@@ -277,7 +277,7 @@ func TestARestartInsideTheFinishSecondClearsAtEnd(t *testing.T) {
 	t.Parallel()
 	s := newTestStore(t)
 	id := streamOf(t, s)
-	write(t, s, Fill{Stream: id, Backend: "kubelet", Lines: lines(at(1, 0)), AtEnd: true})
+	write(t, s, Fill{Stream: id, Lines: lines(at(1, 0)), AtEnd: true})
 
 	_, err := s.PutStreams(t.Context(), restarted(5))
 	require.NoError(t, err)
@@ -312,7 +312,7 @@ func TestARestartPastTheFinishSecondDropsNothing(t *testing.T) {
 	t.Parallel()
 	s := newTestStore(t)
 	id := streamOf(t, s)
-	write(t, s, Fill{Stream: id, Backend: "kubelet", Lines: lines(halfPast(5, 0)), AtEnd: true})
+	write(t, s, Fill{Stream: id, Lines: lines(halfPast(5, 0)), AtEnd: true})
 
 	_, err := s.PutStreams(t.Context(), restarted(6))
 	require.NoError(t, err)
@@ -328,7 +328,7 @@ func TestALineReadOnceTheRestartIsKnownStays(t *testing.T) {
 	ids, err := s.PutStreams(t.Context(), restarted(5))
 	require.NoError(t, err)
 
-	write(t, s, Fill{Stream: ids[0], Backend: "kubelet", Lines: lines(halfPast(5, 0)), AtEnd: true})
+	write(t, s, Fill{Stream: ids[0], Lines: lines(halfPast(5, 0)), AtEnd: true})
 	moved := restarted(5)
 	moved[0].NodeName, moved[1].NodeName = "node-b", "node-b"
 	_, err = s.PutStreams(t.Context(), moved)
@@ -350,8 +350,8 @@ func TestADropTheFileRefusesFailsTheFiling(t *testing.T) {
 			rows := restarted(5)
 			ids, err := s.PutStreams(t.Context(), rows[:1])
 			require.NoError(t, err)
-			write(t, s, Fill{Stream: ids[0], Backend: "kubelet", Lines: lines(at(1, 0))},
-				Fill{Stream: ids[0], Backend: "kubelet", Lines: lines(halfPast(5, 0))})
+			write(t, s, Fill{Stream: ids[0], Lines: lines(at(1, 0))},
+				Fill{Stream: ids[0], Lines: lines(halfPast(5, 0))})
 			breakFile(t, s)
 
 			_, err = s.PutStreams(t.Context(), rows)
@@ -370,7 +370,7 @@ func TestADropTheFileRefusesFailsTheFilingOfALateFinish(t *testing.T) {
 	rows[0].FinishedAt = 0
 	ids, err := s.PutStreams(t.Context(), rows)
 	require.NoError(t, err)
-	write(t, s, Fill{Stream: ids[0], Backend: "kubelet", Lines: lines(halfPast(5, 0))})
+	write(t, s, Fill{Stream: ids[0], Lines: lines(halfPast(5, 0))})
 	refuse(t, s, "DELETE", "lines")
 
 	_, err = s.PutStreams(t.Context(), restarted(5))

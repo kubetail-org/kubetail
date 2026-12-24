@@ -24,7 +24,7 @@ import (
 )
 
 // Pos is a line's place within its stream: its moment in unix nanoseconds, then its
-// ordinal, the backend's number for the line within that moment.
+// ordinal, the kubelet's number for the line within that moment.
 type Pos struct {
 	TS  int64
 	Ord int
@@ -52,20 +52,18 @@ func (p Pos) Prev() Pos {
 	return Pos{p.TS, p.Ord - 1}
 }
 
-// Chunk is one chunks row: every line its Backend served for the stream
-// from From to To that matches Pattern is in the file. Prev is the position it
-// continues from, the last line of the chunk before it with nothing between, nil
-// when it opened on a gap. AtBeginning is the backend holding nothing older than From,
+// Chunk is one chunks row: every line the kubelet served for the stream from From to
+// To is in the file. Prev is the position it continues from, the last line of the
+// chunk before it with nothing between, nil when it opened on a gap. AtBeginning is
+// the kubelet holding nothing older than From,
 // AtEnd To being a finished instance's last line, and Open a tailer still writing
 // into it. ReadAt is when a page last read it or a fill wrote it, in unix
 // nanoseconds, 0 when neither has.
 type Chunk struct {
 	ID          int64
-	Pattern     string
 	From        Pos
 	To          Pos
 	Prev        *Pos
-	Backend     string
 	AtBeginning bool
 	AtEnd       bool
 	Open        bool
@@ -79,9 +77,9 @@ type Span struct{ From, To Pos }
 
 // Gap is a range of a stream no span covers, between After and Before, both
 // exclusive: After nil for the range older than every span, Before nil for the
-// range newer. Tier is the first of the cluster's backends that may hold it, by
-// index, and the gap is Lost when none can: older than an at-beginning chunk of the
-// last backend, past an at-end chunk, or in a stream no backend serves. Tailed is a gap
+// range newer. It is Lost when the kubelet cannot serve it: older than an
+// at-beginning chunk, past an at-end chunk, or in a stream the kubelet does not
+// serve. Tailed is a gap
 // past the start of the tailer running on the stream, to be crossed and never filled:
 // the tailer reads on from its start, and writes its first chunk only on its first
 // commit. Tail is that start on the gap that ends at it, whose Before is then the
@@ -89,7 +87,6 @@ type Span struct{ From, To Pos }
 type Gap struct {
 	After  *Pos
 	Before *Pos
-	Tier   int
 	Lost   bool
 	Tailed bool
 	Tail   *Pos
@@ -102,7 +99,7 @@ func (g Gap) Live() bool { return !g.Lost && !g.Tailed }
 // every span, or the one up to the tailer's start. No chunk sits at its newer edge.
 func (g Gap) Newest() bool { return g.Before == nil || g.Tail != nil }
 
-// Coverage is a stream's chunks for one pattern read as spans, oldest first, and
+// Coverage is a stream's chunks read as spans, oldest first, and
 // the gaps around them, oldest first: one before each span and one after the last,
 // the one a tailer's start falls inside cut in two at the start.
 type Coverage struct {
@@ -110,11 +107,9 @@ type Coverage struct {
 	Gaps  []Gap
 }
 
-// CoverageOf reads chunks, the stream's for one pattern, against backends, the
-// cluster's in the order a gap is offered to them by name, none for a stream no
-// backend serves, and tail, the start of the tailer running on the stream, nil with
-// none.
-func CoverageOf(chunks []Chunk, backends []string, tail *Pos) Coverage {
+// CoverageOf reads chunks, the stream's, with served, whether the kubelet serves the
+// stream, and tail, the start of the tailer running on the stream, nil with none.
+func CoverageOf(chunks []Chunk, served bool, tail *Pos) Coverage {
 	chunks = slices.SortedFunc(slices.Values(chunks), func(a, b Chunk) int {
 		return cmp.Or(a.From.Compare(b.From), a.To.Compare(b.To))
 	})
@@ -137,11 +132,11 @@ func CoverageOf(chunks []Chunk, backends []string, tail *Pos) Coverage {
 		}
 		if i < len(cov.Spans) {
 			g.Before = &cov.Spans[i].From
-			g.Tier = tierOf(chunks, backends, *g.Before)
-		} else if atEnd {
-			g.Tier = len(backends)
+			g.Lost = beforeBeginning(chunks, *g.Before)
+		} else {
+			g.Lost = atEnd
 		}
-		g.Lost = g.Tier >= len(backends)
+		g.Lost = g.Lost || !served
 		cov.Gaps = append(cov.Gaps, cutAtTail(g, tail)...)
 	}
 	return cov
@@ -173,17 +168,12 @@ func joins(s Span, c Chunk) bool {
 	return c.Prev != nil && c.Prev.Compare(s.From) >= 0 && c.Prev.Compare(s.To) <= 0
 }
 
-// tierOf is the first backend that may hold lines older than before: a backend with
-// an at-beginning chunk starting at or after it holds none.
-func tierOf(chunks []Chunk, backends []string, before Pos) int {
-	for i, name := range backends {
-		if !slices.ContainsFunc(chunks, func(c Chunk) bool {
-			return c.AtBeginning && c.Backend == name && c.From.Compare(before) >= 0
-		}) {
-			return i
-		}
-	}
-	return len(backends)
+// beforeBeginning is whether the kubelet holds no line older than before: an
+// at-beginning chunk starts at or after it.
+func beforeBeginning(chunks []Chunk, before Pos) bool {
+	return slices.ContainsFunc(chunks, func(c Chunk) bool {
+		return c.AtBeginning && c.From.Compare(before) >= 0
+	})
 }
 
 // MaxPos and MinPos are the later and the earlier of a and b.
@@ -201,13 +191,12 @@ func MinPos(a, b Pos) Pos {
 	return b
 }
 
-// Chunks is the stream id's chunks that cover pattern: its own and the unlabelled
-// ones, oldest first.
-func (s *Store) Chunks(ctx context.Context, id int64, pattern string) ([]Chunk, error) {
+// Chunks is the stream id's chunks, oldest first.
+func (s *Store) Chunks(ctx context.Context, id int64) ([]Chunk, error) {
 	var out []Chunk
 	err := s.with(ctx, func(ctx context.Context, st stmts) error {
 		var err error
-		out, err = queryChunks(ctx, st, stmtSelectChunks, id, pattern)
+		out, err = queryChunks(ctx, st, stmtSelectChunks, id)
 		return err
 	})
 	if err != nil {
@@ -227,8 +216,8 @@ func queryChunks(ctx context.Context, st stmts, stmt stmtID, args ...any) ([]Chu
 	for rows.Next() {
 		var c Chunk
 		var prevNS, prevOrd sql.NullInt64
-		if err := rows.Scan(&c.ID, &c.Pattern, &c.From.TS, &c.From.Ord, &c.To.TS, &c.To.Ord, &prevNS, &prevOrd, // coverage:ignore a STRICT row always scans into these fields
-			&c.Backend, &c.AtBeginning, &c.AtEnd, &c.Open, &c.Bytes, &c.ReadAt); err != nil {
+		if err := rows.Scan(&c.ID, &c.From.TS, &c.From.Ord, &c.To.TS, &c.To.Ord, &prevNS, &prevOrd, // coverage:ignore a STRICT row always scans into these fields
+			&c.AtBeginning, &c.AtEnd, &c.Open, &c.Bytes, &c.ReadAt); err != nil {
 			return nil, err
 		}
 		if prevNS.Valid {
