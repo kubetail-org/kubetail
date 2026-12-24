@@ -86,8 +86,9 @@ number, and a step's acceptance case names the one it checks ("G26").
   so. The code is never bent to a sentence nobody meant.
 - **A guarantee marked "continuous history" holds only where two reads can be joined.** G47 is
   the limit where they cannot: a line may be repeated, never lost in silence.
-- **G37, G38 and G43 wait for the continuity spike** ([step 2](2-skeleton.md), task 1). The
-  contract marks G37 as not proved. No test cites one of the three until the spike has landed.
+- **G37, G38 and G43 rest on the continuity spike's mechanism** ([step
+  2](2-skeleton.md#8-continuity)). It added G48 to G51, the places it is known to lose or repeat a
+  line.
 - **The contract names no type, function or file of the engine.** How the engine works is the
   package's `CLAUDE.md`, so the contract does not change when the internals do.
 

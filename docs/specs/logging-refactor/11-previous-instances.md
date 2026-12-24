@@ -121,7 +121,8 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 
 1. **Which instances a view reads.** Status: Planned.
 2. **A previous log the cluster no longer serves.** Status: Planned.
-3. **Lost gaps and holes**, in the reader. Status: Planned.
+3. **Lost gaps and holes**, in the reader. Moves the cases of `kubelet/continuity_test.go` where
+   a read cannot join onto the engine's own reads. Status: Planned.
 4. **`Serves`, the stop at a restart, and a rotated log**, in the syncer. Status: Planned.
 
 ## Acceptance cases
