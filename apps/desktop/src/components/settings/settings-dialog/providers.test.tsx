@@ -595,7 +595,7 @@ describe('ProvidersSettings', () => {
     await user.click(within(row('OpenRouter')).getByRole('button', { name: 'Set up' }));
     let dialog = await screen.findByRole('dialog', { name: 'Set up OpenRouter' });
     expect(within(dialog).getByRole('radio', { name: 'OpenRouter connector' })).toBeInTheDocument();
-    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 
     await user.click(within(row('Gemini')).getByRole('button', { name: 'Set up' }));

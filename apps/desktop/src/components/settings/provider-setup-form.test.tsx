@@ -100,6 +100,46 @@ describe('ProviderSetupForm', () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 
+  // Local-Server picks the credential by a fixed order, so there is no choice to save.
+  it.each(['None', 'EnvironmentKey', 'SavedKey', 'Connector'] as const)(
+    'offers no Save for the environment variable while the credential is %s',
+    async (source) => {
+      const user = userEvent.setup();
+      const onClose = vi.fn();
+      render(
+        <ProviderSetupForm
+          sources={['environment', 'api-key', 'openrouter-connector']}
+          credential={credential({ hasEnvironmentKey: true, source })}
+          onSaveKey={vi.fn()}
+          onClose={onClose}
+        />,
+      );
+      await user.click(screen.getByRole('radio', { name: 'Environment variable' }));
+
+      expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+      await user.click(screen.getByRole('button', { name: 'Close' }));
+      expect(onClose).toHaveBeenCalledOnce();
+    },
+  );
+
+  it('brings back Save and Cancel on leaving the environment variable for a saved key', async () => {
+    const user = userEvent.setup();
+    render(
+      <ProviderSetupForm
+        sources={['environment', 'api-key']}
+        credential={credential()}
+        onSaveKey={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    await user.click(screen.getByRole('radio', { name: 'Saved key' }));
+
+    expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
+  });
+
   it("draws a lone saved key's box alone, saying so once a key is saved", () => {
     const { rerender } = render(
       <ProviderSetupForm sources={['api-key']} credential={credential()} onSaveKey={vi.fn()} onClose={vi.fn()} />,
@@ -290,13 +330,13 @@ describe('ProviderSetupForm', () => {
     );
   });
 
-  it('says whether the key variable is set, and what is used over it', () => {
+  it('says whether the key variable is set, when it signs, and how to use it over a saved key', () => {
     const { rerender } = render(
       <ProviderSetupForm sources={['environment', 'api-key']} credential={credential()} onClose={vi.fn()} />,
     );
     const env = () => screen.getByRole('radio', { name: 'Environment variable' });
     expect(env()).toHaveAccessibleDescription(
-      'OPENAI_API_KEY is not set. Kubetail reads it from your login shell when it starts.',
+      'OPENAI_API_KEY is not set. Kubetail reads it from your login shell when it starts, and uses it while no key is saved and no connector is connected.',
     );
 
     rerender(
@@ -306,7 +346,9 @@ describe('ProviderSetupForm', () => {
         onClose={vi.fn()}
       />,
     );
-    expect(env()).toHaveAccessibleDescription('Kubetail uses OPENAI_API_KEY from your environment.');
+    const whenItSigns =
+      'Kubetail uses OPENAI_API_KEY from your environment while no key is saved and no connector is connected.';
+    expect(env()).toHaveAccessibleDescription(whenItSigns);
 
     rerender(
       <ProviderSetupForm
@@ -316,11 +358,21 @@ describe('ProviderSetupForm', () => {
       />,
     );
     expect(env()).toHaveAccessibleDescription(
-      'Kubetail uses OPENAI_API_KEY from your environment. A saved key or a connector is used over it.',
+      `${whenItSigns} To use it now, choose Remove key… in the provider’s menu.`,
     );
     expect(screen.getByRole('radio', { name: 'Saved key' })).toHaveAccessibleDescription(
       'A key is saved. Saving another replaces it.',
     );
+
+    // Removing the saved key would leave the connector signing.
+    rerender(
+      <ProviderSetupForm
+        sources={['environment', 'api-key']}
+        credential={credential({ hasEnvironmentKey: true, hasSavedKey: true, source: 'Connector' })}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(env()).toHaveAccessibleDescription(whenItSigns);
   });
 
   it.each([

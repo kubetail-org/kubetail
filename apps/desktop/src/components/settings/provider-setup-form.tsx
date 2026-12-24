@@ -49,6 +49,9 @@ const SOURCES: Record<CredentialSource, { label: string; note?: string; soon?: t
   host: { label: 'Host', note: 'The address of the server that runs the models.' },
 };
 
+// The sources Local-Server reads by itself: the form shows them, with nothing to save.
+const READ_BY_SERVER = new Set<CredentialSource>(['environment', 'host']);
+
 // The sources the Connectors tab sets up: the form sends the user there.
 const ON_CONNECTORS_TAB = new Set<CredentialSource>(['chatgpt-connector', 'google-connector', 'openrouter-connector']);
 
@@ -110,8 +113,7 @@ export function ProviderSetupForm({
       ) : (
         <div className="flex justify-end gap-2">
           <Button type="button" variant="ghost" size="sm" onClick={onClose}>
-            {/* The host is the server's to read, so the form has nothing to save. */}
-            {source === 'host' ? 'Close' : 'Cancel'}
+            {READ_BY_SERVER.has(source) ? 'Close' : 'Cancel'}
           </Button>
           {ON_CONNECTORS_TAB.has(source) ? (
             <Button
@@ -125,8 +127,8 @@ export function ProviderSetupForm({
               Open Connectors
             </Button>
           ) : (
-            // Placeholder: awaits a mutation choosing the provider's credential source.
-            source !== 'host' && (
+            // Placeholder: awaits each source's own setup.
+            !READ_BY_SERVER.has(source) && (
               <Button type="button" size="sm" disabled>
                 Save
               </Button>
@@ -192,7 +194,8 @@ function LoneSource({ source, credential }: { source: CredentialSource; credenti
 }
 
 // A source's note, from what Local-Server holds. It reads the key variable from
-// its launch environment or the login shell, once, at start.
+// its launch environment or the login shell, once, at start. The user picks no
+// source, so the variable's note says when it signs.
 function SourceNote({ source, credential }: { source: CredentialSource; credential?: ModelProviderCredentialState }) {
   if (source === 'environment' && credential && credential.keyVariable !== null) {
     const name = (
@@ -201,12 +204,17 @@ function SourceNote({ source, credential }: { source: CredentialSource; credenti
       </code>
     );
     if (!credential.hasEnvironmentKey) {
-      return <>{name} is not set. Kubetail reads it from your login shell when it starts.</>;
+      return (
+        <>
+          {name} is not set. Kubetail reads it from your login shell when it starts, and uses it while no key is saved
+          and no connector is connected.
+        </>
+      );
     }
     return (
       <>
-        Kubetail uses {name} from your environment.
-        {credential.source !== 'EnvironmentKey' && ' A saved key or a connector is used over it.'}
+        Kubetail uses {name} from your environment while no key is saved and no connector is connected.
+        {credential.source === 'SavedKey' && ' To use it now, choose Remove key… in the provider’s menu.'}
       </>
     );
   }
