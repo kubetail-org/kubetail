@@ -1,0 +1,112 @@
+# Step 6: Saved lines
+
+Step 6 of [the logging refactor](README.md). Answers
+[#2827](https://github.com/kubetail-org/kubetail/issues/2827).
+
+## The goal
+
+**In the app:** the user opens a log they looked at a minute ago, and it appears at once.
+
+A page works over a log file that already holds part of its range. It reads from the kubelet only
+what the file lacks, and it reads nothing when the file holds it all.
+
+This is where the cache starts to be a cache, and where two pages can ask for the same container
+at once.
+
+Every example uses `web-1`, with a line every second from 10:00:00 to 10:00:59.
+
+## What it fills in
+
+| Layer | File | What |
+| --- | --- | --- |
+| Reader | `reader.go` | A walk over several spans and gaps. `Proved`. The byte budget. The stamp |
+| Syncer | `syncer.go` | The queue. Looking at the file again before a read. A demand's cancel |
+| Syncer | `forward.go` | The links down and up to the chunks around a gap |
+
+## Design
+
+### 1. The links
+
+A forward read fills a gap between two chunks. The file records that nothing lies between them
+with a link.
+
+- **The first batch links down** to the line the read went on from, when the GET returned that
+  line's moment whole. Then nothing lies between them.
+- **The last batch links up** to the chunk past the gap only when the read reached it.
+- **A read cut short leaves the rest a live gap.** It links to nothing past its last line.
+- **A line two reads found is stored once.**
+
+Example: the file holds 10:00:00 to 10:00:09 and 10:00:30 to 10:00:39. A demand going newer from
+10:00:09 reads 10:00:10 to 10:00:29. The file then holds one span, 10:00:00 to 10:00:39.
+
+### 2. The queue
+
+- **A syncer handles its demands one at a time.**
+- **Before each read it looks at the file again.** A demand whose gap is filled ends Covered with
+  no request.
+- **A demand whose context ends stops its read at the batch it is in.** What it read is written.
+- **A read is never handed from one demand to the next.** The next demand starts a new read from
+  the file's new edge.
+
+### 3. The walk over a file with gaps
+
+- **A reader crosses from one span to the next only through a link, or through `Proved`.**
+- **`Proved` is used once.** A range a demand proved empty is crossed by the walk that follows
+  that demand, and by no later one.
+- **A reader reports the first and the last row it read**, kept by the grep or not, so the cursor
+  goes on from them.
+- **A walk has a byte budget** (`Service.walkBudget`). One that spends it stops Cut at its last
+  line, and the page ends there with more to read.
+- **A chunk evicted between two walks is a gap on the second**, and is demanded again.
+
+### 4. The stamp
+
+- **A page's walk stamps the chunks it read a line from**, and none past where the page was cut.
+  The stamp keeps the janitor from evicting what a user is looking at.
+- **A stamp the file refuses does not fail the page.**
+- The stamp is the one write a reader causes. It goes through the registry, so the reader's
+  handle still cannot write.
+
+## Tasks
+
+Built in this order, top down. Each is one PR into `wip/logging-refactor`.
+
+1. **The walk over gaps, and the stamp.** Tested over files a test writes. Status: Planned.
+2. **The queue and the cancel.** Status: Planned.
+3. **The links.** Status: Planned.
+
+## Acceptance cases
+
+**The page**
+
+1. A second page over the range the first read asks the kubelet for nothing.
+2. A page over a range the file holds answers while the kubelet is down.
+3. A page stamps the chunks it read from, and none past its cut.
+4. A sweep over budget between a page's read and its walk leaves what the page fetched.
+5. `TestTheFileKeepsItsInvariant` passes over random forward pages and evictions.
+
+**The reader**
+
+6. Over a file that holds 10:00:00 to 10:00:59, a reader that wants 10 lines returns them and the
+   backend saw no request.
+7. Over the two spans of section 1's example, a reader that wants 15 lines from 10:00:00
+   returns them in order,
+   and the backend saw one read of the gap.
+8. A chunk evicted between two walks is demanded again. No line is skipped.
+9. A range a demand proved empty is crossed once. A later walk with no new demand stops at it.
+10. A walk that spends its byte budget stops Cut at its last line.
+
+**The syncer**
+
+11. The same demand sent twice: the second ends Covered, and the backend saw no second request.
+12. With 10:00:00 to 10:00:09 and 10:00:30 to 10:00:39 saved, a demand going newer from 10:00:09
+    leaves one span from 10:00:00 to 10:00:39.
+13. Two demands for the same gap, sent at once: the backend sees one read, and both end Covered.
+14. A demand cancelled after its first batch leaves that batch saved and the rest a live gap.
+15. Two demands never run at once: with one read held open, the second waits.
+
+## What still panics
+
+- A walk going older (step 7).
+- A lost gap, and the hole a record carries (step 11).
+- The follow's stretch (step 12).
