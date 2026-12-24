@@ -79,15 +79,28 @@ instance when the tail opens, as pages, and sends them in time order.
 **Part 2: live.** It sends each line past that position as it becomes available.
 
 **The line between the two is drawn in the cluster's own timestamps, one per instance.** When
-the tail opens, it asks each instance's syncer for the instance's **edge**: the newest line its
-log holds right now (`Syncer.ProbeEdge`). That is one small read, the log's last line. The edge
-is that line's position, not its timestamp alone.
+the tail opens, it asks each instance's syncer for the instance's **edge**: the newest finished
+line its log holds right now (`Syncer.ProbeEdge`). The edge is that line's position, not its
+timestamp alone, found in small reads ([step 2](2-skeleton.md#8-continuity)): `tailLines` gives
+the newest finished line's timestamp T, and a read from the second before T's up to T numbers
+T's lines. The edge is the last line it returns. A message still being written is live.
+When the read returns no line, the edge is the moment T alone: the newest message was written
+over more than a second, or the log rotated between the two reads.
 
 - **Each edge is an observation, made on its own.** The instances are asked one after another,
   so their edges are fixed at slightly different moments. Nothing takes one snapshot of the
   whole cluster, and nothing needs to: a line is either up to its own instance's edge or past it.
-- **Catching up reads each instance from its position up to its edge**, edge included.
-- **The follow of each instance starts just past its edge.** What it reads is live.
+- **Catching up reads each instance from its position up to its edge**, edge included. An edge
+  that is a moment alone is not included: catching up reads up to just before T, and the live
+  part takes every line from T on.
+- **The follow of each instance starts at its edge's second** (`sinceTime`), and numbers the
+  edge's moment as the probe did. It reads again the lines of that second up to the edge, sends
+  none of them, and sends every line past the edge live. A line stamped with the edge's time
+  after the probe lies past it by its ordinal.
+- **A follow that does not return the edge has lost continuity.** A rotation took the edge from
+  the cluster before the follow opened. Its first live line carries a hole (G21).
+- **A follow past an edge that is a moment alone cannot join it.** Its first live line always
+  carries a hole, with or without a rotation (G21, G37).
 - **An instance with an empty log has no edge.** It has nothing to catch up on, and its follow
   starts from the log's beginning.
 - **The desktop's clock plays no part.** A node whose clock is an hour ahead or an hour behind
@@ -114,7 +127,8 @@ Catching up is complete when every instance is.
   instance on ([step 9](9-limits.md#2-a-cut)). A container that writes without a pause, on a
   node whose clock is behind, cannot move its edge.
 - **Nothing is skipped or repeated where the two parts meet.** Catch-up reads up to the edge and
-  the follow starts past it.
+  the follow sends only what lies past it. A rotation between the probe and the follow is a hole,
+  never a silent loss.
 - **An instance that joins the view later** ([step 14](14-the-view-moves.md)) gets its own edge
   when it joins. It catches up alone and then goes live, while the others stay live.
 - **A failure while catching up is a page's failure.** After a page's tries the instance is
@@ -127,15 +141,9 @@ Catching up is complete when every instance is.
 - **Catching up stamps nothing**, as a tail's own walk stamps nothing.
 - **Nothing in the frames marks where catching up ends.**
 
-**The edge is proved before it is built on** ([step 2](2-skeleton.md), task 1). Reading a log's
-last line gives its timestamp, not its place among lines that share that timestamp, and the
-kubelet takes `sinceTime` in whole seconds. So "up to the edge" and "just past the edge" need a
-mechanism that puts every line in exactly one of the two parts. This section states what the
-mechanism must do. The spike says how, and this section is rewritten to match. Until it has,
-G37, G38 and G43 are targets, and this step's cases that cite them are not built.
-
 **What is not promised.** An instance whose clock goes backward is outside the guarantees
-([step 11](11-previous-instances.md#5-a-clock-that-goes-backward)).
+([step 11](11-previous-instances.md#5-a-clock-that-goes-backward)). A rotation between two lines
+with one timestamp can lose one of them (G48).
 
 ### 4. The live part
 
@@ -164,7 +172,8 @@ G37, G38 and G43 are targets, and this step's cases that cite them are not built
 Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 
 1. **Open.** The start cursor, the refusals, the response. Status: Planned.
-2. **Catch up.** Status: Planned.
+2. **Catch up.** Moves the edge cases of `kubelet/continuity_test.go` onto `Syncer.ProbeEdge` and
+   the tail, and deletes the file. Status: Planned.
 3. **The live part.** Status: Planned.
 4. **A tail's demand.** Held writes and whole seconds, at the syncer. Status: Planned.
 
@@ -237,6 +246,19 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 
 31. A tail's demand leaves its chunks unstamped and held until its release is called.
 32. A tail's demand reads a second larger than the loud limit whole.
+
+**The edge**
+
+The cases of `kubelet/continuity_test.go` move here, onto `Syncer.ProbeEdge`. Every GET the probe
+makes is held to the same list.
+
+33. Each GET of the probe that fails before its body, fails part way, ends in a late failure,
+    or is cancelled fails the probe. None reads as an empty log or an older edge. (G22, G37)
+34. Each GET of the probe meets a rotation, a message over 16 KiB split across it, a message
+    still being written, and a message whose text opens with a timestamp. Each line is sent
+    once, or the loss is one the contract names. (G37, G38, G48 to G51)
+35. Two finished lines and a message still being written share one timestamp. The edge is the
+    last finished line, and the message is sent live once it is finished. (G37, G38)
 
 ## What still panics
 
