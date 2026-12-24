@@ -82,6 +82,8 @@ Built in this order.
 7. `make lint-local-server vet-local-server test-local-server cover-local-server` passes with
    `FULL=1`, and so do the desktop's checks.
 8. The measurements are in the landing pull request.
+9. No row of the desktop's security model is **Pending rebuild** for this work, and
+   `make lint-desktop-security-model` passes.
 
 ## When it lands
 

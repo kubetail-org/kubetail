@@ -60,7 +60,7 @@ Every row of the model that no test enforces, and every residual an enforced row
 - [KUBE-25](cluster-proxy.md#kube-25), residual. Its body reaches the cluster's admission webhooks.
 - [KUBE-51](cluster-proxy.md#kube-51), By decision. Cluster reads leave the machine on the model's word. Everything the user's credentials can read, less Secret values the user has not allowed showing, can reach the provider with no per-call approval.
 - [KUBE-52](cluster-proxy.md#kube-52), By decision. A helm release passes redacted inside. Its chart, default values, rendered notes and other objects' manifests pass, and so does a Secret typed `helm.sh/release.v1` by hand, all but its `config` and its manifests' Secrets, unless the user allowed showing them. A release write runs once its command read no Secret data redacted in its namespace. Residual: An audit of what else carries secrets is in TODO.
-- [KUBE-57](cluster-proxy.md#kube-57), residual. A connection vouches for the server a probe last reached over it, as it does for a chat.
+- [KUBE-57](cluster-proxy.md#kube-57), Pending rebuild, was Enforced. A monitor run reads one server, the one its incident opened on. A card, a cache read or a connection that finds another is refused, and the run ends failed with no further model call, so no report mixes two servers. A run is refused before its insert once the cluster's card names another. Residual: A connection vouches for the server a probe last reached over it, as it does for a chat.
 - [KUBE-58](cluster-proxy.md#kube-58), residual. The model can still act on what a fenced cluster value says; the read-only session (KUBE-37) bounds what it can do.
 - [KUBE-59](cluster-proxy.md#kube-59), residual. A model's `DISMISS` silences an incident's alert: a misled model hides it from the notifications, though not from the bell.
 - [KUBE-60](cluster-proxy.md#kube-60), residual. A chat can run looser than its cluster's default, which reaches only chats opened after it is set. A chat set read-only leaves its running work at the mode it started with.
@@ -197,11 +197,15 @@ Every row of the model that no test enforces, and every residual an enforced row
 - [LOG-12](logs.md#log-12), residual. Colour can hide text from the eye.
 - [LOG-16](logs.md#log-16), residual. Colour can hide text from the eye.
 - [LOG-17](logs.md#log-17), residual. Redaction is hygiene, never a boundary: the boundary is the user's selection.
-- [LOG-19](logs.md#log-19), residual. Redaction is hygiene, never a boundary: the lines are the ones `kubectl logs` would show.
+- [LOG-19](logs.md#log-19), Pending rebuild, was Enforced. A log line the model reads through `LogsRead` reaches it stripped, redacted, then cut by the service at the call's cap, 2 KiB by default. Residual: Redaction is hygiene, never a boundary: the lines are the ones `kubectl logs` would show.
+- [LOG-20](logs.md#log-20), Pending rebuild, was Enforced. A `LogsRead` page holds at most 100 lines and 16 KiB of messages.
+- [LOG-22](logs.md#log-22), Pending rebuild, was Enforced. A `LogsRead` page carries a token the service checks.
+- [LOG-23](logs.md#log-23), Pending rebuild, was Enforced. A watch the model starts through `LogsWatch` follows a scope unasked, held by the chat's task slots and a day's cap.
+- [LOG-24](logs.md#log-24), Pending rebuild, was Enforced. A watch's lines reach the model stripped, redacted, then cut by the service at the call's cap, 2 KiB by default, at most 100 lines and 16 KiB in one escaped notice.
 - [LOG-25](logs.md#log-25), residual. A pattern that matches at once costs one turn.
 - [LOG-36](logs.md#log-36), residual. The window's page holds `graphql_query`, as every window's does.
-- [LOG-34](logs.md#log-34), By decision. A cluster cache's log file holds the log lines its pages read, in the clear, under `<cache>/server/logs/`, a secret a container wrote included, as `kubectl logs` would show it. Residual: A line reaches the model through `LogsRead` and the View section. The grep a page or a follow runs is the user's or the model's pattern over text the cluster wrote.
-- [LOG-35](logs.md#log-35), By decision. A container's log can stop its own stream and slow the pages that read it, and can make a page read about one second, at most 1 MiB, past a window's reservation; no more. Residual: A reservation is charged, not enforced, and a window is not stopped in its last second.
+- [LOG-34](logs.md#log-34), Pending rebuild, was By decision. A cluster cache's log file holds the log lines its pages read, in the clear, under `<cache>/server/logs/`, a secret a container wrote included, as `kubectl logs` would show it. Residual: A line reaches the model through `LogsRead` and the View section. The grep a page or a follow runs is the user's or the model's pattern over text the cluster wrote.
+- [LOG-35](logs.md#log-35), Pending rebuild, was By decision. A container's log can stop its own stream and slow the pages that read it, and can make a page read about one second, at most 1 MiB, past a window's reservation; no more. Residual: A reservation is charged, not enforced, and a window is not stopped in its last second.
 
 ## Memory
 
@@ -263,7 +267,7 @@ Every row of the model that no test enforces, and every residual an enforced row
 ## Monitoring
 
 - [MON-5](monitoring.md#mon-5), residual. The cap is per target, so many targets can each spend 6 an hour.
-- [MON-8](monitoring.md#mon-8), residual. A connection vouches for the server a probe last reached over it, as for a chat.
+- [MON-8](monitoring.md#mon-8), Pending rebuild, was Enforced. A triage reads only the server its incident opened on, and ends `server_changed` on reaching another. Residual: A connection vouches for the server a probe last reached over it, as for a chat.
 - [MON-9](monitoring.md#mon-9), residual. The fence keeps the structure alone: a model can still act on what a value says, inside the read-only session.
 - [MON-17](monitoring.md#mon-17), By decision. Every cluster's target is monitored by default.
 - [MON-18](monitoring.md#mon-18), By decision. A label within its bounds is shown as the cluster wrote it. Residual: A cluster can name a workload so its notification reads as another's.

@@ -19,29 +19,9 @@ import (
 	"testing"
 
 	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster"
-	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstore"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
-
-// A cache the cluster service removed has no log file to answer from, ever again.
-func TestAPageOfARemovedCacheFails(t *testing.T) {
-	t.Parallel()
-	svc, f := serviceOver(t, webMirror(t), newLogServer())
-	require.NoError(t, svc.Remove(int64(f.active.Cache.ID)))
-
-	_, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, PageFrom: PageFromFirst, PageSize: 10})
-	assert.ErrorIs(t, err, logstore.ErrRemoved)
-}
-
-// A page's walks read up to 64 MiB of the file, split evenly across its streams: about
-// 640 KiB each at a hundred.
-func TestAPagesWalksReadSixtyFourMiB(t *testing.T) {
-	t.Parallel()
-	svc, _ := serviceOver(t, webMirror(t), newLogServer())
-
-	assert.Equal(t, int64(64<<20), svc.walkBudget)
-}
 
 // A pod is gone when the cache's own mirror, read active and trusted, lacks it.
 // Anything less sure — another cache active, one still syncing, one that holds no

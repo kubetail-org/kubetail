@@ -218,31 +218,31 @@ these checks, but required-check and release-gating settings are not established
 as a live sign-in or a signed build nobody has yet run end to end. **Held by review** means it is true today and nothing stops the next change undoing it. **By
 decision** means the gap is a risk we accepted, and links the ADR or record that accepted it.
 **Not built** links the work. **Pending rebuild** means the mechanism was removed for a rewrite
-(the LLM rewrite) and is not back yet; the row keeps the status it had and states what the rebuild
-must reproduce. A row's **Residual** is what its protection leaves open.
+(the LLM rewrite, the log engine's rebuild) and is not back yet; the row keeps the status it had
+and states what the rebuild must reproduce. A row's **Residual** is what its protection leaves open.
 
 <!-- index:start, written by tools/securitymodel -->
 | Subject | Enforced | Built | Held by review | By decision | Not built | Pending rebuild |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | [Cloud platforms and GitHub](security-model/cloud-platforms.md) | 42 | 0 | 0 | 30 | 0 | 0 |
 | [Cluster data and the caches](security-model/cluster-data.md) | 6 | 3 | 0 | 3 | 3 | 0 |
-| [The cluster proxy and permissions](security-model/cluster-proxy.md) | 56 | 0 | 0 | 2 | 0 | 0 |
+| [The cluster proxy and permissions](security-model/cluster-proxy.md) | 55 | 0 | 0 | 2 | 0 | 1 |
 | [Commands and the approval request](security-model/commands.md) | 49 | 0 | 0 | 43 | 0 | 0 |
 | [Sign-in, connectors and stored credentials](security-model/credentials.md) | 19 | 12 | 1 | 4 | 0 | 0 |
 | [The file and web tools](security-model/file-tools.md) | 57 | 0 | 0 | 0 | 0 | 0 |
 | [Kubetail's folders and links](security-model/folders.md) | 31 | 0 | 0 | 3 | 0 | 0 |
 | [The socket and the processes](security-model/ipc.md) | 10 | 1 | 0 | 1 | 0 | 0 |
-| [Logs](security-model/logs.md) | 34 | 0 | 0 | 2 | 0 | 0 |
+| [Logs](security-model/logs.md) | 29 | 0 | 0 | 0 | 0 | 7 |
 | [Memory](security-model/memory.md) | 10 | 0 | 2 | 3 | 0 | 0 |
 | [Model providers and what leaves the machine](security-model/model-providers.md) | 27 | 0 | 0 | 20 | 0 | 14 |
-| [Monitoring](security-model/monitoring.md) | 10 | 0 | 0 | 4 | 0 | 0 |
+| [Monitoring](security-model/monitoring.md) | 9 | 0 | 0 | 4 | 0 | 1 |
 | [Notifications](security-model/notifications.md) | 5 | 1 | 1 | 1 | 0 | 0 |
 | [The sandbox: files and the fence](security-model/sandbox-files.md) | 42 | 0 | 0 | 6 | 0 | 0 |
 | [The sandbox: network and the run's door](security-model/sandbox-network.md) | 15 | 0 | 0 | 5 | 0 | 0 |
 | [The sandbox: environment, PATH and processes](security-model/sandbox-process.md) | 26 | 0 | 0 | 15 | 0 | 0 |
 | [Supply chain, release and updates](security-model/supply-chain.md) | 16 | 5 | 10 | 9 | 2 | 0 |
 | [The webview and the windows](security-model/webview.md) | 20 | 0 | 0 | 3 | 0 | 0 |
-| **All** | 475 | 22 | 14 | 154 | 5 | 14 |
+| **All** | 468 | 22 | 14 | 152 | 5 | 23 |
 <!-- index:stop -->
 
 `make lint-desktop` checks every row against the code: each cited test and file exists,

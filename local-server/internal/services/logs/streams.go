@@ -16,6 +16,7 @@ package logs
 
 import (
 	"context"
+	"encoding/json"
 
 	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
@@ -242,4 +243,32 @@ func sendChanges(ctx context.Context, out chan<- StreamCollectionWatchFrame, hel
 		}
 	}
 	return true
+}
+
+// objectWatch is a watch of mirrored objects.
+type objectWatch = *cluster.Stream[cluster.ClusterCachedDataObjectCollectionWatchFrame]
+
+// send puts frame on out, and is false once ctx has ended.
+func send[T any](ctx context.Context, out chan<- T, frame T) bool {
+	select {
+	case out <- frame:
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
+
+// placeOf is the place of node name, whose body is raw, as resolve reads it, and
+// false for a body that does not parse.
+func placeOf(name, raw string) (logline.Place, bool) {
+	var node struct {
+		Metadata struct {
+			Labels map[string]string `json:"labels"`
+		} `json:"metadata"`
+	}
+	if err := json.Unmarshal([]byte(raw), &node); err != nil {
+		return logline.Place{}, false
+	}
+	l := node.Metadata.Labels
+	return logline.Place{NodeName: name, Region: l[labelRegion], Zone: l[labelZone], OS: l[labelOS], Arch: l[labelArch]}, true
 }

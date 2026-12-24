@@ -66,7 +66,6 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/services/foldergrants"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
-	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstore"
 	logsrefusal "github.com/kubetail-org/kubetail/local-server/internal/services/logs/refusal"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/memory"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/notifications"
@@ -4161,22 +4160,6 @@ func TestLogsFetchRefusesWithTheCode(t *testing.T) {
 	require.Len(t, errs, 1)
 	assert.Equal(t, "bad-padding", errs[0].Extensions["rule"])
 	assert.Equal(t, -1, fake.fetched.PageSize, "the service was not asked")
-}
-
-// Null and zero are one thing on the wire, as they are to the service: an empty
-// scope beside a cursor is a continuation, which the service reads as far as the
-// cursor; one naming a grep is refused beside it.
-func TestLogsFetchReadsAnEmptyScopeAsNone(t *testing.T) {
-	svc := logs.New(nil, t.TempDir(), logstore.Retention{})
-	t.Cleanup(func() { _ = svc.Close() })
-	srv := httptest.NewServer(graph.NewServer(context.Background(), &graph.Resolver{Logs: svc}))
-	defer srv.Close()
-
-	for grep, rule := range map[string]string{"": "cursor-invalid", "error": "conflicting-parameters"} {
-		_, errs := mutation(t, srv.URL, `{ logsFetch(id: "7", request: {scope: {sources: [], filters: [], grep: "`+grep+`"}, cursor: "opaque"}) { resolvedAt } }`)
-		require.Len(t, errs, 1, grep)
-		assert.Equal(t, rule, errs[0].Extensions["rule"], grep)
-	}
 }
 
 // logsTail passes its request through, then streams a line, a notice and the

@@ -406,6 +406,9 @@ this work's own.
   does not cover is added to the contract first.
 - **A step that changes a read path runs the seeded tests of step 3.** They generate only what is
   built so far.
+- **A step that proves again what a security-model row marked Pending rebuild states** cites
+  its new tests in the row's evidence, in place of the old names, and gives the row back its old
+  status. Step 0 lists the rows.
 - **The coverage gate reports the panic lines as uncovered.** It does not block, and the panics
   are not marked.
 

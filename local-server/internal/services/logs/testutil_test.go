@@ -14,18 +14,17 @@
 
 package logs
 
+//lint:file-ignore U1000 the fake cluster service and the mirror fixtures wait for the rebuilt engine's tests
+
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"math/rand"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -45,7 +44,6 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstest"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstore"
-	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/refusal"
 )
 
 // fakeService is the cluster service as the logs service reads it: one active
@@ -477,45 +475,6 @@ func at(d time.Duration) time.Time {
 	return time.Date(2026, 10, 8, 10, 0, 0, 0, time.UTC).Add(d)
 }
 
-// messages is each record's message.
-func messages(recs []logline.Record) []string {
-	out := []string{}
-	for _, r := range recs {
-		out = append(out, r.Message)
-	}
-	return out
-}
-
-// marks is each record's message, with the time past 10:00 of each edge of the hole
-// it carries.
-func marks(recs []logline.Record) []string {
-	out := []string{}
-	for _, r := range recs {
-		m := r.Message
-		if r.Gap != nil {
-			m += fmt.Sprintf(" (%v-%v)", r.Gap.After.Sub(at(0)), r.Gap.Before.Sub(at(0)))
-		}
-		out = append(out, m)
-	}
-	return out
-}
-
-// kubeletOnly is the backends of a cluster read through its API server.
-var kubeletOnly = []string{"kubelet"}
-
-// sec is the position of a line s seconds past 10:00.
-func sec(s int) logstore.Pos { return logstore.Pos{TS: at(time.Duration(s) * time.Second).UnixNano()} }
-
-// said is a line s seconds past 10:00 saying msg.
-func said(s int, msg string) logstore.Line { return logstore.Line{Pos: sec(s), Message: msg} }
-
-// x0 y1 | y5 y6 | y9 x10, each bar a lost gap.
-var twoHoles = []logstore.Fill{
-	{Lines: []logstore.Line{said(0, "x0"), said(1, "y1")}},
-	{Lines: []logstore.Line{said(5, "y5"), said(6, "y6")}, AtBeginning: true},
-	{Lines: []logstore.Line{said(9, "y9"), said(10, "x10")}, AtBeginning: true},
-}
-
 // webScope reads the app container of deployment web in prod.
 var webScope = Scope{Sources: []ScopeSource{{Namespace: "prod", Kind: SourceDeployment, Name: "web", Containers: []string{"app"}}}}
 
@@ -659,42 +618,10 @@ func inlined(sql string, args []any) string {
 	return sql
 }
 
-// moment is a pointer to the moment d past 10:00.
-func moment(d time.Duration) *time.Time {
-	t := at(d)
-	return &t
-}
-
-// codeOf is err's refusal code, empty for none.
-func codeOf(err error) refusal.Code {
-	r, _ := refusal.As(err)
-	return r.Code
-}
-
-// from and to are bounds at the moment d past 10:00: since it and until it.
-func from(d time.Duration) logline.Bound {
-	return logline.Bound{At: logline.MomentAt(at(d)), Inclusive: true}
-}
-func to(d time.Duration) logline.Bound {
-	return logline.Bound{At: logline.MomentAt(at(d)), Inclusive: true}
-}
-
 // lineAt is the line cursor of key's line at d past 10:00, from the first instance
 // of a fixture pod, the ordinal-th of its moment.
 func lineAt(key logline.StreamKey, d time.Duration, ordinal int) logline.Cursor {
 	return logline.Cursor{Namespace: key.Namespace, PodName: key.PodName, ContainerName: key.ContainerName, ContainerID: containerID("uid-"+key.PodName, key.ContainerName, 0), Timestamp: at(d), Ordinal: ordinal}
-}
-
-// line cursor is the cursor of pod/container's line at d past 10:00, in prod, the
-// ordinal-th of its moment, from the first instance of a fixture pod.
-func lineCursorFor(pod, container string, d time.Duration, ordinal int) *string {
-	return cursorOf(lineAt(logline.StreamKey{Namespace: "prod", PodName: pod, ContainerName: container}, d, ordinal))
-}
-
-// cursorOf is c encoded, as a page's edge carries it.
-func cursorOf(c logline.Cursor) *string {
-	s := logline.Encode(c)
-	return &s
 }
 
 // keysOf is each of t's streams' key, in order.
@@ -727,17 +654,15 @@ func nth(pod, container string, d time.Duration, ordinal int, msg string) loglin
 }
 
 // testRetention is the production setting with no janitor, which a test about
-// anything else opens its log files with: no grace, so a tailer ends as its last
-// tail lets go, and a writer that writes within milliseconds.
+// anything else opens its log files with: no tail grace, and a writer that writes
+// within milliseconds.
 var testRetention = func() logstore.Retention {
 	r := logstore.DefaultRetention
 	r.Interval, r.TailGrace, r.WriteTick, r.WriteWait = 0, 0, 5*time.Millisecond, 5*time.Millisecond
 	return r
 }()
 
-// serviceOver is the service over f's mirror and the API server h, on a clock
-// reading 11:00, its tails resolving at once and retrying within milliseconds
-// however often a stream drops.
+// serviceOver is the service over f's mirror and the API server h.
 func serviceOver(t testing.TB, f *fakeService, h http.Handler) (*Service, *fakeService) {
 	t.Helper()
 	return serviceIn(t, f, h, t.TempDir(), testRetention)
@@ -749,196 +674,7 @@ func serviceIn(t testing.TB, f *fakeService, h http.Handler, dir string, ret log
 	f.lease = serving(t, h).lease
 	svc := New(f, dir, ret)
 	t.Cleanup(func() { assert.NoError(t, svc.Close()) })
-	svc.now, svc.settle = func() time.Time { return at(time.Hour) }, 0
-	svc.retry, svc.retryCap = time.Millisecond, 8*time.Millisecond
 	return svc, f
-}
-
-// fakeBackend is a Backend that reads each stream as reads says, by
-// "<pod>/<container>", and fires opened with that key on every read.
-type fakeBackend struct {
-	mu     sync.Mutex
-	reads  map[string]fakeRead
-	opened *testutil.Probe[string]
-}
-
-// fakeRead is one read of a fake backend: lines, each stamped with its stream,
-// then, once wait closes, an end with err. A nil wait ends at once, and never
-// ends only once the read is cancelled.
-type fakeRead struct {
-	lines []logline.Record
-	err   error
-	wait  <-chan struct{}
-}
-
-// never is a wait that never closes.
-var never = make(chan struct{})
-
-func newFakeBackend() *fakeBackend {
-	return &fakeBackend{reads: map[string]fakeRead{}, opened: testutil.NewProbe[string](64)}
-}
-
-// set makes every later read of key read as r.
-func (s *fakeBackend) set(key string, r fakeRead) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.reads[key] = r
-}
-
-func (s *fakeBackend) read(ctx context.Context, st kubelet.Log) *kubelet.Read {
-	key := st.Key.PodName + "/" + st.Key.ContainerName
-	s.mu.Lock()
-	r := s.reads[key]
-	s.mu.Unlock()
-	recs := make([]logline.Record, len(r.lines))
-	for i, rec := range r.lines {
-		rec.Stream, rec.Place, rec.ContainerID = st.Key, st.Place, st.Instance
-		recs[i] = rec
-	}
-	s.opened.Fire(key)
-	return cannedUntil(ctx, st.Key, recs, r.wait, r.err, logline.Cursor{})
-}
-
-func (s *fakeBackend) Forward(ctx context.Context, st kubelet.Log, _ kubelet.Options) *kubelet.Read {
-	return s.read(ctx, st)
-}
-
-func (s *fakeBackend) Backward(ctx context.Context, st kubelet.Log, _ kubelet.Options) *kubelet.Read {
-	return s.read(ctx, st)
-}
-
-// retiredBackend is a Backend whose every read the connection's retirement cuts
-// before its first line, firing reads at each.
-type retiredBackend struct {
-	reads *testutil.Probe[struct{}]
-}
-
-func newRetiredBackend() retiredBackend {
-	return retiredBackend{reads: testutil.NewProbe[struct{}](8)}
-}
-
-func (b retiredBackend) read(st kubelet.Log) *kubelet.Read {
-	b.reads.Fire(struct{}{})
-	return endedShort(st.Key, kubelet.ErrRetired)
-}
-
-func (b retiredBackend) Forward(_ context.Context, st kubelet.Log, _ kubelet.Options) *kubelet.Read {
-	return b.read(st)
-}
-
-func (b retiredBackend) Backward(_ context.Context, st kubelet.Log, _ kubelet.Options) *kubelet.Read {
-	return b.read(st)
-}
-
-// serviceOn is the service over the web mirror, reading through backend.
-func serviceOn(t *testing.T, backend kubelet.Backend) (*Service, *fakeService) {
-	t.Helper()
-	svc, f := serviceOver(t, webMirror(t), newLogServer())
-	svc.backends = []namedBackend{{"kubelet", func(kubelet.Getter) kubelet.Backend { return backend }}}
-	return svc, f
-}
-
-// serviceBatched is serviceOn writing n lines a batch.
-func serviceBatched(t *testing.T, backend kubelet.Backend, n int) (*Service, *fakeService) {
-	t.Helper()
-	ret := testRetention
-	ret.WriteBatch = n
-	svc, f := serviceIn(t, webMirror(t), newLogServer(), t.TempDir(), ret)
-	svc.backends = []namedBackend{{"kubelet", func(kubelet.Getter) kubelet.Backend { return backend }}}
-	return svc, f
-}
-
-// pages reads scope from the edge from names to the other, PageFromFirst on through
-// each Next and PageFromLast back through each Prev, size lines a page, failing past
-// 100 pages, and is every page.
-func pages(t testing.TB, svc *Service, scope Scope, from PageFrom, size int) []FetchResponse {
-	t.Helper()
-	page := fetch(t, svc, FetchRequest{Scope: scope, PageFrom: from, PageSize: size})
-	return pagesOn(t, svc, page, size)
-}
-
-// pagesOn is page and every page after it the way it read: on through each Next
-// for a newer page, back through each Prev for an older one.
-func pagesOn(t testing.TB, svc *Service, page FetchResponse, size int) []FetchResponse {
-	t.Helper()
-	newer := page.Request.PageFrom == PageFromFirst || page.Request.Cursor != nil && cursorIn(t, page.Request.Cursor).newer
-	out := []FetchResponse{page}
-	for range 100 {
-		c := page.Page.Prev
-		if newer {
-			c = page.Page.Next
-		}
-		if c == nil {
-			return out
-		}
-		page = fetch(t, svc, FetchRequest{Cursor: c, PageSize: size})
-		out = append(out, page)
-	}
-	t.Fatal("the pages never end")
-	return nil
-}
-
-// recordsOf is every page's records, oldest first: pages read the way from names.
-func recordsOf(pages []FetchResponse, from PageFrom) []string {
-	out := []string{}
-	for _, page := range pages {
-		if from == PageFromFirst {
-			out = append(out, messages(page.Records)...)
-		} else {
-			out = append(messages(page.Records), out...)
-		}
-	}
-	return out
-}
-
-// skippedOf is each stream-skipped notice page carries, its message.
-func skippedOf(page FetchResponse) []string {
-	out := []string{}
-	for _, n := range page.Notices {
-		if n.Code == refusal.CodeStreamSkipped {
-			out = append(out, n.Message)
-		}
-	}
-	return out
-}
-
-// until is a window up to just before d past 10:00: what a read back from a line
-// or a moment at d, exclusive, reads.
-func until(d time.Duration) Window { return Window{Until: moment(d - time.Nanosecond)} }
-
-// prevFrom is the Prev a page over scope whose oldest line was pod/container's
-// first at d past 10:00 hands out, in an open window: a read back from that line,
-// exclusive, size lines a page.
-func prevFrom(scope Scope, pod, container string, d time.Duration, size int) FetchRequest {
-	c := pageCursor{Scope: scope, ResolvedAt: at(time.Hour), at: lineAt(logline.StreamKey{Namespace: "prod", PodName: pod, ContainerName: container}, d, 0)}
-	return FetchRequest{Cursor: encoded(c), PageSize: size}
-}
-
-// previousLost is the kubelet's answer for web-1's previous log once the node holds none.
-var previousLost = logstest.Denial{Code: http.StatusBadRequest, Message: `previous terminated container "app" in pod "web-1" not found`}
-
-// previousLostLate is that answer when the kubelet finds out only once it has begun to answer.
-var previousLostLate = logstest.Denial{Late: true, Message: "unable to retrieve container logs for containerd://uid-web-1-app-0"}
-
-// seenAt is Seen naming pod/container's first line at d past 10:00: what a read
-// on past that line reads.
-func seenAt(pod, container string, d time.Duration) []string {
-	return []string{line(pod, container, d, "").Cursor()}
-}
-
-// aroundAt is the first page of scope's window from d, read with n lines of
-// context before it: a read on from d and a read back from it, in one page.
-func aroundAt(scope Scope, d time.Duration, n int) FetchRequest {
-	return FetchRequest{Scope: scope, Since: moment(d), Before: Padding{Lines: n}, PageFrom: PageFromFirst, PageSize: 2 * n}
-}
-
-// linesOf is lines as the records a page answers, their messages alone.
-func linesOf(lines []string) []logline.Record {
-	out := make([]logline.Record, len(lines))
-	for i, l := range lines {
-		out[i] = logline.Record{Message: strings.SplitN(l, " ", 2)[1]}
-	}
-	return out
 }
 
 // rowOf is the file row of pod/container's first instance, of a fixture pod on
@@ -958,12 +694,6 @@ func seed(t *testing.T, svc *Service, f *fakeService, row logstore.Stream, fills
 	return seedStamped(t, svc, f, row, true, fills...)
 }
 
-// seedUnread is seed with its chunks left unstamped, as a tail's fill leaves them.
-func seedUnread(t *testing.T, svc *Service, f *fakeService, row logstore.Stream, fills ...logstore.Fill) int64 {
-	t.Helper()
-	return seedStamped(t, svc, f, row, false, fills...)
-}
-
 func seedStamped(t *testing.T, svc *Service, f *fakeService, row logstore.Stream, stamp bool, fills ...logstore.Fill) int64 {
 	t.Helper()
 	file := fileOf(t, svc, f)
@@ -977,15 +707,6 @@ func seedStamped(t *testing.T, svc *Service, f *fakeService, row logstore.Stream
 	_, err = file.Write(t.Context(), fills, stamp)
 	require.NoError(t, err)
 	return ids[0]
-}
-
-// fileLines is a line at each moment d past 10:00 saying its whole seconds.
-func fileLines(ds ...time.Duration) []logstore.Line {
-	out := make([]logstore.Line, len(ds))
-	for i, d := range ds {
-		out[i] = logstore.Line{TS: at(d).UnixNano(), Message: strconv.Itoa(int(d / time.Second))}
-	}
-	return out
 }
 
 // restartedWeb1 is web-1 after its app container restarted, the instance before
@@ -1004,33 +725,6 @@ func restartWeb1(t *testing.T, f *fakeService, s *logstest.Server, lines ...stri
 	s.Restart("prod/web-1/app", lines...)
 }
 
-// atOf is where the page cursor c goes on from, encoded as a line cursor: its at.
-func atOf(t *testing.T, c *string) string {
-	t.Helper()
-	return logline.Encode(cursorIn(t, c).at)
-}
-
-// The limits scaled down so a log of a few hundred lines reaches them: smallCaps
-// 1,024 times, and midCaps 64 times, under which a window's GET reads little past
-// its end next to what the window holds.
-var (
-	smallCaps = kubelet.Quota{Second: 1 << 10, Stream: 16 << 10, Gets: 16, Query: 64 << 10, Window: 4 << 10, MinWindow: 64, Part: 16}
-	midCaps   = kubelet.Quota{Second: 16 << 10, Stream: 256 << 10, Gets: 16, Query: 1 << 20, Window: 64 << 10, MinWindow: 1 << 10, Part: 256}
-)
-
-// capsOf is the limits of a query that downloads n bytes at most, one stream or
-// many, with no second too loud to read.
-func capsOf(n int64) kubelet.Quota {
-	return kubelet.Quota{Second: 1 << 20, Stream: n, Gets: 16, Query: n, Window: max(n/4, 1), MinWindow: 16, Part: 16}
-}
-
-// randomCaps is limits a seeded walk's logs of a few hundred bytes a stream reach,
-// with a second of a few KiB, which a log of long lines passes.
-func randomCaps(rng *rand.Rand) kubelet.Quota {
-	stream := int64(2000 + rng.Intn(8000))
-	return kubelet.Quota{Second: int64(1000 + rng.Intn(3000)), Stream: stream, Gets: 4 + rng.Intn(13), Query: stream * int64(1+rng.Intn(6)), Window: stream / 4, MinWindow: 16, Part: 16}
-}
-
 // newLogServer is a fake log server whose refusals are the status errors a claim
 // answers.
 func newLogServer() *logstest.Server {
@@ -1039,30 +733,6 @@ func newLogServer() *logstest.Server {
 		return &kubelet.StatusError{Code: d.Code, Message: d.Message, PodGone: d.PodGone}
 	}
 	return s
-}
-
-// startAt is the start cursor of a tail of scope from the moment d past 10:00.
-func startAt(t *testing.T, scope Scope, d time.Duration) pageCursor {
-	t.Helper()
-	c, err := tailStartCursor(TailRequest{Scope: scope, Since: moment(d)}, at(time.Hour))
-	require.NoError(t, err)
-	return c
-}
-
-// breakFile runs ddl on the log file of f's active cache in dir, over a connection of
-// its own: a trigger that raises fails the writes it names, and a dropped table every
-// statement that reads it. It may run on the service's goroutine, so it never stops
-// the test.
-func breakFile(t *testing.T, dir string, f *fakeService, ddl string) {
-	t.Helper()
-	path := filepath.Join(dir, strconv.FormatInt(int64(f.active.Cache.ID), 10)+".db")
-	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout%3d5000")
-	if !assert.NoError(t, err) {
-		return
-	}
-	defer db.Close()
-	_, err = db.ExecContext(t.Context(), ddl)
-	assert.NoError(t, err)
 }
 
 // web1At is web-1 with its app container running its nth instance, from 0, the one
@@ -1099,4 +769,41 @@ func sendPod(t *testing.T, f *fakeService, name string) {
 	case <-time.After(testutil.Timeout):
 		t.Fatal("timed out sending a pod's change")
 	}
+}
+
+// podSource is a view of the pod name in prod, reading containers, every one with
+// none named and all set, previous when asked.
+func podSource(name string, previous bool, containers ...string) Scope {
+	return Scope{Sources: []ScopeSource{{Namespace: "prod", Kind: SourcePod, Name: name, Containers: containers, Previous: previous}}}
+}
+
+// web1Scope reads the app container of the pod web-1 in prod.
+var web1Scope = Scope{Sources: []ScopeSource{{Namespace: "prod", Kind: SourcePod, Name: "web-1", Containers: []string{"app"}}}}
+
+// sweepFile runs one sweep of the file behind svc.
+func sweepFile(t *testing.T, svc *Service, f *fakeService) {
+	t.Helper()
+	require.NoError(t, fileOf(t, svc, f).Sweep(t.Context()))
+}
+
+// rowsOf is the file rows of pod in the file behind svc.
+func rowsOf(t *testing.T, svc *Service, f *fakeService, pod string) []logstore.Stream {
+	t.Helper()
+	rows, err := fileOf(t, svc, f).PodStreams(t.Context(), "prod", pod, "")
+	require.NoError(t, err)
+	return rows
+}
+
+// fileOf is the log file of f's active cache, for a test to read.
+func fileOf(t *testing.T, svc *Service, f *fakeService) *logstore.Store {
+	t.Helper()
+	file, err := svc.files.OpenOrCreate(int64(f.active.Cache.ID))
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, file.Close()) })
+	return file
+}
+
+// webPod is a pod under web's replica set on node, running containers.
+func webPod(name, node string, containers ...container) map[string]any {
+	return pod(name, "uid-"+name, node, webReplicaSet(), containers...)
 }
