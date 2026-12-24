@@ -17,7 +17,6 @@ there.
 
 | Step | Spec | What works after it |
 | --- | --- | --- |
-| 0 | [Delete the engine](0-delete-the-engine.md) | Nothing. The old engine and its tests are gone |
 | 1 | [The contract](1-contract.md) | Nothing. One document says what the log system promises |
 | 2 | [The skeleton](2-skeleton.md) | Nothing. The whole design can be read as code |
 | 3 | [The test ground](3-test-ground.md) | The seeded tests and the reference model exist, and wait for the engine |
@@ -408,7 +407,10 @@ this work's own.
   built so far.
 - **A step that proves again what a security-model row marked Pending rebuild states** cites
   its new tests in the row's evidence, in place of the old names, and gives the row back its old
-  status. Step 0 lists the rows.
+  status. The model marks each such row Pending rebuild.
+- **A test file outside the engine that reads a page or a tail carries `//go:build pending`**
+  until the engine serves it. From step 4 on, each step runs the tagged files and removes the
+  line from every file that passes. Step 17 removes the last.
 - **The coverage gate reports the panic lines as uncovered.** It does not block, and the panics
   are not marked.
 
