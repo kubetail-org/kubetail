@@ -1,0 +1,443 @@
+// Copyright 2024 The Kubetail Authors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package logs
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+
+	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/refusal"
+)
+
+// Over stable history, the pages of a traversal hold exactly the model's records,
+// once each, in G11's order, whatever the page size and byte cap (G18, G19).
+func TestPagesJoinWithoutLossOrRepeat(t *testing.T) {
+	t.Parallel()
+	for seed := range seeds(300) {
+		c := newGen(uint64(seed), everything).stableCase()
+		if found := checkStableTraversal(t.Context(), newModelPager(c.w, c.now), c); len(found) > 0 {
+			t.Errorf("seed %d, %s, %+v:\n%s\n%s", seed, c.name, c.req, strings.Join(found, "\n"), c.w)
+		}
+	}
+}
+
+// checkStableTraversal pages c through p to the end of its window and answers what
+// broke the rules of stable history: a line lost, repeated or out of order, a page
+// over its caps, a request echoed wrong, a cursor that does not move or is missing
+// either way, or a notice the page does not owe.
+func checkStableTraversal(ctx context.Context, p pager, c stableCase) problems {
+	var found problems
+	s := c.w.sides(c.req.Window, c.req.Grep, firstWorldCursor(c.req, c.now))
+	var want []logline.Record
+	for _, l := range s.eligible() {
+		want = append(want, c.w.record(l, s))
+	}
+	dir, way, wayBack := logline.Newer, "Next", "Prev"
+	if c.req.PageFrom == PageFromLast {
+		dir, way, wayBack = logline.Older, "Prev", "Next"
+		slices.Reverse(want)
+	}
+	live := c.w.firstPage(c.req, c.now).live
+
+	// A page may find no line and still move on (G19), so a traversal can take more
+	// pages than it gives lines. The fuse is the test's, generous over the lines the
+	// world holds.
+	fuse := 100
+	for _, in := range c.w.instances {
+		fuse += 4 * len(in.lines)
+	}
+	// The pager gets a request of its own: one that changes its moments changes none
+	// of the check's.
+	req := c.req
+	req.Window = copyWindow(req.Window)
+	var got []logline.Record
+	seen := map[string]bool{}
+	for pages := 0; ; pages++ {
+		if pages == fuse {
+			found.add("the traversal does not end within the test's fuse of %d pages (G19)", fuse)
+			return found
+		}
+		resp, err := p.Fetch(ctx, "", req)
+		if err != nil {
+			found.add("page %d: %v", pages, err)
+			return found
+		}
+		checkCaps(req, resp, &found)
+		checkRan(c.req, req, c.now, resp, &found)
+
+		next, back := resp.Page.Next, resp.Page.Prev
+		if dir == logline.Older {
+			next, back = back, next
+		}
+		// Going older, the first page holds the way back to the live edge (G5).
+		switch {
+		case !live && resp.Page.Follow != nil:
+			found.add("page %d of a closed window sets Follow (G5)", pages)
+		case resp.Page.Next != nil && resp.Page.Follow != nil:
+			found.add("page %d sets both Next and Follow (G5)", pages)
+		case live && dir == logline.Older && pages == 0 && resp.Page.Follow == nil:
+			found.add("the first page of a live window sets no Follow (G5)")
+		case live && dir == logline.Newer && next == nil && resp.Page.Follow == nil:
+			found.add("the last page of a live window sets no Follow (G5)")
+		case pages == 0 && back != nil:
+			found.add("the first page sets %s, though it starts at its window's end (G19)", wayBack)
+		case len(got) > 0 && back == nil:
+			found.add("page %d sets no %s, though lines it passed lie that way (G19)", pages, wayBack)
+		}
+		for _, token := range []*string{resp.Page.Prev, resp.Page.Next} {
+			if token != nil && req.Cursor != nil && *token == *req.Cursor {
+				found.add("page %d hands back the cursor it was given (G19)", pages)
+			}
+		}
+		if prev := resp.Page.Prev; prev != nil && (sameToken(prev, resp.Page.Next) || sameToken(prev, resp.Page.Follow)) {
+			found.add("page %d hands out one cursor both ways (G19)", pages)
+		}
+
+		records := slices.Clone(resp.Records)
+		if dir == logline.Older {
+			slices.Reverse(records)
+		}
+		got = append(got, records...)
+		if next == nil {
+			break
+		}
+		if seen[*next] {
+			found.add("page %d hands back a %s already given (G19)", pages, way)
+			return found
+		}
+		seen[*next] = true
+		req = c.then[pages%len(c.then)]
+		req.Cursor = next
+	}
+	sameRecords(got, want, &found)
+	return found
+}
+
+func sameToken(a, b *string) bool { return a != nil && b != nil && *a == *b }
+
+// The generator makes each hard case, and only what is built.
+func TestTheGeneratorMakesTheHardCases(t *testing.T) {
+	t.Parallel()
+	seen := map[string]bool{}
+	for seed := range 200 {
+		seen[newGen(uint64(seed), everything).stableCase().name] = true
+	}
+	assert.Len(t, seen, 3, "random worlds and each hard case")
+
+	for seed := range 50 {
+		c := newGen(uint64(seed), features{}).stableCase()
+		assert.Len(t, c.w.instances, 1, "seed %d: several containers with one built", seed)
+		assert.NotEqual(t, PageFromLast, c.req.PageFrom, "seed %d", seed)
+	}
+}
+
+// stallingPager answers its first stalls continuations with no line, the way back its
+// real page has, and a fresh cursor that reads the same page again: a page that
+// found no line and moved on.
+type stallingPager struct {
+	pager
+	stalls int
+	// held is the real cursor behind each cursor a stall handed out, and older
+	// whether a cursor reads toward older lines.
+	held  map[string]*string
+	older map[string]bool
+}
+
+func newStallingPager(p pager, stalls int) *stallingPager {
+	return &stallingPager{pager: p, stalls: stalls, held: map[string]*string{}, older: map[string]bool{}}
+}
+
+func (s *stallingPager) Fetch(ctx context.Context, id cluster.ClusterID, req FetchRequest) (FetchResponse, error) {
+	sent := req.Cursor
+	if sent != nil {
+		if real, ok := s.held[*sent]; ok {
+			req.Cursor = real
+		}
+	}
+	resp, err := s.pager.Fetch(ctx, id, req)
+	if err != nil {
+		return resp, err
+	}
+	if resp.Page.Prev != nil {
+		s.older[*resp.Page.Prev] = true
+	}
+	if s.stalls == 0 || sent == nil {
+		return resp, nil
+	}
+	s.stalls--
+	again := fmt.Sprintf("stall-%d", s.stalls)
+	s.held[again], s.older[again] = req.Cursor, s.older[*sent]
+	stalled := FetchResponse{Request: resp.Request, ResolvedAt: resp.ResolvedAt, Notices: []Notice{}, Page: Page{Next: &again, Prev: resp.Page.Prev}}
+	if s.older[*sent] {
+		stalled.Page = Page{Prev: &again, Next: resp.Page.Next}
+	}
+	return stalled, nil
+}
+
+// The stable check passes empty pages that move on, and a traversal that never ends
+// runs the test's fuse out (G19).
+func TestTheStableCheckBoundsEmptyPages(t *testing.T) {
+	t.Parallel()
+	for _, from := range []PageFrom{PageFromFirst, PageFromLast} {
+		c := stableCase{w: webWorld(), req: FetchRequest{Until: timeAt(time.Minute), PageSize: 1, PageFrom: from}, now: at(time.Hour), then: []FetchRequest{{PageSize: 1}}}
+		p := newStallingPager(newModelPager(c.w, c.now), 5)
+		assert.Empty(t, checkStableTraversal(t.Context(), p, c), from)
+		assert.Zero(t, p.stalls, from)
+
+		p = newStallingPager(newModelPager(c.w, c.now), 1<<30)
+		assert.True(t, checkStableTraversal(t.Context(), p, c).has("does not end within the test's fuse"), from)
+	}
+}
+
+// The stable check fails a pager that breaks a rule, and passes one that keeps them:
+// each case is a request over one small world, a hook that changes its pages, and the
+// problem the check must find, "" for none. A seeded test that cannot fail checks
+// nothing.
+func TestTheStableCheckCatchesABrokenPager(t *testing.T) {
+	t.Parallel()
+	closed := FetchRequest{Until: timeAt(time.Minute), PageSize: 2}
+	fromLast := FetchRequest{Until: timeAt(time.Minute), PageSize: 2, PageFrom: PageFromLast}
+	open := FetchRequest{PageSize: 2}
+	onPage := func(page int, change func(a answer)) func(answer) {
+		return func(a answer) {
+			if a.page == page {
+				change(a)
+			}
+		}
+	}
+	for _, tc := range []struct {
+		name string
+		req  FetchRequest
+		// then is the size of the pages after the first: the first's, with none.
+		then   int
+		before func(*FetchRequest)
+		after  func(answer)
+		want   string
+	}{
+		{name: "from the start", req: closed},
+		{name: "from the end", req: fromLast},
+		{name: "a live window from the start", req: open},
+		{name: "a live window from the end", req: FetchRequest{PageSize: 2, PageFrom: PageFromLast}},
+		{name: "a grep", req: FetchRequest{Until: timeAt(time.Minute), Grep: "[bd]", PageSize: 1}},
+		{
+			name: "a line dropped", req: closed,
+			after: onPage(0, func(a answer) { a.Records = a.Records[1:] }),
+			want:  "record 0 is",
+		},
+		{
+			name: "the last line dropped", req: closed,
+			after: onPage(1, func(a answer) { a.Records = a.Records[:1] }),
+			want:  "the traversal ends after 3 records",
+		},
+		{
+			name: "a line repeated", req: closed,
+			after: onPage(1, func(a answer) { a.Records = append(a.Records, a.Records[1]) }),
+			want:  "past the last line it owes",
+		},
+		{
+			name: "two lines swapped", req: closed,
+			after: onPage(0, func(a answer) { a.Records[0], a.Records[1] = a.Records[1], a.Records[0] }),
+			want:  "record 0 is",
+		},
+		{
+			name: "from the end, two lines swapped", req: fromLast,
+			after: onPage(0, func(a answer) { a.Records[0], a.Records[1] = a.Records[1], a.Records[0] }),
+			want:  "record 0 is",
+		},
+		{
+			name: "a line the grep rejects", req: FetchRequest{Until: timeAt(time.Minute), Grep: "[bd]", PageSize: 2},
+			before: func(req *FetchRequest) { req.Grep = "" },
+			after:  func(a answer) { a.Request.Grep = "[bd]" },
+			want:   "record 0 is",
+		},
+		{
+			name: "a line outside the window", req: FetchRequest{Since: timeAt(4 * time.Second), Until: timeAt(time.Minute), PageSize: 2},
+			before: func(req *FetchRequest) { req.Since = nil },
+			after:  func(a answer) { a.Request.Since = timeAt(4 * time.Second) },
+			want:   "record 0 is",
+		},
+		{
+			name: "another message", req: closed,
+			after: onPage(0, func(a answer) { a.Records[0].Message = "z" }),
+			want:  "record 0 is",
+		},
+		{
+			name: "another stream", req: closed,
+			after: onPage(0, func(a answer) { a.Records[0].Stream.PodName = "web-9" }),
+			want:  "record 0 is",
+		},
+		{
+			name: "a hole on a record", req: closed,
+			after: onPage(0, func(a answer) { a.Records[1].Gap = &logline.Gap{After: at(0), Before: at(time.Second)} }),
+			want:  "record 1 is",
+		},
+		{
+			name: "a page over its size", req: closed,
+			before: func(req *FetchRequest) { req.PageSize = 3 },
+			after:  func(a answer) { a.Request.PageSize = 2 },
+			want:   "a page holds 3 lines, over its size 2",
+		},
+		{
+			name: "the first page's size kept", req: closed, then: 1,
+			before: func(req *FetchRequest) { req.PageSize = 2 },
+			after:  func(a answer) { a.Request.PageSize = a.sent.PageSize },
+			want:   "a page holds 2 lines, over its size 1",
+		},
+		{
+			name: "a page over its byte cap", req: FetchRequest{Until: timeAt(time.Minute), MaxPageBytes: 1},
+			before: func(req *FetchRequest) { req.MaxPageBytes = 2 },
+			after:  func(a answer) { a.Request.MaxPageBytes = 1 },
+			want:   "a page's messages sum to 2 bytes, over its cap 1 (G9)",
+		},
+		{
+			name: "a first line over the byte cap, not said", req: closed,
+			after: func(a answer) {
+				a.Records = a.Records[:1]
+				a.Records[0].Message = strings.Repeat("x", MaxPageBytesCap+1)
+			},
+			want: "over the byte cap true says so 0 times (G9)",
+		},
+		{
+			name: "the byte cap said of a page under it", req: closed,
+			after: func(a answer) { a.Notices = append(a.Notices, Notice{Code: refusal.CodePageByteLimitExceeded}) },
+			want:  "over the byte cap false says so 1 times (G9)",
+		},
+		{
+			name: "another notice", req: closed,
+			after: func(a answer) {
+				a.Notices = append(a.Notices, Notice{Code: refusal.CodeStreamSkipped, Message: "skipped"})
+			},
+			want: "a page says stream-skipped: skipped",
+		},
+		{
+			name: "notices that are nil", req: closed,
+			after: func(a answer) { a.Notices = nil },
+			want:  "a page's notices are nil",
+		},
+		{
+			name: "another grep echoed", req: closed,
+			after: func(a answer) { a.Request.Grep = "x" },
+			want:  "a page ran with the grep",
+		},
+		{
+			name: "another window echoed", req: closed,
+			after: func(a answer) { a.Request.Until = timeAt(time.Hour) },
+			want:  "a page is resolved at",
+		},
+		{
+			name: "another clock", req: closed,
+			after: func(a answer) { a.ResolvedAt = at(0) },
+			want:  "a page is resolved at",
+		},
+		{
+			name: "the default size not filled", req: FetchRequest{Until: timeAt(time.Minute)},
+			after: func(a answer) { a.Request.PageSize = 0 },
+			want:  "a page ran as 0 lines",
+		},
+		{
+			name: "a Follow on a closed window", req: closed,
+			after: onPage(1, func(a answer) { a.Page.Follow = new("follow") }),
+			want:  "page 1 of a closed window sets Follow (G5)",
+		},
+		{
+			name: "Next and Follow", req: open,
+			after: onPage(0, func(a answer) { a.Page.Follow = new("follow") }),
+			want:  "page 0 sets both Next and Follow (G5)",
+		},
+		{
+			name: "no Follow at a live window's end", req: open,
+			after: onPage(1, func(a answer) { a.Page.Follow = nil }),
+			want:  "the last page of a live window sets no Follow (G5)",
+		},
+		{
+			name: "from the end, no Follow on the first page", req: FetchRequest{PageSize: 2, PageFrom: PageFromLast},
+			after: onPage(0, func(a answer) { a.Page.Follow = nil }),
+			want:  "the first page of a live window sets no Follow (G5)",
+		},
+		{
+			name: "a Prev on the first page", req: closed,
+			after: onPage(0, func(a answer) { a.Page.Prev = new("prev") }),
+			want:  "the first page sets Prev",
+		},
+		{
+			name: "from the end, a Next on the first page", req: fromLast,
+			after: onPage(0, func(a answer) { a.Page.Next = new("next") }),
+			want:  "the first page sets Next",
+		},
+		{
+			name: "no Prev past the first page", req: closed,
+			after: onPage(1, func(a answer) { a.Page.Prev = nil }),
+			want:  "page 1 sets no Prev",
+		},
+		{
+			name: "from the end, no Next past the first page", req: fromLast,
+			after: onPage(1, func(a answer) { a.Page.Next = nil }),
+			want:  "page 1 sets no Next",
+		},
+		{
+			name: "the cursor it was given, handed back", req: FetchRequest{Until: timeAt(time.Minute), PageSize: 1},
+			after: onPage(1, func(a answer) { a.Page.Next = a.sent.Cursor }),
+			want:  "page 1 hands back the cursor it was given (G19)",
+		},
+		{
+			name: "a Next given before", req: FetchRequest{Until: timeAt(time.Minute), PageSize: 1},
+			after: func() func(answer) {
+				var first *string
+				return func(a answer) {
+					switch a.page {
+					case 0:
+						first = a.Page.Next
+					case 2:
+						a.Page.Next = first
+					}
+				}
+			}(),
+			want: "page 2 hands back a Next already given (G19)",
+		},
+		{
+			name: "one cursor both ways", req: FetchRequest{Until: timeAt(time.Minute), PageSize: 1},
+			after: onPage(1, func(a answer) { a.Page.Prev = a.Page.Next }),
+			want:  "page 1 hands out one cursor both ways (G19)",
+		},
+		{
+			name: "a page that fails", req: closed,
+			after: onPage(1, func(a answer) { *a.err = errors.New("broken") }),
+			want:  "page 1: broken",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			then := FetchRequest{PageSize: cmp.Or(tc.then, tc.req.PageSize), MaxPageBytes: tc.req.MaxPageBytes}
+			c := stableCase{w: webWorld(), req: tc.req, now: at(time.Hour), then: []FetchRequest{then}}
+			p := &hookedPager{pager: newModelPager(c.w, c.now), before: tc.before, after: tc.after}
+			found := checkStableTraversal(t.Context(), p, c)
+			if tc.want == "" {
+				assert.Empty(t, found)
+				return
+			}
+			assert.True(t, found.has(tc.want), "want %q in %q", tc.want, found)
+		})
+	}
+}
