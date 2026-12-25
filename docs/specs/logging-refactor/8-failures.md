@@ -318,8 +318,11 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 
 **The seeded tests**
 
-36. They pass with random containers refused or broken off on random pages, under the rules for
-    changing history ([step 3](3-test-ground.md)). (G18, G26)
+36. `TestChangingHistoryIsReported` is written here, against this step's engine: the world changes
+    between pages, and containers are refused or broken off on random pages. It passes under the
+    rules for changing history ([step 3](3-test-ground.md)), and fails when its pager gives a line
+    of an excluded instance, or drops a line with no exclusion, hole or notice. (G18, G21, G26,
+    G29)
 
 ## What comes later
 
