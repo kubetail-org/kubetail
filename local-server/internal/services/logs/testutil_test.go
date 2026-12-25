@@ -25,6 +25,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -382,17 +384,60 @@ func recordAt(serverUID string) *cluster.Cluster {
 // with nothing yet on its pods and nodes watches.
 func newMirror(t testing.TB, objects ...map[string]any) *fakeService {
 	t.Helper()
-	f := &fakeService{
-		active: cluster.ActiveCluster{Cluster: recordAt("uid-1"), Cache: &cluster.ClusterCache{ID: 11, Spec: cluster.ClusterCacheSpec{ServerUID: "uid-1"}}},
-		health: cluster.ClusterCacheHealth{Reason: "Watching"},
-		store:  clustertest.NewStore(t),
-		pods:   make(chan cluster.ClusterCachedDataObjectCollectionWatchFrame),
-		nodes:  make(chan cluster.ClusterCachedDataObjectCollectionWatchFrame),
-	}
+	f := mirrorOf(clustertest.NewStore(t))
 	for _, o := range objects {
 		f.store.Apply(t, o)
 	}
 	return f
+}
+
+// mirrorOf is a cluster whose cache is watching, its server uid-1, holding what
+// store holds, with nothing yet on its pods and nodes watches.
+func mirrorOf(store *clustertest.Store) *fakeService {
+	return &fakeService{
+		active: cluster.ActiveCluster{Cluster: recordAt("uid-1"), Cache: &cluster.ClusterCache{ID: 11, Spec: cluster.ClusterCacheSpec{ServerUID: "uid-1"}}},
+		health: cluster.ClusterCacheHealth{Reason: "Watching"},
+		store:  store,
+		pods:   make(chan cluster.ClusterCachedDataObjectCollectionWatchFrame),
+		nodes:  make(chan cluster.ClusterCachedDataObjectCollectionWatchFrame),
+	}
+}
+
+// shared is webMirror's store, built on the first sharedMirror and closed by
+// TestMain.
+var shared struct {
+	once       sync.Once
+	store      *clustertest.Store
+	closeStore func() error
+	err        error
+}
+
+// sharedMirror is webMirror over one store every test of the binary shares. A
+// test that changes the mirror fails: it builds its own with webMirror.
+func sharedMirror(t testing.TB) *fakeService {
+	t.Helper()
+	shared.once.Do(func() {
+		shared.store, shared.closeStore, shared.err = clustertest.NewSharedStore(append(webObjects(), webNodes()...)...)
+	})
+	require.NoError(t, shared.err)
+	return mirrorOf(shared.store)
+}
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+	if shared.closeStore != nil {
+		if err := shared.closeStore(); err != nil {
+			fmt.Fprintln(os.Stderr, "closing the shared mirror:", err)
+			code = 1
+		}
+	}
+	os.Exit(code)
+}
+
+// pending skips a test of behaviour that step builds.
+func pending(t testing.TB, step int) {
+	t.Helper()
+	t.Skipf("pending: step %d builds it", step)
 }
 
 // webObjects is a deployment web in prod whose replica set runs two pods, each
@@ -800,4 +845,48 @@ func fileOf(t *testing.T, svc *Service, f *fakeService) *logstore.Store {
 // webPod is a pod under web's replica set on node, running containers.
 func webPod(name, node string, containers ...container) map[string]any {
 	return pod(name, "uid-"+name, node, webReplicaSet(), containers...)
+}
+
+// Two tests that call sharedMirror read one store, and a write to it fails the
+// test (clustertest's TestAWriteToASharedStoreFailsItsTest).
+func TestSharedMirrorIsOneStore(t *testing.T) {
+	t.Parallel()
+	first := sharedMirror(t).store
+	got, err := resolveOf(t, mirrorOf(first), webScope)
+	require.NoError(t, err)
+	assert.Len(t, got.streams, 2)
+
+	t.Run("another test", func(t *testing.T) {
+		assert.Same(t, first, sharedMirror(t).store)
+	})
+}
+
+// skipTB stands in for *testing.T: its Skipf records what it was told and ends the
+// goroutine, as *testing.T's does. Embedding testing.TB (nil) satisfies the
+// interface's unexported method.
+type skipTB struct {
+	testing.TB
+	skipped string
+}
+
+func (f *skipTB) Helper() {}
+
+func (f *skipTB) Skipf(format string, args ...any) {
+	f.skipped = fmt.Sprintf(format, args...)
+	runtime.Goexit()
+}
+
+// pending skips its test, naming the step that builds it.
+func TestPendingSkipsItsTest(t *testing.T) {
+	t.Parallel()
+	f := &skipTB{}
+	ran := false
+
+	testutil.WaitReturn(t, func() {
+		pending(f, 4)
+		ran = true
+	}, "pending to return")
+
+	assert.Equal(t, "pending: step 4 builds it", f.skipped)
+	assert.False(t, ran, "ran past pending")
 }
