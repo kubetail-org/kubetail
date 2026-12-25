@@ -16,12 +16,15 @@ package clustertest
 
 import (
 	"context"
+	"fmt"
+	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/kubetail-org/kubetail/local-server/internal/lib/testutil"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster"
 )
 
@@ -98,4 +101,63 @@ func TestPlanNamesTheIndexAStatementSearches(t *testing.T) {
 	plan := s.Plan(t, `SELECT name FROM main.objects WHERE api_version = 'v1' AND kind = 'Pod'`)
 
 	assert.Contains(t, strings.Join(plan, "\n"), "INDEX objects_kind_namespace_name (api_version=? AND kind=?)")
+}
+
+// apiPod is a pod api-0 in prod.
+func apiPod() map[string]any {
+	return map[string]any{
+		"apiVersion": "v1", "kind": "Pod",
+		"metadata": map[string]any{"uid": "uid-1", "name": "api-0", "namespace": "prod"},
+	}
+}
+
+// A shared store answers the objects it was built with, and its close removes its
+// file.
+func TestASharedStoreAnswersItsObjects(t *testing.T) {
+	s, closeStore, err := NewSharedStore(apiPod())
+	require.NoError(t, err)
+
+	assert.Equal(t, [][]any{{"api-0"}}, s.Query(t, `SELECT name FROM objects`))
+
+	require.NoError(t, closeStore())
+	assert.NoFileExists(t, s.path)
+}
+
+// fatalTB stands in for *testing.T: its Fatal records what it was told and ends the
+// goroutine, as *testing.T's does. Embedding testing.TB (nil) satisfies the
+// interface's unexported method.
+type fatalTB struct {
+	testing.TB
+	failed string
+}
+
+func (f *fatalTB) Helper() {}
+
+func (f *fatalTB) Fatal(args ...any) {
+	f.failed = fmt.Sprint(args...)
+	runtime.Goexit()
+}
+
+// Every write to a shared store fails its test, and leaves the store as it was.
+func TestAWriteToASharedStoreFailsItsTest(t *testing.T) {
+	s, closeStore, err := NewSharedStore(apiPod())
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, closeStore()) })
+
+	writes := map[string]func(testing.TB){
+		"Apply":   func(t testing.TB) { s.Apply(t, apiPod()) },
+		"Delete":  func(t testing.TB) { s.Delete(t, apiPod()) },
+		"Mirror":  func(t testing.TB) { s.Mirror(t, "apps/v1", "Deployment") },
+		"SetBody": func(t testing.TB) { s.SetBody(t, "uid-1", apiPod()) },
+		"Exec":    func(t testing.TB) { s.Exec(t, `DELETE FROM objects`) },
+	}
+	for name, write := range writes {
+		t.Run(name, func(t *testing.T) {
+			f := &fatalTB{}
+			testutil.WaitReturn(t, func() { write(f) }, name+" to return")
+
+			assert.Contains(t, f.failed, "a write to a shared store")
+			assert.Equal(t, [][]any{{"api-0"}}, s.Query(t, `SELECT name FROM objects`))
+		})
+	}
 }

@@ -54,7 +54,7 @@ func TestPodsGoneAsksTheCachesMirror(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			svc, f := serviceOver(t, webMirror(t), newLogServer())
+			svc, f := serviceOver(t, sharedMirror(t), newLogServer())
 			if tc.change != nil {
 				tc.change(f)
 			}
@@ -79,7 +79,7 @@ func TestPodsGoneAsksTheCachesMirror(t *testing.T) {
 // streams that hold nothing, and leaves a live pod's.
 func TestASweepRemovesTheStreamsOfGonePods(t *testing.T) {
 	t.Parallel()
-	svc, f := serviceOver(t, webMirror(t), newLogServer())
+	svc, f := serviceOver(t, sharedMirror(t), newLogServer())
 	gone := rowOf("web-9", "app")
 	seed(t, svc, f, gone)
 	seed(t, svc, f, rowOf("web-1", "app"))
@@ -111,7 +111,7 @@ func TestRecoverUnbuiltLetsAnyOtherPanicGoOn(t *testing.T) {
 // Clear empties a cache's log file and leaves it usable; Remove retires it for good.
 func TestClearAndRemoveReachTheCachesFile(t *testing.T) {
 	t.Parallel()
-	svc, _ := serviceOver(t, webMirror(t), newLogServer())
+	svc, _ := serviceOver(t, sharedMirror(t), newLogServer())
 	file, err := svc.files.OpenOrCreate(4)
 	require.NoError(t, err)
 	require.NoError(t, file.Close())
