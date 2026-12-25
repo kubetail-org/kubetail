@@ -43,20 +43,25 @@ Step N removes every `pending(t, N)`. `grep -c 'pending(t, ' *_test.go` is the w
 Tests of waits need a kubelet they can script without a socket, so they can run under
 `testing/synctest`.
 
-`logstest.Backend` is an in-memory `kubelet.Backend`. A test gives it one container's log and a
-script:
+`logstest.Backend` is one container's log in memory, which answers the kubelet's GETs with no
+socket. `kubelet.New(b.Get)` is the `kubelet.Backend` over it, so a test reads it through the
+real read code. It cannot be a `kubelet.Backend` itself: `kubelet`'s own tests import `logstest`,
+so `logstest` cannot import `kubelet`. A test gives it the log and a script:
 
 - The log is a list of lines. A test can append to it, rotate away its oldest lines, or end it.
 - The script says how each request is answered: with the lines, with a status, cut after N lines,
   or held until the test lets it go.
 - It records every request, so a test can check that the file was read and the kubelet was not.
 
-It answers each parameter the way `logstest.Server` does. One table test drives both with the
-same requests and compares the answers, so the two fakes cannot drift apart.
+It answers each parameter the way `logstest.Server` does, through the same code. One table test
+(`TestTheBackendAnswersAsTheServerDoes`) reads both through `kubelet.New` with the same requests
+and compares the lines, how each read ended and the requests it sent, so the two fakes cannot
+drift apart.
 
 **Both fakes answer as the kubelet answered the continuity spike** ([step
 2](2-skeleton.md#8-continuity)). `logstest.Server` does not yet in two ways, and this task fixes
-both, with a case in `server_test.go` each:
+both, with a case in `server_test.go` each. `logstest.Split` writes a message in parts, each
+with a time of its own:
 
 - A message over 16 KiB is parts, each with a time of its own. `tailLines` that begins inside
   one returns its rest stamped with that part's time. `sinceTime` inside one returns its rest
@@ -129,6 +134,15 @@ again on every Kubernetes version CI covers.
   needs a pod that writes on command and the raw log endpoint, not the rest of Kubetail.
 - **A row the real cluster fails is a finding**: the table, the fake and step 2's mechanism are
   changed together.
+- **Three rows need the fakes changed first.** Both fakes keep a log as the file's records, one a
+  part, and share these gaps:
+  - *A message still being written.* The fakes can hold one, but no call writes one. The call
+    that does also makes a follow remember whether its last record ended a line: until then
+    every batch a follow sends starts a line, which holds while every `Add` writes whole messages.
+  - *A previous log that does not exist.* The kubelet answers an error, the fakes an empty log.
+    The row decides the fakes' default. Until then a test scripts the denial.
+  - *The timestamp's width.* The kubelet writes nine fractional digits, `logstest.Stamped` as few
+    as the time needs, which moves where `limitBytes` cuts.
 - **What it cannot cover**: kind runs containerd alone. Whether CRI-O or a Windows node gives two
   lines one timestamp, which G48 rests on, stays a check by hand.
 - A new edge case anyone suspects is a new row.
@@ -259,9 +273,9 @@ panic, and each step is checked by them as far as it goes.
 Built in this order. Each is one PR into `wip/logging-refactor`.
 
 1. **The shared mirror**, `pending`, and the proof that `testing/synctest` works with the store.
-   Status: In review.
+   Status: Done ([#2839](https://github.com/kubetail-org/kubetail/pull/2839)).
 2. **The scripted backend** in `logstest`, with the table that compares it to `logstest.Server`.
-   Status: Planned.
+   Status: In review ([#2841](https://github.com/kubetail-org/kubetail/pull/2841)).
 3. **The reference model** and its table tests. Status: Planned.
 4. **The seeded tests**, running against the model. Status: Planned.
 5. **The kubelet table**, against `logstest.Server` in `logstest` and against kind in `e2e/`.

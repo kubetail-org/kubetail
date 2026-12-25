@@ -657,7 +657,7 @@ func TestTheFakeKubeletServesAsTheKubelet(t *testing.T) {
 		s.Part = 4
 		s.Add("prod/web/app", logstest.Stamped(0, "a"), logstest.Stamped(time.Second, "longer"), logstest.Stamped(2*time.Second, "c"))
 		assert.Equal(t, []string{"longer", "c"}, read(s, query("tailLines", "3")))
-		assert.Equal(t, []string{"c"}, read(s, query("tailLines", "2")))
+		assert.Equal(t, []string{"er", "c"}, read(s, query("tailLines", "2")), "a window begun inside a message serves its rest")
 	})
 }
 
