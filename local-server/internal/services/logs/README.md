@@ -271,7 +271,8 @@ This rule is provisional:
 
 **`Since` and `Until` include the lines stamped at them.** Guarantee, any history.
 
-`Since` after `Until` is `invalid-range`.
+`Since` after `Until` is `invalid-range`. An open `Until` has no bound to compare, even with
+`After` set (G2).
 
 Example: `Since` 10:00:03 and `Until` 10:00:05 give 10:00:03 and 10:00:05.
 
@@ -284,6 +285,9 @@ Guarantee, any history.
   however late it is written.
 - With an open `Until` and `After` set, the range ends one nanosecond before `ResolvedAt`. A
   line stamped at or after `ResolvedAt` is padding.
+  A `Since` at or after `ResolvedAt` moves to `ResolvedAt` and leaves the range empty: every
+  line from `ResolvedAt` on is `After`'s padding, and `Before` counts back from `ResolvedAt`. It
+  is not `invalid-range`.
 
 `ResolvedAt` is the user's machine's clock, and a timestamp is a node's. A node whose clock runs
 ahead of the user's machine has lines counted as padding earlier than a node whose clock is
@@ -291,6 +295,10 @@ right.
 
 Example: a first page runs at 10:00:10 with an open `Until` and `After` of 1 minute. A line
 stamped 10:00:10 is padding, not range, and the grep does not apply to it.
+
+Example: a first page runs at 10:00:10 with `Since` 10:00:12, an open `Until` and `After` of 1
+line. A node whose clock runs ahead stamped the line the user picked 10:00:12. The range is
+empty, and the page holds the first line stamped at or after 10:00:10.
 
 #### G3. Padding
 
