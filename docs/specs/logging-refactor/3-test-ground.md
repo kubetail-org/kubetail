@@ -275,7 +275,7 @@ Built in this order. Each is one PR into `wip/logging-refactor`.
 1. **The shared mirror**, `pending`, and the proof that `testing/synctest` works with the store.
    Status: Done ([#2839](https://github.com/kubetail-org/kubetail/pull/2839)).
 2. **The scripted backend** in `logstest`, with the table that compares it to `logstest.Server`.
-   Status: In review.
+   Status: In review ([#2841](https://github.com/kubetail-org/kubetail/pull/2841)).
 3. **The reference model** and its table tests. Status: Planned.
 4. **The seeded tests**, running against the model. Status: Planned.
 5. **The kubelet table**, against `logstest.Server` in `logstest` and against kind in `e2e/`.
