@@ -6,8 +6,8 @@ Step 2 of [the logging refactor](README.md). Answers
 ## The goal
 
 After this step the whole engine exists as code that compiles and does nothing. Every type is
-declared, every function has its signature and its doc comment, and the layers call each other
-for real. Each body that does work is `panic("not implemented: step N")`.
+declared, every function a request's path names has its signature and its doc comment, and the
+layers call each other for real. Each body that does work is `panic("not implemented: step N")`.
 
 A person can then read the design top to bottom, in the editor, before any of it is built.
 
@@ -16,11 +16,15 @@ A person can then read the design top to bottom, in the editor, before any of it
 ### 1. What is real and what panics
 
 - **Real**: type declarations, struct fields, constructors, and the calls from one layer to the
-  next. `Fetch` really calls `newReader`, and a reader really calls `Syncer.Cover`.
+  next. `Fetch` really builds each `reader`, and a page really releases each `Handle`.
 - **Panics**: every function that reads, writes, decides or computes.
 - **The doc comment is the contract.** It says what the function promises once built: what it
   takes, what it returns, and the rule it holds. It is written now and stays.
 - **N is the step that builds the function.** A function several steps add to names the first.
+- **A helper that only its own file would call is not declared.** The step that builds it writes
+  it. Its rule is in the doc comment of the function it serves.
+- **A layer meets the one below through an interface of its own**: a page reads a `lineReader`, a
+  reader asks a `coverer` and walks a `logsync.File`. A test scripts each.
 
 ### 2. The files
 
@@ -29,12 +33,12 @@ In `local-server/internal/services/logs`:
 | File | What it holds |
 | --- | --- |
 | `api.go` | The request and response types, from step 0. |
-| `fetch.go` | `Service.Fetch`, and `page`: one page being answered |
+| `fetch.go` | `Service.Fetch`, and `pageQuery`: one page being answered |
 | `tail.go` | `Service.TailFromCursor`, and `tail`: one tail's loop |
 | `view.go` | A tail's view of the mirror: its watches, and `reconcile` |
 | `instances.go` | A tail's readers for one container, in restart order |
 | `outage.go` | A tail's clock for one failing container |
-| `reader.go` | `reader`: the walk over one stream's saved lines |
+| `reader.go` | `reader`: the walk over one stream's saved lines. `lineReader` and `coverer` |
 | `holes.go` | The hole a record carries |
 | `cursor.go` | The page cursor and its encoding |
 | `window.go` | The window, its bounds and its padding |
@@ -47,13 +51,13 @@ In a new package, `local-server/internal/services/logs/logsync`:
 
 | File | What it holds |
 | --- | --- |
-| `registry.go` | `Registry`: one log file's syncers, by stream row |
-| `syncer.go` | `Syncer`, its queue and its loop |
+| `registry.go` | `Registry`: one log file's syncers, by stream row, and its writes. `File`, the read side |
+| `syncer.go` | The syncer, its queue and its loop. `Handle`, `Caller`, `Instance`, `Locate` and `Edge` |
 | `demand.go` | `Demand`, `Outcome` and `Proved` |
 | `forward.go` | One forward read of one gap |
 | `backward.go` | One backward read of one gap, in windows |
-| `tries.go` | The tries after a failed read |
-| `follow.go` | The follow, and `Following`: what it has received and what it has saved |
+| `tries.go` | `Tries`, and the tries after a failed read |
+| `follow.go` | The follow, and `Following`: a tail's hold on it |
 
 `logsync` imports `logstore`, `kubelet` and `logline`, and not `logs`, as every sub-package there
 does.
@@ -63,19 +67,19 @@ does.
 These are the ones the layers meet at. The pull request holds the rest.
 
 ```go
-// Fetch answers one page of q's lines.
-func (s *Service) Fetch(ctx context.Context, id cluster.ClusterID, q FetchRequest) (FetchResponse, error)
+// Fetch answers one page of req's lines.
+func (s *Service) Fetch(ctx context.Context, id cluster.ClusterID, req FetchRequest) (FetchResponse, error)
 
-// TailFromCursor streams q's lines as they are written.
-func (s *Service) TailFromCursor(ctx context.Context, id cluster.ClusterID, q TailRequest) (TailResponse, error)
+// TailFromCursor streams req's lines as they are written.
+func (s *Service) TailFromCursor(ctx context.Context, id cluster.ClusterID, req TailRequest) (TailResponse, error)
 ```
 
 ```go
 // A reader hands out one stream's saved lines from a place, newer or older. It reads
 // the file and never writes it.
 type reader struct {
-	file   fileReader     // Read and ListenForStreamChanges alone
-	syncer *logsync.Syncer
+	file   logsync.File // Read and ListenForStreamChanges alone
+	syncer coverer      // a *logsync.Handle
 	at     logstore.Pos
 	dir    logline.Direction
 	far    *logstore.Pos
@@ -83,25 +87,58 @@ type reader struct {
 }
 
 // next is up to n lines the caller's test keeps, and why the walk stopped.
-func (r *reader) next(ctx context.Context, n int) ([]logline.Record, stop, error)
+func (r *reader) next(ctx context.Context, n int) (readerResult, error)
 ```
 
 ```go
 package logsync
 
-// Syncer returns row's syncer, starting it if none runs. The caller owes release.
-func (r *Registry) Syncer(row int64, inst Instance) (s *Syncer, release func())
+// Syncer is caller's handle on the syncer of inst, filed at row. The caller owes Release.
+func (r *Registry) Syncer(row int64, inst Instance, caller Caller) (*Handle, error)
 
 // Cover reads what d asks for and answers how it ended. Only a failure of the file, a
 // fatal answer or ctx's end is an error.
-func (s *Syncer) Cover(ctx context.Context, d Demand) (Outcome, error)
+func (h *Handle) Cover(ctx context.Context, d Demand) (Outcome, error)
 
 // ProbeEdge asks the kubelet for the newest line the instance's log holds now.
-func (s *Syncer) ProbeEdge(ctx context.Context, b kubelet.Backend) (logstore.Pos, bool, error)
+func (h *Handle) ProbeEdge(ctx context.Context, get kubelet.Getter) (Edge, bool, error)
 
 // Follow holds the instance's live read open until the caller releases it.
-func (s *Syncer) Follow(ctx context.Context, from logstore.Pos, b kubelet.Backend) (*Following, error)
+func (h *Handle) Follow(ctx context.Context, from *Edge) (*Following, error)
 ```
+
+**A demand is the question, and a caller is who asks.** A `Demand` says what to read: the place,
+the direction, the far bound, and how many kept lines are wanted. A `Caller` says who pays and
+how: the backend over its claim, its limits and its tries. A caller is
+bound once, when it takes its `Handle`, so a reader never sees a backend or a limit.
+
+**A handle holds what its caller's reads wrote.** Every demand is written held, so the janitor
+leaves lines no walk has read yet. The reader calls `Handle.Walked` after each walk, which lets
+go of them. `Handle.Release` lets go of what is left. A request names its handle, so a write is
+the handle's even when the caller left before the answer.
+
+**A syncer finds its own instance.** A caller names the instance (`Instance`: the pod, the
+container and the runtime's id), which never changes. How the kubelet serves it does change: a
+restart turns a plain request into `previous=true`. So the registry carries one function,
+`Locate`, and the syncer asks it before each GET and again before each write
+([section 6](#6-the-mirror-check-is-a-function)).
+
+**A follow claims the cluster for itself**, through the registry's `OpenBackend`, and holds the
+claim for its whole life, its grace included. A caller's claim ends with the caller, and a shared
+follow outlives its first holder. A demand still reads over its caller's backend, since the
+caller that causes a read pays for it.
+
+**A reader asks the syncer one way.** At a live gap and at the follow's stretch alike, it calls
+`Cover`. The syncer knows what its follow has received and saved, so it answers: Live when the
+follow is connected and holds nothing unsaved, Covered once it has saved what it held, Failed
+when it cannot. A follow that is not connected proves nothing: a page's demand waits for it
+within the page's tries, then ends Failed. A page's reader never starts a follow. A tail holds
+one (`Following`), reads its state from it, and judges an outage itself.
+
+**The edge is a type of its own**, `logsync.Edge`: a position, the line's message, and whether
+it is a moment alone ([Continuity](#8-continuity)). A position cannot say the last two, and the
+follow needs both to join the edge. `Follow` takes nil for an empty log, which it reads from the
+beginning.
 
 `Demand` and `Outcome` are as the [README](README.md#2-a-demand) describes them. A `stop` is one
 of:
@@ -113,7 +150,8 @@ of:
 | End | The stream gives no more this way |
 | Cut | The syncer could read no further for this caller. It carries the edge |
 | Failed | The syncer's tries are spent. It carries the edge and the failure |
-| Waiting | A tail only: nothing newer is saved yet, and the follow holds nothing unsaved |
+| Replaced | The mirror no longer shows the instance where the read asked for it. It carries the edge |
+| Live | The follow has saved every line it received. A page ends there, and a tail waits |
 
 ### 4. A request, from the viewer down
 
@@ -126,7 +164,7 @@ The path a page takes, with the file each hop is in:
 | `logsFetch` | `local-server/graph/schema.resolvers.go` | Exists |
 | `Service.Fetch` | `logs/fetch.go` | This skeleton |
 | `reader.next` | `logs/reader.go` | This skeleton |
-| `Syncer.Cover` | `logs/logsync/syncer.go` | This skeleton |
+| `Handle.Cover` | `logs/logsync/syncer.go` | This skeleton |
 | One GET | `logs/kubelet/read.go` | Exists |
 | One write | `logs/logstore/fill.go` | Exists |
 
@@ -150,12 +188,17 @@ skeleton can be read in the order a request runs.
 8. Work out the next cursors from where each reader stopped.
 9. Answer.
 
-Each of the nine is one call to a function that panics.
+Each of the nine is a call to a function that panics.
 
 ### 6. The mirror check is a function
 
-The syncer does not read the cluster mirror. `Instance` carries one function, `Serves`, that says
-whether the mirror still shows the instance the syncer reads. `logs` supplies it from `resolve.go`.
+The syncer does not read the cluster mirror. Its registry carries one function, `Locate`, which
+`logs` supplies from `resolve.go` (`Service.locate`). It answers how the kubelet serves an
+instance now: its log, or that no request serves it.
+
+- **The syncer locates before each GET**, so it asks for the log the instance has now.
+- **It locates again before each write.** The kubelet names no instance. A read whose log moved
+  between the two writes nothing, and its demand ends `Replaced`.
 
 ### 7. A panic in the running app
 
@@ -229,7 +272,7 @@ longer holds P's message, the position alone joins. Joined, B delivers its lines
   When the file evicted both of two identical lines and the cluster still holds them, B joins by
   position alone.
 
-**The edge** is the newest finished line. `Syncer.ProbeEdge` sends its GETs to the instance
+**The edge** is the newest finished line. `Handle.ProbeEdge` sends its GETs to the instance
 asked for, the previous one included. A failure of any fails the probe, as any read fails
 (`TestAFailedProbeIsNoEdge`, `TestALateFailureOfAPreviousLogFailsTheProbe`): a read that failed
 before its first line is no edge with no line, one that failed part way is no older edge, and a
@@ -253,13 +296,13 @@ late failure, alone or after finished lines, is no empty log and no edge.
 
 - **Catching up reads each instance up to its edge**, edge included. Its lines come from the
   file or from demands, as a page's do.
-- **The follow starts from the edge's second** (`sinceTime`), so it numbers the edge's moment as
-  the probe did. It reads again the lines from that second's top up to the edge, which are
-  catching up's, and sends none of them. A line past the edge is live. That includes a line
-  stamped with the edge's time after the probe, whose ordinal is past the edge's.
-- **The follow joins the edge as a page joins a line.** A rotation between the probe and the
-  follow can take the edge from the cluster. The follow then does not join, and its first live
-  line carries a hole.
+- **The follow starts at the later of the edge and the newest saved line**, from that place's
+  second (`sinceTime`), so it numbers the moment as the probe did. Joined, it sends none of the
+  lines up to the edge, which are catching up's. A line past the edge is live. That includes a
+  line stamped with the edge's time after the probe, whose ordinal is past the edge's.
+- **The follow joins its start as a page joins a line.** A rotation between the probe and the
+  follow can take the line from the cluster or move it. The follow then does not join: it sends
+  every line it returned at that timestamp, the first with a hole (G47).
 - **An empty log has no edge.** The follow starts at the log's beginning, and every line is live.
 - **A second tail's probe agrees with a follow already running.** Both read T's moment from its
   first line, so a line the follow saved has the position the probe gives it.
@@ -285,8 +328,8 @@ The methods follow [the read contracts in Go](../../../apps/desktop/docs/read-co
 | Method | Why it has that name |
 | --- | --- |
 | `Service.Fetch`, `Service.TailFromCursor` | The Fetch and the cursor tail of logs. Each drops the noun, since logs are its receiver's subject |
-| `Syncer.ProbeEdge` | It sends a request to produce its answer, so it is not a Get |
-| `Syncer.Cover`, `Syncer.Follow` | Neither is a read. `Follow` keeps the kubelet's own word |
+| `Handle.ProbeEdge` | It sends a request to produce its answer, so it is not a Get |
+| `Handle.Cover`, `Handle.Follow` | Neither is a read. `Follow` keeps the kubelet's own word |
 | `Store.ListenForStreamChanges` | A change notification, kept from `logstore` |
 
 - **No method of the engine opens with `Get`, `List`, `Fetch`, `Watch`, `Tail`, `Listen` or
@@ -349,7 +392,82 @@ Built in this order. Each is one PR into `wip/logging-refactor`.
    Outside its known limits it sends each line once at the edge. Where it can lose a line, the
    contract says so (G48 to G51).
 2. **The skeleton.** Positions, exclusions, syncers and readers are keyed by container instance
-   ([the README](README.md#5-a-container-instance)). Status: Planned.
+   ([the README](README.md#5-a-container-instance)). Status: In review.
+
+   - `Exclusion.Stream` is a `logline.StreamKey` until step 8 adds `refusal.Stream`.
+   - Every write to the file goes through the registry: the rows (`Registry.PutStreams`), the
+     lines, and the stamp (`Registry.Stamp`). A reader gets `Registry.File`, which cannot write.
+   - `Service.locate`, in `resolve.go`, is the registry's `Locate`. Step 4 builds it, since a
+     syncer needs it to send any GET.
+   - The tail's goroutine recovers a "not implemented" panic too, and ends its stream with it.
+   - A page's grep comes with its cursor (`pageSpecOf`), as a tail's does (`tailStartCursor`): a
+     continuation's scope is the cursor's.
+   - Each skeleton file carries `//lint:file-ignore U1000`: staticcheck reports as unused what
+     only a body not built yet calls. Step 17 removes the lines.
+   - A registry owns its log file's claim. `Service.Clear`, `Remove` and `Close` close the
+     file's registry before the file, so no syncer writes into a file as it goes. Step 4 builds
+     `Registry.Close`: the step that starts syncers must end them.
+   - Closing a file's registry and retiring the file is one step under that cache's own lock
+     (`cacheFile`), so a clear of one cache holds up no other's reads. A closed service, and a
+     closing registry, refuse.
+   - Going older, the cursor keeps one position per instance: the page's cut, ordered as the
+     merge orders, or the position it came with where that is stricter (G33).
+     `logline.StreamPos` ranks the ordinal before the instance, so it would disagree with G11 at
+     a timestamp two instances of one container share.
+   - A reader stopped Cut or Failed goes on from its stop's edge though it passed no line, so a
+     page that spent its budget on empty windows still moves (G19). No reader goes on from past
+     the page's cut, which `pageQuery.cut` returns and `nextCursors` takes.
+   - A join takes the saved line's message as optional: an empty message is a message.
+   - `pageQuery` knows nothing of a tail. A tail's catch-up builds its pages its own way
+     (`tail.catchUp`): each stream's far bound is its edge, its syncers read under a page's
+     tries and `kubelet.FollowLimits`, so a loud second is read whole, and its grep holds in the
+     padding too. It stamps nothing.
+   - A page that a restart cut is cut there, a first page too (G20). A restart before the
+     first write leaves no edge: the page is cut at that reader's start.
+   - A page resolves again after its reads (`Service.viewMoved`). A syncer reads a restarted
+     instance's log to its end without a word, and the instance that took its place has no
+     reader. Where the instances changed, or a reader stopped Replaced, the page hands on a
+     cursor even at the window's end. The cursor counts such pages (`pageCursor.moves`), so it
+     is never the one the page was given (G19).
+   - A reader finds a read that did not join by itself: it keeps the position and the checksum
+     of the line it goes on from (`logsync.PassedLine`), and a cursor keeps both (`position`).
+     So the check holds for a later page, for a tail the file's bus woke, and for two tails of
+     one follow. A read that does not join marks its chunk as replaced, which is what the
+     reader looks for: a missing line alone may only have been evicted.
+   - A demand carries the line its reader goes on from (`Demand.From`), so a read joins by the
+     reader's checksum where the file has dropped the line.
+   - A reader's result reports each record's line as the file stores it
+     (`readerResult.passed`), since a page may cap or redact the record. One that gave a
+     replaced timestamp again says so (`readerResult.replaced`), and its lines stand in place
+     of the position it came with.
+   - Whether a checksum is known is a field of its own (`HasSum`): zero is a checksum.
+   - A hole that no kept line has carried travels: in `readerResult`, in the cursor's `position`,
+     and on a tail's reader. The cursor keeps the reader's state at the page's cut: a hole on a
+     line the cut left out is kept for the next page, and one past the cut is not. A tail whose edge is a moment gives its reader that hole to start
+     with.
+   - Every write is held until its caller has walked. `Caller` therefore does not say whether it
+     is a tail. Each write's hold goes to its handle as it commits (`Handle.hold`), so a read
+     that fails after two batches still hands both over. One that commits after the handle's
+     release is let go at once.
+   - A syncer counts its handles under the registry's lock, and a `Following` releases once.
+   - `Fetch` calls `pageQuery.stamp` and the reader calls `Handle.Walked` on every page, so step 4
+     builds both, and `Registry.Stamp`. Step 6 builds `cutAtStops`, step 13 opens the tail's
+     watches, and step 14 builds the first endings of `tail.end`.
+   - A restart turns a row's plain request into `previous=true` at the syncer's next `Locate`.
+     A read begun on the old request ends `Replaced`, not `Ended`: the page is cut at its edge
+     so the next resolves both instances (G20).
+   - `ProbeEdge` sends its own GETs through a `kubelet.Getter`: it needs the raw body.
+   - A follow owns only what it holds past `Committed`. A gap the janitor leaves below it is
+     demanded as any gap.
+   - Liveness is the cursor's (`pageCursor.live`): a counted `After` lives in `padLeft`.
+   - A reader takes `Retention.LookBytes`, and a syncer's `Timing.Flush` is
+     `Retention.WriteTick`.
+   - A page stamps after its cut (`pageQuery.stamp`), from the chunks its readers report, so a
+     line read past the cut stamps nothing.
+   - A backward read locates before every GET its backend sends. Step 7 gives
+     `kubelet.Options` the check each GET runs.
+   - A syncer reaches the registry's `OpenBackend` for its follow. A follow starts at the later
+     of the tail's edge and the newest saved line; the edge stays the tail's delivery boundary.
 
 ## Acceptance cases
 
@@ -360,7 +478,8 @@ Built in this order. Each is one PR into `wip/logging-refactor`.
 4. No function returns a zero value in place of doing its work.
 5. `Fetch` on any request returns an error that names the unbuilt step, and does not crash the
    process.
-6. The reader's `file` field is an interface with no method that writes.
+6. The reader's `file` field is an interface with no method that writes, and so is every way a
+   page or a tail reaches the file.
 7. `TestInternalFoldersAreLayers` passes with `logsync` in place.
 
 ## What still panics

@@ -24,7 +24,9 @@ Every example uses one container, `web-1`, that ran A, then B, and runs C now.
 | Fetch | `fetch.go` | Which instances a view reads. The notice for a previous log. An instance the page is past |
 | Reader | `reader.go` | Crossing a lost gap |
 | Reader | `holes.go` | The hole a record carries |
-| Syncer | `syncer.go` | `Serves` before every write. The stop at a restart |
+| Webview | `apps/desktop/src/lib/log-viewer/lines.ts` | A line given again in a held line's place |
+| `logstore` | `fill.go` | The write that replaces a timestamp, and its mark on the chunk |
+| Syncer | `syncer.go` | A log that moved between the two locates. The stop at a restart |
 | Syncer | `forward.go`, `backward.go` | A rotated log: the at-beginning chunk that links to nothing |
 
 ## Design
@@ -47,10 +49,20 @@ Example: a page of `web-1` has B's and C's lines. It has no line of A.
 
 ### 2. A restart in the middle of a read
 
-- **`Serves` is asked before every write.** An instance the mirror no longer shows writes nothing.
-  The read stops, and what was written before it stays.
+- **The syncer locates before every GET and every write.** A read whose instance the mirror no
+  longer shows where the GET asked for it writes nothing. The read stops, and what was written
+  before it stays. The demand ends Replaced, not Ended, and the page is cut at what was written,
+  so the next page resolves both instances.
 - **A backward read stops at a restart between two windows**, after the window's write.
-- **A restart one read of a first page finds runs both its reads again.**
+- **A first page is cut the same way.**
+- **A restart before a read's first write leaves no edge.** The page is cut at that reader's
+  start, and hands on a cursor that is not the one it was given.
+- **A restart before the read cuts nothing, and still moves the view.** The syncer locates the
+  old instance as the previous one and reads it to its end. The new instance has no reader. So
+  a page resolves again after its reads, and hands on a cursor when the instances changed.
+- **A write checks the restart again inside its transaction.** A page's batch can commit after
+  another page filed the restart and dropped the unproven chunks. `logstore` then refuses the
+  fill, as the follow's writer already does, and the demand ends Replaced.
 - **A restart the mirror reports late** files the new instance's first lines under the old instance.
   Once the old instance's finish time is known, the trim cuts the old instance at the end of that
   second, and `dropUnproven` drops the chunks that start in it. `logstore` already does both. The
@@ -67,6 +79,22 @@ A node keeps only so much of a log. What it throws away cannot be read again.
 - **A backward read that reaches the kubelet's first line above the chunk below its gap** does
   the same.
 - **A read that reaches a log's beginning never links.** The stretch below is a **lost gap**.
+- **A read that does not join writes over the file.** A rotation inside a timestamp can move
+  another line to a saved line's position. The read writes what it returned at that timestamp
+  over what the file holds at those positions, and drops the old chunk's link there. A plain
+  write keeps the line stored first at a position (`INSERT OR IGNORE`), so this step adds a
+  `logstore` write that replaces. It replaces every line the file holds at that
+  timestamp, and marks its chunk as replaced. A reader that went on from one of those lines
+  finds the mark and no longer finds its line, by position and checksum. It gives the
+  timestamp's lines again, and the oldest carries a hole (G47).
+- **The mark is what tells a replacement from an eviction.** A replacement can hold fewer lines
+  than the timestamp had, so the reader's position may lie past its last line, as it would
+  after an eviction.
+- **A page that gave a timestamp again goes on from those lines.** The position it came with
+  names a line that is gone, so the rule that a position is never loosened does not hold it.
+- **The viewer keeps a line given again.** It drops a record whose line cursor it already holds
+  (`Lines.fresh`), and a replacement can reuse a held cursor. A record that carries a hole is
+  never dropped: it takes the held line's place.
 - **A finished instance read to its last line** marks its newest chunk at-end. No page reads past it
   again.
 
@@ -86,7 +114,8 @@ as a lost gap.
 - **A reader's first line looks back** past where the reader started, for a hole just before it.
   The look reads at most `Retention.LookBytes`, and stops at a live gap.
 - **A hole the grep hides rides on the next line that passes.** With none before the window's
-  end, the page that reaches the end names the instance in a `stream-skipped` notice.
+  end, the page that reaches the end names the instance in a `stream-skipped` notice. Until
+  then the hole travels: a reader's result reports it, and the cursor keeps it for the next page.
 
 ### 5. A clock that goes backward
 
@@ -123,7 +152,7 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 2. **A previous log the cluster no longer serves.** Status: Planned.
 3. **Lost gaps and holes**, in the reader. Moves the cases of `kubelet/continuity_test.go` where
    a read cannot join onto the engine's own reads. Status: Planned.
-4. **`Serves`, the stop at a restart, and a rotated log**, in the syncer. Status: Planned.
+4. **`Locate`, the stop at a restart, and a rotated log**, in the syncer. Status: Planned.
 
 ## Acceptance cases
 
@@ -150,8 +179,8 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 
 **The syncer**
 
-13. `Serves` turns false between two batches: the first is saved, the second is not, and the
-    demand ends Ended.
+13. The instance's log moves between two batches: the first is saved, the second is not, and the
+    demand ends Replaced at the first batch's last line. The page is cut there.
 14. The file holds up to 10:00:09 and the kubelet now serves from 10:00:40: a demand going newer
     leaves a lost gap between 10:00:09 and 10:00:40.
 15. A finished instance read to its last line has its newest chunk at-end. A second demand past it
@@ -176,6 +205,18 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
     `stream-skipped` notice for the hole. (G21)
 22. Paging toward older lines, a page gives 10:00:40. The node then rotates away what lies below
     it. The next page reports no hole, and a later read of 10:00:40 carries one. (G21)
+
+23. `x` and `y` share a timestamp and a page ended on `y`. The node rotates `x` away, and a
+    read replaces the timestamp with `y` alone. The next page gives `y` again, with a hole,
+    though the file holds no line at `y`'s old position. (G47)
+24. Going older with a page size of 1 over a replaced timestamp of three lines: three pages
+    give the three lines, none twice, and the oldest carries the hole. (G19, G47)
+25. The file is cleared, and a rotation puts another line at the position a cursor names. The
+    next page does not join: it gives that line. (G47)
+26. A closed window's page reads A to its end after A restarted as B. The page has a `Next`,
+    and the next page gives B's lines. (G19, G20)
+27. The viewer holds `x`, and a page gives `y` with a hole under `x`'s line cursor. The viewer
+    shows `y`.
 
 ## What still panics
 

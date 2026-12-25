@@ -14,13 +14,23 @@
 
 package logs
 
+//lint:file-ignore U1000 the engine's skeleton: a body not built yet is what calls this
+
 import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"sync"
+	"time"
 
 	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/kubelet"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstore"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logsync"
 )
 
 // Service reads views' lines off the clusters the cluster service connects to, and
@@ -28,25 +38,163 @@ import (
 type Service struct {
 	clusters cluster.Service
 	files    *logstore.Manager
+	set      settings
+
+	// mu guards caches and closed.
+	mu     sync.Mutex
+	caches map[int64]*cacheFile
+	closed bool
+}
+
+// settings is every wait and size of the engine, each a field so a test sets its own.
+type settings struct {
+	// pageTries are a page's tries of a failing read, and timing the syncers' waits.
+	pageTries logsync.Tries
+	timing    logsync.Timing
+	// walkBudget is the bytes one page's walks may read from the file.
+	walkBudget int64
+	// lookBytes is what one look for a hole may read.
+	lookBytes int64
+	// settle is how long a tail's burst of mirror frames waits before one resolve, and
+	// retry how long it waits to resolve again after the mirror could not answer.
+	settle time.Duration
+	retry  time.Duration
+	// instanceWait is how long an earlier instance may hold up a later one with no
+	// progress before a tail gives it up.
+	instanceWait time.Duration
+	// outageLimit is how long a tail tries a failing instance before it excludes it.
+	outageLimit time.Duration
+}
+
+// cacheFile is one cache's log file as the service holds it. mu is held while its
+// registry is made or closed, so a clear of one cache holds up no other's reads.
+type cacheFile struct {
+	mu sync.Mutex
+	// reg owns the file's syncers and the claim on the file, nil until first use and
+	// after a clear.
+	reg *logsync.Registry
 }
 
 // New is the service over the cluster service, keeping its log files under dir to
 // ret, whose sweeps it tells which pods are gone. It owes a Close.
 func New(clusters cluster.Service, dir string, ret logstore.Retention) *Service {
 	files := logstore.NewManager(dir, ret)
-	s := &Service{clusters: clusters, files: files}
+	timing := logsync.DefaultTiming
+	timing.Grace = ret.TailGrace
+	timing.Flush = ret.WriteTick
+	s := &Service{
+		clusters: clusters,
+		files:    files,
+		caches:   map[int64]*cacheFile{},
+		set: settings{
+			pageTries:    logsync.PageTries,
+			timing:       timing,
+			walkBudget:   64 << 20,
+			lookBytes:    ret.LookBytes,
+			settle:       250 * time.Millisecond,
+			retry:        time.Second,
+			instanceWait: 30 * time.Second,
+			outageLimit:  2 * time.Minute,
+		},
+	}
 	files.SetPodsGone(s.podsGone)
 	return s
 }
 
-// Close closes the log files. The cluster service's cache pass may still clear or
-// remove one after it.
-func (s *Service) Close() error { return s.files.Close() }
+// cache is the cache cacheID's entry, made on first use and kept for the service's
+// life.
+func (s *Service) cache(cacheID int64) *cacheFile {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c := s.caches[cacheID]
+	if c == nil {
+		c = &cacheFile{}
+		s.caches[cacheID] = c
+	}
+	return c
+}
+
+// registry is the registry of the cache cacheID's log file, made on first use: it
+// opens the file, and its syncers find their instances and claim cluster id pinned to
+// serverUID, the server the cache mirrors. Every page and tail of one file shares it,
+// and so shares each instance's syncer. After Close it refuses with logstore.ErrClosed.
+//
+// It holds the cache's lock from the lookup to the registry's making, and reads closed
+// under it, so Close finds every registry made before it. It never waits for a cache's
+// lock while holding s.mu.
+func (s *Service) registry(id cluster.ClusterID, cacheID cluster.ClusterCacheID, serverUID string) (*logsync.Registry, error) {
+	panic("not implemented: step 4")
+}
+
+// openBackend is how a registry's follows claim cluster id, pinned to serverUID: a claim
+// that watches the cluster's record and is revoked when Kubetail stops connecting.
+func (s *Service) openBackend(id cluster.ClusterID, serverUID string) logsync.OpenBackend {
+	return func(ctx context.Context) (kubelet.Backend, func(), error) {
+		claim, err := kubelet.Open(ctx, s.clusters, id, serverUID, s.set.retry)
+		if err != nil {
+			return nil, nil, err
+		}
+		return kubelet.New(claim.Get), claim.Close, nil
+	}
+}
+
+// closeRegistryLocked closes c's registry, if it has one, ending every read into its
+// file.
+func (c *cacheFile) closeRegistryLocked() error {
+	if c.reg == nil {
+		return nil
+	}
+	reg := c.reg
+	c.reg = nil
+	return reg.Close()
+}
+
+// retire closes the cache cacheID's registry, then does fn to the file, in one step
+// under the cache's lock: a registry made between the two would hold the file fn
+// retires.
+func (s *Service) retire(cacheID int64, fn func(cacheID int64) error) error {
+	c := s.cache(cacheID)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return errors.Join(c.closeRegistryLocked(), fn(cacheID))
+}
+
+// recoverUnbuilt turns a panic of code not built yet into *err, so a request that
+// reaches it is an error in the viewer and Local-Server stays up. Any other panic goes
+// on. Fetch and TailFromCursor defer it until step 17 leaves no such panic.
+func recoverUnbuilt(err *error) {
+	r := recover()
+	if r == nil {
+		return
+	}
+	if msg, ok := r.(string); ok && strings.HasPrefix(msg, "not implemented: step ") {
+		*err = fmt.Errorf("logs: %s", msg)
+		return
+	}
+	panic(r)
+}
+
+// Close closes every registry, then the log files, and refuses any registry after. The
+// cluster service's cache pass may still clear or remove a file after it.
+func (s *Service) Close() error {
+	s.mu.Lock()
+	s.closed = true
+	caches := slices.Collect(maps.Values(s.caches))
+	s.mu.Unlock()
+	var errs []error
+	for _, c := range caches {
+		c.mu.Lock()
+		errs = append(errs, c.closeRegistryLocked())
+		c.mu.Unlock()
+	}
+	return errors.Join(append(errs, s.files.Close())...)
+}
 
 // Clear empties the cache cacheID's log file, and Remove deletes it for good: the
-// cluster service calls them with the cache's clear and removal.
-func (s *Service) Clear(cacheID int64) error  { return s.files.Clear(cacheID) }
-func (s *Service) Remove(cacheID int64) error { return s.files.Remove(cacheID) }
+// cluster service calls them with the cache's clear and removal. Each first closes the
+// file's registry, so no syncer writes into the file as it goes.
+func (s *Service) Clear(cacheID int64) error  { return s.retire(cacheID, s.files.Clear) }
+func (s *Service) Remove(cacheID int64) error { return s.retire(cacheID, s.files.Remove) }
 
 var _ cluster.CacheFileOwner = (*Service)(nil)
 

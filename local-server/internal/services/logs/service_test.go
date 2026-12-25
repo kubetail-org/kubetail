@@ -19,6 +19,7 @@ import (
 	"testing"
 
 	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstore"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -87,4 +88,40 @@ func TestASweepRemovesTheStreamsOfGonePods(t *testing.T) {
 
 	assert.Empty(t, rowsOf(t, svc, f, "web-9"))
 	assert.Len(t, rowsOf(t, svc, f, "web-1"), 1)
+}
+
+// Only a panic of code not built yet is recovered: any other goes on, and a call that
+// does not panic keeps its own answer.
+func TestRecoverUnbuiltLetsAnyOtherPanicGoOn(t *testing.T) {
+	t.Parallel()
+	recovered := func(p any) (err error) {
+		defer recoverUnbuilt(&err)
+		if p == nil {
+			return errors.New("its own")
+		}
+		panic(p)
+	}
+
+	assert.EqualError(t, recovered(nil), "its own")
+	assert.EqualError(t, recovered("not implemented: step 9"), "logs: not implemented: step 9")
+	assert.PanicsWithValue(t, "index out of range", func() { _ = recovered("index out of range") })
+	assert.PanicsWithValue(t, 7, func() { _ = recovered(7) })
+}
+
+// Clear empties a cache's log file and leaves it usable; Remove retires it for good.
+func TestClearAndRemoveReachTheCachesFile(t *testing.T) {
+	t.Parallel()
+	svc, _ := serviceOver(t, webMirror(t), newLogServer())
+	file, err := svc.files.OpenOrCreate(4)
+	require.NoError(t, err)
+	require.NoError(t, file.Close())
+
+	require.NoError(t, svc.Clear(4))
+	file, err = svc.files.OpenOrCreate(4)
+	require.NoError(t, err)
+	require.NoError(t, file.Close())
+
+	require.NoError(t, svc.Remove(4))
+	_, err = svc.files.OpenOrCreate(4)
+	assert.ErrorIs(t, err, logstore.ErrRemoved)
 }

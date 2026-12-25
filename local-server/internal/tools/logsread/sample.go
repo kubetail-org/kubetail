@@ -110,17 +110,17 @@ func notesText(typed []logsinput.Source, sources []tools.LogsViewSource, notes [
 // continuation. With until open and after set, resolved_at is where the after
 // padding starts.
 func (s sample) requestText() string {
-	q := s.resp.Request
-	parts := []string{"since=" + boundText(q.Since), "until=" + boundText(q.Until)}
-	if q.Until == nil && q.After != (logs.Padding{}) {
+	req := s.resp.Request
+	parts := []string{"since=" + boundText(req.Since), "until=" + boundText(req.Until)}
+	if req.Until == nil && req.After != (logs.Padding{}) {
 		parts = append(parts, "resolved_at="+logsinput.Stamp(s.resp.ResolvedAt))
 	}
-	parts = append(parts, "before="+paddingText(q.Before), "after="+paddingText(q.After))
-	if q.PageFrom != "" {
-		parts = append(parts, "page_from="+string(q.PageFrom))
+	parts = append(parts, "before="+paddingText(req.Before), "after="+paddingText(req.After))
+	if req.PageFrom != "" {
+		parts = append(parts, "page_from="+string(req.PageFrom))
 	}
-	parts = append(parts, "page_size="+strconv.Itoa(q.PageSize), "max_message_bytes="+strconv.Itoa(q.MaxMessageBytes),
-		"max_page_bytes="+strconv.Itoa(q.MaxPageBytes))
+	parts = append(parts, "page_size="+strconv.Itoa(req.PageSize), "max_message_bytes="+strconv.Itoa(req.MaxMessageBytes),
+		"max_page_bytes="+strconv.Itoa(req.MaxPageBytes))
 	return "request: " + strings.Join(parts, " ")
 }
 
@@ -154,14 +154,14 @@ func (s sample) pageText() string {
 // the model read, whether the page had more either way, its notices, and the view
 // View around this opens at the first line's moment.
 func (s sample) action() tools.LogsReadAction {
-	q := s.resp.Request
+	req := s.resp.Request
 	read := tools.LogsReadAction{
-		LogsScopeInput: q.Scope, Since: q.Since, Until: q.Until, Before: tools.LogsPaddingOf(q.Before), After: tools.LogsPaddingOf(q.After),
+		LogsScopeInput: req.Scope, Since: req.Since, Until: req.Until, Before: tools.LogsPaddingOf(req.Before), After: tools.LogsPaddingOf(req.After),
 		ResolvedAt: s.resp.ResolvedAt, Lines: []tools.LogsReadLine{}, OlderMore: s.resp.Page.Prev != nil,
 		NewerMore: s.resp.Page.Next != nil, Notices: []tools.LogsNotice{},
 	}
-	if q.PageFrom != "" {
-		read.PageFrom = &q.PageFrom
+	if req.PageFrom != "" {
+		read.PageFrom = &req.PageFrom
 	}
 	for _, rec := range s.records {
 		read.Lines = append(read.Lines, logsinput.ReadLine(rec))
@@ -170,7 +170,7 @@ func (s sample) action() tools.LogsReadAction {
 		read.Notices = append(read.Notices, tools.LogsNotice{Code: string(n.Code), Message: logline.ForModel(n.Message)})
 	}
 	if len(s.records) > 0 {
-		read.ViewAround = logsinput.ViewAround(q.Scope, s.records[0].Timestamp, s.resp.ResolvedAt)
+		read.ViewAround = logsinput.ViewAround(req.Scope, s.records[0].Timestamp, s.resp.ResolvedAt)
 	}
 	return read
 }

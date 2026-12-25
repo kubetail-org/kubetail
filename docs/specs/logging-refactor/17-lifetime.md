@@ -65,11 +65,17 @@ makes them end on time, and makes everything shut down clean. It removes the las
   error, and every waiting demand gets it.
 - **Closing the registry** cancels every read and waits for every goroutine.
 - **`Service.Close`** closes every registry, then the files.
+- **`Service.Close` ends every page and tail.** The service counts each request it admits and
+  each goroutine a request starts, and refuses one that arrives after the close. Closing
+  cancels them, a tail blocked on a frame nobody takes included, and waits for them outside
+  the service's lock.
 
 ### 5. No panic is left
 
 - Every `panic("not implemented")` is gone.
-- The recover at the top of `Fetch` and `TailFromCursor` is removed.
+- The recover at the top of `Fetch` and `TailFromCursor`, and in the tail's goroutine, is
+  removed.
+- No file of the engine carries the skeleton's `//lint:file-ignore U1000`.
 - No test calls `pending`, and no file carries `//go:build pending`.
 
 ## Tasks

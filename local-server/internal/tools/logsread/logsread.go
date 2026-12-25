@@ -62,7 +62,7 @@ var errNotShown = errors.New("logsread: the sample is the run's")
 
 // Fetcher reads one page of a window: the log service.
 type Fetcher interface {
-	Fetch(ctx context.Context, id cluster.ClusterID, q logs.FetchRequest) (logs.FetchResponse, error)
+	Fetch(ctx context.Context, id cluster.ClusterID, req logs.FetchRequest) (logs.FetchResponse, error)
 }
 
 var (
@@ -126,9 +126,9 @@ func (t *Tool) RunShown(ctx context.Context, rt tools.Runtime, raw json.RawMessa
 	}
 	readCtx, cancel := context.WithTimeout(ctx, t.readTimeout)
 	defer cancel()
-	q := in.request(view.LogsScopeInput)
-	q.ServerUID = rt.ServerUID
-	resp, err := t.logs.Fetch(readCtx, rt.ClusterID, q)
+	req := in.request(view.LogsScopeInput)
+	req.ServerUID = rt.ServerUID
+	resp, err := t.logs.Fetch(readCtx, rt.ClusterID, req)
 	switch {
 	// Before the deadline: a server move ends the run however the read ended.
 	case errors.Is(err, cluster.ErrIdentityMismatch):
