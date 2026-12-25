@@ -62,7 +62,7 @@ var errNotShown = errors.New("logswatch: the watch is the run's")
 
 // LogTailer opens a tail of a scope: the log service.
 type LogTailer interface {
-	TailFromCursor(ctx context.Context, id cluster.ClusterID, q logs.TailRequest) (logs.TailResponse, error)
+	TailFromCursor(ctx context.Context, id cluster.ClusterID, req logs.TailRequest) (logs.TailResponse, error)
 }
 
 var (
@@ -117,20 +117,20 @@ func (t *Tool) RunShown(ctx context.Context, rt tools.Runtime, raw json.RawMessa
 	if rt.Watches == nil {
 		return `{"error":"unavailable","message":"a watch runs only in a chat"}`, true, nil
 	}
-	q := logs.TailRequest{Cursor: in.cursor, MaxMessageBytes: in.maxMessageBytes, ForModel: true}
+	req := logs.TailRequest{Cursor: in.cursor, MaxMessageBytes: in.maxMessageBytes, ForModel: true}
 	if in.cursor == nil {
 		view, _, err := logsinput.Resolve(ctx, t.svc, now, rt.ClusterID, rt.ServerUID, in.Input)
 		if err != nil {
 			return logsinput.RefusalIn(rt, err), true, nil
 		}
-		q.Scope, q.Since = view.LogsScopeInput, &in.since
+		req.Scope, req.Since = view.LogsScopeInput, &in.since
 	}
 	// A tail lives as long as its context, and the call's ends with the call: the
 	// watch's is free of it, ended by its deadline or the task's stop. Until the
 	// tail has opened it is still the call's, so a stalled open ends with the call.
 	tailCtx, cancel := context.WithDeadline(context.WithoutCancel(ctx), in.until)
 	callEnds := context.AfterFunc(ctx, cancel)
-	resp, err := t.logs.TailFromCursor(tailCtx, rt.ClusterID, q)
+	resp, err := t.logs.TailFromCursor(tailCtx, rt.ClusterID, req)
 	if !callEnds() {
 		return logsinput.Refusal(ctx.Err()), true, nil
 	}
@@ -139,7 +139,7 @@ func (t *Tool) RunShown(ctx context.Context, rt tools.Runtime, raw json.RawMessa
 		return logsinput.Refusal(err), true, nil
 	}
 	// The scope is the tail's: on a token start the call named none.
-	w := &watch{ctx: tailCtx, cancel: cancel, stream: resp.Frames, in: in, scope: resp.Request.Scope, since: q.Since, now: t.now}
+	w := &watch{ctx: tailCtx, cancel: cancel, stream: resp.Frames, in: in, scope: resp.Request.Scope, since: req.Since, now: t.now}
 	id, err := rt.Watches.Start(w)
 	if err != nil {
 		cancel()

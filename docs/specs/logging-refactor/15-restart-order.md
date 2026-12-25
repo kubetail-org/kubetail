@@ -46,11 +46,11 @@ timestamps cannot.
 | --- | --- | --- |
 | Reading | It has the turn, or waits for it | Its instance ends, fails or is given up |
 | Done | Its instance was read to its end, or given up | Nothing. It stays done |
-| Stopped | An answer ended it: a 403, a log that is gone | The view shows its instance at another generation |
+| Stopped | Its log is gone from the node | The view shows its instance at another generation |
 
 - **A stopped reader keeps its place** and reads on from it.
-- **A reader stopped by a 403 is excluded** ([step 8](8-failures.md#3-an-exclusion)). One stopped
-  because its log is gone sends one `stream-skipped` notice, unless it waits to start or its pod is
+- **A reader a 403 ended is excluded** ([step 8](8-failures.md#3-an-exclusion)), and is done:
+  no generation reads it again. One stopped because its log is gone sends one `stream-skipped` notice, unless it waits to start or its pod is
   gone.
 - **A refusal of a later instance is kept for its turn**, with no read made meanwhile.
 
@@ -70,7 +70,7 @@ It does not end.
   instance's silence before a restart does not count against it.
 - **A read that answered just as the clock ran out is taken**, not given up.
 
-The 30 seconds are a field of `Service` (`instanceWait`).
+The 30 seconds are a setting (`settings.instanceWait`).
 
 Example: the connection to `web-1` breaks at 10:01:00. `web-1` restarts at 10:01:10. The node
 cannot serve A's log until 10:02:10. At 10:01:40 the tail gives up A, sends a notice, and B's
@@ -122,8 +122,8 @@ Built in this order. Each is one PR into `wip/logging-refactor`.
 9. A tail from now asks for no log of an instance that finished before now. (G41)
 10. A's log is gone from the node, and the file holds half of it. The tail sends that half, a
     notice, then B's lines. (G41)
-11. A's log answers 403 while it waits its turn. The notice is sent at A's turn, and A is read
-    again only if the view shows it at another generation. (G41)
+11. A's log answers 403 while it waits its turn. The notice is sent at A's turn, and A is not
+    read again, at any generation. (G28, G41)
 12. Two restarts in a row, A, B, C: the tail reads B though it never saw B run. (G16, G41)
 13. A container that has finished is read to its end once, and not again when its pod changes
     for another reason. (G42)

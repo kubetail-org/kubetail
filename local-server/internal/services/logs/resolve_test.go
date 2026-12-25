@@ -33,9 +33,9 @@ import (
 )
 
 // resolveOf is what view resolves to over f.
-func resolveOf(t *testing.T, f *fakeService, view Scope) (target, error) {
+func resolveOf(t *testing.T, f *fakeService, view Scope) (resolvedScope, error) {
 	t.Helper()
-	return resolve(t.Context(), f, "7", "", view, false)
+	return resolveScope(t.Context(), f, "7", "", view, false)
 }
 
 // A deployment's pods come off the mirror through its replica set, one stream per
@@ -72,9 +72,9 @@ func TestAWorkloadIsWalkedDownItsControllers(t *testing.T) {
 	assert.Len(t, keysOf(got), 2)
 }
 
-// A target carries each source's UID: a source with pods carries its own as one with
-// none does, and a source the mirror lacks, none.
-func TestATargetCarriesEachSourcesUID(t *testing.T) {
+// A resolved scope carries each source's UID: a source with pods carries its own as
+// one with none does, and a source the mirror lacks, none.
+func TestAResolvedScopeCarriesEachSourcesUID(t *testing.T) {
 	t.Parallel()
 	f := webMirror(t)
 	f.store.Apply(t, workload("apps/v1", "Deployment", "idle", "dep-idle", nil))
@@ -227,7 +227,7 @@ func TestAStreamFilterKeepsTheContainersItNames(t *testing.T) {
 	t.Parallel()
 	all := Scope{Sources: []ScopeSource{{Namespace: "prod", Kind: SourceDeployment, Name: "web", AllContainers: true}}}
 	streams := ScopeFilter{Field: FilterStream, Values: []string{"prod/web-1/istio-proxy", "prod/web-2/app", "other/web-1/app"}}
-	names := func(got target) []string {
+	names := func(got resolvedScope) []string {
 		var out []string
 		for _, k := range keysOf(got) {
 			out = append(out, k.PodName+"/"+k.ContainerName)
@@ -293,7 +293,7 @@ func TestALabelFilterWithNoNodesIsRefused(t *testing.T) {
 	const refused = "Kubetail cannot read this cluster's nodes, so it cannot filter by zone or arch"
 
 	for _, follow := range []bool{false, true} {
-		got, err := resolve(t.Context(), f, "7", "", view, follow)
+		got, err := resolveScope(t.Context(), f, "7", "", view, follow)
 		require.NoError(t, err, "the caller refuses")
 		assert.EqualError(t, got.noNodes, refused)
 		assert.Equal(t, []string{"dep-web"}, got.sourceUIDs, "a running tail judges by it whether the workload is gone")
@@ -610,7 +610,7 @@ func TestAFailedReadIsTheFailure(t *testing.T) {
 			t.Parallel()
 			f := webMirror(t)
 			c.set(f)
-			_, err := resolve(t.Context(), f, "7", "", c.view, c.follow)
+			_, err := resolveScope(t.Context(), f, "7", "", c.view, c.follow)
 			assert.EqualError(t, err, "db closed")
 		})
 	}
@@ -710,7 +710,7 @@ func TestAResolveReadsEachPodsBodyOnceAStatement(t *testing.T) {
 
 	for _, view := range []Scope{podSource("big", false), all} {
 		before := f.store.BodyCalls()
-		got, err := resolve(t.Context(), f, "7", "", view, true)
+		got, err := resolveScope(t.Context(), f, "7", "", view, true)
 		require.NoError(t, err)
 		require.NotEmpty(t, got.streams)
 		assert.LessOrEqual(t, f.store.BodyCalls()-before, int64(3))
@@ -742,7 +742,7 @@ func TestAResolveFailsWithEachOfItsReads(t *testing.T) {
 			f := webMirror(t)
 			f.queryErr, f.queryErrOn = errors.New("db closed"), on
 			view := Scope{Sources: []ScopeSource{webScope.Sources[0], {Namespace: "prod", Kind: SourcePod, Name: "nope"}}}
-			_, err := resolve(t.Context(), f, "7", "", view, true)
+			_, err := resolveScope(t.Context(), f, "7", "", view, true)
 			assert.EqualError(t, err, "db closed")
 		})
 	}
@@ -788,7 +788,7 @@ func TestEveryRefusalCarriesItsCode(t *testing.T) {
 func BenchmarkResolve(b *testing.B) {
 	f := webMirror(b)
 	for b.Loop() {
-		if _, err := resolve(b.Context(), f, "7", "", webScope, false); err != nil {
+		if _, err := resolveScope(b.Context(), f, "7", "", webScope, false); err != nil {
 			b.Fatal(err)
 		}
 	}

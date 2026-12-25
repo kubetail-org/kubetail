@@ -11,9 +11,9 @@ A **tail** is the cursor tail a caller opens (`TailFromCursor`, `cursorTail`,
 [`docs/read-contracts/go.md`](../../../../apps/desktop/docs/read-contracts/go.md)). A **tailer** is one
 stream's following read beneath it, shared by every tail of that stream.
 
-Each sub-package (`logline`, `refusal`, `iso8601`, `kubelet`, `logstore`, `logstest`) is a leaf
-beneath `logs`; none imports it. The root `.gitignore` ignores `logs` folders, so this package
-has its own exception there.
+Each sub-package (`logline`, `refusal`, `iso8601`, `kubelet`, `logstore`, `logsync`,
+`logstest`) is a leaf beneath `logs`; none imports it. The root `.gitignore` ignores `logs`
+folders, so this package has its own exception there.
 
 ## The file (`logstore`)
 
@@ -38,7 +38,7 @@ cache](../../../docs/adr/2026-10-17-the-log-cache.md).
   budget](../../../docs/adr/2026-12-22-saved-logs-leave-the-file-only-through-the-byte-budget.md).
 - **Coverage is a pure function** (`CoverageOf`). **A `Fill` is one read of one gap.** **The trim**
   cuts a finished stream at the end of `finished_at`'s second (container times are whole seconds).
-  A next run that started in that second, once known, drops the chunks that start there
+  A next instance started in that second, once known, drops the chunks that start there
   (`dropUnproven`). →
   [ADR](../../../docs/adr/2026-12-22-drop-what-a-restart-leaves-unproven.md).
 
@@ -122,8 +122,8 @@ owns the log store and is the cluster service's `CacheFileOwner`.
   see. A cursor's entries position streams and add none. **A previous log that cannot be read is always
   named in a `stream-skipped` notice.** One the server answers it does not serve
   (`stream.unserved`, by status alone, often at the end of a 200's body, `reader.lateFailure`)
-  is served from the file. A newer page is past a previous run that finished before its start
-  (`pageQuery.past`): its failure is no news, and it counts toward no refusal. →
+  is served from the file. A newer page is past a previous instance that finished before its
+  start (`pageQuery.past`): its failure is no news, and it counts toward no refusal. →
   [ADR: show the previous and current runs of living
   pods](../../../docs/adr/2026-12-22-show-the-previous-and-current-runs-of-living-pods.md).
 - **A read is written a batch at a time as it arrives**, each batch checked against the mirror

@@ -22,6 +22,7 @@ Every example uses `web-1`, with a line every second from 10:00:00 on.
 | Fetch | `fetch.go` | A live window. `Follow`. A poll |
 | Fetch | `position.go` | A late line, on the next poll |
 | Reader | `reader.go` | Waiting at the follow's stretch |
+| Syncer | `syncer.go` | `Handle.Cover` at the follow's stretch |
 | Syncer | `follow.go` | The follow, and `Following` |
 
 ## Design
@@ -49,46 +50,57 @@ A follow is one forward GET that stays open as the log grows.
   for.** It never reads what lies below every holder.
 - **From now it reads from `sinceTime`, never `tailLines=0`.** A GET from the end numbers its
   first moment from wherever it joined it.
-- **It writes in batches**, and each commit pings the file's bus. `Following.Committed` is the
-  last place saved.
-- **The stretch from its start to the live end is its own.** Coverage marks a gap there as
-  `Tailed`. A demand never reads it.
+- **It writes in batches**, and each commit pings the file's bus. `Committed` is the last place
+  saved.
+- **The stretch past `Committed` is its own.** Coverage marks a gap there as `Tailed`. A demand
+  never reads it.
 - **A follow that resumes at a saved line extends that line's chunk** when its GET returned the
   line's moment whole.
 - **A finished instance's follow ends** with its chunk closed at its last line. It does not mark
   at-end: a follow cannot tell a log's end from a quiet moment.
 - **A follow the file's writer cannot keep up with** closes its chunk at the last saved line and
   reads again from now. The stretch between is a live gap.
-- **A follow that fails reports it.** `Following` says whether it is connected, and when a
-  failure began and what it was. It
-  tries again under a backoff for as long as a holder remains. What a caller does about a failure
-  is its own rule (step 16).
+- **A follow claims the cluster for itself**, and holds the claim for its whole life. A start
+  that cannot take it fails.
+- **A follow that fails reports it.** `Following.State` says whether it is connected, and when a
+  failure began and what it was. It tries again under a backoff for as long as a holder remains.
+  What a caller does about a failure is its own rule (step 16).
 - **A second holder starts no second GET.**
 
 ### 3. Waiting at the follow's stretch
 
-A follow reads lines before it saves them. `Following` reports two places:
+A follow reads lines before it saves them. The syncer keeps two places of it:
 
 - **`Received`**: the last line the follow has taken off the wire.
 - **`Committed`**: the last line it has saved.
 
-Between the follow's start and `Committed` the file is whole. Between `Committed` and `Received`
-the follow holds lines the file does not.
+A reader holds no follow and reads neither place. At the follow's stretch it sends a demand, as
+at any gap, and `Handle.Cover` answers from the two. Such a demand sends no request and waits in
+no queue.
+
+Between the follow's start and `Committed` the follow saved every line, though the janitor may
+evict some since. Between `Committed` and `Received` the follow holds lines the file does not.
+A follow from the log's beginning has no place to give coverage before its first commit, and a
+nil tail tells `CoverageOf` that no follow runs. This step gives coverage a tail at the
+beginning, so every gap of the row is `Tailed` until then. The follow owns only what lies past
+`Committed`: a gap the janitor leaves below it is demanded
+as any gap, since the follow will not send those lines again.
 
 - **A reader crosses the follow's stretch up to `Committed`.**
-- **A reader waits only for lines the follow holds.** When it reaches `Committed` it notes
-  `Received`. If the two are equal, there is nothing to wait for. If not, it waits until
-  `Committed` reaches the place it noted, and no further.
+- **A demand waits only for lines the follow holds.** The syncer notes `Received` when the demand
+  comes. If it equals `Committed`, there is nothing to wait for. If not, the demand waits until
+  `Committed` reaches the place noted, and no further, and ends Covered.
 - **A quiet container costs no wait.** A healthy follow that has received nothing new has
-  `Received` equal to `Committed`. The reader stops there at once: End for a page, Waiting for a
-  tail.
+  `Received` equal to `Committed`. The demand ends Live at once, and the reader stops Live: a
+  page ends there, and a tail waits.
 - **The wait is short and bounded.** A follow saves what it holds within its flush interval,
-  whether or not more lines come. A reader that has waited two flush intervals stops Failed.
+  whether or not more lines come. A demand that has waited two flush intervals ends Failed.
 - **A page's view of a followed container is as of the follow's last receipt.** A line the
   kubelet has not sent yet is on the next poll, once: `Follow` keeps a position per instance.
-- **A follow that is not connected proves nothing past `Committed`.** A page's reader waits for
-  it within the page's tries, then stops Failed, and the page excludes the instance
-  ([step 8](8-failures.md)).
+- **A follow that is not connected proves nothing past `Committed`**, though it holds no line.
+  A page's demand never ends Live on it: it waits within the page's tries, then ends Failed,
+  and the page excludes the instance ([step 8](8-failures.md)). A tail that holds the follow
+  gets Live, and judges the outage by its own clock ([step 16](16-the-outage.md)).
 - **A stretch below the follow's start is demanded and read** as any gap is.
 
 Example: a follow started at 10:00:30 and has saved up to 10:00:40, while holding 10:00:41 and
@@ -100,9 +112,10 @@ returns all eight lines.
 Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 
 1. **`Follow` and the poll.** Status: Planned.
-2. **The reader waits at the follow's stretch.** Tested over a `Following` a test drives.
+2. **The reader demands at the follow's stretch**, over a syncer a test scripts. Status: Planned.
+3. **`Cover` answers at the follow's stretch.** Tested over a follow a test drives.
    Status: Planned.
-3. **The follow.** Status: Planned.
+4. **The follow.** Status: Planned.
 
 ## Acceptance cases
 
@@ -119,7 +132,7 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 **The reader**
 
 7. With a follow that has saved up to 10:00:40, a reader going newer from 10:00:35 returns
-   10:00:35 to 10:00:40 and stops Waiting.
+   10:00:35 to 10:00:40 and stops Live.
 8. After the follow's next commit, the same reader returns the new lines.
 9. A page's reader at a follow that stays disconnected stops Failed after the page's tries.
 10. A follow of a silent, healthy container: a reader that reaches `Committed` stops at once,

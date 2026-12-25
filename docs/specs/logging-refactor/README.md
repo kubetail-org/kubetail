@@ -165,18 +165,25 @@ A demand carries:
 - **The far bound**, when the reader's range ends inside the gap.
 - **How much it wants**: the number of kept lines the reader still needs, and its test of a line
   (the grep inside the range). A backward read sizes its windows from this.
-- **Its limits**: the `kubelet.Limits` of the page or tail it reads for.
-- **Its backend**: the `kubelet.Backend` over its caller's claim on the cluster.
 - **Its context.**
+
+It is sent for a **caller**, the page or the tail the reader reads for, which the reader's handle
+on the syncer carries:
+
+- **Its limits**: the caller's `kubelet.Limits`.
+- **Its backend**: the `kubelet.Backend` over the caller's claim on the cluster.
+- **Its tries.**
 
 A demand ends with one **outcome**:
 
 | Outcome | Meaning | Example |
 | --- | --- | --- |
 | Covered | The file now holds the gap up to an edge. The reader walks again | The read returned 200 lines |
+| Live | The demand stands at the live end: the follow has saved every line it received | A quiet container that a tail follows |
 | Cut | The read stopped at an edge it reports, and will not go on for this demand | A limit ran out, or a second was too loud |
 | Ended | The instance gives no more this way, and the reason is an answer | The pod is gone, a 403, a previous log the node removed |
 | Failed | The read failed and the tries are spent | Three 503s |
+| Replaced | The mirror no longer shows the instance where the read asked for it. What was written stays, and the page is cut there | The container restarted between two batches |
 
 Only a failure of the file, a fatal answer (a 401, a revoked claim) or the context's end is a Go
 error.
@@ -187,14 +194,29 @@ line. So the outcome carries the range the read proved empty, and the reader's w
 this once. This is the one piece of state that passes from a read to a walk. It is one value,
 `Proved`, in place of the old engine's five flags.
 
+**A read that could not join passes nothing: the reader finds it in the file.** Such a read
+replaces every line the file holds at the timestamp where it met the saved lines, and marks the
+chunk it writes as replaced. A reader remembers the line it goes on from: its position, and a
+checksum of its message. Before each walk it looks for that line. If a replaced chunk begins at
+the line's timestamp, and the file holds no such line at its position, the reader gives all of
+that timestamp's lines again, and the oldest carries a hole (G47).
+
+- **The check does not depend on whose read replaced the lines**: the reader's own demand,
+  another page's, or a follow's.
+- **A cursor carries the checksum**, so a later page makes the same check.
+- **A demand carries the line too** (`Demand.From`). Where the file no longer holds the line,
+  the read joins by the reader's checksum, not by position alone.
+- **A page that gave a timestamp again goes on from those lines**, not from the position it
+  came with, which names a line that is gone. So no page gives them twice (G19).
+
 ### 3. One instance, one queue
 
 A syncer handles its demands one at a time.
 
 - **Before each read it looks at the file again.** A demand that waited behind another often
   finds its gap already filled, and ends Covered with no request.
-- **The follow is the one read that runs beside the queue.** It owns the stretch from its start
-  to the live end. A demand never reads there. A reader that reaches that stretch waits for the
+- **The follow is the one read that runs beside the queue.** It owns the stretch past what it has
+  committed. A demand never reads there. A demand that stands in that stretch waits for the
   follow to save past the place it needs.
 
 Example: two pages ask for the same hour of `web-1` at once. The first demand reads it. The second
@@ -211,9 +233,11 @@ GET spends. A demand that finds its gap filled by another's read spends nothing.
 **What keeps the janitor from evicting lines before they are read?** Two rules the file already
 has, moved into the syncer:
 
-- A read for a page is written stamped as read now, and the janitor leaves recently read chunks.
-- A read for a tail is written held (`Store.WriteHeld`), and the hold is released when the tail's
-  walk has returned.
+- Every read is written held (`Store.WriteHeld`), and the hold is released when its caller's
+  walk has returned (`Handle.Walked`).
+- A page then stamps the chunks the lines it shows came from, and the janitor leaves recently
+  read chunks. A chunk read past the page's cut is neither held nor stamped. A tail stamps
+  nothing.
 
 If a chunk is evicted anyway, the reader's next walk meets a gap and demands it again. Nothing is
 skipped.
@@ -240,7 +264,7 @@ syncer holds its stream's row (`Store.Hold`) for as long as it lives.
 | Islands | Stay, as a fact of the file: a window cut part way proves nothing about its newer end |
 | `Store.WriteHeld` | Stays, called by the syncer alone |
 | `Tail.Committed` and the `Tailed` gap | Stay, as the follow's own state. Pages now wait at it too, which fixes #2824 |
-| The `serves` check before a write | Stays, in the syncer alone. The kubelet names no container instance, so a write must check the mirror still shows the instance it asked for |
+| The `serves` check before a write | Stays, in the syncer alone, as `Locate`. The kubelet names no container instance, so a write must check the mirror still shows the instance where it asked for it |
 | The filler's five flags | Go. `Proved` replaces them |
 | `cursorTail.walk` and the tail's own filler | Go. The reader replaces them |
 | The `registry`, the `tailer` and its `handle` | Go. The syncer and its registry replace them |

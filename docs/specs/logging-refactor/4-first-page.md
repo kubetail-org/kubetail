@@ -23,10 +23,11 @@ Every example uses one container, `web-1`, with a line every second from 10:00:0
 | Fetch | `fetch.go` | The nine steps of a page, for a first page, `PageFromFirst`, one stream |
 | Fetch | `window.go` | `Since` and `Until`, with no padding |
 | Fetch | `cursor.go` | Building a first page's cursor. Not its encoding |
+| Fetch | `resolve.go` | `Service.locate`: one instance's log, by the mirror |
 | Reader | `reader.go` | A walk going newer over one span, and the demand at a gap |
 | Syncer | `syncer.go`, `demand.go` | The loop, for one demand at a time |
 | Syncer | `forward.go` | One forward read, written a batch at a time |
-| Syncer | `registry.go` | A syncer per row, alive while a page holds it |
+| Syncer | `registry.go` | A syncer per row, alive while a page holds it. The stamp. The registry's close |
 
 ## Design
 
@@ -43,6 +44,9 @@ Every example uses one container, `web-1`, with a line every second from 10:00:0
 - **The response echoes the request as it ran**, defaults filled, and `ResolvedAt`, the page's
   clock.
 - **Records come out oldest first**, each with its line cursor.
+- **A page stamps the chunks its lines came from** (`pageQuery.stamp`), through the registry.
+- **A page resolves again after its reads** (`Service.viewMoved`), and hands on a cursor when the
+  instances changed. In this step they never do.
 
 ### 2. The walk
 
@@ -64,10 +68,11 @@ A forward read is one GET from a second, oldest line first.
   `sinceTime` is whole seconds, so a read from 10:00:05.300 is a GET from 10:00:05, and the lines
   before .300 are dropped.
 - **The read is written a batch at a time as it arrives.**
-- **Before each batch is written, the syncer asks `Serves`.** In this step it is always true.
+- **The syncer locates its instance before the GET and before each batch is written**
+  (`Locate`). In this step the log never moves between the two.
 - **A read stops at the demand's far bound.** It never asks for a line past it.
 - **A read that returned no line** ends Covered, and `Proved` is the range it read.
-- **A page's write is stamped as read now.**
+- **A write is held until the reader has walked it** (`Handle.Walked`).
 
 ### 4. The syncer's life, for now
 
@@ -88,7 +93,8 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 
 **The page**
 
-1. A first page from 10:00:00 with a page size of 10 shows 10:00:00 to 10:00:09, oldest first. (G11)
+1. A first page from 10:00:00 until 10:00:09 shows those ten lines, oldest first, and no `Next`.
+   (G11)
 2. `Since` 10:00:03 and `Until` 10:00:05 show three lines. (G1)
 3. A grep that matches five of the lines shows those five. (G6)
 4. `Since` after `Until` is `invalid-range`. A request with a cursor and a scope is

@@ -24,6 +24,7 @@ Every example uses `web-1`, with a line every second from 10:00:00 to 10:00:59.
 | Fetch | `merge.go` | The merge newest first, answered oldest first |
 | Reader | `reader.go` | A walk going older |
 | Syncer | `backward.go` | One backward read, in windows |
+| `kubelet` | `read.go` | A check `Options` carries, run before every GET of a read |
 
 ## Design
 
@@ -68,7 +69,9 @@ With a grep that matches few lines, a page needs many windows to find its lines.
 
 - **`PageFromLast` reads the window's newest lines**, and answers them oldest first.
 - **`Prev` is set only when a line is known to lie older** inside the window.
-- **Going older, one position is exact.** Every container reads from strictly before it.
+- **Going older, the page's cut gives each instance its position.** Each reads from strictly
+  before the cut, as the merge orders it, or from the position it came with where that is
+  stricter (G33).
 - **A `Prev` chain from the window's end reaches its start.**
 - **A `Next` that turns back** delivers again what lies past the page.
 - **A page that needs fewer lines than the log's first moment holds** leaves the rest of that

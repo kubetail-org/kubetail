@@ -14,6 +14,8 @@
 
 package logs
 
+//lint:file-ignore U1000 the engine's skeleton: a body not built yet is what calls this
+
 import (
 	"cmp"
 	"context"
@@ -27,6 +29,7 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/kubelet"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logsync"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/refusal"
 )
 
@@ -65,13 +68,13 @@ const (
 	labelArch   = "kubernetes.io/arch"
 )
 
-// target is what a view reads on one cluster: the server the mirror's pods came
-// from, one stream per instance, in the order the sources were asked, and each
+// resolvedScope is what a view reads on one cluster: the server the mirror's pods
+// came from, one stream per instance, in the order the sources were asked, and each
 // source's state and its object's UID, by the source's index, the UID empty for one
 // the mirror lacks. noNodes is a label filter the read could not apply for want of
 // nodes, which refuses a page and a tail's open. For a tail, starting is whether a
 // container the view reads has no log yet, which the tail waits for.
-type target struct {
+type resolvedScope struct {
 	cacheID    cluster.ClusterCacheID
 	serverUID  string
 	streams    []stream
@@ -179,19 +182,19 @@ func (st stream) log() kubelet.Log {
 	return kubelet.Log{Key: st.lineKey(), Previous: st.ask() == askPrevious, Place: st.place, Instance: st.gen.instance, Finished: st.finished()}
 }
 
-// run is st's container and runtime id, at no moment: what orders its lines
-// against another stream's at one moment.
-func (st stream) run() logline.Cursor {
+// instanceCursor is st's container and runtime id, at no moment: what orders its
+// lines against another stream's at one moment.
+func (st stream) instanceCursor() logline.Cursor {
 	return logline.Cursor{Namespace: st.key.Namespace, PodName: st.key.PodName, ContainerName: st.key.ContainerName, ContainerID: st.gen.instance}
 }
 
-// resolve reads view over one reading of cluster id's active cache, and for a
+// resolveScope reads scope over one reading of cluster id's active cache, and for a
 // tail whether a container of it is starting. A cache missing or withholding its
 // rows is refused as the LogsView tool refuses it, and so is a kind the cache does
 // not mirror and a view of more than MaxStreams containers. A resolve pinned to
 // serverUID ("" for any) reads no cache of another server: ErrIdentityMismatch.
-func resolve(ctx context.Context, svc cluster.Service, id cluster.ClusterID, serverUID string, scope Scope, forTail bool) (target, error) {
-	var t target
+func resolveScope(ctx context.Context, svc cluster.Service, id cluster.ClusterID, serverUID string, scope Scope, forTail bool) (resolvedScope, error) {
+	var resolved resolvedScope
 	err := svc.CachedData().ReadActive(ctx, id, serverUID, maxRows, maxBytes, func(q cluster.CacheReading, active cluster.ActiveCluster) error {
 		r := reading{q}
 		streams, states, uids, err := r.streamsOf(scope)
@@ -213,13 +216,13 @@ func resolve(ctx context.Context, svc cluster.Service, id cluster.ClusterID, ser
 			}
 		}
 		// Set whole, never appended to: ReadActive may run this twice.
-		t = target{cacheID: active.Cache.ID, serverUID: active.Cache.Spec.ServerUID, streams: streams, states: states, sourceUIDs: uids, starting: starting, noNodes: deferred}
+		resolved = resolvedScope{cacheID: active.Cache.ID, serverUID: active.Cache.Spec.ServerUID, streams: streams, states: states, sourceUIDs: uids, starting: starting, noNodes: deferred}
 		return nil
 	})
 	if err != nil {
-		return target{}, mirrorErr(err)
+		return resolvedScope{}, mirrorErr(err)
 	}
-	return t, nil
+	return resolved, nil
 }
 
 // mirrorErr is err, a reading of the mirror's, as the service answers it: a cache
@@ -234,9 +237,9 @@ func mirrorErr(err error) error {
 	return err
 }
 
-// Check is each source's state as resolve would read view over q, refusing the
-// view as resolve would. The LogsView tool checks through it, so a view it opens
-// is one resolve reads.
+// Check is each source's state as resolveScope would read scope over q, refusing
+// it as resolveScope would. The LogsView tool checks through it, so a view it
+// opens is one resolveScope reads.
 func Check(q cluster.CacheReading, scope Scope) ([]SourceState, error) {
 	_, states, _, err := reading{q}.streamsOf(scope)
 	return states, err
@@ -285,12 +288,12 @@ func (r reading) streamsOf(scope Scope) ([]stream, []SourceState, []string, erro
 		}
 		states, uids = append(states, state), append(uids, uid)
 		for _, s := range found {
-			if at, ok := seen[s.run()]; ok {
+			if at, ok := seen[s.instanceCursor()]; ok {
 				streams[at].fromCurrent = streams[at].fromCurrent || s.fromCurrent
 				streams[at].fromPrevious = streams[at].fromPrevious || s.fromPrevious
 				continue
 			}
-			seen[s.run()] = len(streams)
+			seen[s.instanceCursor()] = len(streams)
 			streams = append(streams, s)
 			containers[podContainer{s.gen.uid, s.key.ContainerName}] = true
 		}
@@ -363,7 +366,8 @@ func labelFilters(filters []ScopeFilter) []string {
 
 // nodesListed refuses a filter on a label over a mirror with no nodes: the
 // credentials could not list them, and an empty answer would read as no lines.
-// Only an empty target asks, since every label filter leaves out every pod then.
+// Only a scope that resolved to no stream asks, since every label filter leaves out
+// every pod then.
 func (r reading) nodesListed(filters []ScopeFilter) error {
 	byLabel := labelFilters(filters)
 	if len(byLabel) == 0 {
@@ -568,7 +572,7 @@ func (r reading) starting(scope Scope) (bool, error) {
 			continue
 		}
 		kind, err := kindOf(src)
-		if err != nil { // coverage:ignore streamsOf refused an unknown kind before resolve asks
+		if err != nil { // coverage:ignore streamsOf refused an unknown kind before resolveScope asks
 			return false, err
 		}
 		sql, args := containersSelect("1", src, kind, scope.Filters)
@@ -683,7 +687,7 @@ type PodCount struct {
 	Previous int
 }
 
-// CountPods counts src's pods as resolve walks to them, for the LogsView tool's
+// CountPods counts src's pods as resolveScope walks to them, for the LogsView tool's
 // receipt.
 func CountPods(q cluster.CacheReading, src ScopeSource) (PodCount, error) {
 	kind, err := kindOf(src)
@@ -755,3 +759,13 @@ var (
 	// errCut is a mirror answer cut at its bounds. Asking again does not shrink it.
 	errCut = refusal.New(refusal.CodeTooMany, "the cluster's cache answered more than Kubetail reads at once")
 )
+
+// locate is how the syncers of cluster id's log file find an instance in the mirror of
+// serverUID: the log the kubelet serves it under now. The kubelet names no instance, so
+// a restart or a pod recreated under its name between a resolve and a write would
+// otherwise file another instance's lines under it.
+func (s *Service) locate(id cluster.ClusterID, serverUID string) logsync.Locate {
+	return func(ctx context.Context, inst logsync.Instance) (kubelet.Log, bool, error) {
+		panic("not implemented: step 4")
+	}
+}

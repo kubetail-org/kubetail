@@ -17,8 +17,8 @@ Every example uses a Deployment `web` with two pods, `web-1` and `web-2`.
 
 | Layer | File | What |
 | --- | --- | --- |
-| Tail | `view.go` | The watches, the settle, `reconcile` |
-| Tail | `tail.go` | Mirror events in the loop. A source that is gone |
+| Tail | `view.go` | The settle, `reconcile` |
+| Tail | `tail.go` | Mirror events in the loop. A source that is gone. `end`, for a view with no source left or over `MaxStreams` |
 
 Nothing in the reader or the syncer changes.
 

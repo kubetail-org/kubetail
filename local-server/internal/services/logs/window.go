@@ -1,0 +1,63 @@
+// Copyright 2024 The Kubetail Authors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package logs
+
+//lint:file-ignore U1000 the engine's skeleton: a body not built yet is what calls this
+
+import (
+	"time"
+
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
+)
+
+// resolvedWindow is a window with the first page's clock, which a span of padding past
+// an open Until is measured from, so every page of the window agrees.
+type resolvedWindow struct {
+	Window
+	resolvedAt time.Time
+}
+
+// side is where a line stands against a window's range.
+type side int
+
+const (
+	sideBefore side = iota // in the padding before Since
+	sideRange              // in the range, both bounds included
+	sideAfter              // in the padding after Until
+)
+
+// checkWindow refuses a window that cannot be read: Since after Until is
+// invalid-range; padding with both a count and a span is conflicting-parameters; a
+// count over MaxPageSize lines or a span over MaxPaddingSpan is bad-padding.
+func checkWindow(w Window) error {
+	panic("not implemented: step 4")
+}
+
+// start and end are the window's older and newer edges, each including its moment:
+// the bound itself with no padding, widened by a span of padding, and with a counted
+// padding the range's bound, since the farthest padding line is found by a read.
+func (w resolvedWindow) start() logline.Bound {
+	panic("not implemented: step 4")
+}
+
+func (w resolvedWindow) end() logline.Bound {
+	panic("not implemented: step 4")
+}
+
+// side is where a line stamped ts stands. With an open Until and After set, the range
+// ends the nanosecond before resolvedAt: a line at or past it is padding.
+func (w resolvedWindow) side(ts int64) side {
+	panic("not implemented: step 10")
+}

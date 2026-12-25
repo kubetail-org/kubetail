@@ -25,7 +25,8 @@ Every example uses two containers:
 | --- | --- | --- |
 | Tail | `tail.go` | Open, the start cursor, catching up, the loop, sending |
 | Reader | `reader.go` | A reader a tail keeps: it wakes on a commit and walks on |
-| Syncer | `syncer.go` | A tail's demand: held, not stamped, every second whole. An instance's edge |
+| Tail | `view.go` | Opening the watches. Their frames wait for step 14 |
+| Syncer | `syncer.go` | A tail's demand: every second whole. An instance's edge |
 
 ## Design
 
@@ -37,7 +38,7 @@ not stop:
 - It holds each stream's follow, so new lines keep reaching the file.
 - **A reader listens before it reads.** It opens `Store.ListenForStreamChanges` for its row, and
   only then walks. A commit that lands between the two costs one more walk, never a lost line.
-- Each reader walks to the live end and stops Waiting. The file's bus wakes it on the next
+- Each reader walks to the live end and stops Live. The file's bus wakes it on the next
   commit.
 - A tail has no walk, no retry loop and no kubelet read of its own.
 
@@ -80,7 +81,7 @@ instance when the tail opens, as pages, and sends them in time order.
 
 **The line between the two is drawn in the cluster's own timestamps, one per instance.** When
 the tail opens, it asks each instance's syncer for the instance's **edge**: the newest finished
-line its log holds right now (`Syncer.ProbeEdge`). The edge is that line's position, not its
+line its log holds right now (`Handle.ProbeEdge`). The edge is that line's position, not its
 timestamp alone, found in small reads ([step 2](2-skeleton.md#8-continuity)): `tailLines` gives
 the newest finished line's timestamp T, and a read from the second before T's up to T numbers
 T's lines. The edge is the last line it returns. A message still being written is live.
@@ -93,14 +94,17 @@ over more than a second, or the log rotated between the two reads.
 - **Catching up reads each instance from its position up to its edge**, edge included. An edge
   that is a moment alone is not included: catching up reads up to just before T, and the live
   part takes every line from T on.
-- **The follow of each instance starts at its edge's second** (`sinceTime`), and numbers the
-  edge's moment as the probe did. It reads again the lines of that second up to the edge, sends
-  none of them, and sends every line past the edge live. A line stamped with the edge's time
-  after the probe lies past it by its ordinal.
-- **A follow that does not return the edge has lost continuity.** A rotation took the edge from
-  the cluster before the follow opened. Its first live line carries a hole (G21).
+- **The follow of each instance starts at the later of its edge and the newest saved line**: its
+  GET goes from that place's second (`sinceTime`) and joins that place. The edge stays the
+  tail's delivery boundary: the tail sends every line past the edge live, and none up to it. A
+  line stamped with the edge's time after the probe lies past it by its ordinal.
+- **A follow that does not join has lost continuity.** A rotation took the line from the
+  cluster, or moved it to another ordinal, before the follow opened. The follow then cannot tell
+  which lines at that timestamp were delivered, so it saves them all and the tail sends them,
+  the first with a hole (G21, G47).
 - **A follow past an edge that is a moment alone cannot join it.** Its first live line always
-  carries a hole, with or without a rotation (G21, G37).
+  carries a hole, with or without a rotation (G21, G37). The tail gives the instance's reader
+  that hole when it starts it, and the first line that passes the grep carries it.
 - **An instance with an empty log has no edge.** It has nothing to catch up on, and its follow
   starts from the log's beginning.
 - **The desktop's clock plays no part.** A node whose clock is an hour ahead or an hour behind
@@ -126,9 +130,9 @@ Catching up is complete when every instance is.
 - **Catching up always ends.** Each edge is fixed when the tail opens and each page moves every
   instance on ([step 9](9-limits.md#2-a-cut)). A container that writes without a pause, on a
   node whose clock is behind, cannot move its edge.
-- **Nothing is skipped or repeated where the two parts meet.** Catch-up reads up to the edge and
-  the follow sends only what lies past it. A rotation between the probe and the follow is a hole,
-  never a silent loss.
+- **Nothing is skipped or repeated where the two parts meet.** Catch-up reads up to the edge and,
+  joined, the follow sends only what lies past it. A rotation between the probe and the follow
+  is a hole, with the lines at the edge's timestamp sent again, never a silent loss.
 - **An instance that joins the view later** ([step 14](14-the-view-moves.md)) gets its own edge
   when it joins. It catches up alone and then goes live, while the others stay live.
 - **A failure while catching up is a page's failure.** After a page's tries the instance is
@@ -172,7 +176,7 @@ with one timestamp can lose one of them (G48).
 Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 
 1. **Open.** The start cursor, the refusals, the response. Status: Planned.
-2. **Catch up.** Moves the edge cases of `kubelet/continuity_test.go` onto `Syncer.ProbeEdge` and
+2. **Catch up.** Moves the edge cases of `kubelet/continuity_test.go` onto `Handle.ProbeEdge` and
    the tail, and deletes the file. Status: Planned.
 3. **The live part.** Status: Planned.
 4. **A tail's demand.** Held writes and whole seconds, at the syncer. Status: Planned.
@@ -244,12 +248,12 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 
 **The syncer**
 
-31. A tail's demand leaves its chunks unstamped and held until its release is called.
+31. A tail's demand leaves its chunks unstamped and held until `Handle.Walked` is called.
 32. A tail's demand reads a second larger than the loud limit whole.
 
 **The edge**
 
-The cases of `kubelet/continuity_test.go` move here, onto `Syncer.ProbeEdge`. Every GET the probe
+The cases of `kubelet/continuity_test.go` move here, onto `Handle.ProbeEdge`. Every GET the probe
 makes is held to the same list.
 
 33. Each GET of the probe that fails before its body, fails part way, ends in a late failure,
