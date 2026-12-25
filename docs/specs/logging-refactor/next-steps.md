@@ -161,7 +161,9 @@ second for the first, which was delivered, and never delivers it. Nothing report
   that timestamp's lines again with a hole (G47): a repeat in place of a silent loss.
 - A line cursor carries a short hash of its line's message, so a join compares messages after
   the file has dropped the line. Two lines with different messages then never join by
-  position alone.
+  position alone. This work already keeps that checksum in a page cursor's position, for the
+  reader's own check ([step 2](2-skeleton.md)). What is left is the line cursor every record
+  carries, which a `Seen` entry is: a start from `Seen` trusts the position alone until then.
 - It changes the file's schema and the cursor. The app has not shipped, so neither needs a
   migration.
 - **What it leaves.** A read that stopped inside a timestamp, cut by a limit or a page, does not

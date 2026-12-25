@@ -61,7 +61,7 @@ func (f StreamCollectionWatchFrame) ID() *string {
 // refusal. The stream ends cleanly when the cache goes, as the mirror's watches do.
 func (s *Service) WatchStreamCollection(ctx context.Context, id cluster.ClusterID, scope Scope) (*cluster.Stream[StreamCollectionWatchFrame], error) {
 	scope = Scope{Sources: scope.Sources}
-	t, err := resolve(ctx, s.clusters, id, "", scope, false)
+	t, err := resolveScope(ctx, s.clusters, id, "", scope, false)
 	if err != nil {
 		return nil, err
 	}
@@ -74,7 +74,7 @@ func (s *Service) WatchStreamCollection(ctx context.Context, id cluster.ClusterI
 		return nil, err
 	}
 	// Read again now the watches listen, so no change falls between the two.
-	if t, err = resolve(ctx, s.clusters, id, "", scope, false); err != nil {
+	if t, err = resolveScope(ctx, s.clusters, id, "", scope, false); err != nil {
 		stop()
 		return nil, err
 	}
@@ -95,7 +95,7 @@ func (s *Service) WatchStreamCollection(ctx context.Context, id cluster.ClusterI
 				if !anyRelevant(change, moved, held) {
 					continue
 				}
-				t, err := resolve(ctx, s.clusters, id, "", scope, false)
+				t, err := resolveScope(ctx, s.clusters, id, "", scope, false)
 				if err != nil {
 					return err
 				}
@@ -200,7 +200,7 @@ func (s *Service) watchMirror(ctx context.Context, id cluster.ClusterID, cacheID
 }
 
 // scopeStreams is each container t's streams read, once, in order.
-func scopeStreams(t target) []ScopeStream {
+func scopeStreams(t resolvedScope) []ScopeStream {
 	var out []ScopeStream
 	seen := map[string]bool{}
 	for _, st := range t.streams {
@@ -244,9 +244,6 @@ func sendChanges(ctx context.Context, out chan<- StreamCollectionWatchFrame, hel
 	}
 	return true
 }
-
-// objectWatch is a watch of mirrored objects.
-type objectWatch = *cluster.Stream[cluster.ClusterCachedDataObjectCollectionWatchFrame]
 
 // send puts frame on out, and is false once ctx has ended.
 func send[T any](ctx context.Context, out chan<- T, frame T) bool {

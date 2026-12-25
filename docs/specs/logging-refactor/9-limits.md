@@ -28,7 +28,7 @@ Every example uses 100 containers, `web-1` to `web-100`, unless it says otherwis
 
 ### 1. The limits
 
-A demand carries its page's `kubelet.Limits`. The numbers are `kubelet.DefaultQuota`. They are
+A caller carries its page's `kubelet.Limits` (`logsync.Caller`). The numbers are `kubelet.DefaultQuota`. They are
 first targets: what is guaranteed is that a page's work is bounded, that every instance makes
 progress, and that a cut is reported.
 

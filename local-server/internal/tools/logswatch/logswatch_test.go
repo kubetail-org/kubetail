@@ -63,7 +63,7 @@ type fakeTails struct {
 	err        error
 	stalled    chan struct{}
 	ctx        context.Context
-	q          logs.TailRequest
+	req        logs.TailRequest
 	ended      chan struct{}
 	opened     bool
 	resolvedAt time.Time
@@ -73,7 +73,7 @@ func newFakeTails() *fakeTails {
 	return &fakeTails{ended: make(chan struct{}), resolvedAt: time.Date(2026, 10, 18, 9, 0, 0, 0, time.UTC)}
 }
 
-func (f *fakeTails) TailFromCursor(ctx context.Context, _ cluster.ClusterID, q logs.TailRequest) (logs.TailResponse, error) {
+func (f *fakeTails) TailFromCursor(ctx context.Context, _ cluster.ClusterID, req logs.TailRequest) (logs.TailResponse, error) {
 	if f.stalled != nil {
 		close(f.stalled)
 		<-ctx.Done()
@@ -82,9 +82,9 @@ func (f *fakeTails) TailFromCursor(ctx context.Context, _ cluster.ClusterID, q l
 	if f.err != nil {
 		return logs.TailResponse{}, f.err
 	}
-	f.ctx, f.q, f.opened = ctx, q, true
-	echo := q
-	if q.Cursor != nil {
+	f.ctx, f.req, f.opened = ctx, req, true
+	echo := req
+	if req.Cursor != nil {
 		echo.Scope = tokenScope
 	}
 	frames := cluster.NewStream(ctx, func(ctx context.Context, _ chan<- logs.TailFrame) error {
@@ -158,11 +158,11 @@ func TestTheReceiptNamesTheWatch(t *testing.T) {
 	assert.Equal(t, []int{3, logsinput.SampleBudget, 100}, []int{action.Limit, action.MaxBytes, action.MaxMessageBytes})
 	assert.Equal(t, "panic|Exception", action.Grep)
 	assert.Equal(t, []string{"app"}, action.Sources[0].Containers)
-	assert.Equal(t, &since, f.q.Since)
-	assert.Nil(t, f.q.Cursor)
-	assert.Equal(t, "panic|Exception", f.q.Grep)
-	assert.Equal(t, 100, f.q.MaxMessageBytes)
-	assert.True(t, f.q.ForModel)
+	assert.Equal(t, &since, f.req.Since)
+	assert.Nil(t, f.req.Cursor)
+	assert.Equal(t, "panic|Exception", f.req.Grep)
+	assert.Equal(t, 100, f.req.MaxMessageBytes)
+	assert.True(t, f.req.ForModel)
 	deadline, ok := f.ctx.Deadline()
 	require.True(t, ok)
 	assert.Equal(t, action.Until, deadline)
@@ -178,8 +178,8 @@ func TestABareWatchIsForAnyLineFromNow(t *testing.T) {
 	assert.Equal(t, "Watching deployments/webapp in prod for any line from now, up to 1 line or 16384 bytes, "+
 		"until "+logsinput.Stamp(now.Add(maxWatch))+" (task t-1). You will be told when it ends.", text)
 	assert.Equal(t, &now, action.Since)
-	assert.Equal(t, &now, f.q.Since)
-	assert.Equal(t, logsinput.DefaultMessageBytes, f.q.MaxMessageBytes)
+	assert.Equal(t, &now, f.req.Since)
+	assert.Equal(t, logsinput.DefaultMessageBytes, f.req.MaxMessageBytes)
 }
 
 // A watch from a read's token sends the token alone, and its receipt, action and
@@ -191,11 +191,11 @@ func TestACursorWatchCarriesTheTokensScope(t *testing.T) {
 	assert.True(t, strings.HasPrefix(text, "Watching pods/webapp-b in prod for any line from a read's token, up to 2 lines"), text)
 	assert.Equal(t, tokenScope, action.LogsScopeInput)
 	assert.Nil(t, action.Since)
-	require.NotNil(t, f.q.Cursor)
-	assert.Equal(t, "tok", *f.q.Cursor)
-	assert.Nil(t, f.q.Since)
-	assert.Empty(t, f.q.Sources)
-	assert.True(t, f.q.ForModel)
+	require.NotNil(t, f.req.Cursor)
+	assert.Equal(t, "tok", *f.req.Cursor)
+	assert.Nil(t, f.req.Since)
+	assert.Empty(t, f.req.Sources)
+	assert.True(t, f.req.ForModel)
 }
 
 // An until past the cap is cut to it, and the receipt says so.
@@ -364,8 +364,8 @@ type sentTails struct {
 	sent chan string
 }
 
-func (s sentTails) TailFromCursor(ctx context.Context, id cluster.ClusterID, q logs.TailRequest) (logs.TailResponse, error) {
-	opened, err := s.LogTailer.TailFromCursor(ctx, id, q)
+func (s sentTails) TailFromCursor(ctx context.Context, id cluster.ClusterID, req logs.TailRequest) (logs.TailResponse, error) {
+	opened, err := s.LogTailer.TailFromCursor(ctx, id, req)
 	if err != nil {
 		return opened, err
 	}

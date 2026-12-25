@@ -45,8 +45,9 @@ nothing.
 5. If no try has worked after two minutes, the tail **excludes** `web-1`'s instance. It sends a
    `stream-excluded` notice with the exclusion, lets go of the follow, and goes on.
 
-**The syncer reports, the tail decides.** `Following` says when a failure began and whether the
-follow is connected. The tail holds the clock, excludes, and sends the notice.
+**The syncer reports, the tail decides.** `Following.State` says when a failure began and whether
+the follow is connected, and `Following.Changed` wakes the tail when that changes. The tail holds
+the clock, excludes, and sends the notice.
 
 **When a try has worked.** A try has worked when it saves a line, or when its connection has
 stayed open for **10 seconds** with no error. An answer of 200 that breaks a second later has not.
@@ -64,7 +65,7 @@ when a try works or the instance is excluded.
 **The backoff**: a failed follow waits the retry, doubled for each failure in a row up to a cap.
 A follow that ran for the cap, or saved a line, starts the count again.
 
-Both numbers are fields of `Service` (`outageLimit`, `steady`).
+Both numbers are settings (`settings.outageLimit`, `logsync.Timing.Steady`).
 
 ### 2. Exclusions in a tail
 
