@@ -87,8 +87,9 @@ The model says what the contract promises, in the simplest code that can say it:
 type world struct{ instances []instance }
 
 // page is the lines a request must return: every readable line of the view inside the
-// window, merged by time, cut to the page.
-func (w world) page(req FetchRequest, cur position) []logline.Record
+// window, merged by time, cut to the page; with the cursor that goes on, whether more
+// lines lie that way and whether the window is live.
+func (w world) page(req FetchRequest, cur worldCursor, now time.Time) worldPage
 ```
 
 It holds each rule once:
@@ -97,7 +98,7 @@ It holds each rule once:
   pod.
 - Which lines are readable: those the kubelet serves, or the file was given earlier.
 - Which instances a view has excluded, and that an excluded one gives no more lines.
-- One position per instance.
+- One position in the traversal, as a stable world needs.
 - The order: by timestamp, then namespace, pod, container, restart count and place in the log.
 - The window, the padding and the grep, as guarantees 1 to 6 of [the
   contract](../../../local-server/internal/services/logs/README.md) say.
@@ -113,6 +114,29 @@ The model knows nothing of chunks, gaps, windows of time or limits. Those are ho
 the lines, not which lines it owes.
 
 The model has tests of its own, as small tables: one rule, a handful of lines, the expected page.
+
+`model_test.go` models a stable world, where nothing changes while a traversal runs. The window's
+lines form one list in G11's order. A cursor is a place in that list and the view's exclusions.
+Each record's hole comes from the list, so it is the same from either end and at every page size.
+Where history changes, the contract promises properties, not pages (G12, G17,
+G47), and the model gives `TestChangingHistoryIsReported` the facts it checks them against: the
+readable lines, the instances the view reads, where a hole is, and where a read can join (`joins`).
+
+The model's pages are logical. An engine's page may stop sooner, when its download budget runs out
+(G24), so the stable test compares the records of a whole traversal, not page by page. One case
+stays out of the exact comparison: the generator keeps every second of a container under 1 MiB, and
+G23's too-loud seconds are a property of their own. Where an instance's clock goes back, a grep may pass a
+hole on by write order or by timestamp (G17), so the comparison accepts either.
+
+A world holds the view's containers alone: which pods a scope resolves to is `resolve.go`'s, with
+its own tests. A lost line is one neither the kubelet nor the file holds, and the file records
+every loss that has a readable line before it. The kubelet serves a suffix of each instance's log,
+and the model refuses a world where a line it does not serve follows one it does. A saved line
+keeps the ordinal it was stored at, even after an earlier line of its moment is lost. A container
+that waits to start again has no current instance, and its last is read. Fixture instances each have an id of their own. A page
+says whether its window is live (G5). The byte cap counts each message as the page gives it, after
+`ForModel`. `MaxMessageBytes`, notices, `Seen` and G48 to G51 are left to the steps and the seeded
+tests that need them.
 
 ### 5. The kubelet, checked on a real cluster
 
@@ -275,8 +299,8 @@ Built in this order. Each is one PR into `wip/logging-refactor`.
 1. **The shared mirror**, `pending`, and the proof that `testing/synctest` works with the store.
    Status: Done ([#2839](https://github.com/kubetail-org/kubetail/pull/2839)).
 2. **The scripted backend** in `logstest`, with the table that compares it to `logstest.Server`.
-   Status: In review ([#2841](https://github.com/kubetail-org/kubetail/pull/2841)).
-3. **The reference model** and its table tests. Status: Planned.
+   Status: Done ([#2841](https://github.com/kubetail-org/kubetail/pull/2841)).
+3. **The reference model** and its table tests. Status: In review ([#2842](https://github.com/kubetail-org/kubetail/pull/2842)).
 4. **The seeded tests**, running against the model. Status: Planned.
 5. **The kubelet table**, against `logstest.Server` in `logstest` and against kind in `e2e/`.
    Status: Planned.
