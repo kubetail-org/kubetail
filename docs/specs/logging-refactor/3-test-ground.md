@@ -68,6 +68,10 @@ both, with a case in `server_test.go` each:
 bubble.** If it does not, the syncer takes its clock and its timers as fields, and its tests set
 them by hand. Record which in this spec before step 8, the first with a wait.
 
+It works. A store opened inside a bubble, with its janitor and writer running, waits on the
+bubble's clock: `TestAStoreRunsOnASynctestClock` writes a line after a one-hour timer in
+milliseconds. The syncer's tests run under `testing/synctest`.
+
 ### 4. The reference model
 
 The model says what the contract promises, in the simplest code that can say it:
@@ -255,7 +259,7 @@ panic, and each step is checked by them as far as it goes.
 Built in this order. Each is one PR into `wip/logging-refactor`.
 
 1. **The shared mirror**, `pending`, and the proof that `testing/synctest` works with the store.
-   Status: Planned.
+   Status: In review.
 2. **The scripted backend** in `logstest`, with the table that compares it to `logstest.Server`.
    Status: Planned.
 3. **The reference model** and its table tests. Status: Planned.
