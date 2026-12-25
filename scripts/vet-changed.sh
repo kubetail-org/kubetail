@@ -9,7 +9,7 @@
 #
 #   cli, libs,     go vet and the go fix check on the changed Go packages and
 #   cluster-api    every package of the area whose build or tests import one
-#   cluster-agent  clippy, when cluster/agent/ or libs/proto/ changed
+#   cluster-agent  clippy, when cluster/agent/ changed
 #   web            tsc -b, when a TypeScript file or its config changed
 #   local-server   Local-Server, as the Go areas
 #   desktop        its host and webview parts:
@@ -104,10 +104,10 @@ case "$area" in
     echo "Skipped staticcheck, which make staticcheck-$area runs, and the other platforms, which CI runs."
     ;;
   cluster-agent)
-    if has_code '^(cluster/agent|libs/proto)/'; then
+    if has_code '^cluster/agent/'; then
       run_in cluster/agent cargo clippy --all --all-targets -- -D warnings
     else
-      echo "Skipped clippy: no change in cluster/agent/ or libs/proto/."
+      echo "Skipped clippy: no change in cluster/agent/."
     fi
     ;;
   web) tsc apps/web ;;

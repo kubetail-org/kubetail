@@ -22,7 +22,7 @@ import { CodegenConfig } from '@graphql-codegen/cli';
 const config: CodegenConfig = {
   generates: {
     './src/lib/graphql/dashboard/__generated__/': {
-      schema: '../../libs/graphql/dashboard/schema.graphqls',
+      schema: '../../dashboard/graph/schema.graphqls',
       documents: './src/lib/graphql/dashboard/*.ts',
       preset: 'client',
       plugins: [],
@@ -38,7 +38,7 @@ const config: CodegenConfig = {
       },
     },
     './src/lib/graphql/dashboard/__generated__/introspection-result.json': {
-      schema: '../../libs/graphql/dashboard/schema.graphqls',
+      schema: '../../dashboard/graph/schema.graphqls',
       documents: './src/lib/graphql/dashboard/*.ts',
       plugins: ['fragment-matcher'],
       config: {
@@ -46,7 +46,7 @@ const config: CodegenConfig = {
       },
     },
     './src/lib/graphql/cluster-api/__generated__/': {
-      schema: '../../libs/graphql/cluster-api/schema.graphqls',
+      schema: '../../cluster/api/graph/schema.graphqls',
       documents: './src/lib/graphql/cluster-api/*.ts',
       preset: 'client',
       plugins: [],
@@ -62,7 +62,7 @@ const config: CodegenConfig = {
       },
     },
     './src/lib/graphql/cluster-api/__generated__/introspection-result.json': {
-      schema: '../../libs/graphql/cluster-api/schema.graphqls',
+      schema: '../../cluster/api/graph/schema.graphqls',
       documents: './src/lib/graphql/cluster-api/*.ts',
       plugins: ['fragment-matcher'],
       config: {

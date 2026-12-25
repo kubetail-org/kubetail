@@ -209,8 +209,6 @@ This monorepo has one folder per component:
 And these shared folders:
 
 * [libs/go-common](libs/go-common): the Go packages the other Go components import
-* [libs/proto](libs/proto): the gRPC contract between the Cluster API and the Cluster Agent
-* [libs/graphql](libs/graphql): each GraphQL server's schema, in `libs/graphql/<server>/`
 * [go.work](go.work): the Go workspace of `cli`, `dashboard`, `cluster/api` and `libs/go-common`
 * [config/default](config/default): the documented default config file of each component
 * [e2e](e2e): end-to-end tests in Python, run against a kind cluster
@@ -346,8 +344,8 @@ A change in one place can break another component. Also run:
 | A change to | Also run |
 |---|---|
 | `libs/go-common/` | `make test-cli test-cluster-api` |
-| `libs/graphql/*/schema.graphqls` | `make generate`, `make vet-web` |
-| `libs/proto/` | `make generate`, the Go and Rust checks |
+| `dashboard/graph/schema.graphqls`, `cluster/api/graph/schema.graphqls` | `make generate`, `make vet-web` |
+| `cluster/agent/proto/` | `make generate`, the Go and Rust checks |
 | Local-Server's `proto/` or GraphQL schema | `make generate-desktop`, then `make vet-desktop test-desktop` |
 | a `Dockerfile` or a toolchain version | `make lint-repo-toolchains lint-repo-digests` |
 | `.github/` or other YAML | `make lint-repo-yaml` |

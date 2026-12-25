@@ -1,6 +1,6 @@
 # Kubetail
 
-A real-time logging dashboard for Kubernetes, in one monorepo with one folder per component. `apps/web/`, `apps/desktop/`, each Go module, `cluster/agent/`, `libs/proto/`, `libs/graphql/`, `e2e/` and `.github/` have a guide of their own. → [ADR: keep one folder per component](docs/adr/2026-11-17-one-folder-per-component.md)
+A real-time logging dashboard for Kubernetes, in one monorepo with one folder per component. `apps/web/`, `apps/desktop/`, each Go module, `cluster/agent/`, `e2e/` and `.github/` have a guide of their own. → [ADR: keep one folder per component](docs/adr/2026-11-17-one-folder-per-component.md)
 
 - **`apps/web/`** — the React single-page app. `apps/mobile/` holds a README until work on it starts.
 - **`apps/desktop/`** — Kubetail Desktop, a Tauri app: a React webview and a Rust host, each with a guide under `apps/desktop/CLAUDE.md`, and runs Local-Server.
@@ -9,7 +9,7 @@ A real-time logging dashboard for Kubernetes, in one monorepo with one folder pe
 - **`cli/`** — the `kubetail` CLI. `kubetail serve` runs the Dashboard on the user's machine; `kubetail logs` prints logs in the terminal.
 - **`cluster/api/`** — the Cluster API: a GraphQL server inside the cluster that reads logs through the Cluster Agents.
 - **`cluster/agent/`** — a Rust workspace: the Cluster Agent (`cluster_agent`), one per node, and the log file reader it links (`rgkl`).
-- **`libs/`** — what more than one component reads: `go-common/`, the Go packages the other Go modules import; `proto/` and `graphql/<server>/`, the gRPC and GraphQL contracts not yet in their servers' folders → [ADR](docs/adr/2026-12-14-keep-each-servers-contract-in-the-servers-folder.md)
+- **`libs/`** — shared code: `go-common/`, the Go packages the other Go modules import. A server's GraphQL schema is in its `graph/`, its gRPC contract in its `proto/`. → [ADR](docs/adr/2026-12-14-keep-each-servers-contract-in-the-servers-folder.md)
 - **`go.work`** — the Go workspace of `cli`, `dashboard`, `cluster/api` and `libs/go-common`.
 - **`<component>/Dockerfile`** — each component's release image, built from the repo root. It copies only the folders its component needs, each to the same relative place it has in the repo.
 - **`config/default/`** — the documented default config file of each component. Defaults are set in each component's code; change both. → [ADR: each component owns its config](docs/adr/2026-11-09-each-component-owns-its-config.md)
@@ -50,7 +50,7 @@ kubetail logs ──────────────────────
 
 ## Generated code
 
-Generated Go and TypeScript are committed and never hand-edited: `*.pb.go`, `graph/generated.go`, `graph/model/models_gen.go`, `apps/web/src/lib/graphql/*/__generated__/`, `apps/desktop/src/gql/`. The Rust gRPC code is generated on every build and never committed. After editing a source, `make generate` runs every generator, `cli/assets/`'s copy of `config/default/cli.*` among them, with the `protoc` version and plugins CI pins; `libs/proto/CLAUDE.md`, *Go modules* below and `apps/web/CLAUDE.md` say what each source needs. `make check-generated` runs it and fails if a committed file changed; CI's `Check · Generated` runs that. → [ADR: commit generated Go and TypeScript](docs/adr/2026-11-09-commit-generated-go-and-typescript-generate-rust-at-build-time.md), [ADR: check generated code in CI by regenerating it](docs/adr/2026-11-10-check-generated-code-in-ci-by-regenerating-it.md)
+Generated Go and TypeScript are committed and never hand-edited: `*.pb.go`, `graph/generated.go`, `graph/model/models_gen.go`, `apps/web/src/lib/graphql/*/__generated__/`, `apps/desktop/src/gql/`. The Rust gRPC code is generated on every build and never committed. After editing a source, `make generate` runs every generator, `cli/assets/`'s copy of `config/default/cli.*` among them, with the `protoc` version and plugins CI pins; `cluster/agent/CLAUDE.md`, *Go modules* below and `apps/web/CLAUDE.md` say what each source needs. `make check-generated` runs it and fails if a committed file changed; CI's `Check · Generated` runs that. → [ADR: commit generated Go and TypeScript](docs/adr/2026-11-09-commit-generated-go-and-typescript-generate-rust-at-build-time.md), [ADR: check generated code in CI by regenerating it](docs/adr/2026-11-10-check-generated-code-in-ci-by-regenerating-it.md)
 
 ## Go modules
 
@@ -96,7 +96,7 @@ Coverage is measured per area: every test binary counts every package of its are
 - **Imports are grouped, a blank line between groups**: standard library, third-party, `libs/go-common/...`, then the module's own packages.
 - **File names follow their directory**: kebab-case in `libs/go-common` and the older Dashboard packages, snake_case in `cli`. In a directory that mixes them, a new file is snake_case.
 
-**The GraphQL servers, `dashboard` and `cluster/api`, share their rules in [`libs/graphql/CLAUDE.md`](libs/graphql/CLAUDE.md)**: read it before changing a schema or a resolver.
+**The GraphQL servers, `dashboard` and `cluster/api`, share their rules in [`dashboard/CLAUDE.md`](dashboard/CLAUDE.md#graphql-schema)**: read it before changing a schema or a resolver.
 
 ### Tests
 
@@ -161,8 +161,8 @@ A change in one place can break another area. Also run:
 | A change to | Also run |
 |---|---|
 | `libs/go-common/` | `make test-cli test-cluster-api` |
-| `libs/graphql/*/schema.graphqls` | `make generate`, `make vet-web` |
-| `libs/proto/` | `make generate`, the Go and Rust checks |
+| `dashboard/graph/schema.graphqls`, `cluster/api/graph/schema.graphqls` | `make generate`, `make vet-web` |
+| `cluster/agent/proto/` | `make generate`, the Go and Rust checks |
 | Local-Server's `proto/` or GraphQL schema | `make generate-desktop`, then `make vet-desktop test-desktop` |
 | a `Dockerfile` or a toolchain version | `make lint-repo-toolchains lint-repo-digests` |
 | `.github/` or other YAML | `make lint-repo-yaml` |
@@ -203,7 +203,7 @@ Add an external dependency only for a material gain in readability or performanc
 
 ## Commits, pull requests, issues, releases
 
-- **Commits** are [conventional](https://www.conventionalcommits.org/): `<type>(<scope>): <description>`, the description in imperative mood, lowercase, no period, under 72 characters, not repeating the scope. The scope is `<component>[/<part>]`: `cli`, `dashboard`, `cluster-api`, `cluster-agent` or `desktop` as its release tag names it, or `local-server`, `web`, `libs`, `e2e` or `repo`; a part only where it has a guide (`desktop/webview`, `desktop/host`, `libs/proto`, `libs/graphql`, `libs/go-common`). A change across parts takes the component alone, a dependency update `deps`. Never a package, crate or file name. Types: `build`, `chore`, `ci`, `docs`, `feat`, `fix`, `perf`, `refactor`, `revert`, `style`, `test`. Add a body only if the why isn't obvious, wrapped at 72. Always sign off (`-s`). Every commit an AI tool helped write carries an attribution trailer, with a human in the loop or without: `Assisted-by: AGENT_NAME:MODEL_VERSION` or `Co-authored-by: NAME <EMAIL>`. Keep each commit minimal and focused; several are fine when they are well-separated steps.
+- **Commits** are [conventional](https://www.conventionalcommits.org/): `<type>(<scope>): <description>`, the description in imperative mood, lowercase, no period, under 72 characters, not repeating the scope. The scope is `<component>[/<part>]`: `cli`, `dashboard`, `cluster-api`, `cluster-agent` or `desktop` as its release tag names it, or `local-server`, `web`, `libs`, `e2e` or `repo`; a part only where it has a guide (`desktop/webview`, `desktop/host`, `libs/go-common`). A change across parts takes the component alone, a dependency update `deps`. Never a package, crate or file name. Types: `build`, `chore`, `ci`, `docs`, `feat`, `fix`, `perf`, `refactor`, `revert`, `style`, `test`. Add a body only if the why isn't obvious, wrapped at 72. Always sign off (`-s`). Every commit an AI tool helped write carries an attribution trailer, with a human in the loop or without: `Assisted-by: AGENT_NAME:MODEL_VERSION` or `Co-authored-by: NAME <EMAIL>`. Keep each commit minimal and focused; several are fine when they are well-separated steps.
 - **A pull request** fills in `.github/pull_request_template.md` from the diff, in prose, with the placeholders replaced and the checklist items you can settle ticked. Its title is capitalized, in imperative mood, with no conventional-commit prefix, and leads with the emoji the template lists (🎣 bug fix, 🐋 new feature, 📜 documentation, ✨ general improvement). Reference related issues (`Closes #123`, `Ref #124`).
 - **A spec plans a large change before it is built, and never reaches `main`.** Propose it as a PR titled `📜 Spec: …`, labelled `spec`, from `gh pr create --template spec.md`. Accepted, it merges into `wip/<topic>`; implementation PRs target that branch, and the PR from it into `main` deletes the spec. An issue labelled `needs-spec` waits for one. To write or build a spec, read [`docs/specs/README.md`](docs/specs/README.md) first. → [ADR: keep specs off main and build them on a wip branch](docs/adr/2026-11-17-keep-specs-off-main-and-build-them-on-a-wip-branch.md)
 - **An issue** fills in a template from `.github/ISSUE_TEMPLATE/` (`gh issue create --template "Task"`): `task.md` for work ready to be done (keep `Summary` and `Done when`), `bug_report.md` for a bug not yet understood, `feature_request.md` for a request with no plan yet. Its title is capitalized, in imperative mood, with no period and no emoji. Search open and closed issues first (`gh issue list --state all --search "<terms>"`) and comment on a duplicate instead. Apply labels only from the existing set (`gh label list`); never create one.

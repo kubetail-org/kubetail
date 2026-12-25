@@ -5,7 +5,7 @@ A Go/Gin GraphQL server that runs in the cluster and answers log queries from th
 - **It always runs in the `cluster` environment.** The `kubeContext` arguments in the schema mirror the Dashboard's and are ignored.
 - **It cannot start without five certificate files**: `tls.cert-file` and `tls.key-file` for its listener, which is always TLS, and `cluster-agent.tls.{cert-file,key-file,ca-file}` for dialling the agents.
 - **`internal/app/app.go` is the composition root and holds every route.**
-- **A schema or resolver change follows [`libs/graphql/CLAUDE.md`](../../libs/graphql/CLAUDE.md).**
+- **A schema or resolver change follows [`dashboard/CLAUDE.md`](../../dashboard/CLAUDE.md#graphql-schema).**
 - **Config**: `pkg/config.NewConfig` reads the file, expands `${VAR}` from the environment, and unmarshals over `DefaultConfig()`. Keys are flat and top-level. `config/default/cluster-api.yaml` matches the code's defaults; keep it so. A config that sets a removed TLS key (`removedTLSKeys`) is refused at startup.
 
 ## Checks
@@ -18,7 +18,7 @@ While working:
 make vet-cluster-api test-cluster-api   # from the repo root: what the change reaches
 ```
 
-After editing `libs/graphql/cluster-api/schema.graphqls`:
+After editing `graph/schema.graphqls`:
 
 ```sh
 go generate ./...                           # gqlgen
@@ -48,6 +48,7 @@ Everything mounts under `cfg.BasePath`.
 
 ## GraphQL and logs
 
+- **`graph/schema.graphqls` is the schema**, and `gqlgen.yml` binds its types to the protobuf messages.
 - **There are no mutations.** Watching log sources is the Dashboard's job (`logSourcesWatch`): this schema has no such field.
 - **Transports are SSE, WebSocket and POST, in that order.** SSE is registered before POST so a request with `Accept: text/event-stream` is not answered as a plain POST.
 - **`NewGrpcError`** turns an agent's error into `INTERNAL_SERVER_ERROR`; `logRecordsFollow` maps `Unavailable` to `ErrServiceUnavailable`.

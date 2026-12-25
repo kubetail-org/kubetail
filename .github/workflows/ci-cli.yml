@@ -79,7 +79,7 @@ jobs:
         uses: ./.github/actions/plan
         with:
           jobs: |
-            go: shared cli dashboard go-common graphql-dashboard
+            go: shared cli dashboard go-common
             docker: docker
 
   ##############################

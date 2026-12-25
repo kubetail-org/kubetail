@@ -4,7 +4,7 @@ A Go/Gin HTTP server: the built UI, a GraphQL API over the Kubernetes API (gqlge
 
 - **`pkg/app` and `pkg/config` are the CLI's API.** `cli/cmd/serve.go` calls `config.DefaultConfig`, `app.NewApp`, `NotifyShutdown`, `DrainWithContext` and `Close`. A change to those signatures, or to a default in `DefaultConfig`, changes `kubetail serve`.
 - **`pkg/app/app.go` is the composition root and holds every route.** `internal/cluster-api/` is package `clusterapi`. Hand-written GraphQL code sits in `graph/schema.helpers.go` and `graph/model/models_custom.go`.
-- **A schema or resolver change follows [`libs/graphql/CLAUDE.md`](../libs/graphql/CLAUDE.md).**
+- **A schema or resolver change follows *GraphQL schema* below.**
 - **`website/` is the built UI**, copied in by `make build-dashboard-ui`; git tracks only `.gitkeep`. Without it every page route answers 404 `website not found`, and the API still works.
 
 ## Checks
@@ -17,7 +17,7 @@ While working:
 make vet-cli test-cli   # from the repo root: what the change reaches, with cli/
 ```
 
-After editing `libs/graphql/dashboard/schema.graphqls`:
+After editing `graph/schema.graphqls`:
 
 ```sh
 go generate ./...                        # gqlgen
@@ -50,6 +50,18 @@ Routes mount under `cfg.BasePath`. `NewApp` builds three nested groups, and whic
 
 - **`authenticationMiddleware` finds the token**: the session cookie in `auth-mode: token`, or an `Authorization: Bearer` header in either mode, which wins. **`k8sAuthenticationMiddleware` enforces it**: 401 in `token` mode without one, and it puts the token on the request context under `k8shelpers.K8STokenCtxKey`.
 - **In `auth-mode: auto` a request with no token runs as the process**: the kubeconfig user in `desktop`, the Dashboard's ServiceAccount in `cluster`.
+
+## GraphQL schema
+
+These rules hold for `cluster/api` too, whose server has the same shape: `graph/schema.graphqls` is the one schema file, which `graph/generated.go` embeds; `graph/server.go` builds the handler and its transports, `graph/resolver.go` holds the `Resolver` struct and its dependencies, and `gqlgen.yml` binds GraphQL types straight to Go types (here, the Kubernetes API types).
+
+- **`logRecordsFetch` and `logRecordsFollow` exist in both schemas with the same signature**, since the UI sends one set of documents to whichever server is in use. Change both together.
+- **After a schema change, run `make generate` and `make vet-web`** from the repo root: the UI's types come from both schemas.
+- **`graph/schema.resolvers.go` is rewritten by gqlgen, which keeps the bodies.** A new field arrives as a stub that panics with `not implemented`. Anything that is not a resolver method goes in another file (`schema.helpers.go`, `resolver.go`), or gqlgen moves it to the end of the file.
+- **Neither server sets an error presenter.** Whatever error a resolver returns reaches the client with its message, a client-go error included. For a failure the client should understand, return an `Err*` value or a message written for it.
+- **In a subscription resolver, report a failure with `transport.AddSubscriptionError(ctx, …)`, then close the channel**, and stop when `ctx` is done (`logRecordsFollow` in either server).
+- **`@validate` adds an error and still passes the value on**; a field marked `@nullIfValidationFailed` then resolves to null.
+- **A new long-lived connection type is cancelled by `app.NotifyShutdown` and counted for `app.DrainWithContext`**, as WebSockets are (`cmd/main.go`).
 
 ## Kubernetes access
 

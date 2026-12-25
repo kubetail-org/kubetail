@@ -68,7 +68,7 @@ jobs:
         with:
           # Every path ci-cli.yml, ci-cluster.yml and ci-web.yml watch, and e2e/.
           jobs: |
-            e2e: shared cli dashboard go-common graphql-dashboard graphql-cluster-api cluster-api cluster-agent proto web e2e
+            e2e: shared cli dashboard go-common cluster-api cluster-agent web e2e
 
   e2e:
     name: E2E (k8s ${{ matrix.k8s-version }}${{ matrix.arch == 'arm64' && ', arm64' || '' }})

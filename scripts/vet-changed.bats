@@ -133,7 +133,7 @@ vet_changed() {
   vet_changed cluster-agent cluster/agent/README.md apps/desktop/src-tauri/src/lib.rs
   [ "$status" -eq 0 ]
   [[ "$output" != *"→"* ]]
-  [[ "$output" == *"Skipped clippy: no change in cluster/agent/ or libs/proto/."* ]]
+  [[ "$output" == *"Skipped clippy: no change in cluster/agent/."* ]]
 }
 
 @test "desktop runs clippy on a host change, leaving the server build to make" {

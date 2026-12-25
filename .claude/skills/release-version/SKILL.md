@@ -19,12 +19,12 @@ The rules are [SemVer 2.0.0](https://semver.org/).
 
 ## The components
 
-| Component       | Tag                        | Workflows                               | Paths                                                                       |
-| --------------- | -------------------------- | --------------------------------------- | --------------------------------------------------------------------------- |
-| `cli`           | `cli/v<version>`           | `release-cli.yml`, `release-docker.yml` | `cli/` `dashboard/` `libs/go-common/` `libs/graphql/dashboard/` `apps/web/` |
-| `dashboard`     | `dashboard/v<version>`     | `release-docker.yml`                    | `dashboard/` `libs/go-common/` `libs/graphql/dashboard/` `apps/web/`        |
-| `cluster-api`   | `cluster-api/v<version>`   | `release-docker.yml`                    | `cluster/api/` `libs/go-common/` `libs/graphql/cluster-api/` `libs/proto/`  |
-| `cluster-agent` | `cluster-agent/v<version>` | `release-docker.yml`                    | `cluster/agent/` `libs/proto/`                                              |
+| Component       | Tag                        | Workflows                               | Paths                                                         |
+| --------------- | -------------------------- | --------------------------------------- | ------------------------------------------------------------- |
+| `cli`           | `cli/v<version>`           | `release-cli.yml`, `release-docker.yml` | `cli/` `dashboard/` `libs/go-common/` `apps/web/`             |
+| `dashboard`     | `dashboard/v<version>`     | `release-docker.yml`                    | `dashboard/` `libs/go-common/` `apps/web/`                    |
+| `cluster-api`   | `cluster-api/v<version>`   | `release-docker.yml`                    | `cluster/api/` `libs/go-common/` `cluster/agent/proto/`       |
+| `cluster-agent` | `cluster-agent/v<version>` | `release-docker.yml`                    | `cluster/agent/`                                              |
 | `desktop`       | `desktop/v<version>`       | `release-desktop.yml`                   | `apps/desktop/src/` `apps/desktop/src-tauri/` `local-server/` |
 
 Each component's full list, with its Dockerfile and default config, is its `release-<component>`
@@ -85,7 +85,7 @@ crate or an npm package the component uses), and as none when it touches only te
 **Read the diff (`git show --stat <sha>`, then the relevant hunks) when the type looks wrong for
 the change.** For example, a `refactor` that renames a CLI flag or a config key, a `chore` that
 changes what a user sees, or a `fix` that removes a behaviour someone relied on. A commit under
-`libs/go-common/` or `libs/proto/` counts only for the components whose code it changes. Classify by
+`libs/go-common/` or `cluster/agent/proto/` counts only for the components whose code it changes. Classify by
 what the change does to the component's users, and name each commit you reclassified and why.
 
 What counts as breaking:
@@ -97,7 +97,7 @@ What counts as breaking:
   alone; a change there is not breaking.
 - **`cluster-api`:** the same as the Dashboard, plus removing or changing a GraphQL field that a
   released Dashboard or `kubetail logs` reads, since a cluster runs them at different versions.
-- **`cluster-agent`:** the same as the Dashboard, plus a change to the gRPC contract in `libs/proto/`
+- **`cluster-agent`:** the same as the Dashboard, plus a change to the gRPC contract in `cluster/agent/proto/`
   that a released Cluster API cannot speak.
 - **`desktop`:** dropping a supported OS or architecture, or losing or misreading data a previous
   version persisted (`apps/desktop/docs/persisted-data.md`). The GraphQL and gRPC surfaces are

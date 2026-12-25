@@ -37,7 +37,6 @@ RUN cd cluster/agent && cargo fetch --locked
 
 # Copy source code
 COPY cluster/agent ./cluster/agent
-COPY libs/proto ./libs/proto
 
 # Build
 RUN cd cluster/agent && cargo build --release --locked

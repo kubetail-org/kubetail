@@ -123,7 +123,6 @@ if rust_dev_mode == "docker":
     entrypoint="/cluster-agent/cluster-agent -c /etc/kubetail/config.yaml",
     only=[
       './cluster/agent',
-      './libs/proto',
     ],
     ignore=[
       './cluster/agent/target',
@@ -160,7 +159,6 @@ elif rust_dev_mode == "local":
     ''',
     deps=[
       "./cluster/agent",
-      "./libs/proto",
     ],
     ignore=[
       './cluster/agent/target',

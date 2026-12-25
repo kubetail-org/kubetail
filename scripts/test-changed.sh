@@ -9,7 +9,7 @@
 #
 #   cli, libs,     the changed Go packages and every package of the area
 #   cluster-api    whose build or tests import one (go_scope)
-#   cluster-agent  cargo test, when cluster/agent/ or libs/proto/ changed
+#   cluster-agent  cargo test, when cluster/agent/ changed
 #   web            the tests vitest relates to the changed files in src/ and
 #                  lint/, or the whole suite when the toolchain changed
 #   local-server   Local-Server, as the Go areas
@@ -91,10 +91,10 @@ case "$area" in
     fi
     ;;
   cluster-agent)
-    if has_code '^(cluster/agent|libs/proto)/'; then
+    if has_code '^cluster/agent/'; then
       run_in cluster/agent cargo test
     else
-      echo "Skipped cargo test: no change in cluster/agent/ or libs/proto/."
+      echo "Skipped cargo test: no change in cluster/agent/."
     fi
     ;;
   web) vitest apps/web ;;

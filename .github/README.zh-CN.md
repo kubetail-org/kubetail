@@ -203,8 +203,6 @@ kubetail config init
 以及以下共享文件夹:
 
 * [libs/go-common](../libs/go-common): 其他 Go 组件导入的 Go 包
-* [libs/proto](../libs/proto): Cluster API 与 Cluster Agent 之间的 gRPC 契约
-* [libs/graphql](../libs/graphql): 每个 GraphQL 服务器的 schema，位于 `libs/graphql/<server>/`
 * [go.work](../go.work): `cli`、`dashboard`、`cluster/api` 和 `libs/go-common` 的 Go workspace
 * [config/default](../config/default): 每个组件带文档的默认配置文件
 * [e2e](../e2e): 用 Python 编写、在 kind 集群上运行的端到端测试
@@ -340,8 +338,8 @@ pnpm dev
 | 改动的位置 | 还要运行 |
 |---|---|
 | `libs/go-common/` | `make test-cli test-cluster-api` |
-| `libs/graphql/*/schema.graphqls` | `make generate`, `make vet-web` |
-| `libs/proto/` | `make generate`, Go 和 Rust 的检查 |
+| `dashboard/graph/schema.graphqls`, `cluster/api/graph/schema.graphqls` | `make generate`, `make vet-web` |
+| `cluster/agent/proto/` | `make generate`, Go 和 Rust 的检查 |
 | `Dockerfile` 或工具链版本 | `make lint-repo-toolchains lint-repo-digests` |
 | `.github/` 或其他 YAML | `make lint-repo-yaml` |
 | `scripts/` | `make lint-repo-sh test-repo` |

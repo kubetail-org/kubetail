@@ -209,8 +209,6 @@ Bu monorepo'da her bileşen için bir klasör bulunur:
 Ayrıca şu ortak klasörler bulunur:
 
 * [libs/go-common](../libs/go-common): diğer Go bileşenlerinin içe aktardığı Go paketleri
-* [libs/proto](../libs/proto): Cluster API ile Cluster Agent arasındaki gRPC sözleşmesi
-* [libs/graphql](../libs/graphql): her GraphQL sunucusunun şeması, `libs/graphql/<server>/` içinde
 * [go.work](../go.work): `cli`, `dashboard`, `cluster/api` ve `libs/go-common` modüllerinin Go çalışma alanı
 * [config/default](../config/default): her bileşenin belgelenmiş varsayılan yapılandırma dosyası
 * [e2e](../e2e): bir kind kümesine karşı çalıştırılan, Python ile yazılmış uçtan uca testler
@@ -346,8 +344,8 @@ Bir yerdeki değişiklik başka bir bileşeni bozabilir. Şunları da çalışt�
 | Değişiklik yapılan yer | Ayrıca çalıştırın |
 |---|---|
 | `libs/go-common/` | `make test-cli test-cluster-api` |
-| `libs/graphql/*/schema.graphqls` | `make generate`, `make vet-web` |
-| `libs/proto/` | `make generate`, Go ve Rust kontrolleri |
+| `dashboard/graph/schema.graphqls`, `cluster/api/graph/schema.graphqls` | `make generate`, `make vet-web` |
+| `cluster/agent/proto/` | `make generate`, Go ve Rust kontrolleri |
 | Local-Server'ın `proto/` klasörü veya GraphQL şeması | `make generate-desktop`, ardından `make vet-desktop test-desktop` |
 | bir `Dockerfile` veya araç zinciri sürümü | `make lint-repo-toolchains lint-repo-digests` |
 | `.github/` veya diğer YAML dosyaları | `make lint-repo-yaml` |

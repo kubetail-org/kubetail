@@ -4,14 +4,14 @@ The Go packages that `cli`, `dashboard` and `cluster/api` import. No binary ship
 
 * `k8shelpers`: Kubernetes clients for each environment, and the namespace allow-list
 * `logs`: log streams, read from the Kubernetes API or from the Cluster Agents
-* `clusteragentpb`: the Go code generated from the gRPC contract in [`libs/proto`](../proto)
+* `clusteragentpb`: the Go code generated from the gRPC contract in [`cluster/agent/proto`](../../cluster/agent/proto)
 * `grpchelpers`: forwards the caller's identity to the Cluster Agent
 * `helm`: the Helm client behind `kubetail cluster`
 * `graphql/errors`: the errors the GraphQL servers return
 
 ## Generate
 
-`go generate ./...` runs `protoc` to regenerate `clusteragentpb`. The `protoc` and plugin versions are pinned; [`libs/proto/CLAUDE.md`](../proto/CLAUDE.md) says how to match them.
+`go generate ./...` runs `protoc` to regenerate `clusteragentpb`, and `testpb`, which backs the Go tests. The `protoc` and plugin versions are pinned; [`cluster/agent/CLAUDE.md`](../../cluster/agent/CLAUDE.md#the-grpc-contract) says how to match them.
 
 ## Checks
 

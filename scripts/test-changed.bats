@@ -169,8 +169,7 @@ test_changed() {
 }
 
 @test "cluster-agent runs cargo test on a change to the proto" {
-  mkdir -p "$repo/cluster/agent"
-  test_changed cluster-agent libs/proto/cluster_agent.proto
+  test_changed cluster-agent cluster/agent/proto/cluster_agent.proto
   [ "$status" -eq 0 ]
   [[ "$output" == *"ran cargo test in cluster/agent"* ]]
 }
@@ -179,7 +178,7 @@ test_changed() {
   test_changed cluster-agent cluster/agent/README.md cli/main.go
   [ "$status" -eq 0 ]
   [[ "$output" != *"→"* ]]
-  [[ "$output" == *"Skipped cargo test: no change in cluster/agent/ or libs/proto/."* ]]
+  [[ "$output" == *"Skipped cargo test: no change in cluster/agent/."* ]]
 }
 
 @test "local-server runs a changed package and its importers, as test-local-server FULL=1 does" {

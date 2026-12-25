@@ -22,9 +22,9 @@ fn main() {
         .file_descriptor_set_path(out_dir.join("topology_descriptor.bin"))
         .compile_protos(
             // List your proto files here
-            &["../../../libs/proto/cluster_agent.proto"],
+            &["../proto/cluster_agent.proto"],
             // Include path(s) for proto file imports
-            &["../../../libs/proto"],
+            &["../proto"],
         )
         .expect("Failed to compile protobuf files");
 }

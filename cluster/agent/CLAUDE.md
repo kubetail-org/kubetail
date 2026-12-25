@@ -1,9 +1,9 @@
 # cluster/agent — Rust in-cluster components
 
-A Cargo workspace of three crates: `cluster_agent` (the Cluster Agent, a gRPC server on each node that lists, watches and streams that node's container log files), `rgkl` (the log file reader it links) and `types` (the tonic/prost code generated from `libs/proto/cluster_agent.proto`; nothing hand-written).
+A Cargo workspace of three crates: `cluster_agent` (the Cluster Agent, a gRPC server on each node that lists, watches and streams that node's container log files), `rgkl` (the log file reader it links) and `types` (the tonic/prost code generated from `proto/cluster_agent.proto`; nothing hand-written).
 
 - **Run cargo from `cluster/agent/`, never from a crate's directory.** From the repo root, `make lint-cluster-agent`, `vet-cluster-agent` and `test-cluster-agent` do.
-- **`protoc` must be on `PATH` for any build, clippy or test.** `types/build.rs` compiles the proto on every build; the output is never committed. Editing the proto: `libs/proto/CLAUDE.md`.
+- **`protoc` must be on `PATH` for any build, clippy or test.** `types/build.rs` compiles the proto on every build; the output is never committed. Editing the proto: *The gRPC contract* below.
 - **`rust-toolchain.toml` pins the exact Rust version**, which CI and the agent's Dockerfiles share (root `CLAUDE.md`, Dependencies). A bump can add clippy lints that fail `-D warnings` on code nobody touched; fix them in the same PR.
 
 ## Checks
@@ -13,9 +13,16 @@ In `cluster/agent/`. Keep this section in step with the one in `README.md`.
 While working:
 
 ```sh
-make vet-cluster-agent test-cluster-agent   # from the repo root, when the crate or libs/proto/ changed
+make vet-cluster-agent test-cluster-agent   # from the repo root, when the crate or proto/ changed
 cargo fmt --all
 cargo test -p rgkl                          # one crate, by name; `cargo test -p cluster_agent auth` filters its tests
+```
+
+After editing `proto/cluster_agent.proto`:
+
+```sh
+make generate                                              # from the repo root: regenerates the Go client
+make vet-libs test-libs vet-cluster-api test-cluster-api   # from the repo root: the client, and the Cluster API that uses it
 ```
 
 Before you push:
@@ -27,6 +34,15 @@ make cover-cluster-agent                    # from the repo root; needs cargo-ll
 ```
 
 CI tests and builds on Linux alone. To run a local agent under Tilt, set `KUBETAIL_RUST_DEV_MODE` to `docker` or `local`; without it Tilt pulls the published image and your changes to `cluster/agent/` are not deployed.
+
+## The gRPC contract
+
+`proto/cluster_agent.proto` defines `LogMetadataService` and `LogRecordsService`, which the Cluster API calls. The Go client is committed protoc output in `libs/go-common/clusteragentpb`. → [ADR: GraphQL for user-facing APIs, gRPC to the agent](../../docs/adr/2026-11-09-graphql-for-user-facing-apis-grpc-to-the-agent.md)
+
+- **Commit the regenerated `*.pb.go`; never hand-edit them.** Their headers record the `protoc` and plugin versions, so `make generate` refuses any `protoc` but `protoc-version` in `.github/actions/setup-environment/action.yml`, and builds the plugins `tools/go.mod` pins. Dependabot moves the plugins in a `protobuf` group of their own, whose PR fails `Check · Generated` until `make generate` is run on it.
+- **A `LogMetadata*` message is also a GraphQL type.** The Cluster API binds them straight into its schema (`cluster/api/gqlgen.yml`), so a change to one is a schema change: follow [`dashboard/CLAUDE.md`](../../dashboard/CLAUDE.md#graphql-schema).
+- **`LogMetadataWatchEvent.type` is a string** (`ADDED`, `MODIFIED`, `DELETED`) spelled by hand here and again in the UI (`pages/home/log-metadata-provider.tsx`); the Cluster API passes it through.
+- **The identity metadata is not in the proto**: see *Security invariants*.
 
 ## cluster_agent
 

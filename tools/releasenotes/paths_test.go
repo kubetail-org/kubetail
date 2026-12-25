@@ -27,10 +27,10 @@ import (
 func TestTheRepositorysFiltersNameEachComponent(t *testing.T) {
 	tl := tool{dir: ".", run: execRun}
 	for component, dirs := range map[string][]string{
-		"cli":           {"cli", "dashboard", "libs/go-common", "libs/graphql/dashboard", "apps/web"},
-		"dashboard":     {"dashboard", "libs/go-common", "libs/graphql/dashboard", "apps/web"},
-		"cluster-api":   {"cluster/api", "libs/go-common", "libs/graphql/cluster-api", "libs/proto"},
-		"cluster-agent": {"cluster/agent", "libs/proto"},
+		"cli":           {"cli", "dashboard", "libs/go-common", "apps/web"},
+		"dashboard":     {"dashboard", "libs/go-common", "apps/web"},
+		"cluster-api":   {"cluster/api", "libs/go-common", "cluster/agent/proto"},
+		"cluster-agent": {"cluster/agent"},
 		"desktop":       {"local-server", "apps/desktop/src", "apps/desktop/src-tauri"},
 	} {
 		paths, err := tl.componentPaths(context.Background(), component)
