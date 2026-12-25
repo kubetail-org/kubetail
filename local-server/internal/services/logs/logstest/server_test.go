@@ -131,8 +131,9 @@ func TestSinceTimeKeepsFromItsWholeSecond(t *testing.T) {
 	assert.Empty(t, get(t, s, since(3*time.Second)))
 }
 
-// tailLines keeps the log's last lines, counting each part of a message longer
-// than Part, and stops at a line whose parts would overrun it.
+// tailLines keeps the log's last parts, counting each part of a message longer
+// than Part: a window that begins inside a message serves its rest, stamped with
+// that part's time.
 func TestTailLinesCountsALongLinesParts(t *testing.T) {
 	t.Parallel()
 	s := newServer()
@@ -143,7 +144,7 @@ func TestTailLinesCountsALongLinesParts(t *testing.T) {
 	for tail, want := range map[string][]string{
 		"0":  nil,
 		"1":  lines[2:],
-		"2":  lines[2:],
+		"2":  {Stamped(time.Second, "efgh"), lines[2]},
 		"3":  lines[1:],
 		"4":  lines,
 		"10": lines,
@@ -151,10 +152,20 @@ func TestTailLinesCountsALongLinesParts(t *testing.T) {
 		assert.Equal(t, body(want...), get(t, s, query("tailLines="+tail)), "tailLines=%s", tail)
 	}
 
-	s.Mu.Lock()
-	s.Part = 0
-	s.Mu.Unlock()
-	assert.Equal(t, body(lines[1:]...), get(t, s, query("tailLines=2")), "with no Part every line is one")
+	whole := newServer()
+	whole.Part = 0
+	whole.Add(webKey, lines...)
+	assert.Equal(t, body(lines[1:]...), get(t, whole, query("tailLines=2")), "with no Part every line is one")
+}
+
+// A server splits a message at 16 KiB unless Part says otherwise, as the runtime
+// does.
+func TestTheDefaultPartIsTheRuntimes(t *testing.T) {
+	t.Parallel()
+	s := newServer()
+	s.Add(webKey, Stamped(0, strings.Repeat("x", 16<<10)+"y"))
+
+	assert.Equal(t, body(Stamped(0, "y")), get(t, s, query("tailLines=1")))
 }
 
 // A message exactly Part long is one part, one byte over is two.
@@ -165,13 +176,79 @@ func TestAPartIsPartBytes(t *testing.T) {
 	lines := []string{Stamped(0, "abcd"), Stamped(time.Second, "abcde")}
 	s.Add(webKey, lines...)
 
-	assert.Empty(t, get(t, s, query("tailLines=1")))
+	assert.Equal(t, body(Stamped(time.Second, "e")), get(t, s, query("tailLines=1")))
 	assert.Equal(t, body(lines[1:]...), get(t, s, query("tailLines=2")))
 	assert.Equal(t, body(lines...), get(t, s, query("tailLines=3")))
 }
 
-// tailLines counts within what sinceTime kept.
-func TestTailLinesCountsAfterSinceTime(t *testing.T) {
+// A message Split wrote is served whole at its first part's time. A read that
+// begins inside it serves its rest: tailLines stamps the rest with its first
+// part's own time, sinceTime gives it no timestamp, as the kubelet does.
+func TestASplitMessageIsServedWholeOrAsItsRest(t *testing.T) {
+	t.Parallel()
+	s := newServer()
+	long := Split(Stamped(time.Second, "ab"), Stamped(2500*time.Millisecond, "cd"), Stamped(3*time.Second, "ef"))
+	s.Add(webKey, Stamped(0, "a"), long, Stamped(4*time.Second, "z"))
+	since := func(d time.Duration) string { return "sinceTime=" + at(d).Format(time.RFC3339) }
+
+	for _, tc := range []struct {
+		name  string
+		query url.Values
+		want  []string
+	}{
+		{"whole", query(), []string{Stamped(0, "a"), Stamped(time.Second, "abcdef"), Stamped(4*time.Second, "z")}},
+		{"tailLines inside it", query("tailLines=3"), []string{Stamped(2500*time.Millisecond, "cdef"), Stamped(4*time.Second, "z")}},
+		{"tailLines at its first part", query("tailLines=4"), []string{Stamped(time.Second, "abcdef"), Stamped(4*time.Second, "z")}},
+		{"sinceTime at its first part", query(since(time.Second)), []string{Stamped(time.Second, "abcdef"), Stamped(4*time.Second, "z")}},
+		{"sinceTime inside it", query(since(2 * time.Second)), []string{"cdef", Stamped(4*time.Second, "z")}},
+		{"sinceTime and tailLines inside it", query(since(2*time.Second), "tailLines=2"), []string{Stamped(3*time.Second, "ef"), Stamped(4*time.Second, "z")}},
+		{"sinceTime and tailLines at the same part", query(since(2*time.Second), "tailLines=3"), []string{Stamped(2500*time.Millisecond, "cdef"), Stamped(4*time.Second, "z")}},
+		{"tailLines before sinceTime's part", query(since(2*time.Second), "tailLines=4"), []string{"cdef", Stamped(4*time.Second, "z")}},
+	} {
+		assert.Equal(t, body(tc.want...), get(t, s, tc.query), tc.name)
+	}
+}
+
+// sinceTime drops each part before it, wherever in its message the part is. The
+// message keeps its timestamp while its first part is kept, and its newline while
+// its last part is: without it, the message runs into the next line.
+func TestSinceTimeDropsEachOlderPart(t *testing.T) {
+	t.Parallel()
+	s := newServer()
+	s.Add(webKey, Split(Stamped(2*time.Second, "a"), Stamped(time.Second, "b"), Stamped(3*time.Second, "c")))
+
+	q := query("sinceTime=" + at(2*time.Second).Format(time.RFC3339))
+	assert.Equal(t, body(Stamped(2*time.Second, "ac")), get(t, s, q))
+
+	s.Add(webKey, Split(Stamped(3*time.Second, "de"), Stamped(time.Second, "fg")), Stamped(4*time.Second, "z"))
+	assert.Equal(t, body(Stamped(2*time.Second, "ac"), Stamped(3*time.Second, "de")+Stamped(4*time.Second, "z")), get(t, s, q))
+}
+
+// A part with no text starts a line: the part after it is stamped, as the
+// kubelet stamps it.
+func TestAnEmptyPartStartsALine(t *testing.T) {
+	t.Parallel()
+	s := newServer()
+	s.Add(webKey, Split(Stamped(time.Second, ""), Stamped(3*time.Second, "cd")))
+
+	assert.Equal(t, Stamped(time.Second, "")+body(Stamped(3*time.Second, "cd")), get(t, s, query()))
+}
+
+// A rotation between a message's parts leaves a file that opens inside it: a read
+// serves the parts it holds as a line, at the first of their times.
+func TestRotateCanLeaveAFileThatOpensInsideAMessage(t *testing.T) {
+	t.Parallel()
+	s := newServer()
+	s.Add(webKey, Split(Stamped(time.Second, "ab"), Stamped(3*time.Second, "cd"), Stamped(4*time.Second, "ef")))
+
+	s.Rotate(webKey, 2*time.Second)
+
+	assert.Equal(t, body(Stamped(3*time.Second, "cdef")), get(t, s, query()))
+}
+
+// With both, a line is served when it is among the last tailLines and at or after
+// sinceTime.
+func TestTailLinesAndSinceTimeKeepWhatBothKeep(t *testing.T) {
 	t.Parallel()
 	s := newServer()
 	lines := LineEvery(5)
@@ -192,7 +269,11 @@ func TestLimitBytesCutsTheBody(t *testing.T) {
 
 	assert.Equal(t, whole[:10], get(t, s, query("limitBytes=10")))
 	assert.Equal(t, whole, get(t, s, query("limitBytes=100000")))
+	assert.Empty(t, get(t, s, query("limitBytes=abc")), "a limit that is no number is zero")
 	assert.Equal(t, body(lines[2:]...)[:5], get(t, s, query("tailLines=1", "limitBytes=5")))
+
+	s.SetRefusal(webKey, &Denial{Late: true, Message: "failed"})
+	assert.Equal(t, whole[:3]+"failed", get(t, s, query("limitBytes=3")), "a late failure comes past the limit")
 }
 
 // Get never follows: a follow's read answers the log as it is and ends.
@@ -300,7 +381,8 @@ func TestTheServerRecordsEveryRequest(t *testing.T) {
 	assert.Equal(t, first, s.Requests()[0], "Requests is a copy")
 }
 
-// Rotate drops the lines before its moment and Clear empties the log.
+// Rotate drops the lines before its moment from a read, and Clear every line.
+// Neither drops them from Next.
 func TestRotateAndClearDropLines(t *testing.T) {
 	t.Parallel()
 	s := newServer()
@@ -309,23 +391,66 @@ func TestRotateAndClearDropLines(t *testing.T) {
 
 	s.Rotate(webKey, 2*time.Second)
 	assert.Equal(t, body(lines[2:]...), get(t, s, query()))
+	got, _, _ := s.Next(webKey, 1)
+	assert.Equal(t, lines[1:], got, "Next counts from the log's first line")
 	s.Clear(webKey)
 	assert.Empty(t, get(t, s, query()))
+	got, _, _ = s.Next(webKey, 0)
+	assert.Equal(t, lines, got)
 }
 
-// A restart keeps the log it ends as the previous one.
+// Rotate drops lines in the order they were written, not by their time: a line
+// stamped before its moment, written after one that is not, stays.
+func TestRotateDropsTheOldestLinesWritten(t *testing.T) {
+	t.Parallel()
+	s := newServer()
+	lines := []string{Stamped(0, "a"), Stamped(5*time.Second, "b"), Stamped(time.Second, "c")}
+	s.Add(webKey, lines...)
+
+	s.Rotate(webKey, 2*time.Second)
+
+	assert.Equal(t, body(lines[1:]...), get(t, s, query()))
+}
+
+// A restart keeps the log it ends as the previous one, with what Rotate dropped
+// from it.
 func TestARestartKeepsThePreviousLog(t *testing.T) {
 	t.Parallel()
 	s := newServer()
-	lines := LineEvery(2)
-	s.Add(webKey, lines[0])
+	lines := LineEvery(3)
+	s.Add(webKey, lines[:2]...)
+	s.Rotate(webKey, time.Second)
 
-	s.Restart(webKey, lines[1])
+	s.Restart(webKey, lines[2])
 
-	assert.Equal(t, body(lines[1]), get(t, s, query()))
-	previous := query()
-	previous.Set("previous", "true")
-	assert.Equal(t, body(lines[0]), get(t, s, previous))
+	assert.Equal(t, body(lines[2]), get(t, s, query()))
+	got, _, _ := s.Next(webKey, 0)
+	assert.Equal(t, lines[2:], got, "the new instance has rotated nothing")
+	assert.Equal(t, body(lines[1]), get(t, s, query("previous=true")))
+	got, _, _ = s.Next(webKey+"/previous", 0)
+	assert.Equal(t, lines[:2], got)
+}
+
+// A restart ends the instance before and wakes its follows. The new instance
+// runs, whether or not the old one had ended.
+func TestARestartEndsTheOldInstanceAlone(t *testing.T) {
+	t.Parallel()
+	s := newServer()
+	s.Add(webKey, LineEvery(1)...)
+	_, ended, changed := s.Next(webKey, 0)
+	require.False(t, ended)
+
+	s.Restart(webKey)
+	testutil.Wait(t, changed, "Restart to wake the old instance's follows")
+	_, ended, _ = s.Next(webKey+"/previous", 0)
+	assert.True(t, ended)
+	_, ended, _ = s.Next(webKey, 0)
+	assert.False(t, ended)
+
+	s.End(webKey)
+	s.Restart(webKey)
+	_, ended, _ = s.Next(webKey, 0)
+	assert.False(t, ended, "the instance after an ended one runs")
 }
 
 // Next is a copy of the lines from the nth and a channel Add and End close,
@@ -340,7 +465,8 @@ func TestNextWakesOnAddAndEnd(t *testing.T) {
 	assert.Equal(t, lines[1:2], got)
 	assert.False(t, ended)
 	got[0] = "changed"
-	assert.Equal(t, lines[1], s.Logs[webKey][1], "Next is a copy")
+	again, _, _ := s.Next(webKey, 1)
+	assert.Equal(t, lines[1:2], again, "Next is a copy")
 
 	s.Add(webKey, lines[2])
 	testutil.Wait(t, grew, "Add to wake the follows")
@@ -350,10 +476,12 @@ func TestNextWakesOnAddAndEnd(t *testing.T) {
 	s.End(webKey)
 	testutil.Wait(t, grew, "End to wake the follows")
 	got, ended, _ = s.Next(webKey, 5)
-	assert.Empty(t, got, "past a log emptied under a follow")
+	assert.Empty(t, got, "past the log's end")
 	assert.True(t, ended)
 
+	_, _, grew = s.Next(webKey, 0)
 	s.Resume(webKey)
+	testutil.Wait(t, grew, "Resume to wake the follows")
 	_, ended, _ = s.Next(webKey, 0)
 	assert.False(t, ended)
 }
@@ -456,6 +584,212 @@ func TestServeHTTPFollowsUntilEnd(t *testing.T) {
 	assert.Equal(t, http.StatusOK, status)
 	assert.Equal(t, body(lines...), text, "a follow opened after End ends at once")
 	assert.Equal(t, 2, s.FollowsClosed(webKey))
+}
+
+// A follow runs straight through a rotation: it sends every line added after its
+// read, those a rotation dropped before it sent them included.
+func TestServeHTTPFollowRunsThroughARotation(t *testing.T) {
+	t.Parallel()
+	s := newServer()
+	lines := LineEvery(5)
+	s.Add(webKey, lines[:2]...)
+	s.Rotate(webKey, time.Second)
+	srv := httptest.NewServer(s)
+	t.Cleanup(srv.Close)
+
+	r := openFollow(t, srv, query("follow=true"))
+	assert.Equal(t, lines[1], readLine(t, r))
+
+	s.Add(webKey, lines[2:4]...)
+	s.Rotate(webKey, 3*time.Second)
+	s.Add(webKey, lines[4])
+	s.End(webKey)
+	for _, want := range lines[2:] {
+		assert.Equal(t, want, readLine(t, r))
+	}
+	_, err := r.ReadByte()
+	assert.ErrorIs(t, err, io.EOF)
+}
+
+// A follow open across a Clear sends the lines added after it.
+func TestServeHTTPFollowRunsThroughAClear(t *testing.T) {
+	t.Parallel()
+	s := newServer()
+	lines := LineEvery(2)
+	s.Add(webKey, lines[0])
+	srv := httptest.NewServer(s)
+	t.Cleanup(srv.Close)
+
+	r := openFollow(t, srv, query("follow=true"))
+	assert.Equal(t, lines[0], readLine(t, r))
+
+	s.Clear(webKey)
+	s.Add(webKey, lines[1])
+	s.End(webKey)
+	assert.Equal(t, lines[1], readLine(t, r))
+	_, err := r.ReadByte()
+	assert.ErrorIs(t, err, io.EOF)
+}
+
+// A container named previous is a container like any other: its follow stays
+// open.
+func TestServeHTTPFollowsAContainerNamedPrevious(t *testing.T) {
+	t.Parallel()
+	s := newServer()
+	key := "prod/web-1/previous"
+	lines := LineEvery(2)
+	s.Add(key, lines[0])
+	srv := httptest.NewServer(s)
+	t.Cleanup(srv.Close)
+
+	r := openFollow(t, srv, url.Values{"container": {"previous"}, "follow": {"true"}})
+	assert.Equal(t, lines[0], readLine(t, r))
+	s.Add(key, lines[1])
+	assert.Equal(t, lines[1], readLine(t, r))
+	s.End(key)
+}
+
+// A follow whose first answer spends limitBytes opens and closes like any other.
+func TestServeHTTPCountsAFollowItsLimitEnds(t *testing.T) {
+	t.Parallel()
+	s := newServer()
+	s.Add(webKey, LineEvery(1)...)
+	opened := make(chan string, 1)
+	s.OnOpen = func(key string) { opened <- key }
+	srv := httptest.NewServer(s)
+	t.Cleanup(srv.Close)
+
+	_, err := io.ReadAll(openFollow(t, srv, query("follow=true", "limitBytes=3")))
+	require.NoError(t, err)
+	assert.Equal(t, webKey, testutil.Recv(t, opened, "OnOpen"))
+	assert.Equal(t, 1, s.FollowsOpened(webKey))
+	assert.Equal(t, 1, s.FollowsClosed(webKey))
+}
+
+// A follow of the previous log ends after its answer, whichever call first wrote
+// that log and whether or not Resume ran on it.
+func TestServeHTTPFollowOfThePreviousLogEnds(t *testing.T) {
+	t.Parallel()
+	s := newServer()
+	lines := LineEvery(1)
+	s.Add(webKey+"/previous", lines...)
+	s.Resume(webKey + "/previous")
+	srv := httptest.NewServer(s)
+	t.Cleanup(srv.Close)
+
+	data, err := io.ReadAll(openFollow(t, srv, query("follow=true", "previous=true")))
+	require.NoError(t, err)
+	assert.Equal(t, body(lines...), string(data))
+}
+
+// A follow opened on an ended instance ends with its answer, even if the instance
+// resumes under it.
+func TestServeHTTPFollowOfAnEndedInstanceStaysEnded(t *testing.T) {
+	t.Parallel()
+	s := newServer()
+	lines := LineEvery(2)
+	s.Add(webKey, lines[0])
+	s.End(webKey)
+	s.OnOpen = func(string) {
+		s.Resume(webKey)
+		s.Add(webKey, lines[1])
+		s.End(webKey)
+	}
+	srv := httptest.NewServer(s)
+	t.Cleanup(srv.Close)
+
+	data, err := io.ReadAll(openFollow(t, srv, query("follow=true")))
+	require.NoError(t, err)
+	assert.Equal(t, body(lines[0]), string(data))
+}
+
+// A follow sends a message Split wrote whole.
+func TestServeHTTPFollowSendsASplitMessageWhole(t *testing.T) {
+	t.Parallel()
+	s := newServer()
+	srv := httptest.NewServer(s)
+	t.Cleanup(srv.Close)
+
+	r := openFollow(t, srv, query("follow=true"))
+
+	s.Add(webKey, Split(Stamped(0, "ab"), Stamped(time.Second, "cd")))
+	assert.Equal(t, Stamped(0, "abcd"), readLine(t, r))
+	s.End(webKey)
+}
+
+// A follow's sinceTime cuts the lines added after its read too.
+func TestServeHTTPFollowKeepsItsSinceTime(t *testing.T) {
+	t.Parallel()
+	s := newServer()
+	srv := httptest.NewServer(s)
+	t.Cleanup(srv.Close)
+
+	r := openFollow(t, srv, query("follow=true", "sinceTime="+at(2*time.Second).Format(time.RFC3339)))
+
+	s.Add(webKey, Stamped(0, "old"), Split(Stamped(time.Second, "ab"), Stamped(2*time.Second, "cd")), Stamped(3*time.Second, "new"))
+	assert.Equal(t, "cd", readLine(t, r))
+	assert.Equal(t, Stamped(3*time.Second, "new"), readLine(t, r))
+	s.End(webKey)
+}
+
+// A follow whose request has ended sends no line added since.
+func TestServeHTTPFollowSendsNothingOnceItsRequestEnds(t *testing.T) {
+	t.Parallel()
+	s := newServer()
+	lines := LineEvery(2)
+	s.Add(webKey, lines[0])
+	ctx, cancel := context.WithCancel(t.Context())
+	s.OnOpen = func(string) {
+		cancel()
+		s.Add(webKey, lines[1])
+		s.End(webKey)
+	}
+
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, httptest.NewRequestWithContext(ctx, http.MethodGet, webPath+"?"+query("follow=true").Encode(), nil))
+
+	assert.Equal(t, body(lines[0]), w.Body.String())
+}
+
+// A request is recorded as it was sent: a caller that reuses its query changes
+// neither the record nor the answer.
+func TestTheServerKeepsACopyOfEachQuery(t *testing.T) {
+	t.Parallel()
+	s := newServer()
+	s.Add(webKey, LineEvery(1)...)
+	q := query()
+
+	get(t, s, q)
+	q.Set("tailLines", "0")
+	q["container"][0] = "other"
+
+	assert.Equal(t, query(), s.Requests()[0])
+}
+
+// Restart keeps a copy of its lines, so a later Add leaves the caller's alone.
+func TestRestartCopiesItsLines(t *testing.T) {
+	t.Parallel()
+	s := newServer()
+	lines := LineEvery(2)
+
+	s.Restart(webKey, lines[:1]...)
+	s.Add(webKey, Stamped(3*time.Second, "3"))
+
+	assert.Equal(t, LineEvery(2), lines)
+}
+
+// openFollow is the body of a follow of the app container for q, which the
+// failsafe timeout ends.
+func openFollow(t *testing.T, srv *httptest.Server, q url.Values) *bufio.Reader {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), testutil.Timeout)
+	t.Cleanup(cancel)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+webPath+"?"+q.Encode(), nil)
+	require.NoError(t, err)
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	t.Cleanup(func() { resp.Body.Close() })
+	return bufio.NewReader(resp.Body)
 }
 
 // A follow the client leaves closes.

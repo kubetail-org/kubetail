@@ -23,6 +23,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -35,20 +36,16 @@ import (
 // honouring the parameters the fetcher sends. Hold Mu to read or write a field.
 type Server struct {
 	Mu sync.Mutex
-	// Logs is each container's lines, "<ts> <message>", keyed "<ns>/<pod>/<container>",
-	// with "/previous" for the instance before. A follow streams the lines added
-	// after its read, so a line reaches every follow still open, and one opened
-	// later reads it as part of the log: a follow the client has abandoned, whose
-	// handler has not noticed yet, cannot take a line from the follow that
-	// replaced it.
-	Logs map[string][]string
+	// logs is each container's log, keyed "<ns>/<pod>/<container>", with
+	// "/previous" for the instance before. A line is "<ts> <message>", or a message
+	// in parts as Split writes it. A follow streams the lines added after its read,
+	// so a line reaches every follow still open, and one opened later reads it as
+	// part of the log: a follow the client has abandoned, whose handler has not
+	// noticed yet, cannot take a line from the follow that replaced it.
+	logs map[string]*history
 	// Refuse answers a container's requests with a status and a message, and
 	// RefuseReads its requests that follow nothing. Refuse wins over RefuseReads.
 	Refuse, RefuseReads map[string]Denial
-	// Grew is closed and replaced when a container's log grows or its follows
-	// end, by key. Ended is the containers whose follows end, and any opened after.
-	Grew  map[string]chan struct{}
-	Ended map[string]bool
 	// Queries is every request's query, in order, and Keys each one's container.
 	Queries []url.Values
 	Keys    []string
@@ -60,8 +57,10 @@ type Server struct {
 	OnRequest func(n int)
 	OnOpen    func(key string)
 	// Part is the most bytes of a message one line of the runtime's file holds: a
-	// longer one is split, and tailLines counts each part. Zero splits none; it
-	// starts at 16 KiB, the runtime's default.
+	// longer one is split into parts at its time, and tailLines counts each part.
+	// Zero splits none; it starts at 16 KiB, the runtime's default. A message Split
+	// wrote has the parts it was given. It applies to the lines added after it is
+	// set.
 	Part int
 	// Broken, when set, is how many lines the next read that follows nothing serves
 	// before its body fails.
@@ -85,75 +84,198 @@ type Denial struct {
 	Late    bool
 }
 
+// defaultPart is the most bytes of a message the runtime writes as one part.
+const defaultPart = 16 << 10
+
 // New is an empty server whose Part is the runtime's 16 KiB.
 func New() *Server {
-	return &Server{Part: 16 << 10, Logs: map[string][]string{}, Refuse: map[string]Denial{}, RefuseReads: map[string]Denial{}, Grew: map[string]chan struct{}{}, Ended: map[string]bool{}, Opened: map[string]int{}, Closed: map[string]int{}}
+	return &Server{Part: defaultPart, logs: map[string]*history{}, Refuse: map[string]Denial{}, RefuseReads: map[string]Denial{}, Opened: map[string]int{}, Closed: map[string]int{}}
 }
 
-// End ends key's follows, and any opened after.
+// record is one line of the runtime's file: a whole message, or one part of a
+// message the runtime split. partial is the runtime's mark on a part that is not
+// its message's last.
+type record struct {
+	at      time.Time
+	stamp   string
+	text    string
+	partial bool
+}
+
+// recordsOf is line as the runtime writes it: the parts Split gave it, or its
+// message cut every part bytes, each at the line's time.
+func recordsOf(line string, part int) []record {
+	var out []record
+	if strings.Contains(line, "\n") {
+		for p := range strings.SplitSeq(line, "\n") {
+			stamp, text, _ := strings.Cut(p, " ")
+			out = append(out, record{at: timeOf(p), stamp: stamp, text: text, partial: true})
+		}
+	} else {
+		stamp, text, _ := strings.Cut(line, " ")
+		if part <= 0 || len(text) <= part {
+			return []record{{at: timeOf(line), stamp: stamp, text: text}}
+		}
+		for chunk := range slices.Chunk([]byte(text), part) {
+			out = append(out, record{at: timeOf(line), stamp: stamp, text: string(chunk), partial: true})
+		}
+	}
+	out[len(out)-1].partial = false
+	return out
+}
+
+// history is one instance's log: every record it was written with, those a
+// rotation dropped included, and from which one the log file starts, so a follow
+// open across a rotation still sends what it dropped. Its owner's lock guards it.
+type history struct {
+	records []record
+	start   int
+	// ended is whether its follows end, and any opened after. An ended instance's
+	// follows send its first end records and no more.
+	ended bool
+	end   int
+	// changed is closed and replaced when records grows or ended changes.
+	changed chan struct{}
+}
+
+// newHistory is a running instance that has written lines, split every part bytes.
+func newHistory(part int, lines ...string) *history {
+	h := &history{changed: make(chan struct{})}
+	h.add(part, lines...)
+	return h
+}
+
+// wake tells h's follows that it changed.
+func (h *history) wake() {
+	close(h.changed)
+	h.changed = make(chan struct{})
+}
+
+// add appends lines, split every part bytes, as a running container writes them.
+func (h *history) add(part int, lines ...string) {
+	for _, line := range lines {
+		h.records = append(h.records, recordsOf(line, part)...)
+	}
+	h.wake()
+}
+
+// rotate drops the file's oldest records, up to the first one written at or
+// after t, as a rotation drops the oldest file. The file may then open inside a
+// message.
+func (h *history) rotate(t time.Time) {
+	for h.start < len(h.records) && h.records[h.start].at.Before(t) {
+		h.start++
+	}
+}
+
+// stop ends h's follows at what it has written, as a container that stopped. An
+// instance that has ended keeps the end it has.
+func (h *history) stop() {
+	if h.ended {
+		return
+	}
+	h.ended, h.end = true, len(h.records)
+	h.wake()
+}
+
+// read is a copy of the records a request answers from; how many of h's records
+// that answer covers, where a follow goes on from; and whether the answer is all
+// a follow gets. A read answers from the log file. A follow of an ended instance
+// stops where the instance ended, whatever happens to the instance after.
+func (h *history) read(follow bool) ([]record, int, bool) {
+	last := len(h.records)
+	if follow && h.ended {
+		last = max(h.end, h.start)
+	}
+	return slices.Clone(h.records[h.start:last]), len(h.records), h.ended
+}
+
+// after is a copy of the records a follow that has read h's first n has yet to
+// send, whether h's follows have ended, and a channel closed when either changes.
+func (h *history) after(n int) ([]record, bool, <-chan struct{}) {
+	last := len(h.records)
+	if h.ended {
+		last = h.end
+	}
+	return slices.Clone(h.records[min(n, last):last]), h.ended, h.changed
+}
+
+// unread is after for a follow whose request is ctx, read under mu. The context is
+// checked under the lock that guards h, so a line added once the request has ended
+// is never sent.
+func unread(ctx context.Context, mu sync.Locker, h *history, n int) ([]record, bool, <-chan struct{}, error) {
+	mu.Lock()
+	defer mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, false, nil, err
+	}
+	recs, ended, changed := h.after(n)
+	return recs, ended, changed, nil
+}
+
+// log_UNSAFE is key's log, made running and empty on first use.
+func (s *Server) log_UNSAFE(key string) *history {
+	if s.logs[key] == nil {
+		s.logs[key] = newHistory(s.Part)
+	}
+	return s.logs[key]
+}
+
+// End ends key's follows, and any opened after, at what the log holds.
 func (s *Server) End(key string) {
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
-	s.Ended[key] = true
-	s.Wake(key)
+	s.log_UNSAFE(key).stop()
 }
 
 // Resume lets key's follows run again after End.
 func (s *Server) Resume(key string) {
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
-	delete(s.Ended, key)
+	h := s.log_UNSAFE(key)
+	h.ended = false
+	h.wake()
 }
 
-// Wake tells key's follows its log changed. Call it holding s.Mu.
-func (s *Server) Wake(key string) {
-	if grew := s.Grew[key]; grew != nil {
-		close(grew)
-	}
-	s.Grew[key] = make(chan struct{})
-}
-
-// Next is a copy of key's lines from the nth, whether its follows have ended,
-// and a channel closed when either changes. A log emptied under a follow has
-// fewer lines than the follow has sent.
+// Next is a copy of key's records from the nth, each as a line, counted from the
+// first one the log was written with, those Rotate dropped included; whether its
+// follows have ended; and a channel closed when either changes.
 func (s *Server) Next(key string, n int) ([]string, bool, <-chan struct{}) {
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
-	if s.Grew[key] == nil {
-		s.Grew[key] = make(chan struct{})
+	recs, ended, changed := s.log_UNSAFE(key).after(n)
+	var lines []string
+	for _, r := range recs {
+		lines = append(lines, r.stamp+" "+r.text)
 	}
-	lines := s.Logs[key]
-	return append([]string(nil), lines[min(n, len(lines)):]...), s.Ended[key], s.Grew[key]
+	return lines, ended, changed
 }
 
 // Add appends lines to key's log, as a running container writes them.
 func (s *Server) Add(key string, lines ...string) {
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
-	s.Logs[key] = append(s.Logs[key], lines...)
-	s.Wake(key)
+	s.log_UNSAFE(key).add(s.Part, lines...)
 }
 
 // Restart has key's container run its next instance, writing lines: the log it had
-// becomes its previous one. An open follow of the old instance stays open.
+// becomes its previous one. An open follow of the old instance sends what is left
+// of it and ends.
 func (s *Server) Restart(key string, lines ...string) {
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
-	s.Logs[key+"/previous"], s.Logs[key] = s.Logs[key], lines
+	old := s.log_UNSAFE(key)
+	old.stop()
+	s.logs[key+"/previous"], s.logs[key] = old, newHistory(s.Part, lines...)
 }
 
-// Rotate drops key's lines before d past 10:00, as a rotation drops the oldest.
+// Rotate drops key's oldest records from every later read, up to the first one
+// written at or after d past 10:00, as a rotation drops the oldest file. A follow
+// open across it still sends them.
 func (s *Server) Rotate(key string, d time.Duration) {
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
-	var kept []string
-	for _, line := range s.Logs[key] {
-		ts, _ := time.Parse(time.RFC3339Nano, strings.SplitN(line, " ", 2)[0])
-		if !ts.Before(at(d)) {
-			kept = append(kept, line)
-		}
-	}
-	s.Logs[key] = kept
+	s.log_UNSAFE(key).rotate(at(d))
 }
 
 // BreakNext fails the body of the next read that follows nothing after n lines.
@@ -163,11 +285,13 @@ func (s *Server) BreakNext(n int) {
 	s.Broken = &n
 }
 
-// Clear empties key's log.
+// Clear empties key's log, as a rotation that drops every record: a follow open
+// across it goes on with the lines added after.
 func (s *Server) Clear(key string) {
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
-	delete(s.Logs, key)
+	h := s.log_UNSAFE(key)
+	h.start = len(h.records)
 }
 
 // SetRefusal answers key's requests with r from now on, nil for none.
@@ -232,42 +356,49 @@ func keyOf(path string, q url.Values) string {
 // Get reads s in memory, as a claim's get reads the API server, so a read's
 // bytes arrive as the server wrote them. It never follows.
 func (s *Server) Get(_ context.Context, path string, q url.Values) (io.ReadCloser, error) {
-	text, _, broken, refused := s.serve(keyOf(path, q), q)
-	if refused != nil && !refused.Late {
-		return nil, s.Refused(*refused)
+	a := s.serve(keyOf(path, q), q)
+	if a.refused != nil && !a.refused.Late {
+		return nil, s.Refused(*a.refused)
 	}
-	if broken {
-		return io.NopCloser(io.MultiReader(strings.NewReader(text), iotest.ErrReader(ErrBroken))), nil
+	if a.broken {
+		return brokenBody(a.text), nil
 	}
-	return io.NopCloser(strings.NewReader(text)), nil
+	return io.NopCloser(strings.NewReader(a.text)), nil
+}
+
+// brokenBody is a body that fails with ErrBroken after text.
+func brokenBody(text string) io.ReadCloser {
+	return io.NopCloser(io.MultiReader(strings.NewReader(text), iotest.ErrReader(ErrBroken)))
 }
 
 // ServeHTTP serves the log endpoint over HTTP, following while follow=true until
-// End or the client leaves; any other path is a 404.
+// the instance ends, limitBytes is spent or the client leaves; any other path is a
+// 404.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	key := keyOf(r.URL.Path, r.URL.Query())
+	q := r.URL.Query()
+	key := keyOf(r.URL.Path, q)
 	if key == "" {
 		http.NotFound(w, r)
 		return
 	}
-	text, n, broken, refused := s.serve(key, r.URL.Query())
-	if refused != nil && !refused.Late {
+	a := s.serve(key, q)
+	if a.refused != nil && !a.refused.Late {
 		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(refused.Code)
-		if refused.PodGone {
+		w.WriteHeader(a.refused.Code)
+		if a.refused.PodGone {
 			pod := strings.Split(r.URL.Path, "/")[6]
-			_, _ = fmt.Fprintf(w, `{"kind":"Status","message":%q,"reason":"NotFound","details":{"name":%q,"kind":"pods"}}`, refused.Message, pod)
+			_, _ = fmt.Fprintf(w, `{"kind":"Status","message":%q,"reason":"NotFound","details":{"name":%q,"kind":"pods"}}`, a.refused.Message, pod)
 		} else {
-			_, _ = fmt.Fprintf(w, `{"kind":"Status","message":%q}`, refused.Message)
+			_, _ = fmt.Fprintf(w, `{"kind":"Status","message":%q}`, a.refused.Message)
 		}
 		return
 	}
-	_, _ = w.Write([]byte(text))
-	if broken {
+	_, _ = w.Write([]byte(a.text))
+	if a.broken {
 		w.(http.Flusher).Flush()
 		panic(http.ErrAbortHandler)
 	}
-	if refused != nil || r.URL.Query().Get("follow") != "true" {
+	if a.refused != nil || q.Get("follow") != "true" {
 		return
 	}
 	w.(http.Flusher).Flush()
@@ -282,32 +413,48 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		defer s.Mu.Unlock()
 		s.Closed[key]++
 	}()
-	for {
-		lines, ended, grew := s.Next(key, n)
-		for _, line := range lines {
-			_, _ = w.Write([]byte(line + "\n"))
-			w.(http.Flusher).Flush()
+	n, left, from := a.sent, a.left, sinceOf(q)
+	for !left.spent() && !a.done {
+		recs, ended, changed, err := unread(r.Context(), &s.Mu, a.log, n)
+		if err != nil {
+			return
 		}
-		n += len(lines)
-		if ended {
+		_, _ = w.Write([]byte(left.take(write(recs, from))))
+		w.(http.Flusher).Flush()
+		n += len(recs)
+		if ended || left.spent() {
 			return
 		}
 		select {
-		case <-grew:
+		case <-changed:
 		case <-r.Context().Done():
-			return
 		}
 	}
 }
 
-// serve is key's log as the request's parameters cut it, how many lines the log
-// held, whether its body breaks after it, and the refusal set for key, after the
-// request is counted and the hook has run. As the kubelet's: sinceTime is whole
-// seconds and filters from the file's first line, and tailLines counts a long line's
-// parts.
-func (s *Server) serve(key string, q url.Values) (string, int, bool, *Denial) {
+// answer is how serve answers one request.
+type answer struct {
+	// text is the log as the request's parameters cut it, with a late refusal's
+	// message after it. broken is whether the body breaks after it.
+	text   string
+	broken bool
+	// refused is the refusal set for the container, nil for none.
+	refused *Denial
+	// log is the instance read, and sent how many of its records the answer
+	// covers, those rotated away included: where a follow goes on from. done is
+	// whether a follow ends with this answer, and left what text left of
+	// limitBytes.
+	log  *history
+	sent int
+	done bool
+	left budget
+}
+
+// serve answers q for key, after the request is counted and the hook has run.
+func (s *Server) serve(key string, q url.Values) answer {
 	s.Mu.Lock()
 	n := len(s.Queries)
+	q = cloneQuery(q)
 	s.Queries = append(s.Queries, q)
 	s.Keys = append(s.Keys, key)
 	hook := s.OnRequest
@@ -316,8 +463,10 @@ func (s *Server) serve(key string, q url.Values) (string, int, bool, *Denial) {
 		hook(n)
 	}
 	s.Mu.Lock()
-	lines := append([]string(nil), s.Logs[key]...)
-	held := len(lines)
+	h := s.log_UNSAFE(key)
+	recs, sent, ended := h.read(q.Get("follow") == "true")
+	// The instance before has stopped, whichever call first wrote its log.
+	a := answer{log: h, sent: sent, done: ended || q.Get("previous") == "true", left: budgetOf(q)}
 	refused, isRefused := s.Refuse[key]
 	if read, ok := s.RefuseReads[key]; ok && !isRefused && q.Get("follow") != "true" {
 		refused, isRefused = read, true
@@ -326,54 +475,123 @@ func (s *Server) serve(key string, q url.Values) (string, int, bool, *Denial) {
 	if s.Broken != nil && !isRefused && q.Get("follow") != "true" {
 		broken, s.Broken = *s.Broken, nil
 	}
-	part := s.Part
 	s.Mu.Unlock()
-	if isRefused && !refused.Late {
-		return "", 0, false, &refused
-	}
-	if since := q.Get("sinceTime"); since != "" {
-		at, _ := time.Parse(time.RFC3339, since)
-		at = at.Truncate(time.Second)
-		var kept []string
-		for _, line := range lines {
-			ts, _ := time.Parse(time.RFC3339Nano, strings.SplitN(line, " ", 2)[0])
-			if !ts.Before(at) {
-				kept = append(kept, line)
-			}
+	if isRefused {
+		a.refused = &refused
+		if !refused.Late {
+			return a
 		}
-		lines = kept
 	}
+	a.text = cut(recs, q)
+	if broken >= 0 {
+		a.text, a.broken = firstLines(a.text, broken), true
+	}
+	a.text = a.left.take(a.text)
+	if isRefused {
+		// The kubelet writes its failure past limitBytes, which counts log bytes.
+		a.text += refused.Message
+	}
+	return a
+}
+
+// Split is one message the runtime wrote in parts, each "<ts> <text>" with a time
+// of its own, as a log line of Server or Backend: the kubelet serves it whole, at
+// its first part's time, unless a read begins inside it.
+func Split(parts ...string) string { return strings.Join(parts, "\n") }
+
+// cut is recs as a read answers them: tailLines keeps the last records, then the
+// kubelet writes them.
+func cut(recs []record, q url.Values) string {
 	if tail := q.Get("tailLines"); tail != "" {
 		n, _ := strconv.Atoi(tail)
-		start := len(lines)
-		for start > 0 {
-			parts := 1
-			if part > 0 {
-				parts = max(1, (len(strings.SplitN(lines[start-1], " ", 2)[1])+part-1)/part)
+		recs = recs[len(recs)-min(max(n, 0), len(recs)):]
+	}
+	return write(recs, sinceOf(q))
+}
+
+// write is recs as the kubelet writes them to a body, from a line's start. A
+// record before from is dropped. A record is stamped only when it starts a line,
+// and ends one only when it is its message's last part. So a message whose first
+// part is dropped comes with no timestamp, and one whose last part is dropped
+// runs into the next line. A part with no text starts a line, as the kubelet's
+// does.
+func write(recs []record, from time.Time) string {
+	var b strings.Builder
+	newLine := true
+	for _, r := range recs {
+		if !r.at.Before(from) {
+			if newLine {
+				b.WriteString(r.stamp + " ")
 			}
-			if n < parts {
-				break
+			b.WriteString(r.text)
+			if !r.partial {
+				b.WriteByte('\n')
 			}
-			n -= parts
-			start--
 		}
-		lines = lines[start:]
+		newLine = !r.partial || r.text == ""
 	}
-	if broken >= 0 {
-		lines = lines[:min(broken, len(lines))]
+	return b.String()
+}
+
+// sinceOf is q's sinceTime, which the API server cuts to the whole second.
+func sinceOf(q url.Values) time.Time {
+	from, _ := time.Parse(time.RFC3339, q.Get("sinceTime"))
+	return from.Truncate(time.Second)
+}
+
+// firstLines is text's first n lines, all of it when it holds fewer.
+func firstLines(text string, n int) string {
+	end := 0
+	for range n {
+		i := strings.IndexByte(text[end:], '\n')
+		if i < 0 {
+			return text
+		}
+		end += i + 1
 	}
-	text := ""
-	if len(lines) > 0 {
-		text = strings.Join(lines, "\n") + "\n"
+	return text[:end]
+}
+
+// cloneQuery is a copy of q that shares nothing with it, so a caller that reuses
+// its query changes no request already made.
+func cloneQuery(q url.Values) url.Values {
+	out := make(url.Values, len(q))
+	for k, v := range q {
+		out[k] = slices.Clone(v)
 	}
-	if limit := q.Get("limitBytes"); limit != "" {
-		n, _ := strconv.Atoi(limit)
-		text = text[:min(n, len(text))]
+	return out
+}
+
+// budget is what is left of a request's limitBytes, which the whole body shares,
+// a follow's later lines included.
+type budget struct {
+	limited bool
+	left    int
+}
+
+// budgetOf is q's limitBytes.
+func budgetOf(q url.Values) budget {
+	n, _ := strconv.Atoi(q.Get("limitBytes"))
+	return budget{limited: q.Has("limitBytes"), left: n}
+}
+
+// take is text cut at what is left, which it spends.
+func (b *budget) take(text string) string {
+	if !b.limited {
+		return text
 	}
-	if isRefused {
-		return text + refused.Message, held, false, &refused
-	}
-	return text, held, broken >= 0, nil
+	text = text[:min(b.left, len(text))]
+	b.left -= len(text)
+	return text
+}
+
+// spent is whether the body has reached its limit, where the kubelet ends it.
+func (b *budget) spent() bool { return b.limited && b.left == 0 }
+
+// timeOf is the time line opens with, zero with none.
+func timeOf(line string) time.Time {
+	ts, _ := time.Parse(time.RFC3339Nano, strings.SplitN(line, " ", 2)[0])
+	return ts
 }
 
 // Stamped is a log line at d past 10:00 saying msg.
