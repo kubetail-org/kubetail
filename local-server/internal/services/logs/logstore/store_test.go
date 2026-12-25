@@ -22,6 +22,7 @@ import (
 	"path/filepath"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -384,4 +385,28 @@ func TestAWriteOfLinesPingsItsStreams(t *testing.T) {
 
 	require.NoError(t, m.Clear(1))
 	testutil.RecvClosed(t, pings, "the receiver to end")
+}
+
+// A store opened inside a synctest bubble runs on the bubble's clock: its janitor
+// and writer wait on fake timers, so a test of a one-hour wait over a real file
+// takes no real time.
+func TestAStoreRunsOnASynctestClock(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := NewManager(t.TempDir(), DefaultRetention)
+		t.Cleanup(func() { assert.NoError(t, m.Close()) })
+		s, err := m.OpenOrCreate(1)
+		require.NoError(t, err)
+		t.Cleanup(func() { assert.NoError(t, s.Close()) })
+		id := streamOf(t, s)
+		tail, err := s.OpenTail(id, nil, true)
+		require.NoError(t, err)
+		start := time.Now()
+
+		<-time.After(time.Hour)
+		require.NoError(t, tail.Write(t.Context(), lines(at(1, 0))))
+		require.NoError(t, tail.Close(t.Context(), nil))
+
+		assert.Equal(t, []Pos{at(1, 0)}, positions(t, s, id))
+		assert.GreaterOrEqual(t, time.Since(start), time.Hour)
+	})
 }

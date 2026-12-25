@@ -26,7 +26,7 @@ import (
 // process goes on.
 func TestAPageThatReachesUnbuiltCodeIsAnError(t *testing.T) {
 	t.Parallel()
-	svc, _ := serviceOver(t, webMirror(t), newLogServer())
+	svc, _ := serviceOver(t, sharedMirror(t), newLogServer())
 
 	_, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, PageFrom: PageFromFirst})
 
@@ -36,7 +36,7 @@ func TestAPageThatReachesUnbuiltCodeIsAnError(t *testing.T) {
 // A page query that cannot be acquired gives back what it took and returns its error.
 func TestAPageQueryThatCannotBeAcquiredReturnsItsError(t *testing.T) {
 	t.Parallel()
-	f := webMirror(t)
+	f := sharedMirror(t)
 	f.acquireErr = errors.New("no connection")
 	svc, _ := serviceOver(t, f, newLogServer())
 
@@ -48,7 +48,7 @@ func TestAPageQueryThatCannotBeAcquiredReturnsItsError(t *testing.T) {
 // A page query whose acquiring reaches code not built yet gives back the claim it took.
 func TestAPageQueryThatPanicsGivesBackItsClaim(t *testing.T) {
 	t.Parallel()
-	f := webMirror(t)
+	f := sharedMirror(t)
 	svc, _ := serviceOver(t, f, newLogServer())
 
 	acquire := func() (err error) {

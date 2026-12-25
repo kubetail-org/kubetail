@@ -42,7 +42,7 @@ func resolveOf(t *testing.T, f *fakeService, view Scope) (resolvedScope, error) 
 // container named, with where each runs.
 func TestADeploymentsPodsComeOffTheMirror(t *testing.T) {
 	t.Parallel()
-	got, err := resolveOf(t, webMirror(t), webScope)
+	got, err := resolveOf(t, sharedMirror(t), webScope)
 
 	require.NoError(t, err)
 	assert.Equal(t, "uid-1", got.serverUID)
@@ -96,7 +96,7 @@ func TestAResolvedScopeCarriesEachSourcesUID(t *testing.T) {
 // workload of its name reads as missing, and a workload's pods are not walked.
 func TestASourceBoundToAUIDReadsItsObjectAlone(t *testing.T) {
 	t.Parallel()
-	f := webMirror(t)
+	f := sharedMirror(t)
 	bound := func(src ScopeSource, uid string) ScopeSource {
 		src.UID = uid
 		return src
@@ -208,7 +208,7 @@ func TestALabelFilterLeavesAPodOut(t *testing.T) {
 		{Field: FilterRegion, Values: []string{"eu"}},
 		{Field: FilterOS, Values: []string{"linux"}},
 	} {
-		got, err := resolveOf(t, webMirror(t), Scope{Sources: webScope.Sources, Filters: []ScopeFilter{f}})
+		got, err := resolveOf(t, sharedMirror(t), Scope{Sources: webScope.Sources, Filters: []ScopeFilter{f}})
 
 		require.NoError(t, err, f.Field)
 		switch f.Field {
@@ -304,7 +304,7 @@ func TestALabelFilterWithNoNodesIsRefused(t *testing.T) {
 // by a label filter, and the view reads no node.
 func TestAPodOnAnUnknownNodeIsLeftOut(t *testing.T) {
 	t.Parallel()
-	f := webMirror(t)
+	f := sharedMirror(t)
 	got, err := resolveOf(t, f, Scope{
 		Sources: []ScopeSource{{Namespace: "prod", Kind: SourcePod, Name: "job-1"}},
 		Filters: []ScopeFilter{{Field: FilterOS, Values: []string{"linux"}}},
@@ -461,7 +461,7 @@ func TestAContainerWaitingToStartIsNotRead(t *testing.T) {
 // A container named twice across sources is read once.
 func TestAContainerIsReadOnce(t *testing.T) {
 	t.Parallel()
-	got, err := resolveOf(t, webMirror(t), Scope{Sources: []ScopeSource{
+	got, err := resolveOf(t, sharedMirror(t), Scope{Sources: []ScopeSource{
 		webScope.Sources[0],
 		{Namespace: "prod", Kind: SourcePod, Name: "web-1", Containers: []string{"app"}},
 	}})
@@ -527,7 +527,7 @@ func TestAContainerWithAnUnreadableIDIsLeftOut(t *testing.T) {
 // appear to follow, and so is a cache that mirrors no pods.
 func TestAnUnmirroredKindIsRefused(t *testing.T) {
 	t.Parallel()
-	_, err := resolveOf(t, webMirror(t), Scope{Sources: []ScopeSource{webScope.Sources[0], {Namespace: "prod", Kind: SourceJob, Name: "nightly"}}})
+	_, err := resolveOf(t, sharedMirror(t), Scope{Sources: []ScopeSource{webScope.Sources[0], {Namespace: "prod", Kind: SourceJob, Name: "nightly"}}})
 	assert.EqualError(t, err, "Kubetail's cache of this cluster holds no jobs, so it cannot follow jobs/nightly in prod")
 	var unmirrored refusal.Unmirrored
 	require.ErrorAs(t, err, &unmirrored)
@@ -541,14 +541,14 @@ func TestAnUnmirroredKindIsRefused(t *testing.T) {
 // A kind Kubetail does not know is refused, never read as matching nothing.
 func TestAnUnknownKindIsRefused(t *testing.T) {
 	t.Parallel()
-	_, err := resolveOf(t, webMirror(t), Scope{Sources: []ScopeSource{{Namespace: "prod", Kind: "cronjobs", Name: "web"}}})
+	_, err := resolveOf(t, sharedMirror(t), Scope{Sources: []ScopeSource{{Namespace: "prod", Kind: "cronjobs", Name: "web"}}})
 	assert.EqualError(t, err, `Kubetail cannot read the logs of a "cronjobs"`)
 }
 
 // A filter field Kubetail does not know is refused, never read as matching nothing.
 func TestAnUnknownFilterFieldIsRefused(t *testing.T) {
 	t.Parallel()
-	_, err := resolveOf(t, webMirror(t), Scope{Sources: webScope.Sources, Filters: []ScopeFilter{{Field: "rack", Values: []string{"a"}}}})
+	_, err := resolveOf(t, sharedMirror(t), Scope{Sources: webScope.Sources, Filters: []ScopeFilter{{Field: "rack", Values: []string{"a"}}}})
 	assert.EqualError(t, err, `Kubetail cannot filter by "rack"`)
 }
 
@@ -565,14 +565,14 @@ func TestACacheNotReadyIsRefused(t *testing.T) {
 		"no cache file":  func(f *fakeService) { f.noQuery = true },
 	} {
 		t.Run(name, func(t *testing.T) {
-			f := webMirror(t)
+			f := sharedMirror(t)
 			set(f)
 			_, err := resolveOf(t, f, webScope)
 			assert.ErrorIs(t, err, ErrNoCache)
 		})
 	}
 
-	f := webMirror(t)
+	f := sharedMirror(t)
 	f.health = cluster.ClusterCacheHealth{Reason: "Connecting"}
 	_, err := resolveOf(t, f, Scope{})
 	assert.ErrorIs(t, err, ErrSyncing)
@@ -608,7 +608,7 @@ func TestAFailedReadIsTheFailure(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			f := webMirror(t)
+			f := sharedMirror(t)
 			c.set(f)
 			_, err := resolveScope(t.Context(), f, "7", "", c.view, c.follow)
 			assert.EqualError(t, err, "db closed")
@@ -619,7 +619,7 @@ func TestAFailedReadIsTheFailure(t *testing.T) {
 // CountPods refuses a kind it cannot read, and fails with the mirror.
 func TestCountPodsFailsWithItsRead(t *testing.T) {
 	t.Parallel()
-	f := webMirror(t)
+	f := sharedMirror(t)
 	count := func(src ScopeSource) error {
 		return f.CachedData().ReadActive(t.Context(), "7", "", maxRows, maxBytes, func(q cluster.CacheReading, _ cluster.ActiveCluster) error {
 			_, err := CountPods(q, src)
@@ -638,7 +638,7 @@ func TestACutAnswerIsRefused(t *testing.T) {
 	t.Parallel()
 	for name, on := range map[string]string{"nodes": "kind = 'Node'", "pods": "kind = 'Pod'"} {
 		t.Run(name, func(t *testing.T) {
-			f := webMirror(t)
+			f := sharedMirror(t)
 			f.moreOn = on
 			_, err := resolveOf(t, f, webScope)
 			assert.EqualError(t, err, "the cluster's cache answered more than Kubetail reads at once")
@@ -651,7 +651,7 @@ func TestACutAnswerIsRefused(t *testing.T) {
 // its streams run on.
 func TestTheFiltersNarrowTheStatement(t *testing.T) {
 	t.Parallel()
-	f := webMirror(t)
+	f := sharedMirror(t)
 	got, err := resolveOf(t, f, Scope{
 		Sources: webScope.Sources,
 		Filters: []ScopeFilter{
@@ -739,7 +739,7 @@ func TestAResolveFailsWithEachOfItsReads(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			f := webMirror(t)
+			f := sharedMirror(t)
 			f.queryErr, f.queryErrOn = errors.New("db closed"), on
 			view := Scope{Sources: []ScopeSource{webScope.Sources[0], {Namespace: "prod", Kind: SourcePod, Name: "nope"}}}
 			_, err := resolveScope(t.Context(), f, "7", "", view, true)
@@ -786,7 +786,7 @@ func TestEveryRefusalCarriesItsCode(t *testing.T) {
 // A resolve of a deployment's view over a real store, as every page and tail
 // reconcile runs one.
 func BenchmarkResolve(b *testing.B) {
-	f := webMirror(b)
+	f := sharedMirror(b)
 	for b.Loop() {
 		if _, err := resolveScope(b.Context(), f, "7", "", webScope, false); err != nil {
 			b.Fatal(err)
