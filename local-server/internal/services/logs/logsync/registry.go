@@ -1,0 +1,120 @@
+// Copyright 2024 The Kubetail Authors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package logsync
+
+//lint:file-ignore U1000 the engine's skeleton: a body not built yet is what calls this
+
+import (
+	"context"
+	"sync"
+	"time"
+
+	"github.com/amorey/gobus/conflate"
+
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/kubelet"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstore"
+)
+
+// Timing is every wait a registry's syncers keep beside a caller's tries, each a field
+// so a test sets its own.
+type Timing struct {
+	// Grace is how long a follow outlives its last holder, so a viewer that closes a
+	// tail and opens it again finds it running.
+	Grace time.Duration
+	// Retry is a failed follow's first wait before it tries again, doubled for each
+	// failure in a row up to RetryCap.
+	Retry    time.Duration
+	RetryCap time.Duration
+	// Steady is how long a follow's connection stays open with no error before a try
+	// has worked, and the count of failures starts again.
+	Steady time.Duration
+	// Flush is the file's writer's flush interval (Retention.WriteTick), which bounds
+	// a wait for a commit.
+	Flush time.Duration
+}
+
+// DefaultTiming is the production setting.
+var DefaultTiming = Timing{
+	Grace:    30 * time.Second,
+	Retry:    time.Second,
+	RetryCap: 30 * time.Second,
+	Steady:   10 * time.Second,
+	Flush:    50 * time.Millisecond,
+}
+
+// OpenBackend claims the cluster a log file caches, for a follow: the follow reads over
+// it for its whole life, its grace included, and owes release. A follow never reads
+// over a caller's claim, which ends with the caller.
+type OpenBackend func(ctx context.Context) (b kubelet.Backend, release func(), err error)
+
+// File is the read side of a log file: what a reader in logs walks. It has no method
+// that writes, so the compiler holds the rule that only a syncer writes lines and
+// chunks.
+type File interface {
+	Read(ctx context.Context, fn func(logstore.Reader) error) error
+	ListenForStreamChanges(ids ...int64) (*conflate.Receiver[int64, struct{}], error)
+}
+
+// Registry owns one log file's syncers, by stream row, and every write to the file.
+type Registry struct {
+	file   *logstore.Store
+	locate Locate
+	open   OpenBackend
+	timing Timing
+	// ctx ends every syncer's read when the registry closes.
+	ctx    context.Context
+	cancel context.CancelFunc
+	// mu guards syncers and each syncer's handles.
+	mu      sync.Mutex
+	syncers map[int64]*syncer
+	// running counts the syncers' goroutines, which Close waits for.
+	running sync.WaitGroup
+}
+
+// NewRegistry is the registry of file's syncers. It takes over file, the caller's
+// claim on the log file, and closes it in Close. It owes a Close.
+func NewRegistry(file *logstore.Store, locate Locate, open OpenBackend, timing Timing) *Registry {
+	ctx, cancel := context.WithCancel(context.Background())
+	return &Registry{file: file, locate: locate, open: open, timing: timing, ctx: ctx, cancel: cancel, syncers: map[int64]*syncer{}}
+}
+
+// File is the file for reading.
+func (r *Registry) File() File { return r.file }
+
+// PutStreams files each row's instance (Store.PutStreams) and answers each row's id,
+// in order.
+func (r *Registry) PutStreams(ctx context.Context, rows []logstore.Stream) ([]int64, error) {
+	panic("not implemented: step 4")
+}
+
+// Syncer is caller's handle on the syncer of inst, filed at row, starting the syncer
+// if none runs. A syncer ends when it has no request, no follow and no handle: the
+// release of its last handle removes it from the registry under mu, so the next caller
+// starts another. Once Close has begun it starts nothing and refuses with
+// logstore.ErrClosed, so no goroutine starts behind Close's wait.
+func (r *Registry) Syncer(row int64, inst Instance, caller Caller) (*Handle, error) {
+	panic("not implemented: step 4")
+}
+
+// Stamp stamps chunks read now, so the janitor leaves what a user is looking at.
+func (r *Registry) Stamp(ctx context.Context, chunks []logstore.Chunk) error {
+	panic("not implemented: step 4")
+}
+
+// Close cancels every syncer's read, waits for every goroutine of the registry, then
+// closes the file. A waiting demand gets an error.
+func (r *Registry) Close() error {
+	panic("not implemented: step 4")
+}

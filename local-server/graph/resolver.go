@@ -183,8 +183,8 @@ type GoogleConnector interface {
 
 // LogsService pages and tails a scope's lines: *logs.Service, or a test's fake.
 type LogsService interface {
-	Fetch(ctx context.Context, id cluster.ClusterID, q logs.FetchRequest) (logs.FetchResponse, error)
-	TailFromCursor(ctx context.Context, id cluster.ClusterID, q logs.TailRequest) (logs.TailResponse, error)
+	Fetch(ctx context.Context, id cluster.ClusterID, req logs.FetchRequest) (logs.FetchResponse, error)
+	TailFromCursor(ctx context.Context, id cluster.ClusterID, req logs.TailRequest) (logs.TailResponse, error)
 }
 
 // ExecutableProber is the executable probe: *bash.Tool, or a test's fake. StartProbe

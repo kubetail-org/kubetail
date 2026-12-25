@@ -15,8 +15,6 @@
 package logs
 
 import (
-	"context"
-	"errors"
 	"time"
 
 	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster"
@@ -151,17 +149,4 @@ type TailFrame struct {
 	Record *logline.Record
 	Notice *Notice
 	Ended  *refusal.Refusal
-}
-
-// errRebuilding answers every page and tail while the engine is rebuilt.
-var errRebuilding = errors.New("logs: the log engine is being rebuilt")
-
-// Fetch is one page of q's window on cluster id.
-func (s *Service) Fetch(ctx context.Context, id cluster.ClusterID, q FetchRequest) (FetchResponse, error) {
-	return FetchResponse{}, errRebuilding
-}
-
-// TailFromCursor is q's scope's lines on cluster id as they are written, from q's start.
-func (s *Service) TailFromCursor(ctx context.Context, id cluster.ClusterID, q TailRequest) (TailResponse, error) {
-	return TailResponse{}, errRebuilding
 }

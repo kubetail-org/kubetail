@@ -1,0 +1,91 @@
+// Copyright 2024 The Kubetail Authors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package logsync
+
+import (
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstore"
+)
+
+// PassedLine is a line a reader has passed: its position, and with HasSum the checksum
+// of its message as the file stores it. The sum tells the line from another that has
+// taken its position since. Two messages with one sum pass for the same line.
+type PassedLine struct {
+	Pos    logstore.Pos
+	Sum    uint32
+	HasSum bool
+}
+
+// Demand asks a syncer to read one gap of its instance's log: "read this gap, from
+// here, this way".
+type Demand struct {
+	// At is the place in the gap the reader stands at, and Dir the way it reads on.
+	At  logstore.Pos
+	Dir logline.Direction
+	// From is the line the reader goes on from, nil when it started at no line. A read
+	// joins by its sum where the file no longer holds the line.
+	From *PassedLine
+	// Far is the reader's far bound when its range ends inside the gap, nil with none.
+	// A read never asks for a line past it.
+	Far *logstore.Pos
+	// Want is the kept lines the reader still needs, and Keep its test of a line: a
+	// backward read sizes its windows from them, and reads on until the file holds
+	// Want kept lines past At, plus one.
+	Want int
+	Keep func(ts int64, message string) bool
+}
+
+// Ending is how a demand ended.
+type Ending int
+
+const (
+	// Covered is the file holding the gap up to an edge: the reader walks again.
+	Covered Ending = iota
+	// Live is the demand standing at the live end: the follow is connected, has saved
+	// every line it received, and nothing newer is known.
+	Live
+	// Cut is the read stopping at an edge it reports, a limit or a loud second, and
+	// going no further for this demand.
+	Cut
+	// Ended is the instance giving no more this way, for a reason that is an answer:
+	// the pod is gone, a 403, a previous log the node removed.
+	Ended
+	// Failed is the read failing with its tries spent.
+	Failed
+	// Replaced is the mirror no longer showing the instance where the read asked for
+	// it: it restarted, or its pod was created again under its name. What was written
+	// stays, up to Edge. It is not an end: the page is cut at Edge, so the next page
+	// resolves the instances again and reads both (G20).
+	Replaced
+)
+
+// Outcome is how a demand ended, and what its read proved that the file cannot hold.
+type Outcome struct {
+	Ending Ending
+	// Edge is where a Cut, a Failed or a Replaced read stopped: the last place it
+	// proved, nil when it proved none, as when a restart came before its first write. Forward, every line up to it is saved; backward,
+	// every line from it on.
+	Edge *logstore.Pos
+	// Proved is a range the read proved empty, nil with none. The walk that follows
+	// the demand crosses it, once.
+	Proved *Proved
+	// Cause is why a Cut, an Ended or a Failed demand stopped. It carries a
+	// refusal.Code where one applies (too-loud, denied, read-failed).
+	Cause error
+}
+
+// Proved is a range of an instance's log a read proved holds no line, From and To
+// both included. No chunk records it: a chunk starts and ends at a line.
+type Proved struct{ From, To logstore.Pos }

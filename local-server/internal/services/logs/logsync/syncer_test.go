@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package logs
+package logsync
 
 import (
 	"testing"
@@ -20,13 +20,26 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-// While the engine is rebuilt, every page and every tail fails the same way.
-func TestPagesAndTailsAnswerThatTheEngineIsRebuilt(t *testing.T) {
+func TestAHandleKeepsEachWritesHoldUntilItLetsGo(t *testing.T) {
 	t.Parallel()
-	svc, _ := serviceOver(t, webMirror(t), newLogServer())
+	var released []int
+	h := &Handle{}
 
-	_, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, PageFrom: PageFromFirst})
-	assert.ErrorIs(t, err, errRebuilding)
-	_, err = svc.TailFromCursor(t.Context(), "7", TailRequest{Scope: webScope})
-	assert.ErrorIs(t, err, errRebuilding)
+	h.hold(func() { released = append(released, 1) })
+	h.hold(func() { released = append(released, 2) })
+
+	assert.Empty(t, released)
+	h.held()
+	assert.Equal(t, []int{1, 2}, released)
+}
+
+func TestAWriteThatCommitsAfterReleaseIsLetGoAtOnce(t *testing.T) {
+	t.Parallel()
+	released := false
+	h := &Handle{released: true}
+
+	h.hold(func() { released = true })
+
+	assert.True(t, released)
+	assert.Nil(t, h.held)
 }

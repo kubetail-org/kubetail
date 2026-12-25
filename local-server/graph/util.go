@@ -439,14 +439,14 @@ func pageOf(resp logs.FetchResponse) *model.LogsFetchResult {
 
 // fetchRequestOut is the request as it ran, as the page echoes it: each span
 // formatted, and no pageFrom on a continuation.
-func fetchRequestOut(q logs.FetchRequest) *model.LogsFetchRequest {
+func fetchRequestOut(req logs.FetchRequest) *model.LogsFetchRequest {
 	out := &model.LogsFetchRequest{
-		Sources: ptrSlice(q.Sources), Filters: ptrSlice(q.Filters), Grep: q.Grep,
-		Since: q.Since, Until: q.Until, Before: paddingOut(q.Before), After: paddingOut(q.After),
-		PageSize: q.PageSize, MaxMessageBytes: q.MaxMessageBytes, MaxPageBytes: q.MaxPageBytes,
+		Sources: ptrSlice(req.Sources), Filters: ptrSlice(req.Filters), Grep: req.Grep,
+		Since: req.Since, Until: req.Until, Before: paddingOut(req.Before), After: paddingOut(req.After),
+		PageSize: req.PageSize, MaxMessageBytes: req.MaxMessageBytes, MaxPageBytes: req.MaxPageBytes,
 	}
-	if q.PageFrom != "" {
-		out.PageFrom = &q.PageFrom
+	if req.PageFrom != "" {
+		out.PageFrom = &req.PageFrom
 	}
 	return out
 }

@@ -19,7 +19,8 @@ Every example uses `web-1`, with a line every second from 10:00:00 to 10:00:59.
 
 | Layer | File | What |
 | --- | --- | --- |
-| Reader | `reader.go` | A walk over several spans and gaps. `Proved`. The byte budget. The stamp |
+| Reader | `reader.go` | A walk over several spans and gaps. `Proved`. The byte budget. The stamp, up to the cut |
+| Fetch | `merge.go` | The cut at a reader's stop (`cutAtStops`) |
 | Syncer | `syncer.go` | The queue. Looking at the file again before a read. A demand's cancel |
 | Syncer | `forward.go` | The links down and up to the chunks around a gap |
 
@@ -36,6 +37,11 @@ with a link.
 - **The last batch links up** to the chunk past the gap only when the read reached it.
 - **A read cut short leaves the rest a live gap.** It links to nothing past its last line.
 - **A line two reads found is stored once.**
+- **A reader keeps the checksum of the line it goes on from**, and the cursor carries it. It is
+  taken over the message as the file stores it, cleaned, so storing a line again never changes
+  it. A run reports it for each record, before the page caps or redacts the message.
+- **A demand carries that line** (`Demand.From`). Where the file no longer holds it, the read
+  joins by its checksum.
 
 Example: the file holds 10:00:00 to 10:00:09 and 10:00:30 to 10:00:39. A demand going newer from
 10:00:09 reads 10:00:10 to 10:00:29. The file then holds one span, 10:00:00 to 10:00:39.
@@ -56,14 +62,15 @@ Example: the file holds 10:00:00 to 10:00:09 and 10:00:30 to 10:00:39. A demand 
   that demand, and by no later one.
 - **A reader reports the first and the last row it read**, kept by the grep or not, so the cursor
   goes on from them.
-- **A walk has a byte budget** (`Service.walkBudget`). One that spends it stops Cut at its last
+- **A walk has a byte budget** (`settings.walkBudget`). One that spends it stops Cut at its last
   line, and the page ends there with more to read.
 - **A chunk evicted between two walks is a gap on the second**, and is demanded again.
 
 ### 4. The stamp
 
 - **A page's walk stamps the chunks it read a line from**, and none past where the page was cut.
-  The stamp keeps the janitor from evicting what a user is looking at.
+  The stamp keeps the janitor from evicting what a user is looking at. Step 4 built the stamp;
+  this step adds the cut.
 - **A stamp the file refuses does not fail the page.**
 - The stamp is the one write a reader causes. It goes through the registry, so the reader's
   handle still cannot write.

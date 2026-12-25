@@ -4020,17 +4020,17 @@ type fakeLogs struct {
 	follow  logs.TailRequest
 }
 
-func (f *fakeLogs) Fetch(_ context.Context, _ cluster.ClusterID, q logs.FetchRequest) (logs.FetchResponse, error) {
-	f.fetched = q
+func (f *fakeLogs) Fetch(_ context.Context, _ cluster.ClusterID, req logs.FetchRequest) (logs.FetchResponse, error) {
+	f.fetched = req
 	return f.page, f.refused
 }
 
-func (f *fakeLogs) TailFromCursor(_ context.Context, _ cluster.ClusterID, q logs.TailRequest) (logs.TailResponse, error) {
-	f.follow = q
+func (f *fakeLogs) TailFromCursor(_ context.Context, _ cluster.ClusterID, req logs.TailRequest) (logs.TailResponse, error) {
+	f.follow = req
 	if f.refused != nil {
 		return logs.TailResponse{}, f.refused
 	}
-	return logs.TailResponse{Request: q, Frames: f.stream}, nil
+	return logs.TailResponse{Request: req, Frames: f.stream}, nil
 }
 
 // logsScope is a scope's input as the client sends it.

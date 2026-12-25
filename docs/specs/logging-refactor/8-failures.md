@@ -41,8 +41,6 @@ Every example uses two containers:
 | `kubelet` | `claim.go` | `Retry-After` on `StatusError` |
 | `refusal` | `refusal.go` | `refusal.Stream`, and the new codes |
 
-`exclusions.go` is new: this step adds it to the skeleton.
-
 ## Design
 
 ### 1. What counts as a failure
