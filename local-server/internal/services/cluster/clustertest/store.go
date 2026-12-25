@@ -46,6 +46,9 @@ type Store struct {
 	path string
 	// applied counts the bodies applied, the resourceVersion the next one takes.
 	applied int
+	// shared is set on a store every test of a binary reads, which fails a test
+	// that writes to it.
+	shared bool
 }
 
 // NewStore opens an empty store in a directory of the test's. The file starts as a
@@ -78,6 +81,40 @@ func newStore(t testing.TB, opts ...kubestore.Option) *Store {
 	return &Store{m: m, s: s, path: filepath.Join(dir, "1.g0.db")}
 }
 
+// NewSharedStore opens a store holding objects for every test of a binary to
+// share, so the fixture most tests read is built once. A write to it fails its
+// test. closeStore closes it and removes its file.
+func NewSharedStore(objects ...map[string]any) (s *Store, closeStore func() error, err error) {
+	empty, err := emptyStore()
+	if err != nil { // coverage:ignore emptyStore fails only when the system temp directory does
+		return nil, nil, err
+	}
+	dir, err := os.MkdirTemp("", "clustertest-shared-")
+	if err != nil { // coverage:ignore the system temp directory is writable wherever tests run
+		return nil, nil, err
+	}
+	path := filepath.Join(dir, "1.g0.db")
+	if err := os.WriteFile(path, empty, 0o600); err != nil { // coverage:ignore a fresh temp directory takes a file
+		return nil, nil, errors.Join(err, os.RemoveAll(dir))
+	}
+	m := kubestore.NewManager(dir, kubestore.Retention{})
+	opened, err := m.OpenOrCreate(1)
+	if err != nil { // coverage:ignore a migrated file always opens
+		return nil, nil, errors.Join(err, m.Close(), os.RemoveAll(dir))
+	}
+	s = &Store{m: m, s: opened, path: path, shared: true}
+	closeStore = func() error {
+		opened.Release()
+		return errors.Join(m.Close(), os.RemoveAll(dir))
+	}
+	for _, o := range objects {
+		if err := s.apply(o); err != nil { // coverage:ignore the store takes any body a fixture builds
+			return nil, nil, errors.Join(err, closeStore())
+		}
+	}
+	return s, closeStore, nil
+}
+
 // emptyStore is the bytes of cache 1's file, migrated and closed, made on first use.
 var emptyStore = sync.OnceValues(func() ([]byte, error) {
 	dir, err := os.MkdirTemp("", "clustertest-")
@@ -104,6 +141,11 @@ var emptyStore = sync.OnceValues(func() ([]byte, error) {
 // since a body applied again under the one it had is no change to the store.
 func (s *Store) Apply(t testing.TB, body map[string]any) {
 	t.Helper()
+	s.writable(t)
+	require.NoError(t, s.apply(body))
+}
+
+func (s *Store) apply(body map[string]any) error {
 	u := &unstructured.Unstructured{Object: body}
 	s.applied++
 	u.SetResourceVersion(strconv.Itoa(s.applied))
@@ -111,14 +153,25 @@ func (s *Store) Apply(t testing.TB, body map[string]any) {
 	if u.GetNamespace() == "" {
 		scope = kubestore.ScopeCluster
 	}
-	s.mirror(t, u.GetAPIVersion(), u.GetKind(), scope)
+	if err := s.mirror(u.GetAPIVersion(), u.GetKind(), scope); err != nil { // coverage:ignore the store mirrors any kind a fixture names
+		return err
+	}
 	k := kubestore.Kind{APIVersion: u.GetAPIVersion(), Kind: u.GetKind(), Resource: strings.ToLower(u.GetKind()) + "s"}
-	require.NoError(t, s.s.ApplyChange(context.Background(), k, watch.Added, u))
+	return s.s.ApplyChange(context.Background(), k, watch.Added, u)
+}
+
+// writable fails t when s is shared.
+func (s *Store) writable(t testing.TB) {
+	t.Helper()
+	if s.shared {
+		t.Fatal("clustertest: a write to a shared store; build the test its own")
+	}
 }
 
 // Delete takes body out of the store, as a watch's Deleted would.
 func (s *Store) Delete(t testing.TB, body map[string]any) {
 	t.Helper()
+	s.writable(t)
 	u := &unstructured.Unstructured{Object: body}
 	k := kubestore.Kind{APIVersion: u.GetAPIVersion(), Kind: u.GetKind(), Resource: strings.ToLower(u.GetKind()) + "s"}
 	require.NoError(t, s.s.ApplyChange(context.Background(), k, watch.Deleted, u))
@@ -142,13 +195,13 @@ func (s *Store) BodyCalls() int64 {
 // when it starts, so the kinds view holds it with no object of it applied.
 func (s *Store) Mirror(t testing.TB, apiVersion, kind string) {
 	t.Helper()
-	s.mirror(t, apiVersion, kind, kubestore.ScopeNamespaced)
+	s.writable(t)
+	require.NoError(t, s.mirror(apiVersion, kind, kubestore.ScopeNamespaced))
 }
 
-func (s *Store) mirror(t testing.TB, apiVersion, kind, scope string) {
-	t.Helper()
+func (s *Store) mirror(apiVersion, kind, scope string) error {
 	row := kubestore.KindCatalogRow{APIVersion: apiVersion, Kind: kind, Resource: strings.ToLower(kind) + "s", Scope: scope}
-	require.NoError(t, s.s.SyncKindCatalog(context.Background(), []kubestore.KindCatalogRow{row}, false, 0))
+	return s.s.SyncKindCatalog(context.Background(), []kubestore.KindCatalogRow{row}, false, 0)
 }
 
 // Read runs read over one snapshot of the query views, as CachedData's ReadOwn does
@@ -173,6 +226,7 @@ func (s *Store) Read(ctx context.Context, read func(cluster.OwnQuery) error) err
 // tells by it whether a statement decompressed a body.
 func (s *Store) SetBody(t testing.TB, uid string, body map[string]any) {
 	t.Helper()
+	s.writable(t)
 	raw, err := json.Marshal(body)
 	require.NoError(t, err)
 	var buf bytes.Buffer
@@ -194,6 +248,7 @@ func (s *Store) SetBody(t testing.TB, uid string, body map[string]any) {
 // store read off its own clock.
 func (s *Store) Exec(t testing.TB, sql string, args ...any) {
 	t.Helper()
+	s.writable(t)
 	db, err := sqlitepool.OpenWriter(s.path)
 	require.NoError(t, err)
 	defer db.Close()

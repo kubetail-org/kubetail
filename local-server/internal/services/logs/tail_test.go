@@ -24,7 +24,7 @@ import (
 // process goes on.
 func TestATailThatReachesUnbuiltCodeIsAnError(t *testing.T) {
 	t.Parallel()
-	svc, _ := serviceOver(t, webMirror(t), newLogServer())
+	svc, _ := serviceOver(t, sharedMirror(t), newLogServer())
 
 	_, err := svc.TailFromCursor(t.Context(), "7", TailRequest{Scope: webScope})
 
