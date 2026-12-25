@@ -70,7 +70,7 @@ jobs:
       - id: plan
         uses: ./.github/actions/plan
         with:
-          # libs/proto generates libs/go-common's *.pb.go.
+          # cluster/agent/proto generates libs/go-common's *.pb.go.
           jobs: |
             go: shared libs go-common proto
 

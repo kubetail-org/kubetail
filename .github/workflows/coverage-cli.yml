@@ -41,7 +41,7 @@ jobs:
         uses: ./.github/actions/plan
         with:
           jobs: |
-            go: shared cli dashboard go-common graphql-dashboard
+            go: shared cli dashboard go-common
 
   # One runner per OS: the platform splits in the Go code are by OS, none by
   # architecture. scripts/cover-changed.sh measures as this job does; change

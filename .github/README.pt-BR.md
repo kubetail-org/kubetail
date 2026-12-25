@@ -203,8 +203,6 @@ Este monorepo tem uma pasta por componente:
 E estas pastas compartilhadas:
 
 * [libs/go-common](../libs/go-common): os pacotes Go que os demais componentes Go importam
-* [libs/proto](../libs/proto): o contrato gRPC entre a Cluster API e o Cluster Agent
-* [libs/graphql](../libs/graphql): o schema de cada servidor GraphQL, em `libs/graphql/<server>/`
 * [go.work](../go.work): o workspace Go de `cli`, `dashboard`, `cluster/api` e `libs/go-common`
 * [config/default](../config/default): o arquivo de configuracao padrao, documentado, de cada componente
 * [e2e](../e2e): testes end-to-end em Python, executados contra um cluster kind
@@ -340,8 +338,8 @@ Uma mudanca em um lugar pode quebrar outro componente. Execute tambem:
 | Uma mudanca em | Execute tambem |
 |---|---|
 | `libs/go-common/` | `make test-cli test-cluster-api` |
-| `libs/graphql/*/schema.graphqls` | `make generate`, `make vet-web` |
-| `libs/proto/` | `make generate`, as verificacoes de Go e Rust |
+| `dashboard/graph/schema.graphqls`, `cluster/api/graph/schema.graphqls` | `make generate`, `make vet-web` |
+| `cluster/agent/proto/` | `make generate`, as verificacoes de Go e Rust |
 | um `Dockerfile` ou uma versao de toolchain | `make lint-repo-toolchains lint-repo-digests` |
 | `.github/` ou outro YAML | `make lint-repo-yaml` |
 | `scripts/` | `make lint-repo-sh test-repo` |

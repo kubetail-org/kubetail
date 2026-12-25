@@ -203,8 +203,6 @@ Kubetail API をインストールしたユーザーは、ノードレベルの�
 共有フォルダーは次のとおりです:
 
 * [libs/go-common](../libs/go-common): 他の Go コンポーネントがインポートする Go パッケージ
-* [libs/proto](../libs/proto): Cluster API と Cluster Agent の間の gRPC 契約
-* [libs/graphql](../libs/graphql): 各 GraphQL サーバーのスキーマ（`libs/graphql/<server>/`）
 * [go.work](../go.work): `cli`、`dashboard`、`cluster/api`、`libs/go-common` の Go ワークスペース
 * [config/default](../config/default): 各コンポーネントの、ドキュメント付きのデフォルト設定ファイル
 * [e2e](../e2e): kind クラスターに対して実行する Python の E2E テスト
@@ -340,8 +338,8 @@ pnpm dev
 | 変更した場所 | 追加で実行するもの |
 |---|---|
 | `libs/go-common/` | `make test-cli test-cluster-api` |
-| `libs/graphql/*/schema.graphqls` | `make generate`, `make vet-web` |
-| `libs/proto/` | `make generate`, Go と Rust のチェック |
+| `dashboard/graph/schema.graphqls`, `cluster/api/graph/schema.graphqls` | `make generate`, `make vet-web` |
+| `cluster/agent/proto/` | `make generate`, Go と Rust のチェック |
 | `Dockerfile` またはツールチェーンのバージョン | `make lint-repo-toolchains lint-repo-digests` |
 | `.github/` またはその他の YAML | `make lint-repo-yaml` |
 | `scripts/` | `make lint-repo-sh test-repo` |

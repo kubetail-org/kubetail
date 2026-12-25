@@ -8,7 +8,7 @@ This workspace contains the following modules:
 
 * [cluster_agent](cluster_agent) - Kubetail Cluster Agent
 * [rgkl](rgkl) - RipGrep for Kubernetes Logs (RGKL)
-* [types](types) - gRPC types generated from `libs/proto/`
+* [types](types) - gRPC types generated from [`proto/`](proto)
 
 Please view the README in each directory for more details. 
 
@@ -19,9 +19,16 @@ In `cluster/agent/`.
 While working:
 
 ```sh
-make vet-cluster-agent test-cluster-agent   # from the repo root, when the crate or libs/proto/ changed
+make vet-cluster-agent test-cluster-agent   # from the repo root, when the crate or proto/ changed
 cargo fmt --all
 cargo test -p rgkl                          # one crate, by name; `cargo test -p cluster_agent auth` filters its tests
+```
+
+After editing `proto/cluster_agent.proto`:
+
+```sh
+make generate                                              # from the repo root: regenerates the Go client
+make vet-libs test-libs vet-cluster-api test-cluster-api   # from the repo root: the client, and the Cluster API that uses it
 ```
 
 Before you push:

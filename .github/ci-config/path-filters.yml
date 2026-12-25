@@ -51,11 +51,13 @@ go-common:
   - scripts/test-go.sh
   - scripts/staticcheck.sh
   - '!**/*.md'
+# A server's contract, for the jobs of what reads it from outside the server's
+# folder. The server's own key covers it.
 graphql-dashboard:
-  - libs/graphql/dashboard/**
+  - dashboard/graph/schema.graphqls
   - '!**/*.md'
 graphql-cluster-api:
-  - libs/graphql/cluster-api/**
+  - cluster/api/graph/schema.graphqls
   - '!**/*.md'
 cluster-api:
   - .github/workflows/ci-cluster.yml
@@ -68,7 +70,7 @@ cluster-agent:
   - cluster/agent/**
   - '!**/*.md'
 proto:
-  - libs/proto/**
+  - cluster/agent/proto/**
   - '!**/*.md'
 web:
   - .github/workflows/ci-web.yml
@@ -187,12 +189,11 @@ generated:
   - apps/web/pnpm-lock.yaml
   - apps/web/src/lib/graphql/**
   - cli/**
+  - cluster/agent/proto/**
   - cluster/api/**
   - config/default/cli.*
   - dashboard/**
   - libs/go-common/**
-  - libs/graphql/**
-  - libs/proto/**
   - scripts/check-generated.sh
   - scripts/generate.sh
   - '!**/*.md'
@@ -223,7 +224,6 @@ release-cli:
   - config/default/cli.*
   - dashboard/**
   - libs/go-common/**
-  - libs/graphql/dashboard/**
   # The paths before the move to one folder per component, until each
   # component has released once from the new layout.
   - build/package/Dockerfile.cli
@@ -236,18 +236,17 @@ release-dashboard:
   - config/default/dashboard.yaml
   - dashboard/**
   - libs/go-common/**
-  - libs/graphql/dashboard/**
   # Before the move to one folder per component.
   - build/package/Dockerfile.dashboard
   - dashboard-ui/**
   - modules/dashboard/**
   - modules/shared/**
 release-cluster-api:
+  # The gRPC contract it calls the agent by.
+  - cluster/agent/proto/**
   - cluster/api/**
   - config/default/cluster-api.yaml
   - libs/go-common/**
-  - libs/graphql/cluster-api/**
-  - libs/proto/**
   # Before the move to one folder per component.
   - build/package/Dockerfile.cluster-api
   - modules/cluster-api/**
@@ -256,7 +255,6 @@ release-cluster-api:
 release-cluster-agent:
   - cluster/agent/**
   - config/default/cluster-agent.yaml
-  - libs/proto/**
   # Before the move to one folder per component.
   - build/package/Dockerfile.cluster-agent
   - crates/**

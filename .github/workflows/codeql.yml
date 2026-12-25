@@ -63,8 +63,8 @@ jobs:
         uses: ./.github/actions/plan
         with:
           jobs: |
-            go: codeql shared cli dashboard go-common cluster-api graphql-dashboard graphql-cluster-api
-            rust: codeql shared cluster-agent proto
+            go: codeql shared cli dashboard go-common cluster-api
+            rust: codeql shared cluster-agent
             local-server: codeql shared local-server desktop-scripts
             desktop-rust: codeql shared desktop-host
             typescript: codeql shared web graphql-dashboard graphql-cluster-api desktop-webview
@@ -125,7 +125,7 @@ jobs:
           restored-at: ${{ steps.setup.outputs.go-cache-restored-at }}
 
   # The extractor runs build.rs, so the job needs protoc to generate the gRPC
-  # code from libs/proto/.
+  # code from cluster/agent/proto/.
   rust:
     name: Rust
     needs: plan

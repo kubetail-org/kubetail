@@ -203,8 +203,6 @@ Kubetail API를 설치한 사용자는 노드 수준 로그(예: systemd)와 클
 그리고 다음 공유 폴더가 있습니다:
 
 * [libs/go-common](../libs/go-common): 다른 Go 컴포넌트가 임포트하는 Go 패키지
-* [libs/proto](../libs/proto): Cluster API와 Cluster Agent 사이의 gRPC 계약
-* [libs/graphql](../libs/graphql): 각 GraphQL 서버의 스키마, `libs/graphql/<server>/`에 있습니다
 * [go.work](../go.work): `cli`, `dashboard`, `cluster/api`, `libs/go-common`의 Go 워크스페이스
 * [config/default](../config/default): 각 컴포넌트의 문서화된 기본 설정 파일
 * [e2e](../e2e): kind 클러스터에서 실행하는 Python 엔드투엔드 테스트
@@ -340,8 +338,8 @@ pnpm dev
 | 변경한 곳 | 추가로 실행 |
 |---|---|
 | `libs/go-common/` | `make test-cli test-cluster-api` |
-| `libs/graphql/*/schema.graphqls` | `make generate`, `make vet-web` |
-| `libs/proto/` | `make generate`, Go와 Rust 검사 |
+| `dashboard/graph/schema.graphqls`, `cluster/api/graph/schema.graphqls` | `make generate`, `make vet-web` |
+| `cluster/agent/proto/` | `make generate`, Go와 Rust 검사 |
 | `Dockerfile` 또는 툴체인 버전 | `make lint-repo-toolchains lint-repo-digests` |
 | `.github/` 또는 기타 YAML | `make lint-repo-yaml` |
 | `scripts/` | `make lint-repo-sh test-repo` |

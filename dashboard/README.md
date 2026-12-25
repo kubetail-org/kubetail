@@ -29,7 +29,7 @@ The Dashboard reads a config file in YAML, JSON, TOML, HCL or envfile format, ch
 
 ## GraphQL
 
-The GraphQL schema can be found here: [GraphQL schema](../libs/graphql/dashboard/schema.graphqls). To run the gqlgen GraphQL code generator use the `go generate` command:
+The GraphQL schema can be found here: [GraphQL schema](graph/schema.graphqls). To run the gqlgen GraphQL code generator use the `go generate` command:
 
 ```console
 go generate ./...
@@ -45,7 +45,7 @@ While working:
 make vet-cli test-cli   # from the repo root: what the change reaches, with cli/
 ```
 
-After editing `libs/graphql/dashboard/schema.graphqls`:
+After editing `graph/schema.graphqls`:
 
 ```sh
 go generate ./...                        # gqlgen

@@ -26,7 +26,7 @@ The Cluster Agent reads a config file in YAML, JSON, TOML, INI, RON or JSON5 for
 
 ## gRPC
 
-The gRPC services implemented by the Kubetail Cluster Agent are documented in [cluster_agent.proto](../../../libs/proto/cluster_agent.proto).
+The gRPC services implemented by the Kubetail Cluster Agent are documented in [cluster_agent.proto](../proto/cluster_agent.proto).
 
 ## Test
 

@@ -40,8 +40,8 @@ jobs:
         uses: ./.github/actions/plan
         with:
           jobs: |
-            go: shared cluster-api go-common graphql-cluster-api
-            rust: shared cluster-agent proto
+            go: shared cluster-api go-common
+            rust: shared cluster-agent
 
   # Linux alone: the Cluster API runs on Linux nodes only. It measures
   # cluster/api alone: libs/go-common is the libs component's, and a second

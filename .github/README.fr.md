@@ -203,8 +203,6 @@ Ce monorepo a un dossier par composant:
 Et ces dossiers partagés:
 
 * [libs/go-common](../libs/go-common): les packages Go qu'importent les autres composants Go
-* [libs/proto](../libs/proto): le contrat gRPC entre la Cluster API et le Cluster Agent
-* [libs/graphql](../libs/graphql): le schéma de chaque serveur GraphQL, dans `libs/graphql/<server>/`
 * [go.work](../go.work): le workspace Go de `cli`, `dashboard`, `cluster/api` et `libs/go-common`
 * [config/default](../config/default): le fichier de configuration par défaut, documenté, de chaque composant
 * [e2e](../e2e): les tests end-to-end en Python, exécutés sur un cluster kind
@@ -340,8 +338,8 @@ Une modification à un endroit peut casser un autre composant. Lancez aussi:
 | Une modification de | Lancez aussi |
 |---|---|
 | `libs/go-common/` | `make test-cli test-cluster-api` |
-| `libs/graphql/*/schema.graphqls` | `make generate`, `make vet-web` |
-| `libs/proto/` | `make generate`, les vérifications Go et Rust |
+| `dashboard/graph/schema.graphqls`, `cluster/api/graph/schema.graphqls` | `make generate`, `make vet-web` |
+| `cluster/agent/proto/` | `make generate`, les vérifications Go et Rust |
 | un `Dockerfile` ou une version de toolchain | `make lint-repo-toolchains lint-repo-digests` |
 | `.github/` ou un autre YAML | `make lint-repo-yaml` |
 | `scripts/` | `make lint-repo-sh test-repo` |

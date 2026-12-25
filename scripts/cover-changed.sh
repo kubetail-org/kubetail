@@ -10,7 +10,7 @@
 #   cli            cli/ and dashboard/, each test binary counting both
 #   libs           libs/go-common/
 #   cluster-api    cluster/api/
-#   cluster-agent  cluster/agent/ and libs/proto/, with cargo-llvm-cov
+#   cluster-agent  cluster/agent/, with cargo-llvm-cov
 #   web            apps/web/, the tests vitest relates to the changed files in
 #                  src/, or the whole suite when the toolchain changed
 #   local-server   local-server/, as the Go areas, untagged
@@ -38,7 +38,7 @@ case "$area" in
   cli) paths=(cli dashboard) ;;
   libs) paths=(libs/go-common) ;;
   cluster-api) paths=(cluster/api) ;;
-  cluster-agent) paths=(cluster/agent libs/proto) ;;
+  cluster-agent) paths=(cluster/agent) ;;
   web) paths=(apps/web) ;;
   local-server) paths=(local-server) ;;
   desktop) paths=(apps/desktop) ;;
