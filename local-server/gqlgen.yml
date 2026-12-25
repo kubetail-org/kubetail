@@ -1287,6 +1287,10 @@ models:
   JSON:
     model: github.com/kubetail-org/kubetail/local-server/internal/lib/rawjson.RawJSON
 
+  # Always write Time values in UTC (RFC3339Nano with 'Z'), preserving null for zero time.
+  Time:
+    model: github.com/kubetail-org/kubetail/local-server/internal/lib/utctime.Time
+
   # --- gqlgen ---
   ID:
     model:
