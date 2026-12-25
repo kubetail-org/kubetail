@@ -86,7 +86,6 @@ func (l *Logs) Restart(t *testing.T, pod, container string, lines ...string) {
 	l.Store.Apply(t, body)
 	key := "prod/" + pod + "/" + container
 	l.Server.End(key)
-	// A follow still open would take the new instance's lines for its own.
 	require.Eventually(t, func() bool { return l.Server.FollowsClosed(key) == l.Server.FollowsOpened(key) }, testutil.Timeout, time.Millisecond, "the first instance's follows closed")
 	l.Server.Restart(key, lines...)
 	l.Server.Resume(key)
