@@ -1,30 +1,5 @@
-# Workloads whose log lines can be checked for order by eye, across pod
-# replacements and container restarts.
-#
-#   kubectl apply -f hack/manifests/log-ordering.yaml
-#   kubectl get pods -n kubetail-log-ordering -w
-#   kubectl delete -f hack/manifests/log-ordering.yaml
-#
-# Every line reads "<source> seq=<counter> ts=<UTC time>", twice a second:
-#
-#   restart-fast seq=000123 ts=2026-12-23T10:00:01.234Z
-#
-# - replaced: a Deployment of 3 replicas. The CronJob "replacer" runs
-#   `kubectl rollout restart` on it every 3 minutes. The source is the pod
-#   name, and each pod counts from 1.
-# - restart-fast: a pod whose container exits after 5 seconds.
-# - restart-slow: a pod whose container exits after 3 minutes.
-#
-# The two restarting pods keep their counter in an emptyDir, so it continues
-# across container restarts. Each exit puts the container in CrashLoopBackOff,
-# whose delay starts at 10 seconds and doubles up to 5 minutes. restart-fast
-# restarts about 6 times in its first 10 minutes, then once every 5 minutes;
-# restart-slow about 3 times, then once every 8 minutes.
-#
-# In Kubetail, each source's lines should read in counter order: a gap is a
-# lost line, a repeat a duplicated one. A restart shows as a jump in ts with
-# no jump in seq. A replaced pod's lines stop and its successor's start at
-# seq=000001, overlapping in time while the rollout runs.
+# A workload whose log lines can be checked for order by eye, across container
+# restarts and pod replacements you cause by hand. README.md says how to use it.
 ---
 apiVersion: v1
 kind: Namespace
@@ -37,24 +12,21 @@ metadata:
   name: log-lines
   namespace: kubetail-log-ordering
 data:
-  # With STATE_FILE set, the counter resumes after a restart. With RUN_SECONDS
-  # set, the script exits after that many seconds.
+  # CONTAINER_NAME repeats the container's name, which the downward API does
+  # not expose. The script counts its container's restarts in RESTART_FILE.
+  # With RUN_SECONDS set, it exits after that many seconds.
   log-lines.sh: |
     trap 'exit 0' TERM
-    seq=0
-    if [ -n "$STATE_FILE" ] && [ -f "$STATE_FILE" ]; then
-      seq=$(cat "$STATE_FILE")
+    restart=0
+    if [ -f "$RESTART_FILE" ]; then
+      restart=$(($(cat "$RESTART_FILE") + 1))
     fi
+    echo "$restart" > "$RESTART_FILE"
+    seq=0
     start=$(date +%s)
     while [ -z "$RUN_SECONDS" ] || [ $(($(date +%s) - start)) -lt "$RUN_SECONDS" ]; do
-      seq=$((${seq:-0} + 1))
-      # busybox date has no sub-second format; adjtimex prints microseconds.
-      ts=$(adjtimex | awk '/tv_sec/ { s = $2 } /tv_usec/ { u = $2 }
-        END { printf "%s.%03dZ", strftime("%Y-%m-%dT%H:%M:%S", s, 1), u / 1000 }')
-      printf '%s seq=%06d ts=%s\n' "$SOURCE" "$seq" "$ts"
-      if [ -n "$STATE_FILE" ]; then
-        echo "$seq" > "$STATE_FILE"
-      fi
+      seq=$((seq + 1))
+      printf '%s restart=%d seq=%06d\n' "$CONTAINER_NAME" "$restart" "$seq"
       sleep 0.5
     done
 ---
@@ -70,168 +42,59 @@ automountServiceAccountToken: false
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: replaced
+  name: manual
   namespace: kubetail-log-ordering
   labels:
-    app.kubernetes.io/name: replaced
+    app.kubernetes.io/name: manual
     app.kubernetes.io/instance: kubetail-dev
 spec:
   replicas: 3
   selector:
     matchLabels:
-      app.kubernetes.io/name: replaced
+      app.kubernetes.io/name: manual
       app.kubernetes.io/instance: kubetail-dev
   template:
     metadata:
       labels:
-        app.kubernetes.io/name: replaced
+        app.kubernetes.io/name: manual
         app.kubernetes.io/instance: kubetail-dev
     spec:
       serviceAccountName: log-lines
-      containers:
-        - name: log-lines
+      initContainers:
+        - name: init
           image: docker.io/library/busybox:1.37.0
           command: ["sh", "/scripts/log-lines.sh"]
           env:
-            - name: SOURCE
-              valueFrom:
-                fieldRef:
-                  fieldPath: metadata.name
+            - name: CONTAINER_NAME
+              value: init
+            - name: RUN_SECONDS
+              value: "10"
+            - name: RESTART_FILE
+              value: /state/init-restart
           volumeMounts:
             - name: scripts
               mountPath: /scripts
+            - name: state
+              mountPath: /state
+          resources: {}
+      containers:
+        - name: main
+          image: docker.io/library/busybox:1.37.0
+          command: ["sh", "/scripts/log-lines.sh"]
+          env:
+            - name: CONTAINER_NAME
+              value: main
+            - name: RESTART_FILE
+              value: /state/restart
+          volumeMounts:
+            - name: scripts
+              mountPath: /scripts
+            - name: state
+              mountPath: /state
           resources: {}
       volumes:
         - name: scripts
           configMap:
             name: log-lines
----
-apiVersion: v1
-kind: Pod
-metadata:
-  name: restart-fast
-  namespace: kubetail-log-ordering
-  labels:
-    app.kubernetes.io/name: restart-fast
-    app.kubernetes.io/instance: kubetail-dev
-spec:
-  serviceAccountName: log-lines
-  containers:
-    - name: log-lines
-      image: docker.io/library/busybox:1.37.0
-      command: ["sh", "/scripts/log-lines.sh"]
-      env:
-        - name: SOURCE
-          value: restart-fast
-        - name: RUN_SECONDS
-          value: "5"
-        - name: STATE_FILE
-          value: /state/seq
-      volumeMounts:
-        - name: scripts
-          mountPath: /scripts
         - name: state
-          mountPath: /state
-      resources: {}
-  volumes:
-    - name: scripts
-      configMap:
-        name: log-lines
-    - name: state
-      emptyDir: {}
----
-apiVersion: v1
-kind: Pod
-metadata:
-  name: restart-slow
-  namespace: kubetail-log-ordering
-  labels:
-    app.kubernetes.io/name: restart-slow
-    app.kubernetes.io/instance: kubetail-dev
-spec:
-  serviceAccountName: log-lines
-  containers:
-    - name: log-lines
-      image: docker.io/library/busybox:1.37.0
-      command: ["sh", "/scripts/log-lines.sh"]
-      env:
-        - name: SOURCE
-          value: restart-slow
-        - name: RUN_SECONDS
-          value: "180"
-        - name: STATE_FILE
-          value: /state/seq
-      volumeMounts:
-        - name: scripts
-          mountPath: /scripts
-        - name: state
-          mountPath: /state
-      resources: {}
-  volumes:
-    - name: scripts
-      configMap:
-        name: log-lines
-    - name: state
-      emptyDir: {}
----
-# A Deployment's pod template cannot set activeDeadlineSeconds, so a CronJob
-# replaces the pods, with a Role that can restart this one Deployment alone.
-apiVersion: v1
-kind: ServiceAccount
-metadata:
-  name: replacer
-  namespace: kubetail-log-ordering
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: replacer
-  namespace: kubetail-log-ordering
-rules:
-  - apiGroups: ["apps"]
-    resources: ["deployments"]
-    resourceNames: ["replaced"]
-    verbs: ["get", "patch"]
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: replacer
-  namespace: kubetail-log-ordering
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: replacer
-subjects:
-  - kind: ServiceAccount
-    name: replacer
-    namespace: kubetail-log-ordering
----
-apiVersion: batch/v1
-kind: CronJob
-metadata:
-  name: replacer
-  namespace: kubetail-log-ordering
-  labels:
-    app.kubernetes.io/name: replacer
-    app.kubernetes.io/instance: kubetail-dev
-spec:
-  schedule: "*/3 * * * *"
-  concurrencyPolicy: Forbid
-  successfulJobsHistoryLimit: 1
-  failedJobsHistoryLimit: 1
-  jobTemplate:
-    spec:
-      template:
-        metadata:
-          labels:
-            app.kubernetes.io/name: replacer
-            app.kubernetes.io/instance: kubetail-dev
-        spec:
-          serviceAccountName: replacer
-          restartPolicy: OnFailure
-          containers:
-            - name: kubectl
-              image: registry.k8s.io/kubectl:v1.34.1
-              command: ["kubectl", "rollout", "restart", "deployment/replaced"]
-              resources: {}
+          emptyDir: {}
