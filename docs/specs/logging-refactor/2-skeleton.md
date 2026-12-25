@@ -392,7 +392,7 @@ Built in this order. Each is one PR into `wip/logging-refactor`.
    Outside its known limits it sends each line once at the edge. Where it can lose a line, the
    contract says so (G48 to G51).
 2. **The skeleton.** Positions, exclusions, syncers and readers are keyed by container instance
-   ([the README](README.md#5-a-container-instance)). Status: In review.
+   ([the README](README.md#5-a-container-instance)). Status: Done ([#2835](https://github.com/kubetail-org/kubetail/pull/2835)).
 
    - `Exclusion.Stream` is a `logline.StreamKey` until step 8 adds `refusal.Stream`.
    - Every write to the file goes through the registry: the rows (`Registry.PutStreams`), the
