@@ -1326,7 +1326,7 @@ type ComplexityRoot struct {
 		IncidentCollectionWatch                func(childComplexity int) int
 		IncidentOccurrenceEventFeed            func(childComplexity int, incidentID monitor.IncidentID) int
 		LogsTail                               func(childComplexity int, id apimeta.ClusterID, request model.LogsTailInput) int
-		MemoryCollectionWatch                  func(childComplexity int, clusterID apimeta.ClusterID) int
+		MemoryCollectionWatch                  func(childComplexity int, clusterID *apimeta.ClusterID) int
 		ModelProviderCredentialsStateWatch     func(childComplexity int) int
 		ModelsStateWatch                       func(childComplexity int) int
 		MonitorTargetCollectionWatch           func(childComplexity int) int
@@ -1669,7 +1669,7 @@ type SubscriptionResolver interface {
 	NotificationCollectionWatch(ctx context.Context) (<-chan *notifications.NotificationCollectionWatchFrame, error)
 	NotificationSettingsStateWatch(ctx context.Context) (<-chan *settings.NotificationSettings, error)
 	TimestampSettingsStateWatch(ctx context.Context) (<-chan *settings.TimestampSettings, error)
-	MemoryCollectionWatch(ctx context.Context, clusterID apimeta.ClusterID) (<-chan *memory.MemoryCollectionWatchFrame, error)
+	MemoryCollectionWatch(ctx context.Context, clusterID *apimeta.ClusterID) (<-chan *memory.MemoryCollectionWatchFrame, error)
 	LogsTail(ctx context.Context, id apimeta.ClusterID, request model.LogsTailInput) (<-chan *model.LogsTailFrame, error)
 	PermissionSettingsStateWatch(ctx context.Context) (<-chan *model.PermissionSettings, error)
 	SandboxExecutablesStateWatch(ctx context.Context) (<-chan *model.SandboxExecutablesReport, error)
@@ -7180,7 +7180,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Subscription.MemoryCollectionWatch(childComplexity, args["clusterID"].(apimeta.ClusterID)), true
+		return e.ComplexityRoot.Subscription.MemoryCollectionWatch(childComplexity, args["clusterID"].(*apimeta.ClusterID)), true
 	case "Subscription.modelProviderCredentialsStateWatch":
 		if e.ComplexityRoot.Subscription.ModelProviderCredentialsStateWatch == nil {
 			break
@@ -12099,8 +12099,8 @@ func (ec *executionContext) field_Subscription_memoryCollectionWatch_args(ctx co
 	var err error
 	args := map[string]any{}
 	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "clusterID",
-		func(ctx context.Context, v any) (apimeta.ClusterID, error) {
-			return ec.unmarshalNClusterID2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋlibᚋapimetaᚐClusterID(ctx, v)
+		func(ctx context.Context, v any) (*apimeta.ClusterID, error) {
+			return ec.unmarshalOClusterID2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋlibᚋapimetaᚐClusterID(ctx, v)
 		})
 	if err != nil {
 		return nil, err
@@ -33951,7 +33951,7 @@ func (ec *executionContext) _Subscription_memoryCollectionWatch(ctx context.Cont
 		},
 		func(ctx context.Context) (any, error) {
 			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Subscription().MemoryCollectionWatch(ctx, fc.Args["clusterID"].(apimeta.ClusterID))
+			return ec.Resolvers.Subscription().MemoryCollectionWatch(ctx, fc.Args["clusterID"].(*apimeta.ClusterID))
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v *memory.MemoryCollectionWatchFrame) graphql.Marshaler {

@@ -55,9 +55,9 @@ func scanMemory(r scanner) (Memory, error) {
 }
 
 // visible is every memory cluster sees, its own first, then the global ones, each
-// by name.
-func visible(ctx context.Context, st stmts, cluster apimeta.ClusterID) ([]Memory, error) {
-	return memories(ctx, st, stmtSelectVisible, string(cluster))
+// by name. For nil it is the global ones alone: a NULL id equals no row's.
+func visible(ctx context.Context, st stmts, cluster *apimeta.ClusterID) ([]Memory, error) {
+	return memories(ctx, st, stmtSelectVisible, nullable(cluster))
 }
 
 // memories is every row the statement finds, never nil.

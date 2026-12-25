@@ -3620,8 +3620,8 @@ type Subscription {
   timestampSettingsStateWatch: TimestampSettings!
 
   # --- Memory ---
-  "A collection watch of what one cluster's chats see, keyed by `memory.id`: its own memories and every cluster's. A move between scopes arrives as `Added` or `Deleted` on each cluster it enters or leaves."
-  memoryCollectionWatch(clusterID: ClusterID!): MemoryCollectionWatchFrame!
+  "A collection watch of what one cluster's chats see, keyed by `memory.id`: its own memories and every cluster's, or with no `clusterID` every cluster's alone. A move between scopes arrives as `Added` or `Deleted` on each watch it enters or leaves."
+  memoryCollectionWatch(clusterID: ClusterID): MemoryCollectionWatchFrame!
 
   # --- Logs ---
   """

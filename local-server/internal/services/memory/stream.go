@@ -23,7 +23,7 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/deltafold"
 )
 
-// MemoryCollectionWatchFrame is one frame on a cluster's memory watch. Memory is nil on the
+// MemoryCollectionWatchFrame is one frame on a memory watch. Memory is nil on the
 // Bookmark.
 type MemoryCollectionWatchFrame struct {
 	Type   apimeta.CollectionWatchFrameType
@@ -56,9 +56,10 @@ func (s *Stream[T]) Err() error {
 	return nil
 }
 
-// WatchCollectionByCluster streams what cluster sees, then every change to it. It re-reads on its own
-// key and on the clusters key, whose delete cascades to the cluster's memories.
-func (s *service) WatchCollectionByCluster(ctx context.Context, clusterID apimeta.ClusterID) (*Stream[MemoryCollectionWatchFrame], error) {
+// WatchCollectionByCluster streams what cluster sees, or the global memories alone for nil, then
+// every change to it. It re-reads on its own key and on the clusters key, whose delete cascades to
+// the cluster's memories.
+func (s *service) WatchCollectionByCluster(ctx context.Context, clusterID *apimeta.ClusterID) (*Stream[MemoryCollectionWatchFrame], error) {
 	if err := s.enter(); err != nil {
 		return nil, err
 	}
@@ -78,7 +79,7 @@ func (s *service) WatchCollectionByCluster(ctx context.Context, clusterID apimet
 	return st, nil
 }
 
-func (s *service) pump(ctx context.Context, cluster apimeta.ClusterID, out chan<- MemoryCollectionWatchFrame) error {
+func (s *service) pump(ctx context.Context, cluster *apimeta.ClusterID, out chan<- MemoryCollectionWatchFrame) error {
 	// Listen, then read: a snapshot taken first would miss a commit in between.
 	rx := s.db.ListenForChanges(appdb.KeyMemories, appdb.KeyClusters)
 	defer rx.Close()

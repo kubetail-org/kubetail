@@ -28,7 +28,7 @@ const { useMemories } = await import('./memories');
 
 let acc: unknown;
 let lastReducer: ((prev: unknown, frames: unknown[]) => unknown) | undefined;
-let lastArgs: { pause?: boolean; variables?: { clusterID?: string } } | undefined;
+let lastArgs: { pause?: boolean; variables?: { clusterID?: string | null } } | undefined;
 let lastOptions: { unshared?: boolean } | undefined;
 
 function push(...frames: { type: string; id?: string; memory: ReturnType<typeof memory> | null }[]) {
@@ -38,7 +38,7 @@ function push(...frames: { type: string; id?: string; memory: ReturnType<typeof 
   );
 }
 
-function render(clusterID: string | undefined, connected = true) {
+function render(clusterID: string | null | undefined, connected = true) {
   useFoldedSubscriptionMock.mockImplementation((args, reduce, options) => {
     lastArgs = args;
     lastOptions = options;
@@ -77,7 +77,13 @@ describe('useMemories', () => {
     expect(lastOptions).toEqual({ unshared: true });
   });
 
-  it('opens no watch without a cluster', () => {
+  it("watches every cluster's alone for null, with no cluster to name", () => {
+    render(null);
+    expect(lastArgs?.variables).toEqual({ clusterID: null });
+    expect(lastArgs?.pause).toBe(false);
+  });
+
+  it('opens no watch while the cluster is not known', () => {
     const { result } = render(undefined);
     expect(lastArgs?.pause).toBe(true);
     expect(result.current.memories).toEqual([]);

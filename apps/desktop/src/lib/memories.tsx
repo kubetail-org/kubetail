@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// What one cluster's chats remember: its own memories and every cluster's, a collection
-// watch folded into an id-keyed map. Stored records with no cache behind them, like
+// What one cluster's chats remember: its own memories and every cluster's, or every
+// cluster's alone; a collection watch folded into an id-keyed map. Stored records with no cache behind them, like
 // the chats, so there is no provenance to guard.
 import { useMemo } from 'react';
 
@@ -24,7 +24,7 @@ import { useFoldedSubscription } from '@/lib/graphql/use-folded-subscription';
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 
 const MemoryCollectionWatchDocument = graphql(`
-  subscription MemoryCollectionWatch($clusterID: ClusterID!) {
+  subscription MemoryCollectionWatch($clusterID: ClusterID) {
     memoryCollectionWatch(clusterID: $clusterID) {
       type
       id
@@ -52,16 +52,17 @@ const reduceMemories = collectionWatchReducer(
 
 /**
  * What `clusterID`'s chats see: its own memories, then every cluster's, each by
- * name — the order of the index the model reads. No watch without a cluster.
+ * name — the order of the index the model reads. Null is every cluster's alone, which
+ * needs no cluster record. No watch while undefined.
  */
-export function useMemories(clusterID: string | undefined): {
+export function useMemories(clusterID: string | null | undefined): {
   memories: Memory[];
   phase: SubscriptionPhase;
 } {
   // Unshared: the Context panel and Settings › Memory can watch one cluster at once, and
   // the one mounting second would join the running stream after its snapshot.
   const { data, phase } = useFoldedSubscription(
-    { query: MemoryCollectionWatchDocument, variables: { clusterID: clusterID ?? '' }, pause: !clusterID },
+    { query: MemoryCollectionWatchDocument, variables: { clusterID }, pause: clusterID === undefined },
     reduceMemories,
     { unshared: true },
   );

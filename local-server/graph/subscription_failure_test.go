@@ -473,7 +473,7 @@ type watchingMemory struct {
 	frames []memory.MemoryCollectionWatchFrame
 }
 
-func (m watchingMemory) WatchCollectionByCluster(ctx context.Context, _ apimeta.ClusterID) (*memory.Stream[memory.MemoryCollectionWatchFrame], error) {
+func (m watchingMemory) WatchCollectionByCluster(ctx context.Context, _ *apimeta.ClusterID) (*memory.Stream[memory.MemoryCollectionWatchFrame], error) {
 	return &memory.Stream[memory.MemoryCollectionWatchFrame]{Frames: sendThenWait(ctx, m.frames...)}, nil
 }
 

@@ -30,7 +30,7 @@ The **context omnibox** (`components/shell/context-omnibox/`) is the cluster chi
 
 ## Memory
 
-`useMemories(clusterID)` (`src/lib/memories.tsx`) lists the cluster's own first, then every cluster's, each by name — the model's order. It is `unshared`: Settings' Memory tab and chat's Context panel can watch one cluster at once. Settings' Memory tab draws `custom-instructions.tsx` and `memory-list.tsx` for one scope. → [ADR: memory is rows](../../../docs/adr/2026-09-24-memory-is-rows-scoped-to-a-cluster-or-every-cluster.md), [memory](../../../docs/security/2026-09-24-memory.md).
+`useMemories(clusterID)` (`src/lib/memories.tsx`) lists the cluster's own, then every cluster's, in the model's order; `null` the latter. It is `unshared`: Settings' Memory tab and chat's Context panel can watch one cluster at once. Settings' Memory tab draws `custom-instructions.tsx` and `memory-list.tsx` for one scope. → [ADR: memory is rows](../../../docs/adr/2026-09-24-memory-is-rows-scoped-to-a-cluster-or-every-cluster.md), [memory](../../../docs/security/2026-09-24-memory.md).
 
 - The list draws bodies as plain text, never markdown, and never shows a name. The name stays a slug because it is the model's key: a new memory's is derived from its body, unique in the cluster, and the editor checks the body's size itself (`memory-writes.ts`).
 - Cmd/Ctrl+Enter or blur saves, Escape discards; both keys are left to an IME while it composes. The box is read-only while its save is in flight, and an editor closes only once its save lands or it is discarded, so a refused draft stays open beside the next memory's.
