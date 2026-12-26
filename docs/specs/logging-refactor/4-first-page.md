@@ -112,7 +112,7 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
    - The byte budget (step 6) is not spent yet, and the check for a replaced timestamp waits
      for the file to mark one (step 11).
 3. **The syncer reads one forward gap.** The last panic on the path goes, and the tests of tasks
-   1 and 2 are turned on. Status: In review.
+   1 and 2 are turned on. Status: In review ([#2861](https://github.com/kubetail-org/kubetail/pull/2861)).
 
    - `Registry.Syncer` starts a syncer per row. Once its last handle is released, the syncer
      removes itself from the registry under the registry's lock, unless a caller took it
