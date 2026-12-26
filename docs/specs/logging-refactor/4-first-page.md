@@ -66,7 +66,7 @@ A forward read is one GET from a second, oldest line first.
 
 - **A chunk claims coverage only from the first line the read returned.** The kubelet's
   `sinceTime` is whole seconds, so a read from 10:00:05.300 is a GET from 10:00:05, and the lines
-  before .300 are dropped.
+  before .300 are dropped. `Proved` holds the range before that first line.
 - **The read is written a batch at a time as it arrives.**
 - **The syncer locates its instance before the GET and before each batch is written**
   (`Locate`). In this step the log never moves between the two.
@@ -99,7 +99,7 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
      a registry, and a service's `Close` closes it. `Registry.Syncer` still panics, so a page
      stops there until task 3.
    - `Service.locate` resolves the instance's pod by its UID, as a page resolves its scope.
-2. **The reader walks and demands**, over a syncer that still panics. Status: In review ([#2856](https://github.com/kubetail-org/kubetail/pull/2856)).
+2. **The reader walks and demands**, over a syncer that still panics. Status: Done ([#2856](https://github.com/kubetail-org/kubetail/pull/2856)).
 
    - A walk going newer reads through the span it stands in, crosses the range the last
      demand proved, and demands a live gap. A demand that ends Covered is walked again; any
@@ -112,7 +112,25 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
    - The byte budget (step 6) is not spent yet, and the check for a replaced timestamp waits
      for the file to mark one (step 11).
 3. **The syncer reads one forward gap.** The last panic on the path goes, and the tests of tasks
-   1 and 2 are turned on. Status: Planned.
+   1 and 2 are turned on. Status: In review.
+
+   - `Registry.Syncer` starts a syncer per row. Once its last handle is released, the syncer
+     removes itself from the registry under the registry's lock, unless a caller took it
+     meanwhile. So a read still running for a caller that left is never beside a new syncer's.
+     The skeleton had `Release` remove it.
+   - The loop answers one demand at a time. It reads the row's coverage again first, and a gap
+     another demand filled ends Covered with no request. A demand returns once its read has
+     ended, and a panic of its read is raised again on the caller's goroutine, which `Fetch`
+     guards.
+   - A forward read is one GET, written held a batch at a time (`Retention.WriteBatch` and
+     `WriteBatchBytes`, read through `Store.Retention`). It stops once it has written the kept
+     lines the demand wants. A read that served every line up to the far bound proves the
+     range past its last line.
+   - A read beside saved lines (step 6), a failed read (step 8), one cut at a limit (step 9),
+     an instance the mirror no longer shows where it was read (step 11) and a read with no far
+     bound that returns no line (step 12) panic.
+   - The seeded tests are not run against the service yet: every traversal they generate
+     takes several pages, which need `Next` (step 5). Acceptance case 6 moves to step 5.
 
 ## Acceptance cases
 
@@ -125,7 +143,7 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 4. `Since` after `Until` is `invalid-range`. A request with a cursor and a scope is
    `conflicting-parameters`. (G1, G34)
 5. The response echoes a page size of 100 when the request left it at 0.
-6. The seeded tests pass with one container read forward. (G18)
+6. Moved to step 5, which builds `Next`: the seeded tests' traversals take several pages.
 
 **The reader**
 
@@ -147,5 +165,6 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 - A page that has more than it shows: its `Next` needs the cursor's encoding (step 5).
 - More than one container (step 5).
 - A file that already holds some of the range (step 6).
+- A window whose end is open or in the future (step 12).
 - `PageFromLast` (step 7).
 - Any failed read (step 8).

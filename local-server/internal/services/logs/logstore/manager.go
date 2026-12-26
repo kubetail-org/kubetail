@@ -342,3 +342,6 @@ func deleteFiles(path string) error {
 
 // Retention is what the manager keeps its files to.
 func (m *Manager) Retention() Retention { return m.ret }
+
+// Retention is what the claim's file is kept to.
+func (s *Store) Retention() Retention { return s.m.ret }

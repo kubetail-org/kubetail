@@ -125,7 +125,7 @@ func writes(t *testing.T, file *logstore.Store, row int64, lines func(d logsync.
 		require.NoError(t, err)
 		o := logsync.Outcome{Ending: logsync.Covered}
 		if first := f.Lines[0].Pos; d.At.Next().Compare(first) < 0 {
-			o.Proved = &logsync.Proved{From: d.At.Next(), To: first.Prev()}
+			o.Proved = []logsync.Proved{{From: d.At.Next(), To: first.Prev()}}
 		}
 		return o, nil
 	}
@@ -278,7 +278,7 @@ func TestAReaderCrossesAProvedRangeOnce(t *testing.T) {
 	s := &scriptedSyncer{}
 	s.cover = func(d logsync.Demand) (logsync.Outcome, error) {
 		if len(s.demands) == 1 {
-			return logsync.Outcome{Ending: logsync.Covered, Proved: &proved}, nil
+			return logsync.Outcome{Ending: logsync.Covered, Proved: []logsync.Proved{proved}}, nil
 		}
 		return writes(t, file, row, func(d logsync.Demand) []logstore.Line { return web1Lines(d.At, d.Far) })(d)
 	}
@@ -300,7 +300,7 @@ func TestAReaderReadsLinesSavedInsideAProvedRange(t *testing.T) {
 		after, upTo := posAt(4*time.Second), posAt(7*time.Second)
 		_, err := file.Write(t.Context(), []logstore.Fill{{Stream: row, Lines: web1Lines(after, &upTo)}}, false)
 		require.NoError(t, err)
-		return logsync.Outcome{Ending: logsync.Covered, Proved: &logsync.Proved{From: d.At.Next(), To: posAt(20 * time.Second)}}, nil
+		return logsync.Outcome{Ending: logsync.Covered, Proved: []logsync.Proved{{From: d.At.Next(), To: posAt(20 * time.Second)}}}, nil
 	}}
 
 	res, err := web1Reader(file, row, s, fromStart).next(t.Context(), 3)
@@ -333,7 +333,7 @@ func TestAReaderEndsAtAProofThroughNewest(t *testing.T) {
 					_, err := file.Write(t.Context(), []logstore.Fill{{Stream: row, Lines: lines}}, false)
 					require.NoError(t, err)
 				}
-				return logsync.Outcome{Ending: logsync.Covered, Proved: &logsync.Proved{From: d.At.Next(), To: logstore.Newest}}, nil
+				return logsync.Outcome{Ending: logsync.Covered, Proved: []logsync.Proved{{From: d.At.Next(), To: logstore.Newest}}}, nil
 			}}
 
 			res, err := web1Reader(file, row, s, logstore.Oldest).next(t.Context(), 2)
@@ -356,7 +356,7 @@ func TestAReaderStopsFarPastAProvedRange(t *testing.T) {
 	file, row := readerFile(t)
 	far := posAt(9 * time.Second)
 	s := &scriptedSyncer{cover: func(d logsync.Demand) (logsync.Outcome, error) {
-		return logsync.Outcome{Ending: logsync.Covered, Proved: &logsync.Proved{From: d.At.Next(), To: *d.Far}}, nil
+		return logsync.Outcome{Ending: logsync.Covered, Proved: []logsync.Proved{{From: d.At.Next(), To: *d.Far}}}, nil
 	}}
 	r := web1Reader(file, row, s, fromStart)
 	r.far = &far
@@ -510,7 +510,7 @@ func TestAReaderThatFailsKeepsNoProofOfTheCall(t *testing.T) {
 	file, row := readerFileIn(t, dir)
 	s := &scriptedSyncer{cover: func(d logsync.Demand) (logsync.Outcome, error) {
 		dropTable(t, dir, "chunks")
-		return logsync.Outcome{Ending: logsync.Covered, Proved: &logsync.Proved{From: d.At.Next(), To: posAt(9 * time.Second)}}, nil
+		return logsync.Outcome{Ending: logsync.Covered, Proved: []logsync.Proved{{From: d.At.Next(), To: posAt(9 * time.Second)}}}, nil
 	}}
 	r := web1Reader(file, row, s, fromStart)
 

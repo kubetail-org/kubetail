@@ -22,9 +22,11 @@ package logsync
 
 import (
 	"context"
+	"fmt"
 	"sync"
 
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/kubelet"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstore"
 )
 
@@ -66,10 +68,14 @@ type syncer struct {
 	reg  *Registry
 	row  int64
 	inst Instance
-	// handles counts the handles not yet released, under reg.mu. The registry removes
-	// a syncer in the step that drops its last one, so no caller takes it as it ends.
+	// handles counts the handles not yet released, under reg.mu. A syncer with none
+	// removes itself from the registry under reg.mu, so no caller takes it as it ends,
+	// and one that a caller took meanwhile goes on.
 	handles int
 	queue   chan request
+	// idle is told when the last handle is released: run then ends unless a caller
+	// has taken another.
+	idle chan struct{}
 	// follow is the instance's live read, nil with none.
 	follow *follow
 	// done closes once run has returned.
@@ -85,23 +91,113 @@ type request struct {
 	answer chan<- answer
 }
 
+// answer is how a request ended. panicked is what its read panicked with, which Cover
+// raises again on its caller's goroutine.
 type answer struct {
-	o   Outcome
-	err error
+	o        Outcome
+	err      error
+	panicked any
 }
 
 func newSyncer(reg *Registry, row int64, inst Instance) *syncer {
-	return &syncer{reg: reg, row: row, inst: inst, queue: make(chan request), done: make(chan struct{})}
+	return &syncer{reg: reg, row: row, inst: inst, queue: make(chan request), idle: make(chan struct{}, 1), done: make(chan struct{})}
 }
 
 // run serves one request at a time, until ctx ends or the syncer has no request, no
 // follow and no handle. It holds the row (Store.Hold) for as long as it runs. For each
 // request it finds the live gap the demand stands in as the file holds it now, and
 // reads it forward or backward; a gap filled while the demand waited ends Covered with
-// no request. The file closing under it ends it with an error, which every waiting
-// request gets.
+// no request. A failure of the file is the request's error.
 func (s *syncer) run(ctx context.Context) {
-	panic("not implemented: step 4")
+	defer close(s.done)
+	defer s.reg.file.Hold(s.row)()
+	for {
+		select {
+		case req := <-s.queue:
+			req.answer <- s.serve(ctx, req)
+		case <-s.idle:
+			if s.reg.removeIdle(s) {
+				return
+			}
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
+// serve answers req. Its read ends with req's context or ctx, the registry's.
+func (s *syncer) serve(ctx context.Context, req request) (a answer) {
+	// A panic here would end the process: it goes on from the caller's goroutine.
+	defer func() {
+		if p := recover(); p != nil {
+			a = answer{panicked: p}
+		}
+	}()
+	readCtx, cancel := context.WithCancel(req.ctx)
+	defer cancel()
+	defer context.AfterFunc(ctx, cancel)()
+	a.o, a.err = s.cover(readCtx, req.h, req.d)
+	return a
+}
+
+// cover reads what d asks for of the gap it stands in, as the file holds it now.
+func (s *syncer) cover(ctx context.Context, h *Handle, d Demand) (Outcome, error) {
+	if d.Dir == logline.Older {
+		panic("not implemented: step 7") // coverage:ignore step 7 builds backward reads
+	}
+	held := false
+	for {
+		chunks, err := s.chunks(ctx)
+		if err != nil {
+			return Outcome{}, err
+		}
+		cov := logstore.CoverageOf(chunks, true, nil)
+		gap, ok := cov.GapAt(d.At.Next())
+		switch {
+		case ok && gap.Lost:
+			panic("not implemented: step 11") // coverage:ignore step 11 builds lost gaps
+		case ok:
+			return s.forward(ctx, h, d, gap)
+		case held:
+			return Outcome{Ending: Covered}, nil
+		}
+		// Another demand's read filled the gap while this one waited. That read's hold
+		// ends with its own caller's walk, so h holds the span until its caller walks.
+		// The janitor may evict a chunk before the hold: the file is read again under it.
+		if s.reg.beforeHold != nil {
+			s.reg.beforeHold()
+		}
+		h.hold(s.reg.file.HoldChunks(spanChunks(chunks, cov, d.At.Next())...))
+		held = true
+	}
+}
+
+// chunks is the syncer's row's chunks as the file holds them now.
+func (s *syncer) chunks(ctx context.Context) ([]logstore.Chunk, error) {
+	var chunks []logstore.Chunk
+	err := s.reg.file.Read(ctx, func(rd logstore.Reader) error {
+		var err error
+		chunks, err = rd.Chunks(s.row)
+		return err
+	})
+	return chunks, err
+}
+
+// spanChunks is the ids of the chunks that make the span of cov holding p. A place
+// between two linked chunks is in neither, and the span holds it only while both stay.
+func spanChunks(chunks []logstore.Chunk, cov logstore.Coverage, p logstore.Pos) []int64 {
+	var ids []int64
+	for _, sp := range cov.Spans {
+		if sp.From.Compare(p) > 0 || p.Compare(sp.To) > 0 {
+			continue
+		}
+		for _, c := range chunks {
+			if c.From.Compare(sp.To) <= 0 && sp.From.Compare(c.To) <= 0 {
+				ids = append(ids, c.ID)
+			}
+		}
+	}
+	return ids
 }
 
 // Handle is one caller's hold on an instance's syncer. Two callers of one instance
@@ -138,8 +234,24 @@ type Handle struct {
 //     handle that holds the follow (Follow) ends Live at once instead: its tail judges
 //     the outage itself (Following.State).
 func (h *Handle) Cover(ctx context.Context, d Demand) (Outcome, error) {
-	panic("not implemented: step 4")
+	answers := make(chan answer, 1)
+	select {
+	case h.s.queue <- request{ctx: ctx, h: h, d: d, answer: answers}:
+	case <-ctx.Done():
+		return Outcome{}, ctx.Err()
+	case <-h.s.done:
+		return Outcome{}, errSyncerEnded
+	}
+	// A request the loop has taken is always answered, and its read ends with ctx.
+	a := <-answers
+	if a.panicked != nil {
+		panic(a.panicked)
+	}
+	return a.o, a.err
 }
+
+// errSyncerEnded is a demand that its syncer ended under: the registry closed.
+var errSyncerEnded = fmt.Errorf("logsync: the syncer ended: %w", logstore.ErrClosed)
 
 // hold takes over release, which lets go of what one write of the handle's demand
 // holds. A write that commits after Release is let go at once: no walk will come.
@@ -162,13 +274,37 @@ func (h *Handle) hold(release func()) {
 // Walked tells the syncer the caller has walked the file since its last demand ended:
 // what the handle's demands wrote is let go.
 func (h *Handle) Walked() {
-	panic("not implemented: step 4")
+	h.mu.Lock()
+	held := h.held
+	h.held = nil
+	h.mu.Unlock()
+	if held != nil {
+		held()
+	}
 }
 
 // Release gives the handle back, and lets go of what it still holds. A second release
 // does nothing.
 func (h *Handle) Release() {
-	panic("not implemented: step 4")
+	h.mu.Lock()
+	if h.released {
+		h.mu.Unlock()
+		return
+	}
+	h.released = true
+	h.mu.Unlock()
+	h.Walked()
+
+	reg := h.s.reg
+	reg.mu.Lock()
+	defer reg.mu.Unlock()
+	h.s.handles--
+	if h.s.handles == 0 {
+		select {
+		case h.s.idle <- struct{}{}:
+		default:
+		}
+	}
 }
 
 // Edge is where a tail's catching up ends on one instance, found when the tail opens:

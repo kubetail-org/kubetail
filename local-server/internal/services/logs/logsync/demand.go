@@ -78,9 +78,9 @@ type Outcome struct {
 	// proved, nil when it proved none, as when a restart came before its first write. Forward, every line up to it is saved; backward,
 	// every line from it on.
 	Edge *logstore.Pos
-	// Proved is a range the read proved empty, nil with none. The walk that follows
-	// the demand crosses it, once.
-	Proved *Proved
+	// Proved is the ranges the read proved empty, oldest first. The walk that follows
+	// the demand crosses them, once.
+	Proved []Proved
 	// Cause is why a Cut, an Ended or a Failed demand stopped. It carries a
 	// refusal.Code where one applies (too-loud, denied, read-failed).
 	Cause error
