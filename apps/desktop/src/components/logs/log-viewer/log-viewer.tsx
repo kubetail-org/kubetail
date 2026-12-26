@@ -563,7 +563,8 @@ export function LogViewer({
           edgeRowHeight={LOG_ROW_PX}
           estimateRowHeight={wrap ? wrapped : estimateRowHeight}
           measureElement={wrap ? measureHeight : undefined}
-          className="relative min-h-0 w-full flex-1 overscroll-contain font-mono text-xs/6"
+          // No focus ring: the lines take focus on every press, and the live card marks its own.
+          className="relative min-h-0 w-full flex-1 overscroll-contain font-mono text-xs/6 outline-none"
         >
           {(rows) => (
             <Rows
@@ -578,7 +579,7 @@ export function LogViewer({
             />
           )}
         </LogViewerCore>
-        <LinesCover covering={takesWheel === false} />
+        <LinesCover covering={takesWheel === false} scroller={scroller} />
       </div>
     </TimestampStyleProvider>
   );
