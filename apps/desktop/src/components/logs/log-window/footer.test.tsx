@@ -24,9 +24,7 @@ vi.mock('@tauri-apps/api/core', () => factory());
 const { onError } = await import('@/lib/error-bus');
 const { LogsWindowFooter } = await import('./footer');
 
-const feed = (over: Partial<LogFeed> = {}): LogFeed => ({ state: 'live', ...over });
-
-const dot = () => screen.getByTestId('logs-window-feed').querySelector('[aria-hidden]');
+const feed = (over: Partial<LogFeed> = {}): LogFeed => ({ state: 'live', notices: 0, ...over });
 
 beforeEach(() => {
   invokeMock.mockReset();
@@ -34,19 +32,9 @@ beforeEach(() => {
 });
 
 describe('LogsWindowFooter', () => {
-  it('says the feed is live, with a green dot', () => {
-    render(<LogsWindowFooter feed={feed()} />);
-    expect(screen.getByTestId('logs-window-feed')).toHaveTextContent(/^Live$/);
-    expect(dot()).toHaveClass('bg-success');
-  });
-
-  it.each([
-    ['paused', 'Paused'],
-    ['ended', 'Ended'],
-  ] as const)('says the feed is %s, with a muted dot', (state, word) => {
-    render(<LogsWindowFooter feed={feed({ state })} />);
-    expect(screen.getByTestId('logs-window-feed')).toHaveTextContent(word);
-    expect(dot()).toHaveClass('bg-muted-foreground');
+  it('draws the feed and its notices', () => {
+    render(<LogsWindowFooter feed={feed({ notices: 2 })} />);
+    expect(screen.getByTestId('logs-window-feed')).toHaveTextContent(/^Live· 2 notices$/);
   });
 
   it('draws no feed while no viewer draws', () => {
@@ -74,14 +62,6 @@ describe('LogsWindowFooter', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Show chat' }));
     expect(invokeMock).toHaveBeenCalledWith('log_window_show_chat');
     expect(screen.queryByText('From chat:')).not.toBeInTheDocument();
-  });
-
-  it.each([
-    ['loading', 'Loading'],
-    ['failed', 'Not loaded'],
-  ] as const)('draws %s as %s', (state, label) => {
-    render(<LogsWindowFooter feed={feed({ state })} />);
-    expect(screen.getByTestId('logs-window-feed')).toHaveTextContent(new RegExp(`^${label}$`));
   });
 
   it('lets a long chat title shrink and truncate', () => {

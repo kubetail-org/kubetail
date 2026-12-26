@@ -1258,14 +1258,14 @@ describe('LogViewer', { timeout: 30_000 }, () => {
       const s = scripted();
       const onFeed = vi.fn();
       mount(action(), { onFeed });
-      expect(onFeed).toHaveBeenLastCalledWith({ state: 'loading' });
+      expect(onFeed).toHaveBeenLastCalledWith({ state: 'loading', notices: 0 });
 
       await answer(s.fetches[0], page(0, 3, { edges: { ...START, ...END } }));
-      expect(onFeed).toHaveBeenLastCalledWith({ state: 'live' });
+      expect(onFeed).toHaveBeenLastCalledWith({ state: 'live', notices: 0 });
 
       fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
       await frame();
-      expect(onFeed).toHaveBeenLastCalledWith({ state: 'paused' });
+      expect(onFeed).toHaveBeenLastCalledWith({ state: 'paused', notices: 0 });
 
       fireEvent.click(screen.getByRole('button', { name: 'Play' }));
       await frame();
@@ -1273,7 +1273,8 @@ describe('LogViewer', { timeout: 30_000 }, () => {
         s.follows.at(-1)!.onFrame({ kind: 'Ended', reason: 'the pod was deleted' });
       });
       await frame(2);
-      expect(onFeed).toHaveBeenLastCalledWith({ state: 'ended' });
+      // The end is a notice too.
+      expect(onFeed).toHaveBeenLastCalledWith({ state: 'ended', notices: 1 });
     });
 
     it('reports loading, never live, while a jump to the start lands', async () => {
@@ -1288,6 +1289,19 @@ describe('LogViewer', { timeout: 30_000 }, () => {
       expect(onFeed).toHaveBeenLastCalledWith(expect.objectContaining({ state: 'loading' }));
       await answer(s.last(), page(0, 20, { edges: { ...START, ...END } }));
       expect(onFeed).toHaveBeenLastCalledWith(expect.objectContaining({ state: 'paused' }));
+    });
+
+    it('reports the count of the notices it draws over the lines', async () => {
+      const s = scripted();
+      const onFeed = vi.fn();
+      mount(action(), { onFeed });
+      const notices = [
+        { code: 'stream-skipped', message: 'prod/db-0/app: forbidden' },
+        { code: 'stream-skipped', message: 'prod/db-1/app: forbidden' },
+      ];
+      await answer(s.fetches[0], page(0, 20, { edges: { ...START, ...END }, notices }));
+      expect(screen.getByTestId('log-notices').children).toHaveLength(2);
+      expect(onFeed).toHaveBeenLastCalledWith({ state: 'live', notices: 2 });
     });
 
     it('reports the feed as failed when the landing fails', async () => {

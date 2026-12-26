@@ -12,38 +12,18 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// A log window's footer: the viewer's feed on the left (live, paused or ended), and on a call's
-// window the chat it came from, a link that shows that chat.
+// A log window's footer: the viewer's feed on the left (live, paused or ended, and its
+// notices), and on a call's window the chat it came from, a link that shows that chat.
 import { Button } from '@kubetail/ui/elements/button';
-import { cn } from '@kubetail/ui/lib/utils';
 import { invoke } from '@tauri-apps/api/core';
 
+import { LogFeedStatus } from '@/components/logs/log-feed-status';
 import type { LogFeed } from '@/components/logs/log-viewer';
 import { VisibleText } from '@/components/primitives/visible-text';
 import { reportHostActionError } from '@/lib/error-bus';
 
-const STATE_LABELS: Record<LogFeed['state'], string> = {
-  loading: 'Loading',
-  failed: 'Not loaded',
-  live: 'Live',
-  paused: 'Paused',
-  ended: 'Ended',
-};
-
 function showChat() {
   invoke('log_window_show_chat').catch(reportHostActionError);
-}
-
-function Feed({ feed }: { feed: LogFeed }) {
-  return (
-    <>
-      <span
-        aria-hidden
-        className={cn('size-1.5 shrink-0 rounded-full', feed.state === 'live' ? 'bg-success' : 'bg-muted-foreground')}
-      />
-      <span className="truncate text-foreground">{STATE_LABELS[feed.state]}</span>
-    </>
-  );
 }
 
 type LogsWindowFooterProps = {
@@ -63,7 +43,7 @@ export function LogsWindowFooter({ feed, chatTitle }: LogsWindowFooterProps) {
       className="flex h-6 shrink-0 items-center justify-between gap-4 border-t bg-app-bar px-3 text-[11px] font-medium"
     >
       <div data-testid="logs-window-feed" className="flex min-w-0 items-center gap-1.5">
-        {feed && <Feed feed={feed} />}
+        {feed && <LogFeedStatus feed={feed} />}
       </div>
       {chatTitle !== undefined && (
         <div className="flex min-w-0 items-center gap-1">

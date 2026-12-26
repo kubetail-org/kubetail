@@ -94,6 +94,15 @@ describe('LogsViewLive', () => {
     expect(clients).toEqual([[{}, 'cluster-1', action]]);
   });
 
+  it('says in a footer at the bottom of its box whether lines are coming in', async () => {
+    await draw();
+    const footer = screen.getByTestId('logs-live-footer');
+    expect(box().lastElementChild).toBe(footer);
+    await waitFor(() => expect(footer).toHaveTextContent(/^Live$/));
+    fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
+    await waitFor(() => expect(footer).toHaveTextContent(/^Paused$/));
+  });
+
   it('opens the call in a log window from Expand, at the end of its toolbar', async () => {
     await draw();
     const expand = screen.getByRole('button', { name: 'Expand' });

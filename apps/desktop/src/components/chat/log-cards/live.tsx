@@ -13,14 +13,15 @@
 // limitations under the License.
 
 // The chat's newest live view on its card: the log viewer in a box of one height, so nothing
-// the viewer draws moves the transcript. The user enters it with a press or keyboard focus and
+// the viewer draws moves the transcript, over a footer that says whether lines are coming in. The user enters it with a press or keyboard focus and
 // leaves it with one elsewhere. Until then the wheel over it scrolls the chat. Each entry
 // claims the composer's view for the card (`log-windows.tsx`), until the viewer unmounts.
 import { cn } from '@kubetail/ui/lib/utils';
 import { useEffect, useRef, useState } from 'react';
 import type { FocusEvent, KeyboardEvent, PointerEvent } from 'react';
 
-import { LogViewer } from '@/components/logs/log-viewer';
+import { LogFeedStatus } from '@/components/logs/log-feed-status';
+import { LogViewer, type LogFeed } from '@/components/logs/log-viewer';
 import { createLogViewportHandle } from '@/lib/log-viewport';
 import { useLogWindows } from '@/lib/log-windows';
 import type { LogsViewAction } from '@/lib/logs-view';
@@ -28,7 +29,7 @@ import { type TimestampChoices, useSettleTimestampChoices } from '@/lib/timestam
 
 import { ExpandIconButton } from './buttons';
 
-/** The height of the viewer's box, its toolbar and notices included. */
+/** The height of the viewer's box, its toolbar, notices and footer included. */
 export const LIVE_PX = 360;
 
 // `isolate` keeps the viewer's overlays under the composer, which the transcript scrolls beneath.
@@ -111,6 +112,7 @@ export function LogsViewLive({
   const [opened] = useState(action);
   const [viewport] = useState(createLogViewportHandle);
   const [timestampChoices, setTimestampChoices] = useState<TimestampChoices>({});
+  const [feed, setFeed] = useState<LogFeed | null>(null);
   useSettleTimestampChoices(timestampChoices, setTimestampChoices);
 
   useEffect(() => () => releaseView(viewport), [releaseView, viewport]);
@@ -136,7 +138,14 @@ export function LogsViewLive({
         onTimestampChoicesChange={setTimestampChoices}
         takesWheel={entered}
         toolbarEnd={<ExpandIconButton chatID={chatID} callID={callID} clusterID={clusterID} />}
+        onFeed={setFeed}
       />
+      <div
+        data-testid="logs-live-footer"
+        className="flex h-6 shrink-0 items-center gap-1.5 border-t bg-app-bar px-3 text-[11px] font-medium"
+      >
+        {feed && <LogFeedStatus feed={feed} />}
+      </div>
     </div>
   );
 }
