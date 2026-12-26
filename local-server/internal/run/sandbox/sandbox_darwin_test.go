@@ -1858,7 +1858,10 @@ func TestTheInternetReachesNoHostLoopback(t *testing.T) {
 // With the internet a run reaches mDNSResponder: its socket connects, and a
 // name only mDNSResponder answers resolves. Without it the socket is refused.
 // A failed lookup says nothing of why: libSystem reports a resolver it cannot
-// reach as a name that does not exist.
+// reach as a name that does not exist. A name that resolved outside can still
+// miss for a moment, as mDNSResponder withdraws and probes its records again
+// when a CI runner's address lapses, so the run looks it up until it resolves:
+// a profile that shuts mDNSResponder out never resolves it.
 func TestTheInternetResolves(t *testing.T) {
 	t.Parallel()
 
@@ -1877,8 +1880,11 @@ func TestTheInternetResolves(t *testing.T) {
 	m.internet = true
 	out, _ = sh(t, s, m.on(s), dial, env...)
 	assert.Equal(t, "connected", firstLine(out), "with the internet")
-	out, _ = sh(t, s, m.on(s), lookup, env...)
-	first, _, _ := strings.Cut(firstLine(out), ",")
+	var first string
+	for deadline := time.Now().Add(testutil.Timeout); first != addr && time.Now().Before(deadline); {
+		out, _ = sh(t, s, m.on(s), lookup, env...)
+		first, _, _ = strings.Cut(firstLine(out), ",")
+	}
 	assert.Equal(t, addr, first, "with the internet: %s", out)
 }
 
