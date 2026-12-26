@@ -23,8 +23,7 @@ Every example uses `web-1`, with a line every second from 10:00:00 on.
 | Fetch | `position.go` | A late line, on the next poll |
 | Reader | `reader.go` | Waiting at the follow's stretch |
 | Syncer | `syncer.go` | `Handle.Cover` at the follow's stretch |
-| Syncer | `follow.go` | The follow, its check, and `Following` |
-| Test fixtures | `logstest/server.go` | A follow that stops at a rotation, as before Kubernetes 1.29 |
+| Syncer | `follow.go` | The follow, and `Following` |
 
 ## Design
 
@@ -108,44 +107,6 @@ Example: a follow started at 10:00:30 and has saved up to 10:00:40, while holdin
 10:00:42 in memory. A page going newer from 10:00:35 to 10:00:42 waits for the commit, then
 returns all eight lines.
 
-### 4. A quiet follow is checked
-
-A kubelet before Kubernetes 1.29 can keep a follow on the file it opened, so the follow gives
-nothing past that rotation (G50). Its connection stays open and looks healthy. A follow
-cannot tell that from a quiet container, so it asks the cluster.
-
-- **A connected follow that has received nothing for `FollowCheck` checks** (30 seconds by
-  default, a parameter). A follow that is receiving lines, or not connected, sends no check.
-- **A check is one GET under the follow's claim**, with no follow: `tailLines=1` and a
-  `limitBytes` of 64. Its answer opens with the time of the last record the cluster serves, a
-  part of a split message included, which every kubelet stamps
-  and the limit keeps the time and cuts the message
-  ([step 3's table](3-test-ground.md#5-the-kubelet-checked-on-a-real-cluster), `tail-limit`).
-- **A follow has a mark, the latest time it has accounted for**: `Received`, or its start while
-  it has received nothing, moved on to the time of each check that reopened it.
-- **A check whose time is after the mark reopens the follow** from `Committed`, as after a
-  quiet connection closed with no error, and moves the mark to its time. While the follow has
-  received nothing, a time in the second of its start counts as after it, since a follow starts
-  at a whole second. The new GET cannot join a line rotated away, so its first line carries a
-  hole (G47). `Following.State` stays connected, and the reopen is logged with no line in it.
-- **A check whose answer is empty, opens with no time or is not after the mark, or that fails,
-  changes nothing.** A follow that receives a line while its check runs drops the check's
-  answer. The next check comes `FollowCheck` later.
-- **A healthy follow reopens at most once for one record.** The last record can be later than
-  `Received` with no line missing: the last part of a split message, which arrives at its first
-  part's time, or a part of a message still being written. The reopen that follows gives
-  nothing new, and the mark it moved keeps the next check quiet.
-- **No check reads the Kubernetes version.** It catches any follow left on an old file once that
-  file ends, on any kubelet (G50).
-
-A check compares times to the nanosecond, so a line later in `Received`'s own second is seen. A
-line with `Received`'s exact timestamp is not (G48).
-
-Example: a follow of `web-1` has received up to 10:00:40.1 when the node rotates the log, on
-Kubernetes 1.28. The container writes one more line, at 10:00:40.9. At 10:01:10 the check finds
-the last record at 10:00:40.9, and the follow opens again from 10:00:40.1. The line arrives,
-with a hole.
-
 ## Tasks
 
 Built in this order, top down. Each is one PR into `wip/logging-refactor`.
@@ -155,10 +116,6 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 3. **`Cover` answers at the follow's stretch.** Tested over a follow a test drives.
    Status: Planned.
 4. **The follow.** Status: Planned.
-5. **`logstest.Server` answers a follow as a kubelet before 1.29**, behind a field: a follow
-   gives nothing written after the first rotation since it opened, and stays open. The table's
-   `before` for that row runs against it. Status: Planned.
-6. **A quiet follow is checked.** Status: Planned.
 
 ## Acceptance cases
 
@@ -194,27 +151,6 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 17. A follow resumed at the stream's newest line extends that line's chunk.
 18. A follow whose batch the writer cannot take in time closes its chunk and reads from now.
 19. The seeded tests pass with a follow open on one container while pages are read.
-
-**The check**
-
-20. On a fake that answers as before 1.29, the log rotates under a follow of `web-1`. Within
-    `FollowCheck` of its last line, the follow reopens from `Committed`. Every line of the new
-    file arrives, and the first carries a hole. (G50)
-21. A follow of a quiet, healthy container sends one check each `FollowCheck` and reopens
-    nothing.
-22. A follow that receives a line each second sends no check.
-23. A follow that is not connected sends no check.
-24. A follow that receives a line while its check runs drops the check's answer and does not
-    reopen.
-25. A check that fails changes nothing, and the next one runs `FollowCheck` later.
-26. On a fake that answers as before 1.29, the new file holds one line, in the second of the
-    follow's last line and after it. The follow reopens and the line arrives.
-27. The cluster's last record is the last part of a split message the follow has received,
-    stamped after its first part. The follow reopens once, gives no line twice, and the next
-    check reopens nothing.
-28. A follow starts from now on a log that holds an older line, and receives nothing. A check
-    reopens nothing. On a fake that answers as before 1.29, a line written to the new file after
-    the follow's start reopens it, and the line arrives.
 
 ## What still panics
 

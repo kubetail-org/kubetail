@@ -1226,12 +1226,6 @@ The follow stays open through each, so nothing fails or joins, and no hole is re
 cluster serves only the newest file to any later read, so no read can give the lines of a file
 the follow skipped. A page still gives those the log file was given by an earlier read.
 
-**A follow that has given no line for 30 seconds is checked** against what the cluster serves.
-If the cluster serves a later line, the follow reads again from the last line saved. The new
-file's lines then arrive up to 30 seconds late, and the first carries a hole (G47). A follow
-still reading the old file is checked only once that file ends. A new line with the exact
-timestamp of the last one given is not seen until a later line is written (G48).
-
 It needs a rotation the follow sees late: before it has read to the end of the file and begun
 to watch it, or twice before it reopens the log. A busy container makes that likelier, but a
 quiet one rotated at the wrong moment is enough. This comes from the kubelet's source; it has
@@ -1240,11 +1234,6 @@ not been seen on a cluster.
 **A kubelet before Kubernetes 1.29 can stay on the old file at a rotation.** It watches the file,
 not its folder, so it can miss the new one start. Its follow then gives no line written after
 that rotation. Kubernetes 1.21 gives both answers to the same rotation (`make test-local-server-kubelets`).
-The check above then reads the new file, so on such a kubelet a rotation under a tail can delay
-lines and leave a hole.
-
-Example: `web-1` runs on Kubernetes 1.28 and a tail has given up to 10:00:40 when the node
-rotates its log. At 10:01:10 the tail gives 10:00:41 with a hole, then every later line.
 
 #### G51. The cluster puts a long message together
 
@@ -1281,7 +1270,6 @@ the message gets its rest as a line at that part's time, as G49 says of a rest s
 | Continuity was lost between two reads | A hole. A line may be repeated (G47) |
 | The node rotated a log between two lines with one timestamp | Nothing. One of them may be lost (G48) |
 | The node rotated a log while a tail's follow was busy | Nothing. A file's lines may be missing or given twice (G50) |
-| A tail's follow stayed on a rotated file | Lines up to 30 seconds late, the first with a hole (G50) |
 | A split message was written over a rotation, or while the other stream wrote | Nothing. Part of it may be given twice, or another message merged into it (G51) |
 | A read started inside a split message that holds a timestamp | Nothing. Part of the message may show as a line, or the read may end early and miss lines (G49) |
 | A previous log the cluster no longer serves | A `stream-skipped` notice, with what the log file holds of it (G22) |
