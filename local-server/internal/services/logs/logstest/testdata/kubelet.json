@@ -55,6 +55,7 @@
       "steps": [
         {"write": "a\n"},
         {"write": "<x*20000>\n"},
+        {"read": {"tailLines": "1"}, "body": "{last} <x*3616>\n"},
         {"read": {"tailLines": "1", "limitBytes": "64"}, "body": "{last} <x*33>"}
       ]
     },

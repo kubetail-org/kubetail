@@ -144,6 +144,9 @@ func (b *befores) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &byReleases); err != nil {
 		return err
 	}
+	if len(byReleases) == 0 {
+		return errors.New("a before names no release")
+	}
 	for key, a := range byReleases {
 		var releases []version
 		for r := range strings.FieldsSeq(key) {
@@ -161,7 +164,11 @@ func (b *befores) UnmarshalJSON(data []byte) error {
 		}
 		*b = append(*b, before{releases: releases, answers: a})
 	}
-	slices.SortFunc(*b, func(x, y before) int { return x.releases[0].compare(y.releases[0]) })
+	oldest := func(x, y before) int { return x.releases[0].compare(y.releases[0]) }
+	slices.SortFunc(*b, oldest)
+	if len(slices.CompactFunc(slices.Clone(*b), func(x, y before) bool { return oldest(x, y) == 0 })) < len(*b) {
+		return errors.New("two of a before's keys start at one release")
+	}
 	return nil
 }
 
@@ -169,7 +176,7 @@ func (b *befores) UnmarshalJSON(data []byte) error {
 type version []int
 
 // releaseKey is a release as a before's key names it.
-var releaseKey = regexp.MustCompile(`^\d+\.\d+(\.\d+)?$`)
+var releaseKey = regexp.MustCompile(`^[1-9]\d*\.(0|[1-9]\d*)(\.(0|[1-9]\d*))?$`)
 
 // parseVersion reads "1.29", "v1.29.3" or, as a kubelet may report itself,
 // "v1.29.3+k3s1" or "v1.30.0-rc.1".
@@ -186,8 +193,8 @@ func parseVersion(text string) (version, error) {
 		}
 		v = append(v, n)
 	}
-	if len(v) < 2 {
-		return nil, fmt.Errorf("%q names no minor version", text)
+	if len(v) < 2 || len(v) > 3 {
+		return nil, fmt.Errorf("%q is no Kubernetes version", text)
 	}
 	return v, nil
 }
@@ -438,12 +445,17 @@ func runRow(t *testing.T, row tableRow, r tableRun) {
 				return fmt.Sprintf("step %d's follow, which sent %q", i, shown(follow.String()))
 			})
 			// A bounded wait, for a negative assertion: the follow sends nothing
-			// more and stays open.
-			select {
-			case <-follow.done:
-			case <-time.After(r.quiet):
+			// more and stays open. A step with several answers may move from one
+			// to the next, and then waits again.
+			for settled := false; !settled; {
+				body := follow.String()
+				select {
+				case <-follow.done:
+				case <-time.After(r.quiet):
+				}
+				require.True(t, open(), "step %d: the follow went on to send %q", i, shown(follow.String()))
+				settled = follow.String() == body
 			}
-			require.True(t, open(), "step %d: the follow went on to send %q", i, shown(follow.String()))
 		case step.Read != nil:
 			status, text := k.read(t, ts.query(t, step.Read))
 			require.Equal(t, cmp.Or(step.Status, http.StatusOK), status, "step %d: %s", i, shown(text))
@@ -874,6 +886,11 @@ func TestTheTableRefusesWhatNoRunCouldFollow(t *testing.T) {
 		"a before for no release":              row(`{"read": {}, "body": "a", "before": {"": "a"}}`),
 		"a before for no version":              row(`{"read": {}, "body": "a", "before": {"latest": "a"}}`),
 		"a before for a major":                 row(`{"read": {}, "body": "a", "before": {"1": "a"}}`),
+		"a before that is empty":               row(`{"read": {}, "body": "a", "before": {}}`),
+		"a before of null":                     row(`{"read": {}, "body": "a", "before": null}`),
+		"a before with a leading zero":         row(`{"read": {}, "body": "a", "before": {"1.029": "a"}}`),
+		"a before with four numbers":           row(`{"read": {}, "body": "a", "before": {"1.29.4.1": "a"}}`),
+		"two befores from one release":         row(`{"read": {}, "body": "a", "before": {"1.25.4 1.26": "a", "1.26 1.25.4": "b"}}`),
 		"a before with a suffix":               row(`{"read": {}, "body": "a", "before": {"1.29oops": "a"}}`),
 		"a before as a kubelet reports itself": row(`{"read": {}, "body": "a", "before": {"v1.29.3+k3s1": "a"}}`),
 		"a before twice in a minor":            row(`{"read": {}, "body": "a", "before": {"1.25.3 1.25.4": "a"}}`),

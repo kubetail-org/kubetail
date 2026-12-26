@@ -88,10 +88,12 @@ var filler = regexp.MustCompile(`(?m)^\S+ ~+\n`)
 // Real kubelets answer every row of the kubelet table as it says, each release's
 // own way where a step has a before.
 func TestRealKubeletsAnswerAsTheTableSays(t *testing.T) {
-	releases := strings.Fields(os.Getenv(kindReleasesEnv))
-	if len(releases) == 0 {
+	named := os.Getenv(kindReleasesEnv)
+	if named == "" {
 		t.Skip("set " + kindReleasesEnv + " to the Kubernetes releases to run on")
 	}
+	releases := strings.Fields(named)
+	require.NotEmpty(t, releases, "%s names no release", kindReleasesEnv)
 	rows := readKubeletTable(t).Rows
 	if ids := strings.Fields(os.Getenv(kindRowsEnv)); len(ids) > 0 {
 		for _, id := range ids {
@@ -141,7 +143,6 @@ type kindCluster struct {
 // newKindCluster makes a kind cluster of a Kubernetes release with a ready pod
 // per row, and deletes it when the test ends.
 func newKindCluster(t *testing.T, release string, rows []tableRow) *kindCluster {
-	// A name of this run's own, so its cleanup deletes no cluster it did not make.
 	name := fmt.Sprintf("kubelet-table-%s-%08x", strings.ReplaceAll(release, ".", "-"), rand.Uint32())
 	dir := t.TempDir()
 	c := &kindCluster{kubeconfig: filepath.Join(dir, "kubeconfig")}
@@ -153,7 +154,9 @@ func newKindCluster(t *testing.T, release string, rows []tableRow) *kindCluster 
 	if config := os.Getenv(kindConfigEnv); config != "" {
 		create = append(create, "--config", config)
 	}
-	// Before the create, so a cluster made part way is deleted too.
+	// The cleanup deletes by name, so the name must be free before it is set. It
+	// is set before the create, so a cluster made part way is deleted too.
+	require.NotContains(t, strings.Fields(command(t, clusterWait, "kind", "get", "clusters")), name, "a kind cluster has this run's name")
 	t.Cleanup(func() {
 		out, err := exec.Command("kind", "delete", "cluster", "--name", name, "--kubeconfig", c.kubeconfig).CombinedOutput()
 		if err != nil {
