@@ -16,6 +16,7 @@ package logs
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -217,6 +218,53 @@ func TestALabelFilterLeavesAPodOut(t *testing.T) {
 		default:
 			assert.Len(t, keysOf(got), 2, f.Field)
 		}
+	}
+}
+
+// A stream filter keeps the containers it names, of the pods it names, and joins
+// the other filters with AND; its values join with OR.
+func TestAStreamFilterKeepsTheContainersItNames(t *testing.T) {
+	t.Parallel()
+	all := Scope{Sources: []ScopeSource{{Namespace: "prod", Kind: SourceDeployment, Name: "web", AllContainers: true}}}
+	streams := ScopeFilter{Field: FilterStream, Values: []string{"prod/web-1/istio-proxy", "prod/web-2/app", "other/web-1/app"}}
+	names := func(got target) []string {
+		var out []string
+		for _, k := range keysOf(got) {
+			out = append(out, k.PodName+"/"+k.ContainerName)
+		}
+		return out
+	}
+
+	view := all
+	view.Filters = []ScopeFilter{streams}
+	got, err := resolveOf(t, webMirror(t), view)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"web-1/istio-proxy", "web-2/app"}, names(got))
+
+	view.Filters = []ScopeFilter{streams, {Field: FilterZone, Values: []string{"eu-1a"}}}
+	got, err = resolveOf(t, webMirror(t), view)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"web-1/istio-proxy"}, names(got))
+}
+
+// A stream filter reads no node, so a mirror without nodes does not refuse it.
+func TestAStreamFilterNeedsNoNodes(t *testing.T) {
+	t.Parallel()
+	got, err := resolveOf(t, newMirror(t, webObjects()...), Scope{
+		Sources: webScope.Sources,
+		Filters: []ScopeFilter{{Field: FilterStream, Values: []string{"prod/web-9/app"}}},
+	})
+	require.NoError(t, err)
+	assert.Empty(t, keysOf(got))
+	assert.NoError(t, got.noNodes)
+}
+
+// A stream value that is not three non-empty names is refused.
+func TestABadStreamValueIsRefused(t *testing.T) {
+	t.Parallel()
+	for _, v := range []string{"prod/web-1", "prod/web-1/app/x", "prod//app", "", "/web-1/app"} {
+		_, err := resolveOf(t, webMirror(t), Scope{Sources: webScope.Sources, Filters: []ScopeFilter{{Field: FilterStream, Values: []string{v}}}})
+		assert.EqualError(t, err, fmt.Sprintf("Kubetail cannot filter by the stream %q: a stream is namespace/pod/container", v), v)
 	}
 }
 

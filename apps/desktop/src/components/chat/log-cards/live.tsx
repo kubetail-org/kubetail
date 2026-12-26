@@ -21,7 +21,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { FocusEvent, KeyboardEvent, PointerEvent } from 'react';
 
 import { LogFeedStatus } from '@/components/logs/log-feed-status';
-import { LogViewer, type LogFeed } from '@/components/logs/log-viewer';
+import { type FilterSummary, LogViewer, type LogFeed } from '@/components/logs/log-viewer';
 import { createLogViewportHandle } from '@/lib/log-viewport';
 import { useLogWindows } from '@/lib/log-windows';
 import type { LogsViewAction } from '@/lib/logs-view';
@@ -100,11 +100,14 @@ export function LogsViewLive({
   callID,
   clusterID,
   action,
+  onFilterSummary,
 }: {
   chatID: string;
   callID: string;
   clusterID: string;
   action: LogsViewAction;
+  /** Called with how much of the view the user's filter shows; null while it shows everything. */
+  onFilterSummary?: (summary: FilterSummary | null) => void;
 }) {
   const { claimView, releaseView } = useLogWindows();
   // An action never changes, but each frame of a streaming answer carries a new copy, which
@@ -139,6 +142,7 @@ export function LogsViewLive({
         takesWheel={entered}
         toolbarEnd={<ExpandIconButton chatID={chatID} callID={callID} clusterID={clusterID} />}
         onFeed={setFeed}
+        onFilterSummary={onFilterSummary}
       />
       <div
         data-testid="logs-live-footer"

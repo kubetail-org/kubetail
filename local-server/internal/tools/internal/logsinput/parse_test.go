@@ -165,3 +165,10 @@ func TestATruncatedDocumentNamesNoSource(t *testing.T) {
 	_, err := Parse(json.RawMessage(`{"filters":{"node":["a"`), nil)
 	assert.Equal(t, `{"error":"bad-input","field":"filters.node"}`, Refusal(err))
 }
+
+// The viewer's stream filter is not the model's: a call that names it is refused.
+func TestParseRefusesAStreamFilter(t *testing.T) {
+	t.Parallel()
+	_, err := Parse(json.RawMessage(`{"filters":{"stream":["prod/web-1/app"]}}`), nil)
+	assert.Equal(t, `{"error":"bad-input"}`, Refusal(err))
+}

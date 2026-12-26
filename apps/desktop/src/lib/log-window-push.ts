@@ -80,13 +80,14 @@ type PublisherOptions = {
 };
 
 // What a push would change since the last one: what the chip reads, the rest alone,
-// or nothing.
+// or nothing. The viewer writes a new filters array only when they change.
 function changeOf(was: LogViewport | null, viewport: LogViewport): 'soon' | 'later' | null {
   if (
     was === null ||
     was.selection !== viewport.selection ||
     was.selectedCount !== viewport.selectedCount ||
-    was.grep !== viewport.grep
+    was.grep !== viewport.grep ||
+    was.filters !== viewport.filters
   ) {
     return 'soon';
   }

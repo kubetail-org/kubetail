@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The log viewer's controls: jump to a time, to the start or to the end, pause and play, a grep
-// box, and a View popover for the columns, their order, how times are written, and wrap. The pin has no button: scrolling pins and unpins.
+// The log viewer's controls: the source filter's toggle, set off by a rule, jump to a time, to the start or to the end,
+// pause and play, a grep box, and a View popover for the columns, their order, how times are written, and wrap. The pin has no button: scrolling pins and unpins.
 // The `panel` layout is a row of its own, whose grep box gives up width in a narrow one so
 // every control stays in reach; the `bar` layout is portaled into a log window's
 // three-column bar: the playback controls in the first column, the grep box and View at the
@@ -22,6 +22,7 @@ import { Button } from '@kubetail/ui/elements/button';
 import { Checkbox } from '@kubetail/ui/elements/checkbox';
 import { Label } from '@kubetail/ui/elements/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@kubetail/ui/elements/popover';
+import { Separator } from '@kubetail/ui/elements/separator';
 import { cn } from '@kubetail/ui/lib/utils';
 import { Columns3, Pause, Play, Search, SkipBack, SkipForward } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -59,6 +60,8 @@ export type LogViewerToolbarProps = {
   onWrapChange: (wrap: boolean) => void;
   /** The grep the box's text submits on Enter; empty clears the grep. */
   onGrepChange: (grep: string) => void;
+  /** The source filter's toggle, first, drawn with the class the toolbar's buttons take. */
+  filterToggle?: (className: string) => ReactNode;
   /** The caller's own control, after View. */
   end?: ReactNode;
 };
@@ -234,6 +237,7 @@ export function LogViewerToolbar({
   onColumnChoicesChange,
   onWrapChange,
   onGrepChange,
+  filterToggle,
   end,
 }: LogViewerToolbarProps) {
   const { order, shown } = columnChoices;
@@ -333,6 +337,12 @@ export function LogViewerToolbar({
     return (
       <>
         <BarPart className="col-start-1 row-start-1">
+          {filterToggle && (
+            <>
+              <BarPart className="ml-1">{filterToggle(BAR_BUTTON_CLASS)}</BarPart>
+              <Separator data-testid="filter-separator" orientation="vertical" className="mx-1.5 h-4 self-center!" />
+            </>
+          )}
           {jump}
           <BarPart className="ml-1.5 h-7.5 rounded-full border bg-background px-0.5">{playback}</BarPart>
         </BarPart>
@@ -346,6 +356,12 @@ export function LogViewerToolbar({
   }
   return (
     <div className="flex shrink-0 items-center gap-1 border-b bg-app-bar px-2 py-1">
+      {filterToggle && (
+        <>
+          {filterToggle(APP_BAR_HOVER_CLASS)}
+          <Separator data-testid="filter-separator" orientation="vertical" className="mx-0.5 h-4 self-center!" />
+        </>
+      )}
       {jump}
       {playback}
       {grepBox}

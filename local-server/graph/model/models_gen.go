@@ -252,6 +252,8 @@ type LogsViewSnapshotInput struct {
 	Paused bool `json:"paused"`
 	// The grep the viewer runs, which the user can change from the call's. Null keeps the call's.
 	Grep *string `json:"grep,omitempty"`
+	// The filters the viewer applies: the call's and the user's. Null keeps the call's.
+	Filters []*logs.ScopeFilter `json:"filters,omitempty"`
 	// The selected lines, in order, at most 50.
 	Selected []*LogsViewSelectedLineInput `json:"selected"`
 	// How many lines are selected, `selected` included.

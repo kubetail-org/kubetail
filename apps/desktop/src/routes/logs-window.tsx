@@ -13,20 +13,25 @@
 // limitations under the License.
 
 // A log window's page, the path the host loads into every `logs-N` window. Its URL
-// holds the grep the user applied, so a reload keeps it. See
+// holds the grep and the filters the user applied, so a reload keeps them. See
 // docs/adr/2026-12-26-keep-what-the-user-applies-in-a-log-window-in-its-url.md
 import { createRoute } from '@tanstack/react-router';
 
 import { LogsWindow } from '@/components/logs/log-window';
+import { parseViewFilters } from '@/lib/log-source-filter';
+import type { ViewFilter } from '@/lib/log-source-filter';
 import { LOGS_WINDOW_PATH } from '@/lib/log-windows';
 import { Route as logsRoute } from '@/routes/_logs';
 
-type LogsWindowSearch = { grep?: string };
+type LogsWindowSearch = { grep?: string; filters?: ViewFilter[] };
 
 export function validateLogsWindowSearch(search: Record<string, unknown>): LogsWindowSearch {
   // The router merges this over the parsed search, so a grep that is not a string is
   // cleared here, not left out. An empty one is kept: it clears the action's.
-  return { grep: typeof search.grep === 'string' ? search.grep : undefined };
+  return {
+    grep: typeof search.grep === 'string' ? search.grep : undefined,
+    filters: parseViewFilters(search.filters),
+  };
 }
 
 export const Route = createRoute({
@@ -37,13 +42,17 @@ export const Route = createRoute({
 });
 
 function LogsWindowRoute() {
-  const { grep } = Route.useSearch();
+  const { grep, filters } = Route.useSearch();
   const navigate = Route.useNavigate();
-  // Replaced, so Back and Forward don't step through greps.
+  // Replaced, so Back and Forward don't step through greps or filters.
+  const keep = (search: LogsWindowSearch) =>
+    void navigate({ search: (prev) => ({ ...prev, ...search }), replace: true });
   return (
     <LogsWindow
       grep={grep}
-      onGrepApplied={(next) => void navigate({ search: (prev) => ({ ...prev, grep: next }), replace: true })}
+      onGrepApplied={(next) => keep({ grep: next })}
+      filters={filters}
+      onFiltersApplied={(next) => keep({ filters: next.length > 0 ? next : undefined })}
     />
   );
 }

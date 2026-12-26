@@ -81,13 +81,14 @@ type target struct {
 	noNodes    error
 }
 
-// stream is one instance of a container a view reads: the log it names, where its pod
-// runs, and the generation of that log; and the snapshot its file row keeps, since the
+// stream is one instance of a container a view reads: the log it names, the index of
+// the first source that leads to it, where its pod runs, and the generation of that log; and the snapshot its file row keeps, since the
 // lines outlive the pod: the pod's labels as a JSON object, whether the container is
 // the pod's default, when the instance read started and finished in unix
 // nanoseconds, zero when unknown or while it runs.
 type stream struct {
 	key        logline.StreamKey
+	source     int
 	place      logline.Place
 	gen        generation
 	labels     string
@@ -330,26 +331,65 @@ func (r reading) streamsOf(scope Scope) ([]stream, []SourceState, []string, erro
 	return streams, states, uids, nil
 }
 
-// checkFilters refuses a filter on a field Kubetail has no label for.
+// checkFilters refuses a filter on a field Kubetail has no label for, and a stream
+// value that is not namespace/pod/container.
 func checkFilters(filters []ScopeFilter) error {
 	for _, f := range filters {
-		if _, ok := filterLabels[f.Field]; !ok && f.Field != FilterNode {
-			return refusal.New(refusal.CodeBadScope, fmt.Sprintf("Kubetail cannot filter by %q", f.Field))
+		switch f.Field {
+		case FilterNode:
+		case FilterStream:
+			for _, v := range f.Values {
+				if _, ok := splitStream(v); !ok {
+					return refusal.New(refusal.CodeBadScope, fmt.Sprintf("Kubetail cannot filter by the stream %q: a stream is namespace/pod/container", v))
+				}
+			}
+		default:
+			if _, ok := filterLabels[f.Field]; !ok {
+				return refusal.New(refusal.CodeBadScope, fmt.Sprintf("Kubetail cannot filter by %q", f.Field))
+			}
 		}
 	}
 	return nil
+}
+
+// CheckFilters refuses filters a scope cannot carry: an unknown field, a filter
+// with no values or an empty one, and a stream value that is not
+// namespace/pod/container.
+func CheckFilters(filters []ScopeFilter) error {
+	for _, f := range filters {
+		if len(f.Values) == 0 || slices.Contains(f.Values, "") {
+			return refusal.New(refusal.CodeBadScope, fmt.Sprintf("a filter by %q takes one or more values, none empty", f.Field))
+		}
+	}
+	return checkFilters(filters)
+}
+
+// splitStream is a stream filter's value as its namespace, pod and container, each
+// non-empty. Kubernetes names hold no '/', so the split is unambiguous.
+func splitStream(v string) ([3]string, bool) {
+	parts := strings.Split(v, "/")
+	if len(parts) != 3 || slices.Contains(parts, "") {
+		return [3]string{}, false
+	}
+	return [3]string(parts), true
+}
+
+// labelFilters is each field of filters that reads a node's labels, once each.
+func labelFilters(filters []ScopeFilter) []string {
+	var out []string
+	for _, f := range filters {
+		if _, ok := filterLabels[f.Field]; ok && !slices.Contains(out, string(f.Field)) {
+			out = append(out, string(f.Field))
+		}
+	}
+	return out
 }
 
 // nodesListed refuses a filter on a label over a mirror with no nodes: the
 // credentials could not list them, and an empty answer would read as no lines.
 // Only an empty target asks, since every label filter leaves out every pod then.
 func (r reading) nodesListed(filters []ScopeFilter) error {
-	var byLabel []string
-	for _, f := range filters {
-		if f.Field != FilterNode {
-			byLabel = append(byLabel, string(f.Field))
-		}
-	}
+	byLabel := labelFilters(filters)
 	if len(byLabel) == 0 {
 		return nil
 	}
@@ -409,6 +449,7 @@ func (r reading) streams(i int, src ScopeSource, filters []ScopeFilter) ([]strea
 		lastStarted, lastFinished := instanceTimes(cluster.CellText(row[9]), true)
 		current := stream{
 			key:          logline.StreamKey{Namespace: src.Namespace, PodName: cluster.CellText(row[0]), ContainerName: cluster.CellText(row[1])},
+			source:       i,
 			place:        logline.Place{NodeName: cluster.CellText(row[2])},
 			gen:          generation{uid: cluster.CellText(row[3]), instance: cluster.CellText(row[4]), state: cluster.CellText(row[6])},
 			labels:       cluster.CellText(row[7]),
@@ -512,16 +553,22 @@ p.created_at`, src, kind, filters)
 }
 
 // containersSelect is the SELECT of columns from the containers c that src reads
-// of the pods p that it reads and the filters keep, with the args it binds. It has
-// no WHERE clause: the caller adds its own.
+// of the pods p that it reads, both kept by the filters, with the args it binds. It
+// has no WHERE clause: the caller adds its own.
 func containersSelect(columns string, src ScopeSource, kind mirrorKind, filters []ScopeFilter) (string, []any) {
 	pods, args := podsOf(src, kind)
+	containers, containerArgs := containersOf(src)
 	for _, f := range filters {
+		if f.Field == FilterStream {
+			cond, condArgs := streamWhere(f)
+			containers += " AND " + cond
+			containerArgs = append(containerArgs, condArgs...)
+			continue
+		}
 		cond, condArgs := filterWhere(f)
 		pods += " AND " + cond
 		args = append(args, condArgs...)
 	}
-	containers, containerArgs := containersOf(src)
 	return withPods(pods) + "SELECT " + columns + `
 FROM pods p JOIN containers c ON c.pod_uid = p.uid` + containers, append(args, containerArgs...)
 }
@@ -531,7 +578,7 @@ FROM pods p JOIN containers c ON c.pod_uid = p.uid` + containers, append(args, c
 // p.body off objects decompresses it at every mention: for each container row, and
 // again inside each defaultContainer.
 func withPods(cond string) string {
-	return `WITH pods AS MATERIALIZED (SELECT p.uid, p.name, p.node_name, p.created_at, p.body FROM objects p
+	return `WITH pods AS MATERIALIZED (SELECT p.uid, p.namespace, p.name, p.node_name, p.created_at, p.body FROM objects p
 WHERE p.api_version = 'v1' AND p.kind = 'Pod' AND ` + cond + `)
 `
 }
@@ -697,6 +744,19 @@ func filterWhere(f ScopeFilter) (string, []any) {
 	return `p.node_name IN (SELECT n.name FROM objects n JOIN labels l ON l.object_uid = n.uid
 WHERE n.api_version = 'v1' AND n.kind = 'Node' AND l.key = ? AND l.value IN (` + in + "))",
 		append([]any{filterLabels[f.Field]}, asArgs(f.Values)...)
+}
+
+// streamWhere is f, a stream filter checkFilters passed, as a condition on the
+// container c of the pod p, with the args it binds.
+func streamWhere(f ScopeFilter) (string, []any) {
+	rows := make([]string, len(f.Values))
+	args := make([]any, 0, 3*len(f.Values))
+	for i, v := range f.Values {
+		parts, _ := splitStream(v)
+		rows[i] = "(?, ?, ?)"
+		args = append(args, parts[0], parts[1], parts[2])
+	}
+	return "(p.namespace, p.name, c.name) IN (VALUES " + strings.Join(rows, ", ") + ")", args
 }
 
 // asArgs is list as a statement's args.

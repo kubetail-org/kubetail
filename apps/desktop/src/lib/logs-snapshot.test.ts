@@ -29,7 +29,7 @@ const line = (i: number): LogLine => ({
 });
 
 describe('snapshotOf', () => {
-  it("carries the view's call and the viewport's range, count and flags", () => {
+  it("carries the view's call and the viewport's range, count, flags, grep and filters", () => {
     const viewport = {
       range: { from: line(0).timestamp, to: line(9).timestamp },
       atEnd: true,
@@ -37,6 +37,7 @@ describe('snapshotOf', () => {
       paused: true,
       visible: 10,
       grep: 'panic',
+      filters: [{ field: 'Stream' as const, values: ['payments/webapp-x/app'] }],
       selection: [line(0), line(1)],
       selectedCount: 2,
     };
@@ -49,6 +50,7 @@ describe('snapshotOf', () => {
       pinnedToEnd: true,
       paused: true,
       grep: 'panic',
+      filters: [{ field: 'Stream', values: ['payments/webapp-x/app'] }],
       selected: [
         {
           timestamp: line(0).timestamp,
@@ -76,6 +78,7 @@ describe('snapshotOf', () => {
     expect(snapshot.from).toBeNull();
     expect(snapshot.to).toBeNull();
     expect(snapshot.grep).toBeNull();
+    expect(snapshot.filters).toBeNull();
     expect(snapshot.selected).toEqual([]);
     expect(snapshot.selectedCount).toBe(0);
   });

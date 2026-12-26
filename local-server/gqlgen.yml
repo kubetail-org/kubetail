@@ -580,6 +580,12 @@ models:
   LogsScopeInput:
     model: github.com/kubetail-org/kubetail/local-server/internal/services/logs.Scope
 
+  LogsScopeStream:
+    model: github.com/kubetail-org/kubetail/local-server/internal/services/logs.ScopeStream
+
+  LogsStreamCollectionWatchFrame:
+    model: github.com/kubetail-org/kubetail/local-server/internal/services/logs.StreamCollectionWatchFrame
+
   LogsViewSourceInput:
     model: github.com/kubetail-org/kubetail/local-server/internal/services/logs.ScopeSource
 
@@ -628,6 +634,8 @@ models:
   LogsViewFilterField:
     model: github.com/kubetail-org/kubetail/local-server/internal/services/logs.FilterField
     enum_values:
+      Stream:
+        value: github.com/kubetail-org/kubetail/local-server/internal/services/logs.FilterStream
       Node:
         value: github.com/kubetail-org/kubetail/local-server/internal/services/logs.FilterNode
       Region:

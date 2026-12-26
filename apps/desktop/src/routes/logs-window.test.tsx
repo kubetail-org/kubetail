@@ -25,10 +25,26 @@ vi.mock('@/routes/_logs', async () => {
   };
 });
 vi.mock('@/components/logs/log-window/window', () => ({
-  LogsWindow: ({ grep, onGrepApplied }: { grep: string | undefined; onGrepApplied: (grep: string) => void }) => (
-    <div data-testid="logs-window" data-grep={grep ?? 'none'}>
+  LogsWindow: ({
+    grep,
+    onGrepApplied,
+    filters,
+    onFiltersApplied,
+  }: {
+    grep: string | undefined;
+    onGrepApplied: (grep: string) => void;
+    filters: unknown;
+    onFiltersApplied: (filters: { field: string; values: string[] }[]) => void;
+  }) => (
+    <div data-testid="logs-window" data-grep={grep ?? 'none'} data-filters={JSON.stringify(filters ?? 'none')}>
       <button type="button" onClick={() => onGrepApplied('panic')}>
         apply panic
+      </button>
+      <button type="button" onClick={() => onFiltersApplied([{ field: 'Node', values: ['n1'] }])}>
+        filter n1
+      </button>
+      <button type="button" onClick={() => onFiltersApplied([])}>
+        clear filters
       </button>
     </div>
   ),
@@ -72,6 +88,26 @@ describe('the log window route', () => {
     expect(screen.getByTestId('logs-window')).toHaveAttribute('data-grep', 'panic');
   });
 
+  it("hands the page the URL's filters, keeps the user's with a replace, and drops none", async () => {
+    const node = [{ field: 'Node', values: ['n1'] }];
+    const { router } = await draw(
+      `/logs?filters=${encodeURIComponent(JSON.stringify([{ field: 'Os', values: ['linux'] }]))}`,
+    );
+    expect(screen.getByTestId('logs-window')).toHaveAttribute(
+      'data-filters',
+      JSON.stringify([{ field: 'Os', values: ['linux'] }]),
+    );
+    const entries = router.history.length;
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'filter n1' })));
+    expect(router.state.location.search).toEqual({ filters: node });
+    expect(router.history.length).toBe(entries);
+    expect(screen.getByTestId('logs-window')).toHaveAttribute('data-filters', JSON.stringify(node));
+
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'clear filters' })));
+    expect(router.state.location.search).toEqual({});
+    expect(screen.getByTestId('logs-window')).toHaveAttribute('data-filters', '"none"');
+  });
+
   it('reads back a grep that looks like another type as the text written', async () => {
     const { router } = await draw('/logs');
     await act(() => router.navigate({ to: '/logs', search: { grep: '42' } }));
@@ -83,10 +119,29 @@ describe('the log window route', () => {
 
 describe('validateLogsWindowSearch', () => {
   it('keeps a string grep, an empty one included, and clears anything else', () => {
-    expect(validateLogsWindowSearch({ grep: 'err|warn' })).toStrictEqual({ grep: 'err|warn' });
-    expect(validateLogsWindowSearch({ grep: '' })).toStrictEqual({ grep: '' });
-    expect(validateLogsWindowSearch({ grep: 42 })).toStrictEqual({ grep: undefined });
-    expect(validateLogsWindowSearch({ grep: ['a'] })).toStrictEqual({ grep: undefined });
-    expect(validateLogsWindowSearch({})).toStrictEqual({ grep: undefined });
+    const grepOf = (search: Record<string, unknown>) => validateLogsWindowSearch(search).grep;
+    expect(grepOf({ grep: 'err|warn' })).toBe('err|warn');
+    expect(grepOf({ grep: '' })).toBe('');
+    expect(grepOf({ grep: 42 })).toBeUndefined();
+    expect(grepOf({ grep: ['a'] })).toBeUndefined();
+    expect(validateLogsWindowSearch({})).toStrictEqual({ grep: undefined, filters: undefined });
+  });
+
+  it('keeps a list of filters, and clears anything else', () => {
+    const filters = [
+      { field: 'Stream', values: ['prod/web-0/app'] },
+      { field: 'Node', values: ['n1', 'n2'] },
+    ];
+    expect(validateLogsWindowSearch({ filters }).filters).toStrictEqual(filters);
+    for (const bad of [
+      {},
+      'Node',
+      [null],
+      [{ field: 'Pod', values: ['a'] }],
+      [{ field: 'Node', values: [1] }],
+      [{ field: 'Node' }],
+    ]) {
+      expect(validateLogsWindowSearch({ filters: bad }).filters).toBeUndefined();
+    }
   });
 });

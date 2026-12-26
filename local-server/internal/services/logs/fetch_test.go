@@ -240,6 +240,26 @@ func TestPagesJoinWithoutLossOrRepeat(t *testing.T) {
 			view.Grep = []string{"", "odd", "#.*7"}[rng.Intn(3)]
 			grep := regexp.MustCompile(view.Grep)
 			matches := func(rec logline.Record) bool { return grep.MatchString(rec.Message) }
+			// Half the views keep some of the streams alone, which a cursor carries on.
+			onStream := func(logline.StreamKey) bool { return true }
+			if rng.Intn(2) == 0 {
+				var values []string
+				for _, pod := range []string{"web-1", "web-2", "web-3"} {
+					for _, container := range []string{"app", "istio-proxy"} {
+						if rng.Intn(2) == 0 {
+							values = append(values, "prod/"+pod+"/"+container)
+						}
+					}
+				}
+				if len(values) == 0 {
+					values = []string{"prod/web-1/app"}
+				}
+				view.Filters = []ScopeFilter{{Field: FilterStream, Values: values}}
+				onStream = func(key logline.StreamKey) bool {
+					return slices.Contains(values, key.Namespace+"/"+key.PodName+"/"+key.ContainerName)
+				}
+			}
+			all, kept = keptOn(all, onStream), keptOn(kept, onStream)
 			// expected is the lines w holds: those of its range the grep passes and every
 			// line of its padding, each carrying the holes between it and the line of its
 			// stream before it that passes, since the grep searches the range alone.
@@ -261,7 +281,9 @@ func TestPagesJoinWithoutLossOrRepeat(t *testing.T) {
 			got, skipped, firsts := walkPages(t, svc, FetchRequest{Scope: view, PageFrom: PageFromFirst, PageSize: limit}, sizes)
 			joins(want, got, "first")
 			for _, key := range loud {
-				assert.Contains(t, skipped, key.PodName+"/"+key.ContainerName, "a loud second is named")
+				if onStream(key) {
+					assert.Contains(t, skipped, key.PodName+"/"+key.ContainerName, "a loud second is named")
+				}
 			}
 			got, _, lasts := walkPages(t, svc, FetchRequest{Scope: view, PageFrom: PageFromLast, PageSize: limit}, sizes)
 			joins(want, got, "last")
@@ -496,6 +518,19 @@ func ordered(recs []logline.Record) bool {
 // wanted is the lines of kept that pass, each carrying the holes between it and
 // the line of its stream before it that passes: wherever all, the lines before the
 // rotations, held lines between two neighbours in kept.
+// keptOn is each of recs whose stream keep keeps.
+func keptOn(recs []logline.Record, keep func(logline.StreamKey) bool) []logline.Record {
+	var out []logline.Record
+	for _, rec := range recs {
+		key := rec.Stream
+		key.Previous = false
+		if keep(key) {
+			out = append(out, rec)
+		}
+	}
+	return out
+}
+
 func wanted(all, kept []logline.Record, pass func(logline.Record) bool) []logline.Record {
 	left := map[string]bool{}
 	for _, rec := range kept {

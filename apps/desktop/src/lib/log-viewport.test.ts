@@ -16,7 +16,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { EMPTY_LOG_VIEWPORT, createLogViewportHandle } from './log-viewport';
 
 describe('createLogViewportHandle', () => {
-  it('starts empty, not at the end, unpinned and playing, with no grep and nothing selected', () => {
+  it('starts empty, not at the end, unpinned and playing, with no grep or filters and nothing selected', () => {
     expect(createLogViewportHandle().get()).toEqual({
       range: null,
       atEnd: false,
@@ -24,6 +24,7 @@ describe('createLogViewportHandle', () => {
       paused: false,
       visible: 0,
       grep: null,
+      filters: null,
       selection: [],
       selectedCount: 0,
     });
@@ -41,6 +42,7 @@ describe('createLogViewportHandle', () => {
       paused: false,
       visible: 3,
       grep: '',
+      filters: [],
       selection: [],
       selectedCount: 0,
     };

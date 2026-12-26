@@ -20,6 +20,7 @@ import type { LogFeed } from '@/components/logs/log-viewer';
 import type { Chat, ChatMessage, ChatToolCall } from '@/lib/chats';
 import type { Cluster } from '@/lib/clusters';
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
+import type { ViewFilter } from '@/lib/log-source-filter';
 import type { LogViewportHandle } from '@/lib/log-viewport';
 import type { ViewportPush } from '@/lib/log-window-push';
 import type { LogWindowSource } from '@/lib/log-windows';
@@ -100,6 +101,9 @@ vi.mock('@/components/logs/log-viewer', async () => {
       query,
       viewport,
       onGrepApplied,
+      filters,
+      onFiltersApplied,
+      onFilterSummary,
       timestampChoices,
       onTimestampChoicesChange,
       toolbarSlot,
@@ -110,6 +114,9 @@ vi.mock('@/components/logs/log-viewer', async () => {
       query: { grep: string; sources: { uid?: string }[] };
       viewport: LogViewportHandle;
       onGrepApplied: (grep: string) => void;
+      filters?: ViewFilter[];
+      onFiltersApplied: (filters: ViewFilter[]) => void;
+      onFilterSummary: (summary: { shown: number; total: number } | null) => void;
       timestampChoices: TimestampChoices;
       onTimestampChoicesChange: (choices: TimestampChoices) => void;
       toolbarSlot?: HTMLElement | null;
@@ -131,13 +138,28 @@ vi.mock('@/components/logs/log-viewer', async () => {
         viewport.set({ ...viewport.get(), selection, selectedCount: selection.length });
       };
       return (
-        <div data-testid="log-viewer" data-cluster={clusterId} data-grep={query.grep} data-uid={query.sources[0].uid}>
+        <div
+          data-testid="log-viewer"
+          data-cluster={clusterId}
+          data-grep={query.grep}
+          data-filters={JSON.stringify(filters ?? null)}
+          data-uid={query.sources[0].uid}
+        >
           {toolbarSlot && createPortal(<span data-testid="viewer-toolbar">{toolbarEnd}</span>, toolbarSlot)}
           <button type="button" onClick={() => onFeed?.({ state: 'live', notices: 0 })}>
             feed
           </button>
           <button type="button" onClick={() => onGrepApplied('panic')}>
             apply panic
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onFiltersApplied([{ field: 'Node', values: ['n1'] }]);
+              onFilterSummary({ shown: 1, total: 3 });
+            }}
+          >
+            filter n1
           </button>
           <button type="button" onClick={() => onTimestampChoicesChange({ timezone: 'Asia/Tokyo' })}>
             zone {timestampChoices.timezone ?? 'saved'}
@@ -163,10 +185,11 @@ vi.mock('@/components/logs/log-viewer', async () => {
 const { onError } = await import('@/lib/error-bus');
 const { LogsWindow } = await import('./window');
 
-// The page as its route draws it: the URL's grep, replaced by each one the user applies.
-function Page({ grep: initial }: { grep?: string }) {
-  const [grep, setGrep] = useState(initial);
-  return <LogsWindow grep={grep} onGrepApplied={setGrep} />;
+// The page as its route draws it: the URL's grep and filters, replaced by each the user applies.
+function Page({ grep: initialGrep, filters: initialFilters }: { grep?: string; filters?: ViewFilter[] }) {
+  const [grep, setGrep] = useState(initialGrep);
+  const [filters, setFilters] = useState(initialFilters);
+  return <LogsWindow grep={grep} onGrepApplied={setGrep} filters={filters} onFiltersApplied={setFilters} />;
 }
 
 const action: LogsViewAction = {
@@ -711,6 +734,22 @@ describe("LogsWindow's viewport push", () => {
     expect(pushes().at(-1)!.viewport.grep).toBe('warn');
   });
 
+  it("runs the URL's filters, pushes the ones applied here, and names how much they show", async () => {
+    live();
+    const kept = [{ field: 'Stream' as const, values: ['prod/web-0/app'] }];
+    render(<Page filters={kept} />);
+    await viewerShown();
+    expect(screen.getByTestId('log-viewer')).toHaveAttribute('data-filters', JSON.stringify(kept));
+    expect(screen.queryByTestId('logs-filtered')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'filter n1' }));
+    expect(screen.getByTestId('log-viewer')).toHaveAttribute(
+      'data-filters',
+      JSON.stringify([{ field: 'Node', values: ['n1'] }]),
+    );
+    expect(screen.getByTestId('logs-filtered')).toHaveTextContent('1 of 3 containers');
+  });
+
   it('empties the push when a notice replaces the viewer, and keeps the grep and the revision across a remount', async () => {
     live();
     render(<Page />);
@@ -825,6 +864,16 @@ describe('LogsWindow on an object', () => {
     render(<Page />);
     await viewerShown();
     expect(titles()).toEqual([{ parts: ['Pod web-0 in prod', 'prod'] }]);
+  });
+
+  it("runs the URL's filters and the user's, and names how much they show", async () => {
+    render(<Page filters={[{ field: 'Os', values: ['linux'] }]} />);
+    expect(await screen.findByTestId('log-viewer')).toHaveAttribute(
+      'data-filters',
+      JSON.stringify([{ field: 'Os', values: ['linux'] }]),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'filter n1' }));
+    expect(screen.getByTestId('logs-filtered')).toHaveTextContent('1 of 3 containers');
   });
 
   it("runs the URL's grep", async () => {

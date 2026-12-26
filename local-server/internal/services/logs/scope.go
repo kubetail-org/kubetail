@@ -73,11 +73,13 @@ type ScopeFilter struct {
 	Values []string    `json:"values"`
 }
 
-// FilterField is what a line can be filtered by: the node it ran on, and the node's
-// labels. The GraphQL LogsViewFilterField enum binds member by member onto it.
+// FilterField is what a line can be filtered by: the node it ran on, the node's
+// labels, and the stream itself, as namespace/pod/container. The GraphQL
+// LogsViewFilterField enum binds member by member onto it.
 type FilterField string
 
 const (
+	FilterStream FilterField = "stream"
 	FilterNode   FilterField = "node"
 	FilterRegion FilterField = "region"
 	FilterZone   FilterField = "zone"

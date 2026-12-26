@@ -23,6 +23,14 @@ stubResizeObserver();
 // The seam: the client the viewer builds, over a log the fake invents.
 const { clients } = vi.hoisted(() => ({ clients: [] as unknown[][] }));
 vi.mock('urql', () => ({ useClient: () => ({}) }));
+// The source filter's list of containers, which the test sets.
+const { scopeStreams } = vi.hoisted(() => ({
+  scopeStreams: { current: null as import('@/lib/log-source-filter').ScopeStream[] | null },
+}));
+vi.mock('@/lib/log-source-filter', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/log-source-filter')>()),
+  useLogsStreamCollectionWatch: () => scopeStreams.current,
+}));
 vi.mock('@/lib/logs-client', async () => {
   const { FakeClient } = await import('@/lib/log-viewer/fake-client');
   return {
@@ -161,6 +169,25 @@ describe('LogsViewLive', () => {
     expect(box()).not.toContainElement(wrap);
     await userEvent.click(wrap);
     expectEntered(true);
+  });
+
+  it('stays entered while its filter, drawn outside it, is used', async () => {
+    scopeStreams.current = [
+      {
+        namespace: 'prod',
+        podName: 'web-0',
+        containerName: 'app',
+        source: 0,
+        place: { nodeName: 'n1', region: '', zone: '', os: 'linux', arch: 'arm64' },
+      },
+    ];
+    await draw();
+    await userEvent.click(screen.getByRole('button', { name: 'Filter' }));
+    const app = await screen.findByRole('checkbox', { name: 'app' });
+    expect(box()).not.toContainElement(app);
+    await userEvent.click(app);
+    expectEntered(true);
+    scopeStreams.current = null;
   });
 
   it('claims on every press, so one after a log window’s focus counts', async () => {

@@ -1,6 +1,6 @@
 # src/components/logs — log views
 
-The log windows, the log viewer and its headless core, and the transcript's log cards (`components/chat/log-cards/`). Also owns `src/lib/`'s `logs-view.ts`, `log-windows.tsx`, `log-window-push.ts`, `log-window-state.ts`, `logs-client.ts`, `log-viewport.ts` and `log-viewer/`. How each card draws in the transcript is in the chat guide ([`../chat/CLAUDE.md`](../chat/CLAUDE.md), *Tool calls*).
+The log windows, the log viewer and its headless core, and the transcript's log cards (`components/chat/log-cards/`). Also owns `src/lib/`'s `logs-view.ts`, `log-windows.tsx`, `log-window-push.ts`, `log-window-state.ts`, `logs-client.ts`, `log-viewport.ts`, `log-source-filter.ts` and `log-viewer/`. How each card draws in the transcript is in the chat guide ([`../chat/CLAUDE.md`](../chat/CLAUDE.md), *Tool calls*).
 
 ## Log windows
 
@@ -21,7 +21,7 @@ The log windows, the log viewer and its headless core, and the transcript's log 
 `log-window/window.tsx` asks the host `log_window_view` once per mount. A call's page joins its three watches into one state (`callWindowState`) for the body, footer and title; an object's tails all its containers, bound to its uid, and pushes no viewport, as no chat reads it.
 
 - A watch's fold holds its last result, so the viewer outlives a reconnect; a refused replay drops it.
-- **The user's grep rides in the URL** (`routes/logs-window.tsx`, replaced), over the action's, so a reload keeps it. → [ADR](../../../docs/adr/2026-12-26-keep-what-the-user-applies-in-a-log-window-in-its-url.md) Timestamp choices last as long as the page; one equal to its saved setting is dropped.
+- **The user's grep and filters ride in the URL** (`routes/logs-window.tsx`, replaced), the grep over the action's, so a reload keeps them. → [ADR](../../../docs/adr/2026-12-26-keep-what-the-user-applies-in-a-log-window-in-its-url.md) Timestamp choices last as long as the page; one equal to its saved setting is dropped.
 - **It pushes its viewport** (`createViewportPublisher`) through `log_window_viewport`, stamped with the answer's `generation`. The handle and the publisher live in `CallPaired`, above the viewer a notice unmounts.
 - A push carries whole selected lines, at most 50 within 192 KiB of UTF-8 (`cutSelection`), the whole `selectedCount`, and a `selectionRevision` that steps on each new selection array. One is in flight at a time; a change to the selection, the count or the grep goes on the next frame, the rest after 250 ms, and `blur` sends at once. A refused push is reported and not resent.
 - `LogsWindowBar` names the sources (cluster and `LogsViewDetails` in a popover), holds `toolbarSlot`, a call's with *Move back to chat* (`move-back-button.tsx`); no `AppMenu` or view header. `LogsWindowFooter` draws `onFeed` through `LogFeedStatus`, as the live card's footer does, and a call's chat link.
@@ -33,6 +33,7 @@ The log windows, the log viewer and its headless core, and the transcript's log 
 - **Its client is built once per mount**, in a `useState` initializer, by **`createLogsClient(urql, clusterId, action)`** (`src/lib/logs-client.ts`, the one place the app makes a `Client`). `logsFetch` runs with `requestPolicy: 'network-only'`, since a page's variables repeat. A tail Local-Server could not open calls `onFailed`.
 - Cursors pass through as Local-Server wrote them. `scopeInput` builds the `LogsScopeInput` field by field, since the action carries `__typename`s. It lands at the action's `openAt` on mount only. A line's time is written by `src/lib/timestamp-format.ts` in `useTimestampStyle()`: the app's, or the viewer's `timestampChoices`.
 - **The toolbar's grep box replaces the action's grep**. A submitted pattern is checked with a one-line read through a client built with it, since Local-Server compiles a grep before it reads. Accepted, the viewer swaps to that client and reports it through `onGrepApplied` and the viewport's `grep`, so the chat's snapshot names the grep in effect. Refused, the reason shows at the box and the view stays.
+- **The source filter** (`source-filter.tsx`) offers what `logsStreamCollectionWatch` lists past the action's own filters, which stay. One frame's checks build one client; the last rows stay drawn until it reads.
 - The dot colour is inline (no CSS name built from cluster text). A line's `gap` notice sits in the same row (one more `LOG_ROW_PX` in `estimateRowHeight`), its names through `VisibleText`.
 - **Keys go on the scroller, never `document`**, so a page can hold two viewers. Enter/Space on a cell are taken in the capture phase, before the scroller's intent reader would read Space as scroll-to-bottom. A refused copy goes to `reportError` as `render`.
 - A failed page or follow is drawn, not reported: `errorReportExchange` has reported it.

@@ -585,7 +585,7 @@ func (f *cursorTail) sendLine(ctx context.Context, rec logline.Record) bool {
 }
 
 // send puts frame on out, and is false once ctx has ended.
-func send(ctx context.Context, out chan<- TailFrame, frame TailFrame) bool {
+func send[T any](ctx context.Context, out chan<- T, frame T) bool {
 	select {
 	case out <- frame:
 		return true
@@ -819,7 +819,7 @@ func (f *cursorTail) podsMoved(frame cluster.ClusterCachedDataObjectCollectionWa
 // node a stream runs on can move the view, and no other is read.
 func (f *cursorTail) nodesMoved(frame cluster.ClusterCachedDataObjectCollectionWatchFrame, more <-chan cluster.ClusterCachedDataObjectCollectionWatchFrame) bool {
 	relevant := false
-	labels := filtersLabels(f.scope.Filters)
+	labels := len(labelFilters(f.scope.Filters)) > 0
 	for {
 		switch {
 		case frame.Type == cluster.CollectionWatchFrameBookmark:
@@ -846,16 +846,6 @@ func (f *cursorTail) nodesMoved(frame cluster.ClusterCachedDataObjectCollectionW
 			return relevant
 		}
 	}
-}
-
-// filtersLabels is whether any of filters reads a node's labels.
-func filtersLabels(filters []ScopeFilter) bool {
-	for _, flt := range filters {
-		if flt.Field != FilterNode {
-			return true
-		}
-	}
-	return false
 }
 
 // runsOn is whether a stream the tail reads runs on node.

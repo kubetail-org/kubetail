@@ -22,7 +22,9 @@ import { useClient } from 'urql';
 
 import { ModelDescription } from '@/components/chat/model-description';
 import { AnchorLine } from '@/components/logs/anchor-line';
+import { FilterNote } from '@/components/logs/filter-note';
 import { SourcesLine } from '@/components/logs/log-source-line';
+import type { FilterSummary } from '@/components/logs/log-viewer';
 import { VisibleText } from '@/components/primitives/visible-text';
 import type { AppMode } from '@/lib/app-mode';
 import type { ChatToolCall } from '@/lib/chats';
@@ -71,6 +73,7 @@ export function LogsViewCard({
   until: string | null;
 }) {
   const place = useViewPlace(chatID, call.id, mode);
+  const [filtered, setFiltered] = useState<FilterSummary | null>(null);
   const live = place === 'card' && mode === 'chat' && runsLive(action, until);
   const card = useCardResize(live ? 'live' : place);
 
@@ -80,12 +83,24 @@ export function LogsViewCard({
         {clusterID === undefined ? (
           <LogsViewReserved />
         ) : (
-          <LogsViewLive chatID={chatID} callID={call.id} clusterID={clusterID} action={action} />
+          <LogsViewLive
+            chatID={chatID}
+            callID={call.id}
+            clusterID={clusterID}
+            action={action}
+            onFilterSummary={setFiltered}
+          />
         )}
         <div className="mt-1.5 flex items-center gap-1.5 px-1">
           <ScrollText aria-hidden className="size-3.5 shrink-0" />
           <p className="min-w-0 truncate">
             <SourcesLine sources={action.sources} />
+            {filtered && (
+              <>
+                {' · '}
+                <FilterNote summary={filtered} />
+              </>
+            )}
           </p>
         </div>
       </div>

@@ -173,6 +173,16 @@ describe('createViewportPublisher: the pacing', () => {
     ]);
   });
 
+  it("sends a change to the viewer's filters on the next frame", () => {
+    const { soon, later, pushes, write } = publisher();
+    const filters = [{ field: 'Node' as const, values: ['n1'] }];
+    write({ filters });
+    expect(soon.due()).toBe(true);
+    expect(later.due()).toBe(false);
+    soon.run();
+    expect(pushes.map((x) => x.viewport.filters)).toEqual([filters]);
+  });
+
   it('waits out the floor for a change to the rest alone, and a frame change overtakes it', async () => {
     const { soon, later, pushes, select, write } = publisher();
     select([line(0)]);

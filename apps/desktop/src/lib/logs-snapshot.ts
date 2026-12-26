@@ -14,7 +14,7 @@
 
 // What rides a send about the log view it shows: the call that opened it, never its
 // action, which Local-Server reads from the call's row, and what the viewer shows,
-// the grep the user set from its toolbar included.
+// the grep and the filters the user set from its toolbar included.
 import type { LogsViewSnapshotInput } from '@/gql/graphql';
 import type { LogViewport } from '@/lib/log-viewport';
 import type { LogsView } from '@/lib/logs-view';
@@ -32,6 +32,7 @@ export function snapshotOf(view: Pick<LogsView, 'callId'>, viewport: LogViewport
     pinnedToEnd: viewport.pinnedToEnd,
     paused: viewport.paused,
     grep: viewport.grep,
+    filters: viewport.filters,
     selected: viewport.selection.slice(0, MAX_SELECTED).map((line) => ({
       timestamp: line.timestamp,
       namespace: line.stream.namespace,

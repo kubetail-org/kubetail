@@ -15,6 +15,7 @@
 package chat
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -24,6 +25,7 @@ import (
 
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/fencejson"
 	"github.com/kubetail-org/kubetail/local-server/internal/run/sandbox"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
 	"github.com/kubetail-org/kubetail/local-server/internal/tools"
 )
@@ -54,6 +56,9 @@ func TestSnapshotCheckRefusesWhatTheWebviewNeverBuilds(t *testing.T) {
 		"to alone":              {CallID: "c", To: &at},
 		"a grep past a scope's": {CallID: "c", Grep: new(strings.Repeat("x", logline.MaxGrep+1))},
 		"a grep not a regexp":   {CallID: "c", Grep: new("(a")},
+		"a filter by no field":  {CallID: "c", Filters: &[]tools.LogsViewFilter{{Field: "rack", Values: []string{"a"}}}},
+		"a filter of no values": {CallID: "c", Filters: &[]tools.LogsViewFilter{{Field: tools.LogsFilterNode}}},
+		"a bad stream":          {CallID: "c", Filters: &[]tools.LogsViewFilter{{Field: logs.FilterStream, Values: []string{"web-1/app"}}}},
 	} {
 		assert.ErrorIs(t, snap.check(), ErrBadRequest, name)
 	}
@@ -276,6 +281,29 @@ func TestTheViewSectionNamesTheGrepTheViewerRuns(t *testing.T) {
 	assert.Equal(t, "panic", grepOf(Snapshot{CallID: "c", Grep: new("panic")}))
 	assert.Nil(t, grepOf(Snapshot{CallID: "c", Grep: new("")}))
 	assert.Equal(t, "error", grepOf(Snapshot{CallID: "c"}))
+}
+
+// The filters the viewer applies are the view's: the call's and the user's
+// streams, cleared, or the call's own when the snapshot names none.
+func TestTheViewSectionNamesTheFiltersTheViewerApplies(t *testing.T) {
+	t.Parallel()
+
+	action := tailWebapp()
+	action.Filters = []tools.LogsViewFilter{{Field: tools.LogsFilterZone, Values: []string{"eu-1a"}}}
+	section := func(snap Snapshot) string {
+		return withView("", &logView{toolUseID: "toolu_01AbC", action: action, snap: snap}, nil)
+	}
+	applied := append(slices.Clone(action.Filters), tools.LogsViewFilter{Field: logs.FilterStream, Values: []string{"payments/webapp-7d9f-x2k/app"}})
+
+	assert.Equal(t, "## View\n\n```json\n"+
+		`{"call":"toolu_01AbC","shown":{"atEnd":false,"lines":0,"paused":false,"pinned":false},`+
+		`"view":{"anchor":"tail","filters":[{"field":"zone","values":["eu-1a"]},{"field":"stream","values":["payments/webapp-7d9f-x2k/app"]}],`+
+		`"grep":"error","pinToEnd":true,"sources":[{"kind":"deployment","name":"webapp","namespace":"payments"}]}}`+
+		"\n```", section(Snapshot{CallID: "c", Filters: &applied}))
+
+	filtersOf := func(snap Snapshot) any { return viewOf(t, action, snap)["view"].(map[string]any)["filters"] }
+	assert.Nil(t, filtersOf(Snapshot{CallID: "c", Filters: &[]tools.LogsViewFilter{}}))
+	assert.Equal(t, []any{map[string]any{"field": "zone", "values": []any{"eu-1a"}}}, filtersOf(Snapshot{CallID: "c"}))
 }
 
 // Past its share the view drops trailing filters before any source, and counts them.

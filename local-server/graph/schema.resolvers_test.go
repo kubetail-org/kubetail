@@ -1753,11 +1753,13 @@ func TestChatSendHandsItsSnapshotToTheService(t *testing.T) {
 	}
 
 	send(`, snapshot: {callID: "call-1", from: "2026-10-17T09:14:02.118Z", to: "2026-10-17T09:14:31.902Z", lines: 38, atEnd: true, pinnedToEnd: true, paused: true, grep: "panic",
+		filters: [{field: Stream, values: ["payments/webapp-x/app"]}],
 		selected: [{timestamp: "2026-10-17T09:14:20.004Z", namespace: "payments", podName: "webapp-x", containerName: "app", previous: true, message: "boom"}], selectedCount: 2}`)
 	from := time.Date(2026, 10, 17, 9, 14, 2, 118_000_000, time.UTC)
 	to := time.Date(2026, 10, 17, 9, 14, 31, 902_000_000, time.UTC)
 	assert.Equal(t, &chat.Snapshot{
 		CallID: "call-1", From: &from, To: &to, Grep: new("panic"), Lines: 38, AtEnd: true, PinnedToEnd: true, Paused: true,
+		Filters: &[]tools.LogsViewFilter{{Field: logs.FilterStream, Values: []string{"payments/webapp-x/app"}}},
 		Selected: []chat.SelectedLine{{
 			Timestamp: time.Date(2026, 10, 17, 9, 14, 20, 4_000_000, time.UTC),
 			Namespace: "payments", PodName: "webapp-x", ContainerName: "app", Previous: true, Message: "boom",
@@ -4032,6 +4034,28 @@ type fakeLogs struct {
 	stream  *cluster.Stream[logs.TailFrame]
 	fetched logs.FetchRequest
 	follow  logs.TailRequest
+	// streams is what a stream collection watch sends, then it ends with streamsErr,
+	// or with none waits for its subscriber to leave.
+	streams    []logs.StreamCollectionWatchFrame
+	streamsErr error
+	watched    logs.Scope
+}
+
+func (f *fakeLogs) WatchStreamCollection(ctx context.Context, _ cluster.ClusterID, scope logs.Scope) (*cluster.Stream[logs.StreamCollectionWatchFrame], error) {
+	f.watched = scope
+	if f.refused != nil {
+		return nil, f.refused
+	}
+	return cluster.NewStream(ctx, func(ctx context.Context, out chan<- logs.StreamCollectionWatchFrame) error {
+		for _, frame := range f.streams {
+			out <- frame
+		}
+		if f.streamsErr != nil {
+			return f.streamsErr
+		}
+		<-ctx.Done()
+		return nil
+	}), nil
 }
 
 func (f *fakeLogs) Fetch(_ context.Context, _ cluster.ClusterID, q logs.FetchRequest) (logs.FetchResponse, error) {
@@ -4213,6 +4237,50 @@ func TestLogsTailCarriesARefusal(t *testing.T) {
 	ev := testutil.Recv(t, events, "the refusal").data
 	assert.Contains(t, ev, `"rule":"cursor-invalid"`)
 	assert.Contains(t, ev, `"subscriptionFailed":"open"`)
+}
+
+// logsStreamCollectionWatch passes its scope through, a stream filter included, and
+// streams each container keyed by namespace/pod/container, then the Bookmark.
+func TestLogsStreamCollectionWatchStreamsTheContainers(t *testing.T) {
+	stream := &logs.ScopeStream{Namespace: "prod", PodName: "web-1", ContainerName: "app", Source: 1, Place: logline.Place{NodeName: "node-a", Zone: "eu-1a"}}
+	fake := &fakeLogs{streams: []logs.StreamCollectionWatchFrame{
+		{Type: cluster.CollectionWatchFrameAdded, Stream: stream},
+		{Type: cluster.CollectionWatchFrameBookmark},
+	}}
+	srv := httptest.NewServer(graph.NewServer(context.Background(), &graph.Resolver{Logs: fake}))
+	defer srv.Close()
+
+	scope := `{sources: [{namespace: "prod", kind: Deployment, name: "web", containers: [], allContainers: true, previous: false}],
+filters: [{field: Stream, values: ["prod/web-1/app"]}], grep: ""}`
+	resp, events := chatFrames(t, srv, `subscription { logsStreamCollectionWatch(id: "7", scope: `+scope+`) {
+		type id stream { namespace podName containerName source place { nodeName zone } } } }`)
+	defer resp.Body.Close()
+
+	assert.Contains(t, testutil.Recv(t, events, "the container").data, `"type":"Added","id":"prod/web-1/app","stream":{"namespace":"prod","podName":"web-1","containerName":"app","source":1,"place":{"nodeName":"node-a","zone":"eu-1a"}}`)
+	assert.Contains(t, testutil.Recv(t, events, "the bookmark").data, `"type":"Bookmark","id":null,"stream":null`)
+	assert.Equal(t, []logs.ScopeFilter{{Field: logs.FilterStream, Values: []string{"prod/web-1/app"}}}, fake.watched.Filters)
+}
+
+// A stream collection watch refused at the subscribe, or past its snapshot, carries
+// the refusal's rule.
+func TestLogsStreamCollectionWatchCarriesARefusal(t *testing.T) {
+	tooMany := logsrefusal.New(logsrefusal.CodeTooMany, "too many")
+	for want, fake := range map[string]*fakeLogs{
+		"open":   {refused: tooMany},
+		"stream": {streams: []logs.StreamCollectionWatchFrame{{Type: cluster.CollectionWatchFrameBookmark}}, streamsErr: tooMany},
+	} {
+		srv := httptest.NewServer(graph.NewServer(context.Background(), &graph.Resolver{Logs: fake}))
+		resp, events := chatFrames(t, srv, `subscription { logsStreamCollectionWatch(id: "7", scope: `+logsScope+`) { type } }`)
+
+		ev := testutil.Recv(t, events, "the refusal").data
+		if want == "stream" {
+			ev = testutil.Recv(t, events, "the refusal past the bookmark").data
+		}
+		assert.Contains(t, ev, `"rule":"too-many"`, want)
+		assert.Contains(t, ev, `"subscriptionFailed":"`+want+`"`)
+		resp.Body.Close()
+		srv.Close()
+	}
 }
 
 // newCloudServer is a resolver over a fresh app.db whose
