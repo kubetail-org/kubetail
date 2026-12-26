@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -162,6 +163,12 @@ vi.mock('@/components/logs/log-viewer', async () => {
 const { onError } = await import('@/lib/error-bus');
 const { LogsWindow } = await import('./window');
 
+// The page as its route draws it: the URL's grep, replaced by each one the user applies.
+function Page({ grep: initial }: { grep?: string }) {
+  const [grep, setGrep] = useState(initial);
+  return <LogsWindow grep={grep} onGrepApplied={setGrep} />;
+}
+
 const action: LogsViewAction = {
   sources: [
     {
@@ -198,16 +205,12 @@ function live({ calls = [call('call-1', action)], title }: { calls?: ChatToolCal
   state.clusters = { clusters: [prod], phase: 'live' };
 }
 
-type Answer = LogWindowSource & {
-  grep: string | null;
-  generation: number;
-};
+type Answer = LogWindowSource & { generation: number };
 const answer: Answer = {
   type: 'call',
   clusterId: prod.id,
   chatId: 'chat-1',
   callId: 'call-1',
-  grep: null,
   generation: 1,
 };
 const objectAnswer: Answer = {
@@ -219,7 +222,6 @@ const objectAnswer: Answer = {
   namespace: 'prod',
   name: 'web-0',
   uid: 'u1',
-  grep: null,
   generation: 1,
 };
 
@@ -266,7 +268,7 @@ describe('LogsWindow', () => {
   it('draws a bar that names nothing and offers no Show chat, and Loading…, before the answer', () => {
     answering(() => new Promise(() => {}));
     live();
-    render(<LogsWindow />);
+    render(<Page />);
     expect(screen.getByTestId('logs-window-bar')).toBeInTheDocument();
     expect(screen.getByText('Loading…')).toBeInTheDocument();
     expect(screen.queryByTestId('logs-window-chat')).not.toBeInTheDocument();
@@ -295,7 +297,7 @@ describe('LogsWindow', () => {
   ])('draws Loading… until the %s bookmark lands', async (_, unbooked) => {
     live();
     unbooked();
-    render(<LogsWindow />);
+    render(<Page />);
     await settle();
     expect(screen.getByText('Loading…')).toBeInTheDocument();
     expect(screen.queryByTestId('log-viewer')).not.toBeInTheDocument();
@@ -303,7 +305,7 @@ describe('LogsWindow', () => {
 
   it('offers Move back to chat in the toolbar', async () => {
     live();
-    render(<LogsWindow />);
+    render(<Page />);
     await screen.findByTestId('log-viewer');
     expect(screen.getByTestId('logs-window-toolbar')).toContainElement(
       screen.getByRole('button', { name: 'Move back to chat' }),
@@ -313,13 +315,13 @@ describe('LogsWindow', () => {
   it('links the chat by its title while the messages load, and by Show chat before it has one', async () => {
     live();
     state.messages = { messages: [], phase: 'connecting' };
-    const first = render(<LogsWindow />);
+    const first = render(<Page />);
     await settle();
     expect(screen.getByRole('button', { name: 'Why is web down' })).toBeInTheDocument();
 
     first.unmount();
     state.chats = { chats: [], phase: 'connecting' };
-    render(<LogsWindow />);
+    render(<Page />);
     await settle();
     expect(screen.getByRole('button', { name: 'Show chat' })).toBeInTheDocument();
   });
@@ -327,7 +329,7 @@ describe('LogsWindow', () => {
   it('keeps drawing Loading… while a watch reconnects before its bookmark', async () => {
     live();
     state.messages = { messages: [], phase: 'connecting' };
-    render(<LogsWindow />);
+    render(<Page />);
     await settle();
     expect(screen.getByText('Loading…')).toBeInTheDocument();
   });
@@ -336,7 +338,7 @@ describe('LogsWindow', () => {
     live();
     state.chats = { ...state.chats, phase: 'reconnecting' };
     state.messages = { ...state.messages, phase: 'reconnecting' };
-    render(<LogsWindow />);
+    render(<Page />);
     expect(await screen.findByTestId('log-viewer')).toBeInTheDocument();
   });
 
@@ -345,7 +347,7 @@ describe('LogsWindow', () => {
     const reported = vi.fn();
     const off = onError(reported);
     answering(() => Promise.reject(new Error('ipc down')));
-    render(<LogsWindow />);
+    render(<Page />);
     expect(await screen.findByText('This log window could not load.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Show chat' })).not.toBeInTheDocument();
     expect(reported).toHaveBeenCalledWith(expect.objectContaining({ source: 'network', message: 'ipc down' }));
@@ -368,13 +370,13 @@ describe('LogsWindow', () => {
           settleView = { resolve, reject };
         }),
     );
-    const first = render(<LogsWindow />);
+    const first = render(<Page />);
     const late = settleView;
     first.unmount();
     late.resolve(answer);
     await settle();
 
-    const second = render(<LogsWindow />);
+    const second = render(<Page />);
     const refused = settleView;
     second.unmount();
     refused.reject(new Error('ipc down'));
@@ -386,24 +388,24 @@ describe('LogsWindow', () => {
   it('says the chat was deleted when the map lacks it', async () => {
     live();
     state.chats = { chats: [], phase: 'live' };
-    render(<LogsWindow />);
+    render(<Page />);
     expect(await screen.findByText('This chat was deleted.')).toBeInTheDocument();
   });
 
   it('says the view is not available for a call the chat lacks, or one with no view', async () => {
     live({ calls: [call('call-2', action)] });
-    const { unmount } = render(<LogsWindow />);
+    const { unmount } = render(<Page />);
     expect(await screen.findByText('This log view is not available.')).toBeInTheDocument();
     unmount();
 
     live({ calls: [call('call-1', null)] });
-    render(<LogsWindow />);
+    render(<Page />);
     expect(await screen.findByText('This log view is not available.')).toBeInTheDocument();
   });
 
   it("draws the viewer with no view header, on the chat's cluster with the action's grep", async () => {
     live();
-    render(<LogsWindow />);
+    render(<Page />);
     const viewer = await screen.findByTestId('log-viewer');
     expect(viewer).toHaveAttribute('data-cluster', prod.id);
     expect(viewer).toHaveAttribute('data-grep', 'error');
@@ -413,14 +415,14 @@ describe('LogsWindow', () => {
 
   it("puts the viewer's toolbar in the bar", async () => {
     live();
-    render(<LogsWindow />);
+    render(<Page />);
     await screen.findByTestId('log-viewer');
     expect(screen.getByTestId('logs-window-toolbar')).toContainElement(await screen.findByTestId('viewer-toolbar'));
   });
 
   it("draws the viewer's feed in the footer, with the chat it came from", async () => {
     live();
-    render(<LogsWindow />);
+    render(<Page />);
     await screen.findByTestId('log-viewer');
     expect(screen.getByTestId('logs-window-feed')).toBeEmptyDOMElement();
     fireEvent.click(screen.getByRole('button', { name: 'feed' }));
@@ -432,7 +434,7 @@ describe('LogsWindow', () => {
 
   it('draws no feed over a notice', async () => {
     live();
-    render(<LogsWindow />);
+    render(<Page />);
     await screen.findByTestId('log-viewer');
     await subscribed();
     fireEvent.click(screen.getByRole('button', { name: 'feed' }));
@@ -444,19 +446,24 @@ describe('LogsWindow', () => {
     expect(screen.queryByText('From chat:')).not.toBeInTheDocument();
   });
 
-  it("runs the pair's grep over the action's, and the user's over both", async () => {
+  it("runs the URL's grep over the action's, and the user's over both", async () => {
     live();
-    answering(() => Promise.resolve({ ...answer, grep: 'warn' }));
-    render(<LogsWindow />);
+    render(<Page grep="warn" />);
     expect(await screen.findByTestId('log-viewer')).toHaveAttribute('data-grep', 'warn');
     fireEvent.click(screen.getByRole('button', { name: 'apply panic' }));
     expect(screen.getByTestId('log-viewer')).toHaveAttribute('data-grep', 'panic');
   });
 
+  it("runs no grep for an empty one in the URL, over the action's", async () => {
+    live();
+    render(<Page grep="" />);
+    expect(await screen.findByTestId('log-viewer')).toHaveAttribute('data-grep', '');
+  });
+
   it('draws no cluster in the bar when the map lacks it', async () => {
     live();
     state.clusters = { clusters: [], phase: 'live' };
-    render(<LogsWindow />);
+    render(<Page />);
     await screen.findByTestId('log-viewer');
     expect(screen.queryByTestId('logs-window-cluster')).not.toBeInTheDocument();
   });
@@ -473,7 +480,7 @@ describe('LogsWindow across a reconnect', () => {
 
   it('keeps the view mounted, with the bar, the footer and the grep applied here, until the snapshots land', async () => {
     live();
-    render(<LogsWindow />);
+    render(<Page />);
     await screen.findByTestId('log-viewer');
     await subscribed();
     fireEvent.click(screen.getByRole('button', { name: 'apply panic' }));
@@ -492,7 +499,7 @@ describe('LogsWindow across a reconnect', () => {
 
   it('keeps an untitled chat named in the footer, and its title part empty, through a reconnect', async () => {
     live({ title: '' });
-    render(<LogsWindow />);
+    render(<Page />);
     await viewerShown();
     reconnect();
     expect(screen.getByRole('button', { name: 'Untitled chat' })).toBeInTheDocument();
@@ -501,7 +508,7 @@ describe('LogsWindow across a reconnect', () => {
 
   it('unmounts the viewer and says so when the messages replay is refused', async () => {
     live();
-    render(<LogsWindow />);
+    render(<Page />);
     await screen.findByTestId('log-viewer');
     await subscribed();
     fireEvent.click(screen.getByRole('button', { name: 'feed' }));
@@ -520,7 +527,7 @@ describe('LogsWindow across a reconnect', () => {
 
   it('says so, and links the chat by Show chat, when the chats replay is refused', async () => {
     live();
-    render(<LogsWindow />);
+    render(<Page />);
     await screen.findByTestId('log-viewer');
     await subscribed();
 
@@ -535,7 +542,7 @@ describe('LogsWindow across a reconnect', () => {
 
   it('says so when the clusters replay is refused', async () => {
     live();
-    render(<LogsWindow />);
+    render(<Page />);
     await screen.findByTestId('log-viewer');
     await subscribed();
 
@@ -550,7 +557,7 @@ describe('LogsWindow across a reconnect', () => {
 
   it('draws Loading…, and still links the chat, while a list held through a replay lacks it', async () => {
     live();
-    render(<LogsWindow />);
+    render(<Page />);
     await screen.findByTestId('log-viewer');
     await subscribed();
 
@@ -565,7 +572,7 @@ describe('LogsWindow across a reconnect', () => {
 
   it('draws Loading…, not unavailable, while a transcript held through a replay lacks the view', async () => {
     live();
-    render(<LogsWindow />);
+    render(<Page />);
     await screen.findByTestId('log-viewer');
     await subscribed();
 
@@ -582,7 +589,7 @@ describe('LogsWindow across a reconnect', () => {
 
   it('says a chat a live list lacks was deleted, with no link, though its messages failed', async () => {
     live();
-    render(<LogsWindow />);
+    render(<Page />);
     await screen.findByTestId('log-viewer');
     await subscribed();
 
@@ -597,7 +604,7 @@ describe('LogsWindow across a reconnect', () => {
 
   it('lets go of the view once the snapshots say its chat is gone', async () => {
     live();
-    render(<LogsWindow />);
+    render(<Page />);
     await screen.findByTestId('log-viewer');
     await subscribed();
     reconnect();
@@ -616,7 +623,7 @@ describe('LogsWindow across a reconnect', () => {
 describe("LogsWindow's title", () => {
   it('takes the generic title when a refused replay replaces the view', async () => {
     live();
-    render(<LogsWindow />);
+    render(<Page />);
     await viewerShown();
     await subscribed();
 
@@ -629,7 +636,7 @@ describe("LogsWindow's title", () => {
 
   it('sends the first source, the chat title and the cluster name, and again when one changes', async () => {
     live();
-    render(<LogsWindow />);
+    render(<Page />);
     await viewerShown();
     expect(titles()).toEqual([{ parts: ['Deployment web in prod', 'Why is web down', 'prod'] }]);
 
@@ -643,7 +650,7 @@ describe("LogsWindow's title", () => {
   it('sends an empty part for a missing cluster', async () => {
     live();
     state.clusters = { clusters: [], phase: 'live' };
-    render(<LogsWindow />);
+    render(<Page />);
     await viewerShown();
     expect(titles()).toEqual([{ parts: ['Deployment web in prod', 'Why is web down', ''] }]);
   });
@@ -651,7 +658,7 @@ describe("LogsWindow's title", () => {
   // The host's contract: an empty part for a missing title.
   it('sends an empty part for a chat with no title, which the footer names Untitled chat', async () => {
     live({ title: '' });
-    render(<LogsWindow />);
+    render(<Page />);
     await viewerShown();
     expect(titles()).toEqual([{ parts: ['Deployment web in prod', '', 'prod'] }]);
     expect(screen.getByRole('button', { name: 'Untitled chat' })).toBeInTheDocument();
@@ -659,7 +666,7 @@ describe("LogsWindow's title", () => {
 
   it('names a chat with no title Untitled chat in the footer over a notice', async () => {
     live({ calls: [call('call-2', action)], title: '' });
-    render(<LogsWindow />);
+    render(<Page />);
     expect(await screen.findByText('This log view is not available.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Untitled chat' })).toBeInTheDocument();
   });
@@ -667,17 +674,17 @@ describe("LogsWindow's title", () => {
   it('sends none from a notice', async () => {
     live();
     state.chats = { chats: [], phase: 'live' };
-    render(<LogsWindow />);
+    render(<Page />);
     await screen.findByText('This chat was deleted.');
     expect(titles()).toEqual([]);
   });
 });
 
 describe("LogsWindow's viewport push", () => {
-  it("pushes the viewer's selection with the answer's generation and the action's grep", async () => {
+  it("pushes the viewer's selection and the action's grep with the answer's generation", async () => {
     live();
     answering(() => Promise.resolve({ ...answer, generation: 4 }));
-    render(<LogsWindow />);
+    render(<Page />);
     await viewerShown();
     fireEvent.click(screen.getByRole('button', { name: 'select two' }));
     await blur();
@@ -687,8 +694,8 @@ describe("LogsWindow's viewport push", () => {
     expect(pushes().at(-1)).toEqual(
       expect.objectContaining({
         generation: 4,
-        grep: 'error',
         viewport: expect.objectContaining({
+          grep: 'error',
           selection: [expect.objectContaining({ message: 'boom' }), expect.objectContaining({ message: 'bang' })],
           selectedCount: 2,
         }),
@@ -696,22 +703,17 @@ describe("LogsWindow's viewport push", () => {
     );
   });
 
-  it('names the grep applied here, over one kept across a reload', async () => {
+  it("pushes the URL's grep, which the viewer runs", async () => {
     live();
-    answering(() => Promise.resolve({ ...answer, grep: 'warn' }));
-    render(<LogsWindow />);
+    render(<Page grep="warn" />);
     await viewerShown();
     await blur();
-    expect(pushes().at(-1)!.grep).toBe('warn');
-
-    fireEvent.click(screen.getByRole('button', { name: 'apply panic' }));
-    await blur();
-    expect(pushes().at(-1)!.grep).toBe('panic');
+    expect(pushes().at(-1)!.viewport.grep).toBe('warn');
   });
 
   it('empties the push when a notice replaces the viewer, and keeps the grep and the revision across a remount', async () => {
     live();
-    render(<LogsWindow />);
+    render(<Page />);
     await viewerShown();
     fireEvent.click(screen.getByRole('button', { name: 'apply panic' }));
     fireEvent.click(screen.getByRole('button', { name: 'select two' }));
@@ -722,7 +724,7 @@ describe("LogsWindow's viewport push", () => {
       state.chats = { chats: [], phase: 'live' };
     });
     await blur();
-    expect(pushes().at(-1)).toMatchObject({ grep: 'panic', viewport: { selection: [], selectedCount: 0 } });
+    expect(pushes().at(-1)).toMatchObject({ viewport: { selection: [], selectedCount: 0 } });
 
     publish(() => live());
     expect(screen.getByTestId('log-viewer')).toHaveAttribute('data-grep', 'panic');
@@ -733,7 +735,7 @@ describe("LogsWindow's viewport push", () => {
 
   it('writes the bar’s start time in the timestamp choices made here', async () => {
     live({ calls: [call('call-1', { ...action, anchor: { kind: 'At', at: '2026-10-08T14:02:00Z' } })] });
-    render(<LogsWindow />);
+    render(<Page />);
     await settle();
     fireEvent.click(screen.getByRole('button', { name: 'zone saved' }));
     fireEvent.click(screen.getByTestId('logs-window-sources'));
@@ -742,7 +744,7 @@ describe("LogsWindow's viewport push", () => {
 
   it('keeps the timestamp choices made here when a notice replaces the viewer for a while', async () => {
     live();
-    render(<LogsWindow />);
+    render(<Page />);
     await viewerShown();
     fireEvent.click(screen.getByRole('button', { name: 'zone saved' }));
     publish(() => {
@@ -755,7 +757,7 @@ describe("LogsWindow's viewport push", () => {
 
   it('sends a scroll alone after 250 ms', async () => {
     live();
-    render(<LogsWindow />);
+    render(<Page />);
     await viewerShown();
     await blur();
     vi.useFakeTimers();
@@ -780,7 +782,7 @@ describe("LogsWindow's viewport push", () => {
       if (cmd === 'log_window_viewport') return Promise.reject(new Error('a push over its bound'));
       return Promise.resolve();
     });
-    render(<LogsWindow />);
+    render(<Page />);
     await viewerShown();
     await blur();
     expect(reported).toHaveBeenCalledWith(expect.objectContaining({ message: 'a push over its bound' }));
@@ -795,13 +797,13 @@ describe('LogsWindow on an object', () => {
   });
 
   it('offers no Move back to chat, having no chat', async () => {
-    render(<LogsWindow />);
+    render(<Page />);
     await screen.findByTestId('log-viewer');
     expect(screen.queryByRole('button', { name: 'Move back to chat' })).not.toBeInTheDocument();
   });
 
   it('tails the object on its cluster, naming it in the bar, with no chat in the footer', async () => {
-    render(<LogsWindow />);
+    render(<Page />);
     const viewer = await screen.findByTestId('log-viewer');
     expect(viewer).toHaveAttribute('data-cluster', prod.id);
     expect(viewer).toHaveAttribute('data-grep', '');
@@ -812,7 +814,7 @@ describe('LogsWindow on an object', () => {
   });
 
   it("puts the viewer's toolbar in the bar and its feed in the footer", async () => {
-    render(<LogsWindow />);
+    render(<Page />);
     await screen.findByTestId('log-viewer');
     expect(screen.getByTestId('logs-window-toolbar')).toContainElement(await screen.findByTestId('viewer-toolbar'));
     fireEvent.click(screen.getByRole('button', { name: 'feed' }));
@@ -820,13 +822,18 @@ describe('LogsWindow on an object', () => {
   });
 
   it('sends the source and the cluster name as its title, with no chat part', async () => {
-    render(<LogsWindow />);
+    render(<Page />);
     await viewerShown();
     expect(titles()).toEqual([{ parts: ['Pod web-0 in prod', 'prod'] }]);
   });
 
+  it("runs the URL's grep", async () => {
+    render(<Page grep="warn" />);
+    expect(await screen.findByTestId('log-viewer')).toHaveAttribute('data-grep', 'warn');
+  });
+
   it("runs the user's grep, and pushes no viewport, since no chat reads it", async () => {
-    render(<LogsWindow />);
+    render(<Page />);
     await viewerShown();
     fireEvent.click(screen.getByRole('button', { name: 'apply panic' }));
     expect(screen.getByTestId('log-viewer')).toHaveAttribute('data-grep', 'panic');
@@ -837,7 +844,7 @@ describe('LogsWindow on an object', () => {
 
   it('draws no cluster for one the map lacks', async () => {
     state.clusters = { clusters: [], phase: 'live' };
-    render(<LogsWindow />);
+    render(<Page />);
     await viewerShown();
     expect(screen.queryByTestId('logs-window-cluster')).not.toBeInTheDocument();
     expect(titles()).toEqual([{ parts: ['Pod web-0 in prod', ''] }]);
@@ -845,7 +852,7 @@ describe('LogsWindow on an object', () => {
 
   it('says the view is not available for a kind with no logs', async () => {
     answering(() => Promise.resolve({ ...objectAnswer, resource: 'nodes', kind: 'Node' }));
-    render(<LogsWindow />);
+    render(<Page />);
     expect(await screen.findByText('This log view is not available.')).toBeInTheDocument();
     expect(screen.queryByTestId('log-viewer')).not.toBeInTheDocument();
     expect(screen.getByTestId('logs-window-sources')).toHaveTextContent(/^web-0$/);

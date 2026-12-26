@@ -12,15 +12,38 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// A log window's page, the path the host loads into every `logs-N` window.
+// A log window's page, the path the host loads into every `logs-N` window. Its URL
+// holds the grep the user applied, so a reload keeps it. See
+// docs/adr/2026-12-26-keep-what-the-user-applies-in-a-log-window-in-its-url.md
 import { createRoute } from '@tanstack/react-router';
 
 import { LogsWindow } from '@/components/logs/log-window';
 import { LOGS_WINDOW_PATH } from '@/lib/log-windows';
 import { Route as logsRoute } from '@/routes/_logs';
 
+type LogsWindowSearch = { grep?: string };
+
+export function validateLogsWindowSearch(search: Record<string, unknown>): LogsWindowSearch {
+  // The router merges this over the parsed search, so a grep that is not a string is
+  // cleared here, not left out. An empty one is kept: it clears the action's.
+  return { grep: typeof search.grep === 'string' ? search.grep : undefined };
+}
+
 export const Route = createRoute({
   getParentRoute: () => logsRoute,
   path: LOGS_WINDOW_PATH,
-  component: LogsWindow,
+  validateSearch: validateLogsWindowSearch,
+  component: LogsWindowRoute,
 });
+
+function LogsWindowRoute() {
+  const { grep } = Route.useSearch();
+  const navigate = Route.useNavigate();
+  // Replaced, so Back and Forward don't step through greps.
+  return (
+    <LogsWindow
+      grep={grep}
+      onGrepApplied={(next) => void navigate({ search: (prev) => ({ ...prev, grep: next }), replace: true })}
+    />
+  );
+}

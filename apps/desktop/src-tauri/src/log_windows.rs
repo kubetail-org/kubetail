@@ -53,9 +53,6 @@ use crate::window_title;
 /// The most bytes a cluster, chat, call or object id holds.
 const MAX_ID_BYTES: usize = 256;
 
-/// The most bytes a grep holds.
-const MAX_GREP_BYTES: usize = 4 * 1024;
-
 /// The most bytes one viewport push holds, serialized.
 const MAX_PUSH_BYTES: usize = 256 * 1024;
 
@@ -158,7 +155,6 @@ impl Source {
 #[derive(Serialize)]
 struct Push<'a> {
     generation: u64,
-    grep: Option<&'a str>,
     viewport: &'a Value,
 }
 
@@ -217,7 +213,6 @@ pub struct Subscribed {
 pub struct View {
     #[serde(flatten)]
     source: Source,
-    grep: Option<String>,
     generation: u64,
 }
 
@@ -252,7 +247,6 @@ struct Entry {
     app: String,
     state: State,
     source: Source,
-    grep: Option<String>,
     generation: u64,
     focus_seq: u64,
     /// The last push, serialized once and shared by every frame carrying it.
@@ -414,14 +408,6 @@ fn check_len(text: &str, max: usize, what: &'static str) -> Result<()> {
     }
 }
 
-fn check_grep(grep: Option<&str>) -> Result<()> {
-    check_len(
-        grep.unwrap_or_default(),
-        MAX_GREP_BYTES,
-        "a grep over its bound",
-    )
-}
-
 /// The pairing of log windows to app windows. See the module docs.
 #[derive(Default)]
 pub struct LogWindows {
@@ -478,7 +464,6 @@ impl LogWindows {
             app: app.to_string(),
             state: State::Building(outcome),
             source,
-            grep: None,
             generation: 0,
             focus_seq,
             push: None,
@@ -604,14 +589,13 @@ impl LogWindows {
             .map(|(label, _)| label.clone()))
     }
 
-    /// What log window `label` draws: its source, and the grep of its last
-    /// push, so a reload keeps the toolbar's.
+    /// What log window `label` draws: its source, and the page load its
+    /// pushes must name.
     pub fn view(&self, label: &str) -> Result<View> {
         let registry = self.lock();
         let entry = registry.entry(label)?;
         Ok(View {
             source: entry.source.clone(),
-            grep: entry.grep.clone(),
             generation: entry.generation,
         })
     }
@@ -620,17 +604,9 @@ impl LogWindows {
     /// and forwards it once the window is live. `viewport` stays opaque. An
     /// object's window is refused: no chat reads its push, so no send can
     /// carry its lines.
-    pub fn viewport(
-        &self,
-        label: &str,
-        generation: u64,
-        grep: Option<String>,
-        viewport: Value,
-    ) -> Result<()> {
-        check_grep(grep.as_deref())?;
+    pub fn viewport(&self, label: &str, generation: u64, viewport: Value) -> Result<()> {
         let push = serde_json::value::to_raw_value(&Push {
             generation,
-            grep: grep.as_deref(),
             viewport: &viewport,
         })?;
         if push.get().len() > MAX_PUSH_BYTES {
@@ -645,7 +621,6 @@ impl LogWindows {
             return Err(AppError::Refused("a push from an earlier page load"));
         }
         let push: Arc<RawValue> = Arc::from(push);
-        entry.grep = grep;
         entry.push = Some(push.clone());
         let frame = Frame::Viewport {
             label: label.to_string(),
@@ -1125,9 +1100,7 @@ mod tests {
         let label = building(&windows, page, "a", &mut mint);
 
         windows.page_started(&label);
-        windows
-            .viewport(&label, 1, Some("err".into()), json!({"n": 1}))
-            .unwrap();
+        windows.viewport(&label, 1, json!({"n": 1})).unwrap();
         windows.focused(&label);
         assert_eq!(windows.show_chat(&label).unwrap(), ("main".into(), false));
         assert!(take(&frames).is_empty());
@@ -1137,14 +1110,13 @@ mod tests {
 
         assert!(windows.built(&label));
 
-        let push = json!({"generation": 1, "grep": "err", "viewport": {"n": 1}});
+        let push = json!({"generation": 1, "viewport": {"n": 1}});
         let opened = json!({"opened": {"window": {
             "label": "logs-1", "type": "call", "clusterId": "c", "chatId": "chat", "callId": "a",
             "focusSeq": 2, "push": push,
         }}});
         assert_eq!(take(&snapshot), [opened]);
-        let view = windows.view(&label).unwrap();
-        assert_eq!((view.generation, view.grep.as_deref()), (1, Some("err")));
+        assert_eq!(windows.view(&label).unwrap().generation, 1);
     }
 
     /// A second open on the same call while the first builds builds nothing,
@@ -1204,8 +1176,7 @@ mod tests {
         assert!(matches!(wait(outcome).await, Err(AppError::Cancelled)));
     }
 
-    /// An open on a live window's call surfaces it and keeps the grep its page
-    /// pushed; another call builds.
+    /// An open on a live window's call surfaces it; another call builds.
     #[test]
     fn build_an_open_surfaces_a_live_window_on_the_same_call() {
         let (windows, page, _) = subscribed();
@@ -1214,13 +1185,9 @@ mod tests {
         assert!(matches!(reserved, Ok(Reserved::Build(_))));
         let label = "logs-1".to_string();
         windows.built(&label);
-        windows
-            .viewport(&label, 0, Some("one".into()), json!(1))
-            .unwrap();
 
         let again = windows.reserve("main", page, call("a"), || mint.next());
         assert!(matches!(again, Ok(Reserved::Surface(ref l)) if *l == label));
-        assert_eq!(windows.view(&label).unwrap().grep.as_deref(), Some("one"));
 
         assert!(matches!(
             reserve(&windows, page, "b", &mut mint),
@@ -1506,7 +1473,7 @@ mod tests {
             json!({
                 "type": "object", "clusterId": "c", "apiVersion": "v1", "resource": "pods",
                 "kind": "Pod", "namespace": "shop", "name": "web", "uid": "u",
-                "grep": null, "generation": 0,
+                "generation": 0,
             })
         );
     }
@@ -1538,7 +1505,7 @@ mod tests {
 
         let shown = windows.show_chat("logs-1");
         assert!(matches!(shown, Err(AppError::Refused(_))));
-        let pushed = windows.viewport("logs-1", 0, None, json!(1));
+        let pushed = windows.viewport("logs-1", 0, json!(1));
         assert!(matches!(pushed, Err(AppError::Refused(_))));
 
         assert!(take(&frames).is_empty());
@@ -1595,9 +1562,7 @@ mod tests {
         let (windows, page, frames) = subscribed();
         let mut mint = Mint(0);
         let label = live(&windows, page, "a", &mut mint);
-        windows
-            .viewport(&label, 0, Some("x".into()), json!(1))
-            .unwrap();
+        windows.viewport(&label, 0, json!(1)).unwrap();
         take(&frames);
 
         windows.page_started(&label);
@@ -1609,7 +1574,6 @@ mod tests {
         let view = windows.view(&label).unwrap();
         assert_eq!(view, windows.view(&label).unwrap());
         assert_eq!(view.generation, 1);
-        assert_eq!(view.grep.as_deref(), Some("x"), "the grep last pushed");
         assert_eq!(view.source, call("a"));
     }
 
@@ -1622,12 +1586,12 @@ mod tests {
         windows.page_started(&label);
         take(&frames);
 
-        let stale = windows.viewport(&label, 0, None, json!(1));
+        let stale = windows.viewport(&label, 0, json!(1));
         assert!(matches!(stale, Err(AppError::Refused(_))));
         assert!(take(&frames).is_empty());
 
-        windows.viewport(&label, 1, None, json!(2)).unwrap();
-        let push = json!({"generation": 1, "grep": null, "viewport": 2});
+        windows.viewport(&label, 1, json!(2)).unwrap();
+        let push = json!({"generation": 1, "viewport": 2});
         assert_eq!(
             take(&frames),
             [json!({"viewport": {"label": label, "push": push}})]
@@ -1671,7 +1635,7 @@ mod tests {
         let mut mint = Mint(0);
         let label = live(&windows, main, "a", &mut mint);
 
-        windows.viewport(&label, 0, None, json!(1)).unwrap();
+        windows.viewport(&label, 0, json!(1)).unwrap();
         assert_eq!(windows.show_chat(&label).unwrap(), ("main".into(), true));
 
         let frames = take(&main_frames);
@@ -1693,7 +1657,7 @@ mod tests {
         take(&frames);
 
         assert!(matches!(windows.view("main"), Err(AppError::Refused(_))));
-        let push = windows.viewport("main", 0, None, json!(1));
+        let push = windows.viewport("main", 0, json!(1));
         assert!(matches!(push, Err(AppError::Refused(_))));
         assert!(matches!(
             windows.show_chat("window-1"),
@@ -1707,7 +1671,6 @@ mod tests {
         let (windows, page, _) = subscribed();
         let mut mint = Mint(0);
         let long_id = "x".repeat(super::MAX_ID_BYTES + 1);
-        let long_grep = "x".repeat(super::MAX_GREP_BYTES + 1);
         for (what, call) in [
             (
                 "cluster",
@@ -1734,11 +1697,7 @@ mod tests {
 
         let label = live(&windows, page, "a", &mut mint);
         let big = json!("x".repeat(super::MAX_PUSH_BYTES));
-        assert!(windows.viewport(&label, 0, None, big).is_err());
-        assert!(windows
-            .viewport(&label, 0, Some(long_grep), json!(1))
-            .is_err());
-        assert_eq!(windows.view(&label).unwrap().grep, None);
+        assert!(windows.viewport(&label, 0, big).is_err());
 
         let title = |parts: &[String]| windows.title(&label, parts);
         let part = |n: usize| "x".repeat(n);

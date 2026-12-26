@@ -22,7 +22,7 @@ import { MAX_SELECTED } from '@/lib/logs-snapshot';
 
 /**
  * The most bytes of selected lines one push carries, serialized as UTF-8. The host
- * refuses a push over 256 KiB; the rest of one is a grep and a few stamps.
+ * refuses a push over 256 KiB; the rest of one is the viewport's grep and a few stamps.
  */
 export const PUSH_LINES_BYTES = 192 * 1024;
 
@@ -54,8 +54,8 @@ export type PushedViewport = LogViewport & {
   selectionRevision: number;
 };
 
-/** What `log_window_viewport` carries. The host reads `generation` and `grep` alone. */
-export type ViewportPush = { generation: number; grep: string | null; viewport: PushedViewport };
+/** What `log_window_viewport` carries. The host reads `generation` alone. */
+export type ViewportPush = { generation: number; viewport: PushedViewport };
 
 /** Runs `run` later, once; returns a cancel. */
 export type Schedule = (run: () => void) => () => void;
@@ -70,8 +70,6 @@ const afterFloor: Schedule = (run) => {
 type PublisherOptions = {
   /** The page load the host answered for. */
   generation: number;
-  /** The route's grep in effect. */
-  grep: string | null;
   viewport: LogViewportHandle;
   send: (push: ViewportPush) => Promise<unknown>;
   report: (e: unknown) => void;
@@ -81,21 +79,17 @@ type PublisherOptions = {
   later?: Schedule;
 };
 
-type Sent = { viewport: LogViewport; grep: string | null };
-
 // What a push would change since the last one: what the chip reads, the rest alone,
 // or nothing.
-function changeOf(sent: Sent | null, viewport: LogViewport, grep: string | null): 'soon' | 'later' | null {
+function changeOf(was: LogViewport | null, viewport: LogViewport): 'soon' | 'later' | null {
   if (
-    sent === null ||
-    sent.viewport.selection !== viewport.selection ||
-    sent.viewport.selectedCount !== viewport.selectedCount ||
-    sent.viewport.grep !== viewport.grep ||
-    sent.grep !== grep
+    was === null ||
+    was.selection !== viewport.selection ||
+    was.selectedCount !== viewport.selectedCount ||
+    was.grep !== viewport.grep
   ) {
     return 'soon';
   }
-  const was = sent.viewport;
   if (
     was.range?.from !== viewport.range?.from ||
     was.range?.to !== viewport.range?.to ||
@@ -118,15 +112,13 @@ function changeOf(sent: Sent | null, viewport: LogViewport, grep: string | null)
  */
 export function createViewportPublisher({
   generation,
-  grep: initialGrep,
   viewport,
   send,
   report,
   soon = scheduleFlush,
   later = afterFloor,
 }: PublisherOptions) {
-  let grep = initialGrep;
-  let sent: Sent | null = null;
+  let sent: LogViewport | null = null;
   let inFlight = false;
   let due = false;
   let pending: { kind: 'soon' | 'later'; cancel: () => void } | null = null;
@@ -148,15 +140,15 @@ export function createViewportPublisher({
       return;
     }
     const current = viewport.get();
-    if (changeOf(sent, current, grep) === null) return;
+    if (changeOf(sent, current) === null) return;
     if (current.selection !== selection) {
       ({ selection } = current);
       cut = cutSelection(selection);
       revision += 1;
     }
-    sent = { viewport: current, grep };
+    sent = current;
     inFlight = true;
-    send({ generation, grep, viewport: { ...current, selection: cut, selectionRevision: revision } })
+    send({ generation, viewport: { ...current, selection: cut, selectionRevision: revision } })
       .catch(report)
       .finally(() => {
         inFlight = false;
@@ -168,7 +160,7 @@ export function createViewportPublisher({
   };
 
   const changed = () => {
-    const kind = changeOf(sent, viewport.get(), grep);
+    const kind = changeOf(sent, viewport.get());
     if (kind === null || pending?.kind === 'soon' || pending?.kind === kind) return;
     cancel();
     pending = {
@@ -188,11 +180,6 @@ export function createViewportPublisher({
         unsubscribe();
         cancel();
       };
-    },
-    /** The route's grep in effect changed. */
-    setGrep: (next: string | null) => {
-      grep = next;
-      changed();
     },
     /** Sends now, as the user leaves for the app window. */
     flush: () => {

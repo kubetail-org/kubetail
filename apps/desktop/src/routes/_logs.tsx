@@ -13,7 +13,8 @@
 // limitations under the License.
 
 // Pathless layout route for a log window (`logs-N`): `LogsWindowLayout` around its
-// page. It owns no search params; the page asks the host what to draw.
+// page. It owns no search params: the page's route holds what the user applies, and
+// the page asks the host what to draw.
 import { createRoute } from '@tanstack/react-router';
 
 import { LogsWindowLayout } from '@/layouts/logs-window-layout';

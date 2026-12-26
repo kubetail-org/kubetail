@@ -15,8 +15,8 @@
 // A log window's page: its bar and footer around the view the host paired it with. The
 // viewer's toolbar goes in the bar, and its feed in the footer. The page asks the host what
 // it shows (`log_window_view`): a chat's call, whose view it reads from the chat's messages,
-// or an object, whose logs it tails. The rest comes from the watches, so the URL carries
-// nothing and a reload draws the same view.
+// or an object, whose logs it tails. The rest comes from the watches, and the grep the user
+// applied from the URL, so a reload draws the same view.
 import { Button } from '@kubetail/ui/elements/button';
 import { invoke } from '@tauri-apps/api/core';
 import { useEffect, useState } from 'react';
@@ -42,13 +42,16 @@ import { LogsWindowFooter } from './footer';
 import { MoveBackButton } from './move-back-button';
 
 /**
- * What the page reads of `log_window_view`'s answer: the source, `grep`, the last one an
- * earlier load of this page pushed, null for none, and `generation`, the page load the host
- * counts, which every push names.
+ * What the page reads of `log_window_view`'s answer: the source, and `generation`, the page
+ * load the host counts, which every push names.
  */
-type Answer<S extends LogWindowSource = LogWindowSource> = S & {
-  grep: string | null;
-  generation: number;
+type Answer<S extends LogWindowSource = LogWindowSource> = S & { generation: number };
+
+type GrepProps = {
+  /** The grep the user applied in this window, from its URL; undefined for none. */
+  grep: string | undefined;
+  /** Called with each grep the user applies, for the URL to keep. */
+  onGrepApplied: (grep: string) => void;
 };
 
 function Notice({ children }: { children: ReactNode }) {
@@ -59,7 +62,7 @@ function Notice({ children }: { children: ReactNode }) {
   );
 }
 
-export function LogsWindow() {
+export function LogsWindow({ grep, onGrepApplied }: GrepProps) {
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -82,7 +85,13 @@ export function LogsWindow() {
     };
   }, [attempt]);
 
-  if (answer) return answer.type === 'call' ? <CallPaired answer={answer} /> : <ObjectPaired answer={answer} />;
+  if (answer) {
+    return answer.type === 'call' ? (
+      <CallPaired answer={answer} grep={grep} onGrepApplied={onGrepApplied} />
+    ) : (
+      <ObjectPaired answer={answer} grep={grep} onGrepApplied={onGrepApplied} />
+    );
+  }
   return (
     <>
       <LogsWindowBar cluster={undefined} action={undefined} />
@@ -109,7 +118,7 @@ export function LogsWindow() {
   );
 }
 
-function CallPaired({ answer }: { answer: Answer<CallSource> }) {
+function CallPaired({ answer, grep, onGrepApplied }: GrepProps & { answer: Answer<CallSource> }) {
   const { chats, phase: chatsPhase } = useChats();
   const { messages, phase: messagesPhase } = useChatMessages(answer.chatId);
   const { clusters, phase: clustersPhase } = useClusters();
@@ -120,28 +129,22 @@ function CallPaired({ answer }: { answer: Answer<CallSource> }) {
   );
   const view = state.kind === 'view' ? state.view : null;
 
-  // The viewport, and the grep and timestamp choices made here, outlive the viewer, which a notice unmounts,
-  // so the push keeps the grep and a viewer mounted again continues the revisions.
+  // The viewport and the timestamp choices made here outlive the viewer, which a notice
+  // unmounts, so a viewer mounted again continues the revisions.
   const [viewport] = useState(createLogViewportHandle);
-  const [applied, setApplied] = useState<string | null>(null);
   const [timestampChoices, setTimestampChoices] = useState<TimestampChoices>({});
   useSettleTimestampChoices(timestampChoices, setTimestampChoices);
-  // The grep in effect: applied here, else before a reload, else the action's.
-  const chosen = applied ?? answer.grep;
-  const grep = chosen ?? view?.action.grep ?? null;
   const [toolbarSlot, setToolbarSlot] = useState<HTMLDivElement | null>(null);
   const [feed, setFeed] = useState<LogFeed | null>(null);
   const [publisher] = useState(() =>
     createViewportPublisher({
       generation: answer.generation,
-      grep,
       viewport,
       send: (push) => invoke('log_window_viewport', push),
       report: reportHostError,
     }),
   );
   useEffect(() => publisher.start(), [publisher]);
-  useEffect(() => publisher.setGrep(grep), [publisher, grep]);
   // The user is leaving for the app window, where the push is read.
   useEffect(() => {
     window.addEventListener('blur', publisher.flush);
@@ -155,9 +158,9 @@ function CallPaired({ answer }: { answer: Answer<CallSource> }) {
         <View
           view={state.view}
           viewKey={state.view.callId}
-          grep={chosen ?? state.view.action.grep}
+          grep={grep ?? state.view.action.grep}
           viewport={viewport}
-          onGrepApplied={setApplied}
+          onGrepApplied={onGrepApplied}
           timestampChoices={timestampChoices}
           onTimestampChoicesChange={setTimestampChoices}
           toolbarSlot={toolbarSlot}
@@ -201,12 +204,11 @@ function CallPaired({ answer }: { answer: Answer<CallSource> }) {
 }
 
 // An object's logs (`objectLogsAction`). No chat reads this window, so it pushes no
-// viewport, and the grep the user applies lasts as long as the page.
-function ObjectPaired({ answer }: { answer: Answer<ObjectSource> }) {
+// viewport.
+function ObjectPaired({ answer, grep, onGrepApplied }: GrepProps & { answer: Answer<ObjectSource> }) {
   const { clusters } = useClusters();
   const cluster = clusters?.find((c) => c.id === answer.clusterId);
   const [viewport] = useState(createLogViewportHandle);
-  const [applied, setApplied] = useState<string | null>(null);
   const [timestampChoices, setTimestampChoices] = useState<TimestampChoices>({});
   useSettleTimestampChoices(timestampChoices, setTimestampChoices);
   const [toolbarSlot, setToolbarSlot] = useState<HTMLDivElement | null>(null);
@@ -222,9 +224,9 @@ function ObjectPaired({ answer }: { answer: Answer<ObjectSource> }) {
         <View
           view={{ clusterId: answer.clusterId, action }}
           viewKey={answer.uid}
-          grep={applied ?? ''}
+          grep={grep ?? ''}
           viewport={viewport}
-          onGrepApplied={setApplied}
+          onGrepApplied={onGrepApplied}
           timestampChoices={timestampChoices}
           onTimestampChoicesChange={setTimestampChoices}
           toolbarSlot={toolbarSlot}
@@ -256,7 +258,7 @@ function View({
   view: Pick<LogsView, 'clusterId' | 'action'>;
   /** What the viewer is keyed on: a new one lands at its anchor. */
   viewKey: string;
-  /** The grep the user applied here, over the action's. */
+  /** The grep in effect: the user's, else the action's. */
   grep: string;
   viewport: LogViewportHandle;
   onGrepApplied: (grep: string) => void;

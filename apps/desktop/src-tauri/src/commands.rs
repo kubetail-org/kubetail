@@ -265,12 +265,11 @@ pub async fn log_window_viewport<R: Runtime>(
     state: State<'_, AppState>,
     webview: Webview<R>,
     generation: u64,
-    grep: Option<String>,
     viewport: serde_json::Value,
 ) -> Result<()> {
     state
         .log_windows
-        .viewport(webview.label(), generation, grep, viewport)
+        .viewport(webview.label(), generation, viewport)
 }
 
 /// Sets the calling log window's native title from the parts it sends.
@@ -743,12 +742,12 @@ mod tests {
             (&view["type"], &view["callId"]),
             (&json!("call"), &json!("a"))
         );
-        let push = json!({ "generation": view["generation"], "grep": "x", "viewport": {} });
+        let push = json!({ "generation": view["generation"], "viewport": {} });
         assert_eq!(
             invoke(&log_window, "log_window_viewport", push),
             Ok(json!(null))
         );
-        let missing = json!({ "generation": view["generation"], "grep": "x" });
+        let missing = json!({ "generation": view["generation"] });
         assert!(invoke(&log_window, "log_window_viewport", missing).is_err());
         let parts = json!({ "parts": ["chat", "pod"] });
         assert_eq!(
@@ -780,7 +779,7 @@ mod tests {
             (&view["type"], &view["uid"]),
             (&json!("object"), &json!("u"))
         );
-        let push = json!({ "generation": view["generation"], "grep": null, "viewport": {} });
+        let push = json!({ "generation": view["generation"], "viewport": {} });
         assert!(invoke(&log_window, "log_window_viewport", push).is_err());
         assert!(invoke(&log_window, "log_window_show_chat", json!({})).is_err());
     }
