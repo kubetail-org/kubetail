@@ -540,3 +540,123 @@ func TestAStampThatFailsDoesNotFailThePage(t *testing.T) {
 	pq.stamp(t.Context(), nil)
 	pq.stamp(t.Context(), webLines(0))
 }
+
+// webServer is a log server where web-1's app writes at 10:00:00 and 10:00:05, and
+// web-2's at 10:00:03 and 10:00:12.
+func webServer() *logstest.Server {
+	s := newLogServer()
+	for _, l := range []struct {
+		stream string
+		second int
+	}{{"prod/web-1/app", 0}, {"prod/web-2/app", 3}, {"prod/web-1/app", 5}, {"prod/web-2/app", 12}} {
+		s.Add(l.stream, fmt.Sprintf("%s %d", at(time.Duration(l.second)*time.Second).Format(logline.KubeletTimeFormat), l.second))
+	}
+	return s
+}
+
+// secondsOf is the second past 10:00 of each record.
+func secondsOf(records []logline.Record) []int {
+	out := make([]int, len(records))
+	for i, rec := range records {
+		out[i] = int(rec.Timestamp.Sub(at(0)) / time.Second)
+	}
+	return out
+}
+
+// A first page of several containers shows their lines merged by time, and with
+// nothing past them, no Next (G7, G19).
+func TestAPageMergesItsContainersByTime(t *testing.T) {
+	t.Parallel()
+	pending(t, 5)
+	svc, _ := serviceOver(t, sharedMirror(t), webServer())
+
+	resp, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, PageFrom: PageFromFirst, Until: timeAt(time.Minute)})
+	require.NoError(t, err)
+	assert.Equal(t, []int{0, 3, 5, 12}, secondsOf(resp.Records))
+	assert.Equal(t, Page{}, resp.Page)
+}
+
+// A page's Next goes on from where each container stopped, and the last page has no
+// Next (G18).
+func TestNextGoesOnWhereThePageEnded(t *testing.T) {
+	t.Parallel()
+	pending(t, 5)
+	svc, _ := serviceOver(t, sharedMirror(t), webServer())
+
+	first, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, PageFrom: PageFromFirst, Until: timeAt(time.Minute), PageSize: 2})
+	require.NoError(t, err)
+	assert.Equal(t, []int{0, 3}, secondsOf(first.Records))
+	require.NotNil(t, first.Page.Next)
+	assert.Nil(t, first.Page.Prev)
+
+	second, err := svc.Fetch(t.Context(), "7", FetchRequest{Cursor: first.Page.Next, PageSize: 2})
+	require.NoError(t, err)
+	assert.Equal(t, []int{5, 12}, secondsOf(second.Records))
+	assert.Nil(t, second.Page.Next)
+	assert.NotNil(t, second.Page.Prev)
+	assert.Equal(t, first.ResolvedAt, second.ResolvedAt)
+	assert.Equal(t, webScope, second.Request.Scope)
+}
+
+// Lines of several containers at one moment are paged through one at a time, each
+// once, in the order of their pods and not of the sources that name them (G11, G18).
+func TestLinesAtOneMomentArePagedOneAtATime(t *testing.T) {
+	t.Parallel()
+	pending(t, 5)
+	s := newLogServer()
+	var want []string
+	for _, pod := range []string{"web-1", "web-2"} {
+		for n := range 3 {
+			msg := fmt.Sprintf("%s %d", pod, n)
+			s.Add("prod/"+pod+"/app", at(0).Format(logline.KubeletTimeFormat)+" "+msg)
+			want = append(want, msg)
+		}
+	}
+	// A line the grep rejects, of an instance that keeps none.
+	s.Add("prod/web-2/istio-proxy", at(0).Format(logline.KubeletTimeFormat)+" noise")
+	svc, _ := serviceOver(t, sharedMirror(t), s)
+	reversed := Scope{Grep: "web-", Sources: []ScopeSource{
+		{Namespace: "prod", Kind: SourcePod, Name: "web-2", Containers: []string{"istio-proxy", "app"}},
+		{Namespace: "prod", Kind: SourcePod, Name: "web-1", Containers: []string{"app"}},
+	}}
+
+	for _, tc := range []struct {
+		name  string
+		scope Scope
+	}{{"a deployment", webScope}, {"its pods named in reverse", reversed}} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			req := FetchRequest{Scope: tc.scope, PageFrom: PageFromFirst, Until: timeAt(time.Minute), PageSize: 1}
+			for i, msg := range want {
+				resp, err := svc.Fetch(t.Context(), "7", req)
+				require.NoError(t, err)
+				require.Len(t, resp.Records, 1, "page %d", i)
+				assert.Equal(t, msg, resp.Records[0].Message, "page %d", i)
+				if i == len(want)-1 {
+					assert.Nil(t, resp.Page.Next, "the last page")
+					break
+				}
+				require.NotNil(t, resp.Page.Next, "page %d", i)
+				req = FetchRequest{Cursor: resp.Page.Next, PageSize: 1}
+			}
+		})
+	}
+}
+
+// A page cursor holds nothing of the file: a Next sent after the file is cleared
+// shows the same lines (G18).
+func TestANextAnswersTheSameAfterTheFileIsCleared(t *testing.T) {
+	t.Parallel()
+	pending(t, 5)
+	svc, f := serviceOver(t, sharedMirror(t), webServer())
+	first, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, PageFrom: PageFromFirst, Until: timeAt(time.Minute), PageSize: 2})
+	require.NoError(t, err)
+	require.NotNil(t, first.Page.Next)
+	before, err := svc.Fetch(t.Context(), "7", FetchRequest{Cursor: first.Page.Next})
+	require.NoError(t, err)
+
+	require.NoError(t, svc.Clear(int64(f.active.Cache.ID)))
+	after, err := svc.Fetch(t.Context(), "7", FetchRequest{Cursor: first.Page.Next})
+	require.NoError(t, err)
+	assert.Equal(t, before.Records, after.Records)
+}
