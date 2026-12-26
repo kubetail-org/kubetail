@@ -62,7 +62,8 @@ The service answers two reads. `Service.Fetch` answers one **page** of lines.
   cluster serves it. Where the cluster serves it other than the container wrote it, G50 and G51
   say how.
 - A **split message** is one the node's container runtime stores in parts, each stamped with its
-  own time. containerd splits a message over 16 KiB by default; a node can set another size.
+  own time. containerd splits a message over 16 KiB by default, and a node can set another size.
+  It also splits the message it is writing when the node rotates the log, however short.
 - A **position** is a line's place: its instance, its timestamp, and its place among the lines
   of that instance with that timestamp. Positions of one instance are ordered by timestamp, then
   by that place. Two reads of the cluster agree on a line's position unless the node rotated
@@ -1230,6 +1231,10 @@ to watch it, or twice before it reopens the log. A busy container makes that lik
 quiet one rotated at the wrong moment is enough. This comes from the kubelet's source; it has
 not been seen on a cluster.
 
+**A kubelet before Kubernetes 1.29 can stay on the old file at a rotation.** It watches the file,
+not its folder, so it can miss the new one start. Its follow then gives no line written after
+that rotation. Kubernetes 1.21 gives both answers to the same rotation (`make test-local-server-kubelets`).
+
 #### G51. The cluster puts a long message together
 
 **A split message can reach the service merged, cut short or at another time.** Limit.
@@ -1247,7 +1252,12 @@ cannot tell:
   become a line of their own. One line is lost, and one the container never wrote is given.
 
 Neither is detected. Each needs a split message: written over a rotation, or while the other
-stream writes. This comes from the kubelet's source; it has not been seen on a cluster.
+stream writes. A kind cluster shows both (`logstest/testdata/kubelet.json`, run by `make test-local-server-kubelets`).
+
+**A kubelet before Kubernetes 1.26 stamps each part**, except 1.23.14, 1.24.8, 1.25.4 and the
+patches after them. A split message then comes as one line with each later part's time inside its
+text, at the part's start. A read takes that text for the message, and one that starts inside
+the message gets its rest as a line at that part's time, as G49 says of a rest shaped like one.
 
 ## What is not promised
 
