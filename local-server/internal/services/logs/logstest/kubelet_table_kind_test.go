@@ -154,16 +154,15 @@ func newKindCluster(t *testing.T, release string, rows []tableRow) *kindCluster 
 	if config := os.Getenv(kindConfigEnv); config != "" {
 		create = append(create, "--config", config)
 	}
-	// The cleanup deletes by name, so the name must be free before it is set. It
-	// is set before the create, so a cluster made part way is deleted too.
-	require.NotContains(t, strings.Fields(command(t, clusterWait, "kind", "get", "clusters")), name, "a kind cluster has this run's name")
+	command(t, 10*time.Minute, "kind", create...)
+	// After the create, so the cleanup deletes only a cluster this run made. A
+	// create that fails deletes what it made itself.
 	t.Cleanup(func() {
 		out, err := exec.Command("kind", "delete", "cluster", "--name", name, "--kubeconfig", c.kubeconfig).CombinedOutput()
 		if err != nil {
 			t.Errorf("kind cluster %s is left; delete it by hand: %v: %s", name, err, out)
 		}
 	})
-	command(t, 10*time.Minute, "kind", create...)
 
 	var pods []any
 	for _, row := range rows {

@@ -445,16 +445,21 @@ func runRow(t *testing.T, row tableRow, r tableRun) {
 				return fmt.Sprintf("step %d's follow, which sent %q", i, shown(follow.String()))
 			})
 			// A bounded wait, for a negative assertion: the follow sends nothing
-			// more and stays open. A step with several answers may move from one
-			// to the next, and then waits again.
+			// more and stays open. A body that changed meanwhile, to a step's next
+			// answer or by a piece of a line, has until settleBy to be an answer
+			// again and stay so.
+			settleBy := time.Now().Add(r.wait)
 			for settled := false; !settled; {
 				body := follow.String()
 				select {
 				case <-follow.done:
 				case <-time.After(r.quiet):
 				}
-				require.True(t, open(), "step %d: the follow went on to send %q", i, shown(follow.String()))
+				waitFor(t, time.Until(settleBy), 10*time.Millisecond, open, func() string {
+					return fmt.Sprintf("step %d's follow, which went on to send %q", i, shown(follow.String()))
+				})
 				settled = follow.String() == body
+				require.True(t, settled || time.Now().Before(settleBy), "step %d: the follow is still sending: %q", i, shown(follow.String()))
 			}
 		case step.Read != nil:
 			status, text := k.read(t, ts.query(t, step.Read))
