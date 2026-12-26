@@ -1078,6 +1078,9 @@ var deleteX = tools.ActionRequest{
 // keeps it running after the answer until the test closes it; ctx, when set,
 // is the write's context in place of the call's; request, when set, is asked
 // in place of deleteX; after, when set, runs once the answer has arrived.
+// It is bounded by the tests' failsafe rather than the turn's
+// defaultToolTimeout, so a slow runner's clock never ends a call that waits on
+// the test.
 type writerTool struct {
 	testTool
 	hold    chan struct{}
@@ -1085,6 +1088,8 @@ type writerTool struct {
 	request *tools.ActionRequest
 	after   func()
 }
+
+func (writerTool) CallTimeout(json.RawMessage) time.Duration { return testutil.Timeout }
 
 func (w writerTool) Run(ctx context.Context, rt tools.Runtime, _ json.RawMessage) (string, bool) {
 	if rt.ActionAsker == nil {
