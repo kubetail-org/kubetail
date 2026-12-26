@@ -28,6 +28,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/utils/ptr"
@@ -62,9 +63,38 @@ type LogFetcher interface {
 	StreamBackward(ctx context.Context, source LogSource, opts FetcherOptions) (<-chan LogRecord, error)
 }
 
+// ContainerStatusFetcher is implemented by log fetchers that can report
+// whether a source container is still running.
+type ContainerStatusFetcher interface {
+	IsContainerRunning(ctx context.Context, source LogSource) (bool, error)
+}
+
 // KubeLogFetcher implements LogFetcher using Kubernetes clientset
 type KubeLogFetcher struct {
 	clientset kubernetes.Interface
+}
+
+// IsContainerRunning reports whether the source container is currently running.
+func (f *KubeLogFetcher) IsContainerRunning(ctx context.Context, source LogSource) (bool, error) {
+	pod, err := f.clientset.CoreV1().Pods(source.Namespace).Get(ctx, source.PodName, metav1.GetOptions{})
+	if err != nil {
+		if apierrors.IsNotFound(err) {
+			return false, nil
+		}
+		return false, err
+	}
+
+	for _, status := range slices.Concat(pod.Status.ContainerStatuses, pod.Status.InitContainerStatuses) {
+		if status.Name != source.ContainerName {
+			continue
+		}
+		if source.ContainerID != "" && status.ContainerID != "" && status.ContainerID != source.ContainerID {
+			return false, nil
+		}
+		return status.State.Running != nil, nil
+	}
+
+	return false, nil
 }
 
 // NewKubeLogFetcher creates a new KubeLogFetcher
