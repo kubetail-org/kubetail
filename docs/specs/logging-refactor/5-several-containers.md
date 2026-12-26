@@ -108,10 +108,33 @@ Example: a page of 2 going newer is 10:00:00, 10:00:03. `web-1` goes on after 10
 
 Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 
-1. **Several readers, and `Next`.** The page runs its readers side by side and calls the merge,
-   the caps and the cursor, which still panic. Status: Planned.
+1. **Where each instance goes on from, and `Next`.** The page works out each reader's start
+   and the cursor it hands on. The merge, the caps and the encoding still panic. Status: In
+   review ([#2866](https://github.com/kubetail-org/kubetail/pull/2866)).
+
+   - A reader with a position starts at its line and goes on from it, owing the position's
+     hole. Going older, a position panics (step 7).
+   - Going newer, an instance with a kept line off the page goes on from its last line on the
+     page. One with every kept line on the page goes on from its last line read where that
+     lies within the cut, placed against it as the merge orders lines: by timestamp, then by
+     instance in the readers' order, then by ordinal. One that passed no line keeps the
+     position it came with. An instance the view no longer reads has none.
+   - A page that passed no line counts itself (`moves`).
+   - A stop's edge (step 6), a hole and a replaced timestamp (step 11) panic.
+   - The `Next` is built as a value (`cursorAfter`) and tested so; `nextCursors` encodes it,
+     which panics until task 2. A continuation panics until task 3 builds its `Prev`.
+   - Acceptance cases 9, 10, 11 and 13 are written and stay `pending` until the merge and the
+     encoding are built. Case 12 needs a mirror a test can change, and is written with task 3.
 2. **The cursor's encoding**, with the fixtures from `main`. Status: Planned.
-3. **The merge and the caps.** Pure, with table tests. Status: Planned.
+3. **The merge and the caps.** Pure, with table tests. A continuation read newer hands out a
+   `Prev`, which the seeded tests require of every page past a line. Status: Planned.
+
+   - The merge takes its runs in G11's order, which the resolve does not give: its streams
+     come in the order the sources were asked, and a pod's containers in the order of its
+     spec. The page sorts its reader results by namespace, pod and container, an earlier
+     instance of a container before a later one, before it builds the runs. The merge and
+     `positionsAfter` read that one order, readers with no kept line included. The resolve
+     keeps its own order.
 
 ## Acceptance cases
 

@@ -38,8 +38,8 @@ type pageCursor struct {
 	// padLeft is the counted padding still owed as the pages move away from the
 	// range's bound.
 	padLeft int
-	// moves counts the pages in a row that the view moved under before any position
-	// did, so each hands on a cursor of its own.
+	// moves counts the pages in a row that passed no line, so each hands on a cursor
+	// of its own.
 	moves int
 	// follow is a Follow cursor: a poll of a live window's end.
 	follow   bool

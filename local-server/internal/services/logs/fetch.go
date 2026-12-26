@@ -419,11 +419,7 @@ func (pq *pageQuery) cut() (records []logline.Record, at *logline.Cursor, notice
 // read past the page's cut: what one read beyond it is the next page's. A stamp the
 // file refuses is logged and does not fail the page.
 func (pq *pageQuery) stamp(ctx context.Context, records []logline.Record) {
-	// The page holds a prefix of each reader's records: count each instance's.
-	shown := map[instanceKey]int{}
-	for _, rec := range records {
-		shown[instanceKey{ContainerKey: logline.CursorOf(rec).ContainerKey, ContainerID: rec.ContainerID}]++
-	}
+	shown := countByInstance(records)
 	var chunks []logstore.Chunk
 	for _, rr := range pq.readerResults {
 		passed := rr.passed[:shown[keyOf(rr.st)]]

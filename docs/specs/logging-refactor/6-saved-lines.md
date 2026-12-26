@@ -84,6 +84,11 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 3. **The links.** Moves the joined cases of `kubelet/continuity_test.go` onto the syncer's own
    read. Status: Planned.
 
+The task that builds `cutAtStops` settles what its cut names. `positionsAfter` places a line
+against the cut by the cut's instance; an instance no reader has ranks before every other, so at
+the cut's timestamp each rejected line is read again. That is right for an edge before the whole
+moment and wrong for one that includes it. A test tells the two apart.
+
 ## Acceptance cases
 
 **The page**

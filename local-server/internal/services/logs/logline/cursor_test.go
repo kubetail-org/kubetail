@@ -72,6 +72,14 @@ func TestALineHasOneCursor(t *testing.T) {
 	assert.Equal(t, rec.Cursor(), Encode(back))
 }
 
+// A line cursor's place is the one At took.
+func TestACursorsPosIsThePlaceAtTook(t *testing.T) {
+	t.Parallel()
+	p := logstore.Pos{TS: at(time.Second).UnixNano(), Ord: 3}
+
+	assert.Equal(t, p, Cursor{}.At(p).Pos())
+}
+
 // A record's cursor names its line.
 func TestARecordsCursorNamesItsLine(t *testing.T) {
 	t.Parallel()
