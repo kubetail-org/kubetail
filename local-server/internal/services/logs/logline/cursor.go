@@ -66,6 +66,11 @@ func (c Cursor) At(p logstore.Pos) Cursor {
 	return Cursor{c.ContainerKey, RunPlace{c.ContainerID, time.Unix(0, p.TS).UTC(), p.Ord}}
 }
 
+// Pos is c's line's place in its run, as At takes it.
+func (c Cursor) Pos() logstore.Pos {
+	return logstore.Pos{TS: c.Timestamp.UnixNano(), Ord: c.Ordinal}
+}
+
 // CursorOf is rec's line cursor.
 func CursorOf(rec Record) Cursor {
 	return Cursor{
