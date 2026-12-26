@@ -337,7 +337,7 @@ Built in this order. Each is one PR into `wip/logging-refactor`.
    Done ([#2843](https://github.com/kubetail-org/kubetail/pull/2843)).
 5. **The kubelet table**, against `logstest.Server` and `logstest.Backend` in `logstest` and against kind clusters by
    `kubelet_table_kind_test.go`.
-   Status: In review ([#2850](https://github.com/kubetail-org/kubetail/pull/2850)).
+   Status: Done ([#2850](https://github.com/kubetail-org/kubetail/pull/2850)).
 
 ## Acceptance cases
 

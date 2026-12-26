@@ -96,7 +96,7 @@ func (r *Registry) File() File { return r.file }
 // PutStreams files each row's instance (Store.PutStreams) and answers each row's id,
 // in order.
 func (r *Registry) PutStreams(ctx context.Context, rows []logstore.Stream) ([]int64, error) {
-	panic("not implemented: step 4")
+	return r.file.PutStreams(ctx, rows)
 }
 
 // Syncer is caller's handle on the syncer of inst, filed at row, starting the syncer
@@ -110,11 +110,13 @@ func (r *Registry) Syncer(row int64, inst Instance, caller Caller) (*Handle, err
 
 // Stamp stamps chunks read now, so the janitor leaves what a user is looking at.
 func (r *Registry) Stamp(ctx context.Context, chunks []logstore.Chunk) error {
-	panic("not implemented: step 4")
+	return r.file.Stamp(ctx, chunks)
 }
 
 // Close cancels every syncer's read, waits for every goroutine of the registry, then
 // closes the file. A waiting demand gets an error.
 func (r *Registry) Close() error {
-	panic("not implemented: step 4")
+	r.cancel()
+	r.running.Wait()
+	return r.file.Close()
 }

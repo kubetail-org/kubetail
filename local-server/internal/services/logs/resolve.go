@@ -29,6 +29,7 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/kubelet"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstore"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logsync"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/refusal"
 )
@@ -82,6 +83,15 @@ type resolvedScope struct {
 	sourceUIDs []string
 	starting   bool
 	noNodes    error
+}
+
+// instances is the instances resolved reads, in its order.
+func (resolved resolvedScope) instances() []instanceKey {
+	out := make([]instanceKey, len(resolved.streams))
+	for i, st := range resolved.streams {
+		out[i] = keyOf(st)
+	}
+	return out
 }
 
 // stream is one instance of a container a view reads: the log it names, where its pod
@@ -179,6 +189,25 @@ func (st stream) finished() bool {
 // log is st's log as a backend reads it.
 func (st stream) log() kubelet.Log {
 	return kubelet.Log{Key: st.lineKey(), Previous: st.ask() == askPrevious, Place: st.place, Instance: st.gen.instance, Finished: st.finished()}
+}
+
+// fileRow is st's row in the log file.
+func (st stream) fileRow() logstore.Stream {
+	return logstore.Stream{
+		Namespace: st.key.Namespace, PodName: st.key.PodName, PodUID: st.gen.uid, ContainerName: st.key.ContainerName,
+		Default: st.isDefault, ContainerID: st.gen.instance, LastID: st.last, CurrentID: st.current,
+		StartedAt: st.startedAt, FinishedAt: st.finishedAt,
+		NodeName: st.place.NodeName, Region: st.place.Region, Zone: st.place.Zone, OS: st.place.OS, Arch: st.place.Arch,
+		Labels: st.labels,
+	}
+}
+
+// syncerInstance is the instance st reads, as its syncer names it.
+func (st stream) syncerInstance() logsync.Instance {
+	return logsync.Instance{
+		Namespace: st.key.Namespace, PodName: st.key.PodName, PodUID: st.gen.uid,
+		ContainerName: st.key.ContainerName, ContainerID: st.gen.instance,
+	}
 }
 
 // instanceCursor is st's container and runtime id, at no moment: what orders its
@@ -706,6 +735,21 @@ var (
 // otherwise file another instance's lines under it.
 func (s *Service) locate(id cluster.ClusterID, serverUID string) logsync.Locate {
 	return func(ctx context.Context, inst logsync.Instance) (kubelet.Log, bool, error) {
-		panic("not implemented: step 4")
+		// The pod by its UID, so one recreated under its name is not found: the
+		// resolve hands out each of the container's instances that a request serves.
+		scope := Scope{Sources: []ScopeSource{{
+			Namespace: inst.Namespace, Kind: SourcePod, Name: inst.PodName, UID: inst.PodUID,
+			Containers: []string{inst.ContainerName},
+		}}}
+		resolved, err := resolveScope(ctx, s.clusters, id, serverUID, scope, false)
+		if err != nil {
+			return kubelet.Log{}, false, err
+		}
+		for _, st := range resolved.streams {
+			if st.gen.instance == inst.ContainerID {
+				return st.log(), true, nil
+			}
+		}
+		return kubelet.Log{}, false, nil
 	}
 }
