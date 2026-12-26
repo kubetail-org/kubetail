@@ -84,7 +84,21 @@ syncer with no holder ends. Sharing, the grace and shutdown are step 17.
 Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 
 1. **`Fetch` answers a first page.** The nine steps of a page, over a reader that still panics.
-   Its tests are written and stay `pending`. Status: Planned.
+   Its tests are written and stay `pending`.
+   Status: In review ([#2854](https://github.com/kubetail-org/kubetail/pull/2854)).
+
+   - A function this step reaches builds the branch a first page of one container takes, and
+     each other branch panics with the step that builds it: `mergeLines` merges one run (step
+     5), `capMessage` and `capPage` keep what fits (step 5), `cutAtStops` cuts at no stop (step
+     6), `live` answers a closed window (step 12), `start` and `end` take no padding (step 10).
+   - A first page that reaches its window's end hands out nothing. Any other ending needs a
+     cursor to hand on, so it waits for the encoding (step 5).
+   - `readAll` runs each reader on a goroutine of its own and raises a reader's panic again on
+     the caller's, which `recoverUnbuilt` guards.
+   - The registry's `PutStreams`, `Stamp` and `Close` are built here: `Service.registry` makes
+     a registry, and a service's `Close` closes it. `Registry.Syncer` still panics, so a page
+     stops there until task 3.
+   - `Service.locate` resolves the instance's pod by its UID, as a page resolves its scope.
 2. **The reader walks and demands**, over a syncer that still panics. Status: Planned.
 3. **The syncer reads one forward gap.** The last panic on the path goes, and the tests of tasks
    1 and 2 are turned on. Status: Planned.

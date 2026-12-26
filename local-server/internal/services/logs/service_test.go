@@ -125,3 +125,45 @@ func TestClearAndRemoveReachTheCachesFile(t *testing.T) {
 	_, err = svc.files.OpenOrCreate(4)
 	assert.ErrorIs(t, err, logstore.ErrRemoved)
 }
+
+// Every page of one file shares its registry, and a closed service makes none.
+func TestAFilesRegistryIsMadeOnceAndNotAfterClose(t *testing.T) {
+	t.Parallel()
+	f := sharedMirror(t)
+	svc := New(f, t.TempDir(), testRetention)
+
+	first, err := svc.registry("7", f.active.Cache.ID, "")
+	require.NoError(t, err)
+	second, err := svc.registry("7", f.active.Cache.ID, "")
+	require.NoError(t, err)
+	assert.Same(t, first, second)
+
+	require.NoError(t, svc.Close())
+	_, err = svc.registry("7", f.active.Cache.ID, "")
+	assert.ErrorIs(t, err, logstore.ErrClosed)
+}
+
+// A clear closes the file's registry, and the next page makes another.
+func TestAClearClosesTheFilesRegistry(t *testing.T) {
+	t.Parallel()
+	f := sharedMirror(t)
+	svc, _ := serviceOver(t, f, newLogServer())
+	first, err := svc.registry("7", f.active.Cache.ID, "")
+	require.NoError(t, err)
+
+	require.NoError(t, svc.Clear(int64(f.active.Cache.ID)))
+	second, err := svc.registry("7", f.active.Cache.ID, "")
+	require.NoError(t, err)
+	assert.NotSame(t, first, second)
+}
+
+// A registry the manager cannot open a file for is not made.
+func TestARegistryWithNoFileIsNotMade(t *testing.T) {
+	t.Parallel()
+	f := sharedMirror(t)
+	svc, _ := serviceOver(t, f, newLogServer())
+	require.NoError(t, svc.files.Remove(int64(f.active.Cache.ID)))
+
+	_, err := svc.registry("7", f.active.Cache.ID, "")
+	assert.Error(t, err)
+}

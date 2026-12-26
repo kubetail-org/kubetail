@@ -17,6 +17,7 @@ package logs
 //lint:file-ignore U1000 the engine's skeleton: a body not built yet is what calls this
 
 import (
+	"slices"
 	"time"
 
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
@@ -60,13 +61,25 @@ type readerStart struct {
 // startOf is where st's reader starts: strictly past its position going newer,
 // strictly before it going older, and from the first page's start with none.
 func (c pageCursor) startOf(st stream) readerStart {
-	panic("not implemented: step 4")
+	if len(c.positions) > 0 {
+		panic("not implemented: step 5") // coverage:ignore step 5 builds positions
+	}
+	return readerStart{at: logline.StreamPos(c.start, st.instanceCursor(), c.dir)}
 }
 
 // far is every reader's far bound: the window's edge the pages go toward, nil when it
 // is open.
 func (c pageCursor) far() *logstore.Pos {
-	panic("not implemented: step 4")
+	// The far edge is a moment, which names no instance. Read from the far side, it
+	// stands at the last place the window holds.
+	edge := c.window.end()
+	if c.dir == logline.Older {
+		edge = c.window.start()
+	}
+	if edge.At.IsZero() {
+		return nil
+	}
+	return new(logline.StreamPos(edge, logline.Cursor{}, c.dir.Back()))
 }
 
 // nextCursors is the page's place after readerResults, how the readers went, records,
@@ -109,7 +122,22 @@ func (c pageCursor) far() *logstore.Pos {
 // the cut. A hole past the cut is the next page's to find. A position of an instance
 // the view no longer reads, and an exclusion of one, is dropped.
 func (c pageCursor) nextCursors(readerResults []readerResult, records []logline.Record, cut *logline.Cursor, viewMoved bool, now time.Time) Page {
-	panic("not implemented: step 4")
+	switch {
+	case c.dir == logline.Older:
+		panic("not implemented: step 7") // coverage:ignore step 7 builds pages from the end
+	case len(c.positions) > 0:
+		// A continuation has passed lines, which a Prev goes back to.
+		panic("not implemented: step 5") // coverage:ignore step 5 builds continuations
+	}
+	readToEnd := !slices.ContainsFunc(readerResults, func(rr readerResult) bool {
+		return rr.stop.kind != stopFar && rr.stop.kind != stopEnd
+	})
+	if !readToEnd || cut != nil || viewMoved || c.live(now) {
+		// A cursor to hand on, and its encoding.
+		panic("not implemented: step 5") // coverage:ignore step 5 builds the cursor handed on
+	}
+	// A first page read newer starts at the window's start, so it has no Prev either.
+	return Page{}
 }
 
 // withSeen is c with seen merged into its positions: one line cursor per instance, the
