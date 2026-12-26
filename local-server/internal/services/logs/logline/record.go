@@ -19,6 +19,10 @@ package logline
 
 import "time"
 
+// KubeletTimeFormat is how the kubelet writes a line's time: always nine
+// fractional digits.
+const KubeletTimeFormat = "2006-01-02T15:04:05.000000000Z07:00"
+
 // Record is one log line as Local-Server read it: when the container runtime
 // stamped it, the message cleaned by KeepColor, the log it came from and where
 // that log's pod runs, the runtime id of the instance it came from, and its

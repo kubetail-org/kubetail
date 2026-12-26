@@ -107,7 +107,8 @@ func TestAReadIsTheWholeLog(t *testing.T) {
 	lines := LineEvery(3)
 	s.Add(webKey, lines...)
 	assert.Equal(t, body(lines...), get(t, s, query()))
-	assert.Empty(t, get(t, s, query("previous=true")), "the previous instance is its own log")
+	_, err := s.Get(t.Context(), webPath, query("previous=true"))
+	require.EqualError(t, err, `400 previous terminated container "app" in pod "web-1" not found`, "no restart left a previous log")
 }
 
 // sinceTime keeps the lines from its whole second on, as the kubelet's does.
@@ -234,6 +235,20 @@ func TestAnEmptyPartStartsALine(t *testing.T) {
 	assert.Equal(t, Stamped(time.Second, "")+body(Stamped(3*time.Second, "cd")), get(t, s, query()))
 }
 
+// A message the runtime has yet to finish is served as its parts so far, with no
+// newline. The line added next goes on with it.
+func TestAMessageStillBeingWrittenHasNoNewline(t *testing.T) {
+	t.Parallel()
+	s := newServer()
+	s.Add(webKey, Stamped(0, "first"))
+	s.AddPart(webKey, Stamped(time.Second, "ab"))
+
+	assert.Equal(t, body(Stamped(0, "first"))+Stamped(time.Second, "ab"), get(t, s, query()))
+
+	s.Add(webKey, Stamped(2*time.Second, "cd"))
+	assert.Equal(t, body(Stamped(0, "first"), Stamped(time.Second, "abcd")), get(t, s, query()))
+}
+
 // A rotation between a message's parts leaves a file that opens inside it: a read
 // serves the parts it holds as a line, at the first of their times.
 func TestRotateCanLeaveAFileThatOpensInsideAMessage(t *testing.T) {
@@ -292,7 +307,7 @@ func TestGetNeverFollows(t *testing.T) {
 func TestARefusalAnswersItsContainer(t *testing.T) {
 	t.Parallel()
 	s := newServer()
-	s.Add(webKey, LineEvery(1)...)
+	s.Restart(webKey, LineEvery(1)...)
 
 	s.SetRefusal(webKey, &Denial{Code: http.StatusForbidden, Message: "no"})
 	for _, q := range []url.Values{query(), query("follow=true")} {
@@ -834,12 +849,12 @@ func readLine(t *testing.T, r *bufio.Reader) string {
 // The line builders stamp from 10:00 on 2026-10-08, a second apart.
 func TestTheLineBuilders(t *testing.T) {
 	t.Parallel()
-	assert.Equal(t, "2026-10-08T10:00:01.5Z hi", Stamped(1500*time.Millisecond, "hi"))
-	assert.Equal(t, []string{"2026-10-08T10:00:00Z 0", "2026-10-08T10:00:01Z 1"}, LineEvery(2))
+	assert.Equal(t, "2026-10-08T10:00:01.500000000Z hi", Stamped(1500*time.Millisecond, "hi"))
+	assert.Equal(t, []string{"2026-10-08T10:00:00.000000000Z 0", "2026-10-08T10:00:01.000000000Z 1"}, LineEvery(2))
 
 	wide := WideLines(2, 5)
-	assert.Equal(t, []string{"2026-10-08T10:00:00Z 0xxxx", "2026-10-08T10:00:01Z 1xxxx"}, wide)
-	assert.Len(t, LoudLine, 100)
+	assert.Equal(t, []string{"2026-10-08T10:00:00.000000000Z 0xxxx", "2026-10-08T10:00:01.000000000Z 1xxxx"}, wide)
+	assert.Len(t, Stamped(0, LoudLine)+"\n", loudLineBytes)
 }
 
 // A Pauser holds the first plain read's body after N lines until Gate closes.
