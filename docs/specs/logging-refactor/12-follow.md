@@ -121,14 +121,20 @@ cannot tell that from a quiet container, so it asks the cluster.
   part of a split message included, which every kubelet stamps
   and the limit keeps the time and cuts the message
   ([step 3's table](3-test-ground.md#5-the-kubelet-checked-on-a-real-cluster), `tail-limit`).
-- **A check whose time is after `Received`'s reopens the follow** from `Committed`, as after a
-  quiet connection closed with no error. So does one that finds any record when the follow has
-  received nothing since it started on an empty log. The new GET cannot join a line rotated
-  away, so its first line carries a hole (G47). `Following.State` stays connected, and the
-  reopen is logged with no line in it.
-- **A check whose answer is empty, opens with no time or is no later than `Received`, or that
-  fails, changes nothing.** A follow that receives a line while its check runs drops the check's
+- **A follow has a mark, the latest time it has accounted for**: `Received`, or its start while
+  it has received nothing, moved on to the time of each check that reopened it.
+- **A check whose time is after the mark reopens the follow** from `Committed`, as after a
+  quiet connection closed with no error, and moves the mark to its time. While the follow has
+  received nothing, a time in the second of its start counts as after it, since a follow starts
+  at a whole second. The new GET cannot join a line rotated away, so its first line carries a
+  hole (G47). `Following.State` stays connected, and the reopen is logged with no line in it.
+- **A check whose answer is empty, opens with no time or is not after the mark, or that fails,
+  changes nothing.** A follow that receives a line while its check runs drops the check's
   answer. The next check comes `FollowCheck` later.
+- **A healthy follow reopens at most once for one record.** The last record can be later than
+  `Received` with no line missing: the last part of a split message, which arrives at its first
+  part's time, or a part of a message still being written. The reopen that follows gives
+  nothing new, and the mark it moved keeps the next check quiet.
 - **No check reads the Kubernetes version.** It catches any follow left on an old file once that
   file ends, on any kubelet (G50).
 
@@ -203,8 +209,12 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 25. A check that fails changes nothing, and the next one runs `FollowCheck` later.
 26. On a fake that answers as before 1.29, the new file holds one line, in the second of the
     follow's last line and after it. The follow reopens and the line arrives.
-27. The cluster's last record is a part of a split message longer than the check's limit, stamped
-    after the follow's last line. The follow reopens.
+27. The cluster's last record is the last part of a split message the follow has received,
+    stamped after its first part. The follow reopens once, gives no line twice, and the next
+    check reopens nothing.
+28. A follow starts from now on a log that holds an older line, and receives nothing. A check
+    reopens nothing. On a fake that answers as before 1.29, a line written to the new file after
+    the follow's start reopens it, and the line arrives.
 
 ## What still panics
 
