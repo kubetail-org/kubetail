@@ -79,9 +79,10 @@ func (h *hookedPager) Fetch(ctx context.Context, id cluster.ClusterID, req Fetch
 type features struct {
 	several  bool // several containers merged by time, on nodes whose clocks disagree
 	backward bool // pages from the end, and Prev
+	live     bool // windows whose end is open or past the clock, and Follow
 }
 
-var everything = features{several: true, backward: true}
+var everything = features{several: true, backward: true, live: true}
 
 // seeds is how many worlds a seeded test generates: fewer under -short.
 func seeds(full int) int {
@@ -191,7 +192,7 @@ func (g gen) stableCase() stableCase {
 	}
 	// A clock inside the lines leaves the window live.
 	now := at(time.Hour)
-	if g.chance(0.2) {
+	if g.chance(0.2) && g.built.live {
 		now = at(time.Duration(g.Int64N(int64(30 * time.Second))))
 	}
 	return stableCase{name: "random", w: w, req: g.request(w), now: now, then: g.then()}
@@ -203,7 +204,10 @@ func (g gen) identicalLines() stableCase {
 	for i := range lines {
 		lines[i] = served(10*time.Second, "same")
 	}
-	req := FetchRequest{PageSize: 1}
+	req := FetchRequest{PageFrom: PageFromFirst, PageSize: 1}
+	if !g.built.live {
+		req.Until = timeAt(30 * time.Minute)
+	}
 	if g.built.backward && g.chance(0.5) {
 		req.PageFrom = PageFromLast
 	}
@@ -244,10 +248,14 @@ func (g gen) request(w world) FetchRequest {
 		}
 		return &ts
 	}
-	var req FetchRequest
+	req := FetchRequest{PageFrom: PageFromFirst}
 	req.Since, req.Until = bound(), bound()
 	if req.Since != nil && req.Until != nil && req.Since.After(*req.Until) {
 		req.Since, req.Until = req.Until, req.Since
+	}
+	// Every line is stamped within minutes of 10:00, and the clock is an hour past it.
+	if req.Until == nil && !g.built.live {
+		req.Until = timeAt(30 * time.Minute)
 	}
 	if g.chance(0.3) {
 		req.Grep = []string{"^a", "[bc]", "^d1", "^zz"}[g.IntN(4)]
