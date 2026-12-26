@@ -116,23 +116,29 @@ cannot tell that from a quiet container, so it asks the cluster.
 
 - **A connected follow that has received nothing for `FollowCheck` checks** (30 seconds by
   default, a parameter). A follow that is receiving lines, or not connected, sends no check.
-- **A check is one GET under the follow's claim**, with no follow: `sinceTime` at the second after
-  `Received`'s, or after the follow's start if it has received nothing, and a `limitBytes` of
-  4 KiB. Any line in its answer is one the follow has not received.
-- **A check that finds a line reopens the follow** from `Committed`, as after a quiet connection
-  closed with no error. The new GET cannot join a line rotated away, so its first line carries a
-  hole (G47). `Following.State` stays connected, and the reopen is logged with no line in it.
-- **A check whose answer is empty, or that fails, changes nothing.** A follow that receives a line
-  while its check runs drops the check's answer. The next check comes `FollowCheck` later.
+- **A check is one GET under the follow's claim**, with no follow: `tailLines=1` and a
+  `limitBytes` of 64. Its answer opens with the time of the last record the cluster serves, a
+  part of a split message included, which every kubelet stamps
+  and the limit keeps the time and cuts the message
+  ([step 3's table](3-test-ground.md#5-the-kubelet-checked-on-a-real-cluster), `tail-limit`).
+- **A check whose time is after `Received`'s reopens the follow** from `Committed`, as after a
+  quiet connection closed with no error. So does one that finds any record when the follow has
+  received nothing since it started on an empty log. The new GET cannot join a line rotated
+  away, so its first line carries a hole (G47). `Following.State` stays connected, and the
+  reopen is logged with no line in it.
+- **A check whose answer is empty, opens with no time or is no later than `Received`, or that
+  fails, changes nothing.** A follow that receives a line while its check runs drops the check's
+  answer. The next check comes `FollowCheck` later.
 - **No check reads the Kubernetes version.** It catches any follow left on an old file once that
   file ends, on any kubelet (G50).
 
-A line later in `Received`'s own second is not seen by a check. A stale follow of a container
-that keeps writing is caught by the check after, once a later second has a line.
+A check compares times to the nanosecond, so a line later in `Received`'s own second is seen. A
+line with `Received`'s exact timestamp is not (G48).
 
-Example: a follow of `web-1` has received up to 10:00:40 when the node rotates the log, on
-Kubernetes 1.28. At 10:01:10 the check reads from 10:00:41, finds 10:00:41, and the follow opens
-again from 10:00:40. Every line from 10:00:41 on arrives, the first with a hole.
+Example: a follow of `web-1` has received up to 10:00:40.1 when the node rotates the log, on
+Kubernetes 1.28. The container writes one more line, at 10:00:40.9. At 10:01:10 the check finds
+the last record at 10:00:40.9, and the follow opens again from 10:00:40.1. The line arrives,
+with a hole.
 
 ## Tasks
 
@@ -195,6 +201,10 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 24. A follow that receives a line while its check runs drops the check's answer and does not
     reopen.
 25. A check that fails changes nothing, and the next one runs `FollowCheck` later.
+26. On a fake that answers as before 1.29, the new file holds one line, in the second of the
+    follow's last line and after it. The follow reopens and the line arrives.
+27. The cluster's last record is a part of a split message longer than the check's limit, stamped
+    after the follow's last line. The follow reopens.
 
 ## What still panics
 

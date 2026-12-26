@@ -1229,7 +1229,8 @@ the follow skipped. A page still gives those the log file was given by an earlie
 **A follow that has given no line for 30 seconds is checked** against what the cluster serves.
 If the cluster serves a later line, the follow reads again from the last line saved. The new
 file's lines then arrive up to 30 seconds late, and the first carries a hole (G47). A follow
-still reading the old file is checked only once that file ends.
+still reading the old file is checked only once that file ends. A new line with the exact
+timestamp of the last one given is not seen until a later line is written (G48).
 
 It needs a rotation the follow sees late: before it has read to the end of the file and begun
 to watch it, or twice before it reopens the log. A busy container makes that likelier, but a
