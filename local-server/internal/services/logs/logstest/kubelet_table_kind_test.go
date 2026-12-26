@@ -38,12 +38,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"math/rand/v2"
 	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -57,6 +60,9 @@ const (
 	// spaces: kindest/node versions such as 1.29.14, or "latest" for kind's
 	// default.
 	kindReleasesEnv = "KUBELET_TABLE_KIND"
+	// kindRowsEnv names the rows to run, by id, separated by spaces: every row
+	// when empty.
+	kindRowsEnv = "KUBELET_TABLE_ROWS"
 	// kindConfigEnv names a kind cluster config, for a host kind's default does
 	// not start on: with no /dev/kmsg, mount /dev/null there.
 	kindConfigEnv = "KUBELET_TABLE_KIND_CONFIG"
@@ -86,11 +92,17 @@ func TestRealKubeletsAnswerAsTheTableSays(t *testing.T) {
 	if len(releases) == 0 {
 		t.Skip("set " + kindReleasesEnv + " to the Kubernetes releases to run on")
 	}
-	table := readKubeletTable(t)
+	rows := readKubeletTable(t).Rows
+	if ids := strings.Fields(os.Getenv(kindRowsEnv)); len(ids) > 0 {
+		for _, id := range ids {
+			require.True(t, slices.ContainsFunc(rows, func(row tableRow) bool { return row.ID == id }), "the table has no row %q", id)
+		}
+		rows = slices.DeleteFunc(rows, func(row tableRow) bool { return !slices.Contains(ids, row.ID) })
+	}
 	for _, release := range releases {
 		t.Run(release, func(t *testing.T) {
-			c := newKindCluster(t, release, table.Rows)
-			for _, row := range table.Rows {
+			c := newKindCluster(t, release, rows)
+			for _, row := range rows {
 				t.Run(row.ID, func(t *testing.T) {
 					skipByHand(t, row)
 					k := c.container(t, row)
@@ -129,7 +141,8 @@ type kindCluster struct {
 // newKindCluster makes a kind cluster of a Kubernetes release with a ready pod
 // per row, and deletes it when the test ends.
 func newKindCluster(t *testing.T, release string, rows []tableRow) *kindCluster {
-	name := "kubelet-table-" + strings.ReplaceAll(release, ".", "-")
+	// A name of this run's own, so its cleanup deletes no cluster it did not make.
+	name := fmt.Sprintf("kubelet-table-%s-%08x", strings.ReplaceAll(release, ".", "-"), rand.Uint32())
 	dir := t.TempDir()
 	c := &kindCluster{kubeconfig: filepath.Join(dir, "kubeconfig")}
 
@@ -202,10 +215,12 @@ func (c *kindCluster) startProxy(t *testing.T) {
 		line, _ := bufio.NewReader(stdout).ReadString('\n')
 		first <- line
 	}()
+	// Wait closes the pipe, which ends the read even if something kubectl started
+	// still holds its other end.
 	t.Cleanup(func() {
 		_ = cmd.Process.Kill()
-		<-first
 		_ = cmd.Wait()
+		<-first
 	})
 	select {
 	case line := <-first:

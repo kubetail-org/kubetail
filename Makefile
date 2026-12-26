@@ -356,10 +356,11 @@ test-local-server-liveswitch: ## Walk one chat across every dialect with the key
 # It makes a kind cluster per Kubernetes release in RELEASES, so it needs kind,
 # kubectl and Docker. No check of a change runs it: what a kubelet answers
 # changes with Kubernetes, not with Kubetail's code. KUBELET_TABLE_KIND_CONFIG
-# names a kind config, RUN a row.
+# names a kind config.
 RELEASES ?= latest
-test-local-server-kubelets: ## Run the kubelet table on a kind cluster per Kubernetes release (RELEASES="1.21.14 latest", RUN=<row>)
-	cd local-server && KUBELET_TABLE_KIND="$(RELEASES)" go test -count=1 -v -timeout 60m -run '^TestRealKubeletsAnswerAsTheTableSays$$//$(RUN)' ./internal/services/logs/logstest
+test-local-server-kubelets: ## Run the kubelet table on a kind cluster per Kubernetes release (RELEASES="1.21.14 latest", ROWS="<id> <id>")
+	@test -n "$(strip $(RELEASES))" || { echo "RELEASES names no Kubernetes release" >&2; exit 2; }
+	cd local-server && KUBELET_TABLE_KIND="$(RELEASES)" KUBELET_TABLE_ROWS="$(ROWS)" go test -count=1 -v -timeout 60m -run '^TestRealKubeletsAnswerAsTheTableSays$$' ./internal/services/logs/logstest
 
 cover-local-server: ## List the changed lines in local-server/ no test covers (FULL=1 runs every test)
 	bash scripts/cover-changed.sh local-server

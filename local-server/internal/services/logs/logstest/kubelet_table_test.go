@@ -110,12 +110,23 @@ type tableStep struct {
 type answers []string
 
 func (a *answers) UnmarshalJSON(data []byte) error {
-	var one string
-	if json.Unmarshal(data, &one) == nil {
-		*a = answers{one}
+	var one *string
+	if json.Unmarshal(data, &one) == nil && one != nil {
+		*a = answers{*one}
 		return nil
 	}
-	return json.Unmarshal(data, (*[]string)(a))
+	var list []*string
+	if err := json.Unmarshal(data, &list); err != nil {
+		return err
+	}
+	if len(list) == 0 || slices.Contains(list, nil) {
+		return fmt.Errorf("%s is no answer", data)
+	}
+	*a = nil
+	for _, tmpl := range list {
+		*a = append(*a, *tmpl)
+	}
+	return nil
 }
 
 // before is what a kubelet older than releases answers: one release per minor
@@ -136,16 +147,18 @@ func (b *befores) UnmarshalJSON(data []byte) error {
 	for key, a := range byReleases {
 		var releases []version
 		for r := range strings.FieldsSeq(key) {
+			// A key is written exactly: a suffix a kubelet reports is a typo here.
 			v, err := parseVersion(r)
-			if err != nil {
-				return err
+			if err != nil || !releaseKey.MatchString(r) {
+				return fmt.Errorf("before %q: %q is no release", key, r)
 			}
 			releases = append(releases, v)
 		}
-		if len(releases) == 0 || len(a) == 0 {
-			return fmt.Errorf("before %q names no release or no answer", key)
-		}
 		slices.SortFunc(releases, version.compare)
+		sameMinor := func(v, w version) bool { return v[:2].compare(w[:2]) == 0 }
+		if len(releases) == 0 || len(slices.CompactFunc(slices.Clone(releases), sameMinor)) < len(releases) {
+			return fmt.Errorf("before %q names no release, or two of one minor version", key)
+		}
 		*b = append(*b, before{releases: releases, answers: a})
 	}
 	slices.SortFunc(*b, func(x, y before) int { return x.releases[0].compare(y.releases[0]) })
@@ -155,13 +168,19 @@ func (b *befores) UnmarshalJSON(data []byte) error {
 // version is a Kubernetes version as numbers: 1.29.3 is {1, 29, 3}.
 type version []int
 
-var leadingDigits = regexp.MustCompile(`^\d+`)
+// releaseKey is a release as a before's key names it.
+var releaseKey = regexp.MustCompile(`^\d+\.\d+(\.\d+)?$`)
 
-// parseVersion reads "1.29", "v1.29.3" or "v1.29.3+k3s1".
+// parseVersion reads "1.29", "v1.29.3" or, as a kubelet may report itself,
+// "v1.29.3+k3s1" or "v1.30.0-rc.1".
 func parseVersion(text string) (version, error) {
+	numbers := strings.TrimPrefix(text, "v")
+	if i := strings.IndexAny(numbers, "+-"); i >= 0 {
+		numbers = numbers[:i]
+	}
 	var v version
-	for part := range strings.SplitSeq(strings.TrimPrefix(text, "v"), ".") {
-		n, err := strconv.Atoi(leadingDigits.FindString(part))
+	for part := range strings.SplitSeq(numbers, ".") {
+		n, err := strconv.Atoi(part)
 		if err != nil {
 			return nil, fmt.Errorf("%q is no Kubernetes version", text)
 		}
@@ -236,6 +255,11 @@ func (s tableStep) check(known times) error {
 			return err
 		}
 	}
+	if s.Write != nil {
+		if text, _ := known.expanded(*s.Write); text == "" {
+			return errors.New("writes nothing")
+		}
+	}
 
 	var answered answers
 	for _, tmpl := range []*string{s.Followed, s.Body, s.Message} {
@@ -246,13 +270,18 @@ func (s tableStep) check(known times) error {
 	for _, b := range s.Before {
 		answered = append(answered, b.answers...)
 	}
+	// A kubelet gives one of the answers, so a later step may use only a time
+	// every one of them names.
 	var named []string
-	for _, tmpl := range answered {
+	for i, tmpl := range answered {
 		_, names, err := known.pattern(tmpl)
 		if err != nil {
 			return err
 		}
-		named = append(named, names...)
+		if i == 0 {
+			named = names
+		}
+		named = slices.DeleteFunc(named, func(name string) bool { return !slices.Contains(names, name) })
 	}
 	for _, name := range named {
 		known[name] = "a time"
@@ -395,18 +424,26 @@ func runRow(t *testing.T, row tableRow, r tableRun) {
 		case step.Followed != nil:
 			require.NotNil(t, follow, "step %d waits on a follow no step opened", i)
 			want := step.expected(*step.Followed, r.version)
-			sent := func() bool { return ts.matchAny(t, want, follow.String()) }
-			waitFor(t, r.wait, 10*time.Millisecond, sent, func() string {
+			// open is whether the follow has sent what the step says. A follow that
+			// has ended fails the step at once, with how it ended.
+			open := func() bool {
+				select {
+				case <-follow.done:
+					t.Fatalf("step %d: the follow ended (%v) after %q", i, follow.err, shown(follow.String()))
+				default:
+				}
+				return ts.matchAny(t, want, follow.String())
+			}
+			waitFor(t, r.wait, 10*time.Millisecond, open, func() string {
 				return fmt.Sprintf("step %d's follow, which sent %q", i, shown(follow.String()))
 			})
 			// A bounded wait, for a negative assertion: the follow sends nothing
 			// more and stays open.
 			select {
 			case <-follow.done:
-				t.Fatalf("step %d: the follow ended (%v) after %q", i, follow.err, shown(follow.String()))
 			case <-time.After(r.quiet):
 			}
-			require.True(t, sent(), "step %d: the follow went on to send %q", i, shown(follow.String()))
+			require.True(t, open(), "step %d: the follow went on to send %q", i, shown(follow.String()))
 		case step.Read != nil:
 			status, text := k.read(t, ts.query(t, step.Read))
 			require.Equal(t, cmp.Or(step.Status, http.StatusOK), status, "step %d: %s", i, shown(text))
@@ -445,6 +482,14 @@ func shown(text string) string {
 	return text[:1000] + " ... " + text[len(text)-1000:]
 }
 
+// logClient reads a log endpoint as it answers: a redirect is the answer, not
+// followed, and an endpoint that sends no response header in time fails the read.
+// An open follow's body has no deadline.
+var logClient = &http.Client{
+	Transport:     &http.Transport{ResponseHeaderTimeout: testutil.Timeout},
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
+
 // getLog is the status and body of a GET of a log endpoint.
 func getLog(t *testing.T, logURL string, q url.Values) (int, string) {
 	t.Helper()
@@ -452,7 +497,7 @@ func getLog(t *testing.T, logURL string, q url.Values) (int, string) {
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, logURL+"?"+q.Encode(), nil)
 	require.NoError(t, err)
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := logClient.Do(req)
 	require.NoError(t, err)
 	defer resp.Body.Close()
 	data, err := io.ReadAll(resp.Body)
@@ -475,7 +520,7 @@ func followLog(t *testing.T, logURL string, q url.Values) *followBody {
 	q.Set("follow", "true")
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, logURL+"?"+q.Encode(), nil)
 	require.NoError(t, err)
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := logClient.Do(req)
 	require.NoError(t, err)
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 	return copyFollow(t, cancel, resp.Body)
@@ -818,35 +863,43 @@ func TestTheTableRefusesWhatNoRunCouldFollow(t *testing.T) {
 	t.Parallel()
 	row := func(steps string) string { return `{"rows": [{"id": "r", "name": "n", "steps": [` + steps + `]}]}` }
 	for name, data := range map[string]string{
-		"a key no step has":          row(`{"read": {}, "bdy": "a"}`),
-		"a key no row has":           `{"rows": [{"id": "r", "byhand": "why"}]}`,
-		"a step that does nothing":   row(`{"stream": "stderr"}`),
-		"a step that does two":       row(`{"write": "a", "rotate": true}`),
-		"a read with no answer":      row(`{"read": {}}`),
-		"a read with two answers":    row(`{"read": {}, "body": "a", "message": "b"}`),
-		"a body with no read":        row(`{"write": "a", "body": "a"}`),
-		"a before with no answer":    row(`{"write": "a", "before": {"1.29": "a"}}`),
-		"a before for no release":    row(`{"read": {}, "body": "a", "before": {"": "a"}}`),
-		"a before for no version":    row(`{"read": {}, "body": "a", "before": {"latest": "a"}}`),
-		"a before for a major":       row(`{"read": {}, "body": "a", "before": {"1": "a"}}`),
-		"a before of the wrong type": row(`{"read": {}, "body": "a", "before": {"1.29": 3}}`),
-		"a before that is no map":    row(`{"read": {}, "body": "a", "before": "a"}`),
-		"a time named twice":         row(`{"read": {}, "body": "{a} {a}"}`),
-		"a time no step named":       row(`{"read": {"sinceTime": "{a}"}, "body": "a"}`),
-		"a write of any number":      row(`{"write": "<x...>"}`),
-		"a count too large":          row(`{"write": "<x*99999999999999999999>"}`),
-		"a count too large to read":  row(`{"read": {}, "body": "<x*99999999999999999999>"}`),
-		"a row with no steps":        `{"rows": [{"id": "r"}]}`,
-		"a row by hand with steps":   `{"rows": [{"id": "r", "by_hand": "why", "steps": [{"rotate": true}]}]}`,
-		"a row with no id":           `{"rows": [{"by_hand": "why"}]}`,
-		"an id used twice":           `{"rows": [{"id": "r", "by_hand": "why"}, {"id": "r", "by_hand": "why"}]}`,
+		"a key no step has":                    row(`{"read": {}, "bdy": "a"}`),
+		"a key no row has":                     `{"rows": [{"id": "r", "byhand": "why"}]}`,
+		"a step that does nothing":             row(`{"stream": "stderr"}`),
+		"a step that does two":                 row(`{"write": "a", "rotate": true}`),
+		"a read with no answer":                row(`{"read": {}}`),
+		"a read with two answers":              row(`{"read": {}, "body": "a", "message": "b"}`),
+		"a body with no read":                  row(`{"write": "a", "body": "a"}`),
+		"a before with no answer":              row(`{"write": "a", "before": {"1.29": "a"}}`),
+		"a before for no release":              row(`{"read": {}, "body": "a", "before": {"": "a"}}`),
+		"a before for no version":              row(`{"read": {}, "body": "a", "before": {"latest": "a"}}`),
+		"a before for a major":                 row(`{"read": {}, "body": "a", "before": {"1": "a"}}`),
+		"a before with a suffix":               row(`{"read": {}, "body": "a", "before": {"1.29oops": "a"}}`),
+		"a before as a kubelet reports itself": row(`{"read": {}, "body": "a", "before": {"v1.29.3+k3s1": "a"}}`),
+		"a before twice in a minor":            row(`{"read": {}, "body": "a", "before": {"1.25.3 1.25.4": "a"}}`),
+		"a before that is null":                row(`{"read": {}, "body": "a", "before": {"1.29": null}}`),
+		"a before with a null":                 row(`{"read": {}, "body": "a", "before": {"1.29": ["a", null]}}`),
+		"a before with no answers":             row(`{"read": {}, "body": "a", "before": {"1.29": []}}`),
+		"a write of nothing":                   row(`{"write": "<x*0>"}`),
+		"a time only one answer names":         row(`{"read": {}, "body": "{a} x", "before": {"1.29": "x"}}, {"read": {"sinceTime": "{a}"}, "body": ""}`),
+		"a before of the wrong type":           row(`{"read": {}, "body": "a", "before": {"1.29": 3}}`),
+		"a before that is no map":              row(`{"read": {}, "body": "a", "before": "a"}`),
+		"a time named twice":                   row(`{"read": {}, "body": "{a} {a}"}`),
+		"a time no step named":                 row(`{"read": {"sinceTime": "{a}"}, "body": "a"}`),
+		"a write of any number":                row(`{"write": "<x...>"}`),
+		"a count too large":                    row(`{"write": "<x*99999999999999999999>"}`),
+		"a count too large to read":            row(`{"read": {}, "body": "<x*99999999999999999999>"}`),
+		"a row with no steps":                  `{"rows": [{"id": "r"}]}`,
+		"a row by hand with steps":             `{"rows": [{"id": "r", "by_hand": "why", "steps": [{"rotate": true}]}]}`,
+		"a row with no id":                     `{"rows": [{"by_hand": "why"}]}`,
+		"an id used twice":                     `{"rows": [{"id": "r", "by_hand": "why"}, {"id": "r", "by_hand": "why"}]}`,
 	} {
 		_, err := decodeTable([]byte(data))
 		assert.Error(t, err, name)
 	}
 
-	// A later step may name a time any answer of an earlier one named.
-	_, err := decodeTable([]byte(row(`{"read": {}, "body": "{a}", "before": {"1.29": ["{b}"]}}, {"read": {"sinceTime": "{b}"}, "message": "{a}"}`)))
+	// A later step may name a time every answer of an earlier one names.
+	_, err := decodeTable([]byte(row(`{"read": {}, "body": "{a}", "before": {"1.29": ["{b} {a}", "{a} x"]}}, {"read": {"sinceTime": "{a}"}, "message": "{a}"}`)))
 	assert.NoError(t, err)
 }
 
@@ -858,14 +911,16 @@ func TestAnOlderKubeletAnswersAsBeforeSays(t *testing.T) {
 	var step tableStep
 	require.NoError(t, json.Unmarshal([]byte(`{"before": {"1.29": ["either", "or"], "1.26 1.23.14 1.25.4 1.24.8": "old"}}`), &step))
 	for kubelet, want := range map[string]answers{
-		"v1.35.0":      {"new"},
-		"v1.29.14":     {"new"},
-		"v1.28.15":     {"either", "or"},
-		"v1.26.0":      {"either", "or"},
-		"v1.25.16":     {"either", "or"},
-		"v1.25.3":      {"old"},
-		"v1.24.8+k3s1": {"either", "or"},
-		"v1.21.14":     {"old"},
+		"v1.35.0":         {"new"},
+		"v1.29.14":        {"new"},
+		"v1.28.15":        {"either", "or"},
+		"v1.26.0":         {"either", "or"},
+		"v1.25.16":        {"either", "or"},
+		"v1.25.3":         {"old"},
+		"v1.24.8+k3s1":    {"either", "or"},
+		"v1.25.4+build.5": {"either", "or"},
+		"v1.25.4-rc.1":    {"either", "or"},
+		"v1.21.14":        {"old"},
 	} {
 		v, err := parseVersion(kubelet)
 		require.NoError(t, err)
@@ -881,4 +936,13 @@ func TestAWaitPollsUntilItsCheckPasses(t *testing.T) {
 	waitFor(t, testutil.Timeout, time.Millisecond, func() bool { polls++; return polls == 3 }, func() string { return "" })
 	assert.Equal(t, 3, polls)
 	assert.Len(t, shown(strings.Repeat("x", 5000)), 2005)
+}
+
+// A read takes a redirect as the endpoint's answer.
+func TestAReadFollowsNoRedirect(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.RedirectHandler("/elsewhere", http.StatusFound))
+	t.Cleanup(srv.Close)
+	status, _ := getLog(t, srv.URL, url.Values{})
+	assert.Equal(t, http.StatusFound, status)
 }

@@ -50,6 +50,15 @@
       ]
     },
     {
+      "id": "tail-limit",
+      "name": "tailLines=1 cut by limitBytes still opens with the last record's time",
+      "steps": [
+        {"write": "a\n"},
+        {"write": "<x*20000>\n"},
+        {"read": {"tailLines": "1", "limitBytes": "64"}, "body": "{last} <x*33>"}
+      ]
+    },
+    {
       "id": "since-time-split",
       "name": "sinceTime inside a split message gives its rest with no timestamp, tailLines stamps it with its part's time",
       "steps": [
