@@ -308,3 +308,15 @@ func TestAPageTheViewMovedUnderHandsOnANewCursor(t *testing.T) {
 	assert.Equal(t, positionAt(webStream, 6), next.positions[keyOf(webStream)])
 	assert.Equal(t, 0, next.moves)
 }
+
+// The count of pages that passed no line wraps at maxMoves, so it stays one a cursor
+// holds and still differs from the count the page was given (G19).
+func TestACountOfMovesWraps(t *testing.T) {
+	t.Parallel()
+	c := newerFrom(map[instanceKey]position{keyOf(webStream): positionAt(webStream, 5)})
+	c.moves = maxMoves - 1
+
+	next, ok := c.cursorAfter([]readerResult{readerRead(webStream, stopFar)}, nil, nil, true, closed)
+	require.True(t, ok)
+	assert.Equal(t, 0, next.moves)
+}

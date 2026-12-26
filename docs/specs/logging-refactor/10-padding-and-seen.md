@@ -98,6 +98,9 @@ the padding going older.
   window's start.
 - **Beside a `Next` or a `Follow`**, `Seen` merges into the cursor's own entries, the newer line
   standing. Not beside a `Prev`, and not when the window's `After` is a count.
+- **An entry outside the window positions its stream at the window's edge.** A page cursor
+  holds no position outside its window: `decodeCursor` refuses one (`inWindow`), so a `Next`
+  that kept such an entry would not decode.
 
 ## Tasks
 
@@ -107,7 +110,10 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 2. **Padding by count**, the two reads and their join. Status: Planned.
 3. **`Seen`.** Status: Planned.
 4. **The window with padding.** Pure, with table tests. The last panic in `window.go` goes.
-   Status: Planned.
+   `decodeCursor` then checks a padded window's start and positions against
+   `resolvedWindow.start` and `end`, as it checks an unpadded one, with a `Since` past
+   `ResolvedAt` and an open `Until`'s `After` measured from `ResolvedAt` (G2). The reference
+   model's pages are the cursors it must take. Status: Planned.
 
 ## Acceptance cases
 

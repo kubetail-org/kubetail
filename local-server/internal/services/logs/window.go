@@ -18,7 +18,6 @@ package logs
 
 import (
 	"fmt"
-	"math"
 	"time"
 
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
@@ -41,12 +40,8 @@ const (
 	sideAfter              // in the padding after Until
 )
 
-// minBound and maxBound are the first and the last moment a line can be stamped at:
-// the file keeps a timestamp as unix nanoseconds.
-var (
-	minBound = time.Unix(0, math.MinInt64).UTC()
-	maxBound = time.Unix(0, math.MaxInt64).UTC()
-)
+// minBound and maxBound are the first and the last moment a line can be stamped at.
+var minBound, maxBound = logline.MinTime, logline.MaxTime
 
 // clampBound is the bound t brought inside minBound and maxBound, nil staying open.
 // No line is stamped outside them, so the window holds the same lines.
