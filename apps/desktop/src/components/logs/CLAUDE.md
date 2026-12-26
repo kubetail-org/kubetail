@@ -21,8 +21,8 @@ The log windows, the log viewer and its headless core, and the transcript's log 
 `log-window/window.tsx` asks the host `log_window_view` once per mount. A call's page joins its three watches into one state (`callWindowState`) for the body, footer and title; an object's tails all its containers, bound to its uid, and pushes no viewport, as no chat reads it.
 
 - A watch's fold holds its last result, so the viewer outlives a reconnect; a refused replay drops it.
-- The grep is the one applied here, else the last one pushed before a reload, else the action's. Timestamp choices last as long as the page; one equal to its saved setting is dropped.
-- **It pushes its viewport** (`createViewportPublisher`) through `log_window_viewport`, stamped with the answer's `generation` and the grep in effect, which the host keeps, so a reload keeps the toolbar's grep. The handle, the applied grep and the publisher live in `CallPaired`, above the viewer a notice unmounts.
+- **The user's grep rides in the URL** (`routes/logs-window.tsx`, replaced), over the action's, so a reload keeps it. → [ADR](../../../docs/adr/2026-12-26-keep-what-the-user-applies-in-a-log-window-in-its-url.md) Timestamp choices last as long as the page; one equal to its saved setting is dropped.
+- **It pushes its viewport** (`createViewportPublisher`) through `log_window_viewport`, stamped with the answer's `generation`. The handle and the publisher live in `CallPaired`, above the viewer a notice unmounts.
 - A push carries whole selected lines, at most 50 within 192 KiB of UTF-8 (`cutSelection`), the whole `selectedCount`, and a `selectionRevision` that steps on each new selection array. One is in flight at a time; a change to the selection, the count or the grep goes on the next frame, the rest after 250 ms, and `blur` sends at once. A refused push is reported and not resent.
 - `LogsWindowBar` names the sources (cluster and `LogsViewDetails` in a popover), holds `toolbarSlot`, a call's with *Move back to chat* (`move-back-button.tsx`); no `AppMenu` or view header. `LogsWindowFooter` draws `onFeed` through `LogFeedStatus`, as the live card's footer does, and a call's chat link.
 

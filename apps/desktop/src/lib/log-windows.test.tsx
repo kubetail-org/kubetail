@@ -89,7 +89,6 @@ const pushOf = (count: number, { generation = 1, revision = 1, visible = 1 } = {
   }));
   return {
     generation,
-    grep: null,
     viewport: { ...EMPTY_LOG_VIEWPORT, visible, selection, selectedCount: count, selectionRevision: revision },
   };
 };

@@ -3,7 +3,9 @@ title: A log window belongs to one app window, and the host keeps the pair
 date: 2026-11-04
 scope: cross-cutting
 status: Accepted
-amended_by: 2026-12-21-open-a-chats-log-views-only-in-log-windows.md
+amended_by:
+  - [Open a chat's log views only in log windows](2026-12-21-open-a-chats-log-views-only-in-log-windows.md)
+  - [Keep what the user applies in a log window in its URL](2026-12-26-keep-what-the-user-applies-in-a-log-window-in-its-url.md)
 ---
 
 # A log window belongs to one app window, and the host keeps the pair
@@ -55,7 +57,8 @@ it at the press. The sidebar's view wins over a window's.
   to another window, emit as the host, or listen to another window's state, and a closing app
   window could not tell its log windows.
 - **Encode the view in the log window's URL.** The view is the model's and the cluster's text, and
-  a reload would have to trust whatever the URL said.
+  a reload would have to trust whatever the URL said. What the user applies there rides in the URL:
+  [keep what the user applies in a log window in its URL](2026-12-26-keep-what-the-user-applies-in-a-log-window-in-its-url.md).
 - **Pull the viewport at send.** `onSend` would wait on another window, and the chip could not show
   a live count.
 - **Let a log window outlive its app window.** It would need a detached state to draw, and its

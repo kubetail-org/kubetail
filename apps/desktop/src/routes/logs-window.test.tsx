@@ -11,7 +11,7 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
-import { screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { renderWithRouter } from '@/test-utils';
@@ -25,18 +25,68 @@ vi.mock('@/routes/_logs', async () => {
   };
 });
 vi.mock('@/components/logs/log-window/window', () => ({
-  LogsWindow: () => <div data-testid="logs-window" />,
+  LogsWindow: ({ grep, onGrepApplied }: { grep: string | undefined; onGrepApplied: (grep: string) => void }) => (
+    <div data-testid="logs-window" data-grep={grep ?? 'none'}>
+      <button type="button" onClick={() => onGrepApplied('panic')}>
+        apply panic
+      </button>
+    </div>
+  ),
 }));
 
 const { testRoot, Route: layoutRoute } = (await import('@/routes/_logs')) as unknown as {
   testRoot: import('@tanstack/react-router').AnyRoute;
   Route: import('@tanstack/react-router').AnyRoute;
 };
-const { Route: logsWindowRoute } = await import('./logs-window');
+const { Route: logsWindowRoute, validateLogsWindowSearch } = await import('./logs-window');
+
+const draw = (path: string) =>
+  renderWithRouter(testRoot.addChildren([layoutRoute.addChildren([logsWindowRoute])]), path);
 
 describe('the log window route', () => {
-  it('draws the log window at /logs', async () => {
-    await renderWithRouter(testRoot.addChildren([layoutRoute.addChildren([logsWindowRoute])]), '/logs');
-    expect(screen.getByTestId('logs-window')).toBeInTheDocument();
+  it('draws the log window at /logs, with no grep', async () => {
+    await draw('/logs');
+    expect(screen.getByTestId('logs-window')).toHaveAttribute('data-grep', 'none');
+  });
+
+  it("hands the page the URL's grep", async () => {
+    await draw('/logs?grep=warn');
+    expect(screen.getByTestId('logs-window')).toHaveAttribute('data-grep', 'warn');
+  });
+
+  it.each(['/logs?grep=42', '/logs?grep=a&grep=b', '/logs?grep=%7B%7D'])(
+    'hands the page no grep for %s',
+    async (path) => {
+      const { router } = await draw(path);
+      expect(screen.getByTestId('logs-window')).toHaveAttribute('data-grep', 'none');
+      expect(router.state.location.search).not.toHaveProperty('grep', expect.anything());
+    },
+  );
+
+  it('keeps an applied grep in the URL, replacing the history entry', async () => {
+    const { router } = await draw('/logs?grep=warn');
+    const entries = router.history.length;
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'apply panic' })));
+    expect(router.state.location.search).toEqual({ grep: 'panic' });
+    expect(router.history.length).toBe(entries);
+    expect(screen.getByTestId('logs-window')).toHaveAttribute('data-grep', 'panic');
+  });
+
+  it('reads back a grep that looks like another type as the text written', async () => {
+    const { router } = await draw('/logs');
+    await act(() => router.navigate({ to: '/logs', search: { grep: '42' } }));
+    const href = router.state.location.href;
+    const again = await draw(href);
+    expect(again.router.state.location.search).toEqual({ grep: '42' });
+  });
+});
+
+describe('validateLogsWindowSearch', () => {
+  it('keeps a string grep, an empty one included, and clears anything else', () => {
+    expect(validateLogsWindowSearch({ grep: 'err|warn' })).toStrictEqual({ grep: 'err|warn' });
+    expect(validateLogsWindowSearch({ grep: '' })).toStrictEqual({ grep: '' });
+    expect(validateLogsWindowSearch({ grep: 42 })).toStrictEqual({ grep: undefined });
+    expect(validateLogsWindowSearch({ grep: ['a'] })).toStrictEqual({ grep: undefined });
+    expect(validateLogsWindowSearch({})).toStrictEqual({ grep: undefined });
   });
 });

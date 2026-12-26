@@ -86,10 +86,7 @@ function manual() {
 
 // A publisher over a fresh handle, sending into `pushes` and settling each send at once
 // unless `send` says otherwise.
-function publisher({
-  send = () => Promise.resolve(),
-  grep = 'error',
-}: { send?: (push: ViewportPush) => Promise<unknown>; grep?: string | null } = {}) {
+function publisher({ send = () => Promise.resolve() }: { send?: (push: ViewportPush) => Promise<unknown> } = {}) {
   const viewport = createLogViewportHandle();
   const soon = manual();
   const later = manual();
@@ -97,7 +94,6 @@ function publisher({
   const report = vi.fn();
   const p = createViewportPublisher({
     generation: 3,
-    grep,
     viewport,
     send: (push) => {
       pushes.push(push);
@@ -120,7 +116,7 @@ const flush = () =>
   });
 
 describe('createViewportPublisher: the push', () => {
-  it("carries the answer's generation, the route's grep, the cut, the whole count and a revision", () => {
+  it("carries the answer's generation, the viewport's grep, the cut, the whole count and a revision", () => {
     const { soon, pushes, write } = publisher();
     const selection = Array.from({ length: 80 }, (_, i) => line(i));
     write({ ...EMPTY_LOG_VIEWPORT, visible: 4, grep: 'panic', selection, selectedCount: 80 });
@@ -128,7 +124,6 @@ describe('createViewportPublisher: the push', () => {
     expect(pushes).toEqual([
       {
         generation: 3,
-        grep: 'error',
         viewport: {
           ...EMPTY_LOG_VIEWPORT,
           visible: 4,
@@ -160,7 +155,7 @@ describe('createViewportPublisher: the push', () => {
 
 describe('createViewportPublisher: the pacing', () => {
   it('sends a change to the selection, the count or the grep on the next frame', async () => {
-    const { p, soon, later, pushes, select, write } = publisher();
+    const { soon, later, pushes, select, write } = publisher();
     select([line(0)]);
     expect(soon.due()).toBe(true);
     expect(later.due()).toBe(false);
@@ -171,14 +166,10 @@ describe('createViewportPublisher: the pacing', () => {
     await flush();
     write({ grep: 'panic' });
     soon.run();
-    await flush();
-    p.setGrep('warn');
-    soon.run();
-    expect(pushes.map((x) => [x.grep, x.viewport.grep, x.viewport.selectedCount])).toEqual([
-      ['error', null, 1],
-      ['error', null, 9],
-      ['error', 'panic', 9],
-      ['warn', 'panic', 9],
+    expect(pushes.map((x) => [x.viewport.grep, x.viewport.selectedCount])).toEqual([
+      [null, 1],
+      [null, 9],
+      ['panic', 9],
     ]);
   });
 
@@ -273,7 +264,6 @@ describe('createViewportPublisher: one in flight', () => {
 describe('createMirror', () => {
   const pushOf = (generation: number, selectionRevision: number, messages: string[], visible = 1): ViewportPush => ({
     generation,
-    grep: null,
     viewport: {
       ...EMPTY_LOG_VIEWPORT,
       visible,

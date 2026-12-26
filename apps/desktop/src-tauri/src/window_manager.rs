@@ -96,7 +96,7 @@ const MIN_SIZE: (f64, f64) = (600.0, 400.0);
 /// The largest share of its monitor's work area a new window takes per side.
 const MAX_WORK_AREA_SHARE: f64 = 0.85;
 
-/// A log window's page asks the host what to draw, so its URL carries nothing.
+/// A log window opens at its bare path: its page asks the host what to draw.
 const LOG_WINDOW: WindowSpec = WindowSpec {
     path: "logs",
     size: (840.0, 560.0),
