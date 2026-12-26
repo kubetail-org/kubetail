@@ -85,7 +85,7 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 
 1. **`Fetch` answers a first page.** The nine steps of a page, over a reader that still panics.
    Its tests are written and stay `pending`.
-   Status: In review ([#2854](https://github.com/kubetail-org/kubetail/pull/2854)).
+   Status: Done ([#2854](https://github.com/kubetail-org/kubetail/pull/2854)).
 
    - A function this step reaches builds the branch a first page of one container takes, and
      each other branch panics with the step that builds it: `mergeLines` merges one run (step
@@ -99,7 +99,18 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
      a registry, and a service's `Close` closes it. `Registry.Syncer` still panics, so a page
      stops there until task 3.
    - `Service.locate` resolves the instance's pod by its UID, as a page resolves its scope.
-2. **The reader walks and demands**, over a syncer that still panics. Status: Planned.
+2. **The reader walks and demands**, over a syncer that still panics. Status: In review ([#2856](https://github.com/kubetail-org/kubetail/pull/2856)).
+
+   - A walk going newer reads through the span it stands in, crosses the range the last
+     demand proved, and demands a live gap. A demand that ends Covered is walked again; any
+     other ending panics with the step that builds it: Cut (step 9), Ended and Failed (step
+     8), Replaced (step 11), Live (step 12). So do a lost gap (step 11), a tailed gap (step
+     12), a reader going older (step 7) and one that owes a hole (step 11).
+   - A call that fails leaves the reader where it stood. A demand that ends Covered and
+     leaves the reader in its gap fails the call.
+   - A passed line's sum is CRC-32 (IEEE) of its message as the file stores it.
+   - The byte budget (step 6) is not spent yet, and the check for a replaced timestamp waits
+     for the file to mark one (step 11).
 3. **The syncer reads one forward gap.** The last panic on the path goes, and the tests of tasks
    1 and 2 are turned on. Status: Planned.
 
