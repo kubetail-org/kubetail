@@ -17,6 +17,8 @@ package kubelet
 import (
 	"math"
 	"time"
+
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
 )
 
 // A backward read's windows of time: how far the first reaches with no rate
@@ -63,7 +65,7 @@ func windowFor(need int64, r Rate, target int64) time.Duration {
 // cleaned and cut, so a rate measured from it is an estimate; a window counts the
 // bytes its body carried.
 func WireBytes(ts time.Time, msg string) int64 {
-	return int64(len(ts.UTC().Format(time.RFC3339Nano)) + len(msg) + 2)
+	return int64(len(ts.UTC().Format(logline.KubeletTimeFormat)) + len(msg) + 2)
 }
 
 // sample is the lines a rate is measured from: how many, how many the grep keeps,

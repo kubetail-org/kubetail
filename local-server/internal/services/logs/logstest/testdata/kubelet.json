@@ -1,0 +1,132 @@
+{
+  "rows": [
+    {
+      "id": "line",
+      "name": "A line is its time, with nine fractional digits, a space and its message",
+      "steps": [
+        {"write": "a\n"},
+        {"read": {}, "body": "{a} a\n"}
+      ]
+    },
+    {
+      "id": "since-time",
+      "name": "sinceTime is cut to the whole second",
+      "steps": [
+        {"write": "a\n"},
+        {"next_second": true},
+        {"write": "b\nc\n"},
+        {"read": {}, "body": "{a} a\n{b} b\n{c} c\n"},
+        {"read": {"sinceTime": "{c}"}, "body": "{b} b\n{c} c\n"}
+      ]
+    },
+    {
+      "id": "current-file",
+      "name": "A read that does not follow serves the current file alone",
+      "steps": [
+        {"write": "old\n"},
+        {"rotate": true},
+        {"write": "new\n"},
+        {"read": {}, "body": "{new} new\n"}
+      ]
+    },
+    {
+      "id": "follow-rotation",
+      "name": "A follow runs straight through a rotation",
+      "steps": [
+        {"follow": {}},
+        {"write": "old\n"},
+        {"rotate": true},
+        {"write": "new\n"},
+        {"followed": "{old} old\n{new} new\n", "before": {"1.29": ["{old} old\n", "{old} old\n{new} new\n"]}}
+      ]
+    },
+    {
+      "id": "long-message",
+      "name": "A message over 16 KiB is one line at its first part's time, and tailLines counts its parts",
+      "steps": [
+        {"write": "<x*20000>\n"},
+        {"read": {}, "body": "{a} <x*20000>\n", "before": {"1.23.14 1.24.8 1.25.4 1.26": "{a} <x*16384>{b} <x*3616>\n"}},
+        {"read": {"tailLines": "1"}, "body": "{last} <x*3616>\n"}
+      ]
+    },
+    {
+      "id": "tail-limit",
+      "name": "tailLines=1 cut by limitBytes still opens with the last record's time",
+      "steps": [
+        {"write": "a\n"},
+        {"write": "<x*20000>\n"},
+        {"read": {"tailLines": "1"}, "body": "{last} <x*3616>\n"},
+        {"read": {"tailLines": "1", "limitBytes": "64"}, "body": "{last} <x*33>"}
+      ]
+    },
+    {
+      "id": "since-time-split",
+      "name": "sinceTime inside a split message gives its rest with no timestamp, tailLines stamps it with its part's time",
+      "steps": [
+        {"write": "<x*40000>"},
+        {"next_second": true},
+        {"write": "end\n"},
+        {"read": {"tailLines": "1"}, "body": "{last} <x...>end\n"},
+        {"read": {"sinceTime": "{last}"}, "body": "<x...>end\n", "before": {"1.23.14 1.24.8 1.25.4 1.26": "{last} <x...>end\n"}}
+      ]
+    },
+    {
+      "id": "unfinished",
+      "name": "A message still being written is its parts so far, with no newline",
+      "steps": [
+        {"write": "a\n"},
+        {"write": "<y*40000>"},
+        {"read": {}, "body": "{a} a\n{b} <y*16384>{...}"}
+      ]
+    },
+    {
+      "id": "mixed-streams",
+      "name": "A line of the other stream between two parts of a message is merged into it (G51)",
+      "steps": [
+        {"write": "<x*40000>"},
+        {"write": "err\n", "stream": "stderr"},
+        {"write": "out\n"},
+        {"read": {}, "body": "{a} <x*16384><x...>err\n{b} <x...>out\n", "before": {"1.23.14 1.24.8 1.25.4 1.26": "{a} <x*16384>{p} <x*16384>{e} err\n{b} <x*7232>out\n"}}
+      ]
+    },
+    {
+      "id": "file-opens-inside",
+      "name": "A file that opens inside a message gives the parts it holds as a line, at the first of their times (G51)",
+      "steps": [
+        {"write": "<x*40000>"},
+        {"rotate": true},
+        {"write": "end\n"},
+        {"read": {}, "body": "{a} x<x...>end\n", "before": {"1.23.14 1.24.8 1.25.4 1.26": "{a} x{...}end\n"}}
+      ]
+    },
+    {
+      "id": "no-previous",
+      "name": "The previous log of a container that has not restarted is a 400, every time",
+      "steps": [
+        {"write": "a\n"},
+        {"read": {"previous": "true"}, "status": 400, "message": "previous terminated container \"app\" in pod {...} not found"},
+        {"read": {"previous": "true"}, "status": 400, "message": "previous terminated container \"app\" in pod {...} not found"}
+      ]
+    },
+    {
+      "id": "previous-unreadable",
+      "name": "A previous log the kubelet cannot read is a 200 whose body is the failure",
+      "steps": [
+        {"write": "a\n"},
+        {"restart": true},
+        {"lose_previous": true},
+        {"read": {"previous": "true"}, "body": "failed to try resolving symlinks in path {...}"}
+      ]
+    },
+    {
+      "id": "follow-misses-rotation",
+      "name": "A follow that sees a rotation late or twice can skip a file or read one twice (G50)",
+      "by_hand": "kind cannot time a rotation against the kubelet's watch of the file"
+    },
+    {
+      "id": "one-timestamp",
+      "name": "A node that gives two lines one timestamp (G48)",
+      "by_hand": "kind runs containerd alone, which stamps every line apart: CRI-O and Windows nodes are checked by hand"
+    }
+  ]
+}

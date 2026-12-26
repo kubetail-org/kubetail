@@ -184,10 +184,10 @@ owns the log store and is the cluster service's `CacheFileOwner`.
 
 ## Test fixtures (`logstest`)
 
-`logstest.Server` is the fake log server every read test drives. Every read test trusts it, so
-`server_test.go` pins how it answers each parameter the kubelet honours: a change to the fake
-changes that test first. A `kubelet` test sets `Refused` to a `StatusError`. The fake cluster
-service stays in `logs`' `testutil_test.go`; `kubelet`'s claim tests carry a smaller one.
+`logstest.Server` is the fake read tests trust. `server_test.go` pins each
+parameter, and **`testdata/kubelet.json` is how a real kubelet answers**, run on both fakes and
+on kind (`_kind_test.go`); change those first. A `kubelet` test sets `Refused` to a `StatusError`. The fake cluster service stays in `logs`' `testutil_test.go`;
+`kubelet`'s claim tests carry a smaller one.
 `breakFile` fails a log file's statements from under the service (a raising trigger fails a write,
 a dropped table every read of it); `logstore`'s tests do the same with `refuse`, `refuseClose` and
 `alter`. A test package keeps its own copies of the one-line helpers (`at`, `line`, `lineAt`)

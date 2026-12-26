@@ -215,19 +215,23 @@ checks it over `logstest.Server`, with `probeEdge` and `joinAt` as test helpers 
 builds them. The tests cover the cases found so far, not every log a node can write: step 13's
 edge cases are the checklist the engine's probe is held to.
 
-**What the kubelet does.** Measured against a kind cluster, Kubernetes 1.35 with containerd:
+**What the kubelet does.** Measured against a kind cluster, Kubernetes 1.35 with containerd 2.2.
+The kubelet table of [step 3](3-test-ground.md#5-the-kubelet-checked-on-a-real-cluster) holds
+each row, and checks it again on a kind cluster of any release:
 
 | Request | What it returns |
 | --- | --- |
 | `sinceTime` with nanoseconds | Cut to the whole second |
 | Any read but a follow | The current log file alone. After a rotation, the older lines are gone from the API |
-| A follow | Every line, straight through each rotation. From the kubelet's source, not measured: it reopens the log by path when it sees a new file, so a rotation it sees late or twice can leave it on the old file, skip a file, or read one twice (G50) |
+| A follow | Every line, straight through each rotation. Before 1.29 (measured on 1.21), it can stay on the file it opened and give nothing past a rotation, or go on with the new file (G50). From the kubelet's source, not measured: it reopens the log by path when it sees a new file, so a rotation it sees late or twice can leave it on the old file, skip a file, or read one twice (G50) |
 | A burst of 200,000 lines in one write | 200,000 timestamps, all different, about 1 µs apart |
-| A message over 16 KiB, containerd's default split size | One line, stamped with its first part's time. The runtime splits it into parts, each with a time of its own. From the kubelet's source, not measured: a file that opens with later parts gives them as a line at the first of their times, and a message of the other stream between two parts is merged into it (G51) |
+| A message over 16 KiB, containerd's default split size | One line, stamped with its first part's time. The runtime splits it into parts, each with a time of its own. Before 1.26, 1.25.4, 1.24.8 and 1.23.14 (measured on 1.21, 1.25.3 and 1.25.16), each part is stamped, its time inside the line (G51). A file that opens with later parts gives them as a line at the first of their times, and a message of the other stream between two parts is merged into it (G51) |
 | `sinceTime` inside a split message | The message's rest with no timestamp. It is not a record unless it begins with text shaped like a timestamp (G49) |
 | `tailLines` that begins inside a split message | The message's rest as a line, stamped with that part's own time. `tailLines` counts parts |
-| A message still being written | Its parts so far, with no final newline. Not measured: it follows from how the kubelet writes parts |
+| A message still being written | Its parts so far, with no final newline. containerd 2.2 holds the last 16 KiB or less until more comes: a message of 20,000 bytes shows nothing before its newline, one of 40,000 two parts |
+| A rotation while the runtime writes a message | The runtime ends the old file with a part of what it holds, and the new file opens with the rest, however short the message (G51) |
 | A previous log the kubelet cannot read | A 200 whose body is the failure (`reader.lateFailure`) |
+| The previous log of a container that has not restarted | A 400: `previous terminated container "…" in pod "…" not found` |
 
 **A position** is a line's instance, its timestamp, and its ordinal: its index among the lines at
 that timestamp, counted from the first. A read numbers a moment right when it reads the moment
@@ -245,9 +249,10 @@ application text written the same way.
 - A file can begin inside a moment only when the node rotates the log between two lines with one
   timestamp. A Linux node does not stamp two lines alike. Where one does, positions can shift by
   the lines the rotation dropped (G48).
-- A file can begin inside a message over 16 KiB, when the node rotates the log between its
-  parts. A follow gives the message at its first part's time, a later read the parts the new
-  file holds at the first of their times: one occurrence at two positions (G51).
+- A file can begin inside a message, when the node rotates the log between its parts. Any
+  message the runtime is writing at a rotation has parts. A follow gives the message at its
+  first part's time, a later read the parts the new file holds at the first of their times: one
+  occurrence at two positions (G51).
 - Positions are of the lines the kubelet serves. Where it serves a log other than the container
   wrote it (G50, G51), the mechanism numbers what it is given, and cannot tell.
 
