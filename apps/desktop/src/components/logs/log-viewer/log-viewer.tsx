@@ -89,10 +89,11 @@ export type LogViewerProps = {
 /**
  * Whether new lines arrive: `loading` while a landing is in flight, `failed` once one has failed,
  * `live` while following, `paused` while not (paused, or scrolled off the end), `ended` once the
- * follow has ended.
+ * follow has ended. `notices` counts what the viewer draws over its lines.
  */
 export type LogFeed = {
   state: 'loading' | 'failed' | 'live' | 'paused' | 'ended';
+  notices: number;
 };
 
 // Only a landing at the end follows, so one in flight is neither live nor paused yet.
@@ -450,10 +451,6 @@ export function LogViewer({
     );
   };
 
-  // The feed, for a caller that draws it.
-  const feed = feedState(state);
-  useEffect(() => onFeed?.({ state: feed }), [onFeed, feed]);
-
   // A closed view leaves no range behind for the composer to pull.
   useEffect(() => {
     writeViewport();
@@ -497,7 +494,11 @@ export function LogViewer({
 
   // A failed landing says so over the rows, and the landing Try again starts shows the overlay alone.
   const pageError = state.loading || state.failed ? null : error;
-  const hasNotices = grepError !== null || pageError !== null || state.ended !== null || state.notices.length > 0;
+  const noticeCount = [grepError, pageError, state.ended].filter((n) => n !== null).length + state.notices.length;
+  const hasNotices = noticeCount > 0;
+  // The feed, for a caller that draws it.
+  const feed = feedState(state);
+  useEffect(() => onFeed?.({ state: feed, notices: noticeCount }), [onFeed, feed, noticeCount]);
   const muted = 'border-b px-3 py-1 text-xs text-muted-foreground';
   return (
     <TimestampStyleProvider style={timestampStyle}>

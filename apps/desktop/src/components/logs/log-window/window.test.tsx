@@ -132,7 +132,7 @@ vi.mock('@/components/logs/log-viewer', async () => {
       return (
         <div data-testid="log-viewer" data-cluster={clusterId} data-grep={query.grep} data-uid={query.sources[0].uid}>
           {toolbarSlot && createPortal(<span data-testid="viewer-toolbar">{toolbarEnd}</span>, toolbarSlot)}
-          <button type="button" onClick={() => onFeed?.({ state: 'live' })}>
+          <button type="button" onClick={() => onFeed?.({ state: 'live', notices: 0 })}>
             feed
           </button>
           <button type="button" onClick={() => onGrepApplied('panic')}>
