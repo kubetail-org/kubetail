@@ -18,7 +18,12 @@ package logs
 
 import (
 	"context"
+	"fmt"
+	"iter"
+	"log/slog"
 	"regexp"
+	"slices"
+	"sync"
 	"time"
 
 	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster"
@@ -26,6 +31,7 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstore"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logsync"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/refusal"
 )
 
 // Fetch answers one page of req's lines on cluster id: a first page, or the
@@ -81,6 +87,9 @@ func (s *Service) acquirePageQuery(ctx context.Context, id cluster.ClusterID, sp
 	if err != nil {
 		return nil, nil, err
 	}
+	if resolved.noNodes != nil {
+		return nil, nil, resolved.noNodes
+	}
 	// 4. Take a claim on the cluster, pinned to the page's server.
 	claim, err := kubelet.Acquire(ctx, s.clusters, id, resolved.serverUID)
 	if err != nil {
@@ -121,14 +130,46 @@ func (s *Service) acquirePageQuery(ctx context.Context, id cluster.ClusterID, sp
 // that took its place has no reader. The page then hands on a cursor, and the next
 // page reads it.
 func (s *Service) viewMoved(ctx context.Context, id cluster.ClusterID, spec pageSpec, resolved resolvedScope) (bool, error) {
-	panic("not implemented: step 4")
+	again, err := resolveScope(ctx, s.clusters, id, resolved.serverUID, spec.cursor.scope, false)
+	if err != nil {
+		return false, err
+	}
+	if again.noNodes != nil {
+		return false, again.noNodes
+	}
+	return !slices.Equal(resolved.instances(), again.instances()), nil
 }
 
 // normalizeRequest is req as it runs, defaults filled and caps applied. A first page
 // and a cursor together, or neither, are conflicting-parameters; so is a cursor beside
 // a scope or a window. PageSize over MaxPageSize or a negative cap is bad-page.
 func normalizeRequest(req FetchRequest) (FetchRequest, error) {
-	panic("not implemented: step 4")
+	switch {
+	case req.PageFrom == "" && req.Cursor == nil:
+		return FetchRequest{}, refusal.New(refusal.CodeConflictingParameters, "a request is a first page from first or last, or a page cursor")
+	case req.PageFrom != "" && req.Cursor != nil:
+		return FetchRequest{}, refusal.New(refusal.CodeConflictingParameters, "a request is a first page or a page cursor, not both")
+	case req.PageFrom != "" && req.PageFrom != PageFromFirst && req.PageFrom != PageFromLast:
+		return FetchRequest{}, refusal.New(refusal.CodeConflictingParameters, fmt.Sprintf("a first page comes from first or last, not %q", req.PageFrom))
+	case req.Cursor != nil && (!req.Scope.isZero() || req.Window != (Window{})):
+		return FetchRequest{}, refusal.New(refusal.CodeConflictingParameters, "a page cursor holds its scope and window, so a continuation sends neither")
+	case len(req.Seen) > 0 && (req.Before != (Padding{}) || req.After != (Padding{})):
+		return FetchRequest{}, refusal.New(refusal.CodeConflictingParameters, "seen goes with a first page with no padding")
+	case req.PageSize < 0 || req.PageSize > MaxPageSize:
+		return FetchRequest{}, refusal.New(refusal.CodeBadPage, fmt.Sprintf("a page holds 1 to %d lines", MaxPageSize))
+	case req.MaxMessageBytes < 0, req.MaxPageBytes < 0:
+		return FetchRequest{}, refusal.New(refusal.CodeBadPage, "a byte cap is not negative")
+	}
+	if req.PageSize == 0 {
+		req.PageSize = DefaultPageSize
+	}
+	if req.MaxMessageBytes == 0 || req.MaxMessageBytes > MaxMessageBytesCap {
+		req.MaxMessageBytes = MaxMessageBytesCap
+	}
+	if req.MaxPageBytes == 0 || req.MaxPageBytes > MaxPageBytesCap {
+		req.MaxPageBytes = MaxPageBytesCap
+	}
+	return req, nil
 }
 
 // pageSpec is one page as it runs. A continuation's scope and window are its cursor's,
@@ -145,7 +186,27 @@ type pageSpec struct {
 // req's Cursor decoded, or a first page's, either with Seen merged in. A grep that
 // does not compile is bad-grep.
 func pageSpecOf(req FetchRequest, now time.Time) (pageSpec, error) {
-	panic("not implemented: step 4")
+	var c pageCursor
+	var err error
+	if req.Cursor != nil {
+		c, err = decodeCursor(*req.Cursor) // coverage:ignore step 5 builds a continuation
+	} else {
+		c, err = firstCursor(req, now)
+	}
+	if err != nil {
+		return pageSpec{}, err
+	}
+	if len(req.Seen) > 0 {
+		if c, err = c.withSeen(req.Seen); err != nil { // coverage:ignore step 10 builds Seen
+			return pageSpec{}, err
+		}
+	}
+	grep, err := logline.CompileGrep(c.scope.Grep)
+	if err != nil {
+		return pageSpec{}, err
+	}
+	req.Scope, req.Window = c.scope, c.window.Window
+	return pageSpec{req: req, cursor: c, grep: grep}, nil
 }
 
 // pageQuery is one page being read: its spec, its scope as resolved, and each stream
@@ -181,7 +242,11 @@ type pageStream struct {
 // keepLine is the page's test of a line: the grep inside the range, and every line in
 // the padding.
 func (spec pageSpec) keepLine(ts int64, message string) bool {
-	panic("not implemented: step 4")
+	w := spec.cursor.window
+	if (w.Before != Padding{} || w.After != Padding{}) && w.side(ts) != sideRange { // coverage:ignore step 10 builds padding
+		return true
+	}
+	return logline.Matches(spec.grep, message)
 }
 
 // takeSyncers files the streams' rows through the registry and takes each one's syncer
@@ -190,7 +255,30 @@ func (spec pageSpec) keepLine(ts int64, message string) bool {
 // release gives back a failed call's too. The scope's reading of the mirror has ended:
 // a reading holds one of the mirror's connections.
 func (pq *pageQuery) takeSyncers(ctx context.Context, backend kubelet.Backend, tries logsync.Tries) error {
-	panic("not implemented: step 4")
+	streams := pq.resolved.streams
+	if len(streams) == 0 {
+		return nil
+	}
+	rows := make([]logstore.Stream, len(streams))
+	for i, st := range streams {
+		rows[i] = st.fileRow()
+	}
+	ids, err := pq.reg.PutStreams(ctx, rows)
+	if err != nil {
+		return err
+	}
+	limits := kubelet.QueryLimits(kubelet.DefaultQuota, len(streams))
+	far := pq.cursor.far()
+	// coverage:ignore-start task 3 of step 4 builds Registry.Syncer
+	for i, st := range streams {
+		h, err := pq.reg.Syncer(ids[i], st.syncerInstance(), logsync.Caller{Backend: backend, Limits: limits[i], Tries: tries})
+		if err != nil {
+			return err
+		}
+		pq.streams = append(pq.streams, pageStream{stream: st, row: ids[i], syncer: h, far: far})
+	}
+	return nil
+	// coverage:ignore-stop
 }
 
 // release gives back each stream's syncer.
@@ -240,7 +328,57 @@ func (pq *pageQuery) collectLines(ctx context.Context) error {
 // readers still going. A fatal answer, a failure of the file or ctx's end fails the
 // page and cancels the other readers. It takes its readers so a test scripts them.
 func (pq *pageQuery) readAll(ctx context.Context, readers []lineReader) ([]readerResult, error) {
-	panic("not implemented: step 4")
+	readCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	results := make([]readerResult, len(readers))
+	panics := make([]any, len(readers))
+	var (
+		firstErr error
+		failed   sync.Once
+	)
+	var wg sync.WaitGroup
+	for i, r := range readers {
+		wg.Go(func() {
+			// A panic on a reader's goroutine would end the process: it goes on from the
+			// caller's, which recoverUnbuilt guards.
+			defer func() {
+				if p := recover(); p != nil {
+					panics[i] = p
+					cancel()
+				}
+			}()
+			res, err := r.next(readCtx, pq.req.PageSize+1)
+			if err != nil {
+				// The first error is the page's: the readers it cancelled answer readCtx's.
+				failed.Do(func() { firstErr = err })
+				cancel()
+				return
+			}
+			results[i] = res
+		})
+	}
+	wg.Wait()
+	// A panic of code that is built goes first: recoverUnbuilt turns the other kind
+	// into an error, which would hide it.
+	for _, p := range panics {
+		if p != nil && !isUnbuilt(p) {
+			panic(p)
+		}
+	}
+	for _, p := range panics {
+		if p != nil {
+			panic(p)
+		}
+	}
+	// The caller's context ending is the page's error, whatever a reader answered as
+	// it stopped.
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if firstErr != nil {
+		return nil, firstErr
+	}
+	return results, nil
 }
 
 // cut is the page's lines: the readers' lines merged by time, cut at the nearest Cut
@@ -250,14 +388,61 @@ func (pq *pageQuery) readAll(ctx context.Context, readers []lineReader) ([]reade
 // loud second, a previous log the node removed, an excluded instance, a first line
 // over the page's byte cap, and on the window's last page a hole no line carried.
 func (pq *pageQuery) cut() (records []logline.Record, at *logline.Cursor, notices []Notice) {
-	panic("not implemented: step 4")
+	for _, rr := range pq.readerResults {
+		if rr.stop.cause != nil {
+			panic("not implemented: step 8") // coverage:ignore step 8 builds a stop with a cause
+		}
+		if rr.hole != nil {
+			panic("not implemented: step 11") // coverage:ignore step 11 builds holes
+		}
+	}
+	dir := pq.cursor.dir
+	runs := make([]iter.Seq[logline.Record], len(pq.readerResults))
+	for i, rr := range pq.readerResults {
+		runs[i] = slices.Values(rr.records)
+	}
+	records = mergeLines(runs, dir, pq.req.PageSize+1)
+	records, at = cutAtStops(records, pq.readerResults, dir)
+	if len(records) > pq.req.PageSize {
+		records = records[:pq.req.PageSize]
+		at = new(logline.CursorOf(records[len(records)-1]))
+	}
+	for i, rec := range records {
+		records[i] = capMessage(rec, pq.req.MaxMessageBytes, pq.req.ForModel)
+	}
+	kept, notices := capPage(records, pq.req.MaxPageBytes)
+	if len(kept) < len(records) { // coverage:ignore step 5 builds the page's byte cap
+		at = new(logline.CursorOf(kept[len(kept)-1]))
+	}
+	return kept, at, notices
 }
 
 // stamp stamps, through the registry, the chunks records came from, and none a reader
 // read past the page's cut: what one read beyond it is the next page's. A stamp the
 // file refuses is logged and does not fail the page.
 func (pq *pageQuery) stamp(ctx context.Context, records []logline.Record) {
-	panic("not implemented: step 4")
+	// The page holds a prefix of each reader's records: count each instance's.
+	shown := map[instanceKey]int{}
+	for _, rec := range records {
+		shown[instanceKey{ContainerKey: logline.CursorOf(rec).ContainerKey, ContainerID: rec.ContainerID}]++
+	}
+	var chunks []logstore.Chunk
+	for _, rr := range pq.readerResults {
+		passed := rr.passed[:shown[keyOf(rr.st)]]
+		for _, c := range rr.chunks {
+			if slices.ContainsFunc(passed, func(l logsync.PassedLine) bool {
+				return c.From.Compare(l.Pos) <= 0 && l.Pos.Compare(c.To) <= 0
+			}) {
+				chunks = append(chunks, c)
+			}
+		}
+	}
+	if len(chunks) == 0 {
+		return
+	}
+	if err := pq.reg.Stamp(ctx, chunks); err != nil {
+		slog.Warn("logs: a page's chunks could not be stamped", "cacheID", pq.resolved.cacheID, "err", err)
+	}
 }
 
 // nextCursors is the page's place after its readers' results and records, the lines
@@ -269,5 +454,11 @@ func (pq *pageQuery) nextCursors(records []logline.Record, cut *logline.Cursor, 
 // answer is the response: the request as it ran, the first page's clock, the page's
 // place, its lines oldest first, and its notices, never nil.
 func (pq *pageQuery) answer(records []logline.Record, place Page, notices []Notice) FetchResponse {
-	panic("not implemented: step 4")
+	if pq.cursor.dir == logline.Older {
+		slices.Reverse(records)
+	}
+	if notices == nil {
+		notices = []Notice{}
+	}
+	return FetchResponse{Request: pq.req, ResolvedAt: pq.cursor.window.resolvedAt, Page: place, Records: records, Notices: notices}
 }

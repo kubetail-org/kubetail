@@ -275,6 +275,9 @@ This rule is provisional:
 `Since` after `Until` is `invalid-range`. An open `Until` has no bound to compare, even with
 `After` set (G2).
 
+A bound outside the times a line can be stamped at, 1677 to 2262, is brought to the nearest
+of them, and the response echoes it so.
+
 Example: `Since` 10:00:03 and `Until` 10:00:05 give 10:00:03 and 10:00:05.
 
 #### G2. A line's place in the window

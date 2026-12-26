@@ -15,12 +15,401 @@
 package logs
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstest"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstore"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logsync"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/refusal"
 )
+
+// web1Server is a log server where web-1's app writes a line every second from
+// 10:00:00 to 10:00:59, "even N" or "odd N" for its second N.
+func web1Server() *logstest.Server {
+	s := newLogServer()
+	for n := range 60 {
+		word := "even"
+		if n%2 == 1 {
+			word = "odd"
+		}
+		s.Add("prod/web-1/app", fmt.Sprintf("%s %s %d", at(time.Duration(n)*time.Second).Format(logline.KubeletTimeFormat), word, n))
+	}
+	return s
+}
+
+// firstPageOf is the first page of web-1's app from since to until, seconds past 10:00.
+func firstPageOf(t *testing.T, req FetchRequest, since, until time.Duration) FetchResponse {
+	t.Helper()
+	svc, _ := serviceOver(t, sharedMirror(t), web1Server())
+	req.Sources, req.PageFrom = web1Scope.Sources, PageFromFirst
+	req.Since, req.Until = timeAt(since), timeAt(until)
+	resp, err := svc.Fetch(t.Context(), "7", req)
+	require.NoError(t, err)
+	return resp
+}
+
+// A first page shows its range oldest first, and with nothing past it, no Next (G11).
+func TestAFirstPageShowsItsRangeOldestFirst(t *testing.T) {
+	t.Parallel()
+	pending(t, 4)
+	resp := firstPageOf(t, FetchRequest{}, 0, 9*time.Second)
+
+	assert.Equal(t, []string{"0s even 0", "1s odd 1", "2s even 2", "3s odd 3", "4s even 4", "5s odd 5", "6s even 6", "7s odd 7", "8s even 8", "9s odd 9"}, stamps(resp.Records))
+	assert.Equal(t, Page{}, resp.Page)
+	assert.Empty(t, resp.Notices)
+}
+
+// Since and Until include the lines stamped at them (G1).
+func TestAFirstPageIncludesItsBounds(t *testing.T) {
+	t.Parallel()
+	pending(t, 4)
+	resp := firstPageOf(t, FetchRequest{}, 3*time.Second, 5*time.Second)
+
+	assert.Equal(t, []string{"3s odd 3", "4s even 4", "5s odd 5"}, stamps(resp.Records))
+}
+
+// A page keeps the lines its grep matches (G6).
+func TestAFirstPageKeepsTheLinesItsGrepMatches(t *testing.T) {
+	t.Parallel()
+	pending(t, 4)
+	resp := firstPageOf(t, FetchRequest{Grep: "even"}, 0, 9*time.Second)
+
+	assert.Equal(t, []string{"0s even 0", "2s even 2", "4s even 4", "6s even 6", "8s even 8"}, stamps(resp.Records))
+}
+
+// A page echoes its request as it ran, with the defaults filled.
+func TestAFirstPageEchoesItsDefaults(t *testing.T) {
+	t.Parallel()
+	pending(t, 4)
+	resp := firstPageOf(t, FetchRequest{}, 0, 9*time.Second)
+
+	assert.Equal(t, DefaultPageSize, resp.Request.PageSize)
+	assert.Equal(t, web1Scope, resp.Request.Scope)
+	assert.Equal(t, at(0), *resp.Request.Since)
+}
+
+// A request that cannot be served is refused before anything is read (G1, G34).
+func TestARequestThatCannotBeServedIsRefused(t *testing.T) {
+	t.Parallel()
+	svc, _ := serviceOver(t, sharedMirror(t), newLogServer())
+	for _, tc := range []struct {
+		name string
+		req  FetchRequest
+		code refusal.Code
+	}{
+		{"since after until", FetchRequest{Scope: web1Scope, PageFrom: PageFromFirst, Since: timeAt(5 * time.Second), Until: timeAt(3 * time.Second)}, refusal.CodeInvalidRange},
+		{"a cursor with a scope", FetchRequest{Scope: web1Scope, Cursor: new("token")}, refusal.CodeConflictingParameters},
+		{"a grep that does not compile", FetchRequest{Sources: web1Scope.Sources, Grep: "(", PageFrom: PageFromFirst}, refusal.CodeBadGrep},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := svc.Fetch(t.Context(), "7", tc.req)
+			r, ok := refusal.As(err)
+			require.True(t, ok, "%v", err)
+			assert.Equal(t, tc.code, r.Code)
+		})
+	}
+}
+
+// A request is a first page or a continuation, with caps it can run with.
+func TestARequestIsCheckedBeforeItRuns(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		req  FetchRequest
+		code refusal.Code
+	}{
+		{"neither a first page nor a cursor", FetchRequest{}, refusal.CodeConflictingParameters},
+		{"both", FetchRequest{PageFrom: PageFromFirst, Cursor: new("token")}, refusal.CodeConflictingParameters},
+		{"neither end", FetchRequest{PageFrom: "middle"}, refusal.CodeConflictingParameters},
+		{"a cursor with a window", FetchRequest{Cursor: new("token"), Since: timeAt(0)}, refusal.CodeConflictingParameters},
+		{"a cursor with a grep", FetchRequest{Cursor: new("token"), Grep: "a"}, refusal.CodeConflictingParameters},
+		{"seen with padding", FetchRequest{PageFrom: PageFromFirst, Seen: []string{"line"}, After: Padding{Lines: 1}}, refusal.CodeConflictingParameters},
+		{"a page too big", FetchRequest{PageFrom: PageFromFirst, PageSize: MaxPageSize + 1}, refusal.CodeBadPage},
+		{"a negative page", FetchRequest{PageFrom: PageFromFirst, PageSize: -1}, refusal.CodeBadPage},
+		{"a negative message cap", FetchRequest{PageFrom: PageFromFirst, MaxMessageBytes: -1}, refusal.CodeBadPage},
+		{"a negative page cap", FetchRequest{PageFrom: PageFromFirst, MaxPageBytes: -1}, refusal.CodeBadPage},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := normalizeRequest(tc.req)
+			r, ok := refusal.As(err)
+			require.True(t, ok, "%v", err)
+			assert.Equal(t, tc.code, r.Code)
+		})
+	}
+}
+
+// A request runs with each default it left at 0, and each cap over its bound brought
+// down to it.
+func TestARequestRunsWithItsDefaults(t *testing.T) {
+	t.Parallel()
+	got, err := normalizeRequest(FetchRequest{PageFrom: PageFromFirst})
+	require.NoError(t, err)
+	assert.Equal(t, DefaultPageSize, got.PageSize)
+	assert.Equal(t, MaxMessageBytesCap, got.MaxMessageBytes)
+	assert.Equal(t, MaxPageBytesCap, got.MaxPageBytes)
+
+	got, err = normalizeRequest(FetchRequest{PageFrom: PageFromFirst, PageSize: 3, MaxMessageBytes: 1 << 30, MaxPageBytes: 1 << 30})
+	require.NoError(t, err)
+	assert.Equal(t, 3, got.PageSize)
+	assert.Equal(t, MaxMessageBytesCap, got.MaxMessageBytes)
+	assert.Equal(t, MaxPageBytesCap, got.MaxPageBytes)
+
+	got, err = normalizeRequest(FetchRequest{PageFrom: PageFromFirst, MaxMessageBytes: 10, MaxPageBytes: 20})
+	require.NoError(t, err)
+	assert.Equal(t, 10, got.MaxMessageBytes)
+	assert.Equal(t, 20, got.MaxPageBytes)
+}
+
+// A first page runs as its cursor says: the scope and the window it holds, on the
+// page's clock in UTC.
+func TestAFirstPageRunsAsItsCursorSays(t *testing.T) {
+	t.Parallel()
+	req := FetchRequest{Sources: web1Scope.Sources, Grep: "a+", Since: timeAt(0), PageFrom: PageFromFirst}
+	now := at(time.Minute).In(time.FixedZone("east", 3600))
+
+	spec, err := pageSpecOf(req, now)
+	require.NoError(t, err)
+	assert.Equal(t, req, spec.req)
+	assert.Equal(t, logline.Newer, spec.cursor.dir)
+	assert.Equal(t, at(time.Minute), spec.cursor.window.resolvedAt)
+	assert.Equal(t, time.UTC, spec.cursor.window.resolvedAt.Location())
+	assert.Equal(t, "a+", spec.grep.String())
+}
+
+// The page's test of a line is its grep, nil passing every line.
+func TestAPagesTestOfALineIsItsGrep(t *testing.T) {
+	t.Parallel()
+	spec, err := pageSpecOf(FetchRequest{Grep: "even", PageFrom: PageFromFirst}, at(0))
+	require.NoError(t, err)
+	assert.True(t, spec.keepLine(0, "even 2"))
+	assert.False(t, spec.keepLine(0, "odd 3"))
+	assert.True(t, spec.keepLine(0, "\x1b[31meven\x1b[0m 4"), "the grep reads a line without its colors")
+
+	spec, err = pageSpecOf(FetchRequest{PageFrom: PageFromFirst}, at(0))
+	require.NoError(t, err)
+	assert.True(t, spec.keepLine(0, "anything"))
+}
+
+// scriptedReader answers next with its function.
+type scriptedReader func(ctx context.Context, n int) (readerResult, error)
+
+func (r scriptedReader) next(ctx context.Context, n int) (readerResult, error) { return r(ctx, n) }
+
+// readerOf is a reader that answers rr, having been asked for n lines.
+func readerOf(t *testing.T, rr readerResult, n int) lineReader {
+	return scriptedReader(func(_ context.Context, got int) (readerResult, error) {
+		assert.Equal(t, n, got)
+		return rr, nil
+	})
+}
+
+// A page runs one reader per stream, each asked for the page's lines plus one, and
+// answers how each went in the readers' order.
+func TestAPageRunsEachReaderForItsLinesPlusOne(t *testing.T) {
+	t.Parallel()
+	pq := &pageQuery{req: FetchRequest{PageSize: 3}}
+	first := readerResult{records: []logline.Record{line("web-1", "app", 0, "a")}}
+	second := readerResult{records: []logline.Record{line("web-2", "app", 0, "b")}}
+
+	got, err := pq.readAll(t.Context(), []lineReader{readerOf(t, first, 4), readerOf(t, second, 4)})
+	require.NoError(t, err)
+	assert.Equal(t, []readerResult{first, second}, got)
+}
+
+// A reader that fails fails the page with its error, and cancels the others.
+func TestAReaderThatFailsFailsThePage(t *testing.T) {
+	t.Parallel()
+	pq := &pageQuery{req: FetchRequest{PageSize: 3}}
+	broken := errors.New("file broke")
+	waiting := scriptedReader(func(ctx context.Context, _ int) (readerResult, error) {
+		<-ctx.Done()
+		return readerResult{}, ctx.Err()
+	})
+	failing := scriptedReader(func(context.Context, int) (readerResult, error) { return readerResult{}, broken })
+
+	_, err := pq.readAll(t.Context(), []lineReader{waiting, failing})
+	assert.ErrorIs(t, err, broken)
+}
+
+// A reader that reaches code not built yet fails the page with an error that names the
+// step, though it read on a goroutine of its own.
+func TestAReaderThatReachesUnbuiltCodeFailsThePage(t *testing.T) {
+	t.Parallel()
+	pq := &pageQuery{req: FetchRequest{PageSize: 3}}
+	unbuilt := scriptedReader(func(context.Context, int) (readerResult, error) { panic("not implemented: step 4") })
+
+	read := func() (err error) {
+		defer recoverUnbuilt(&err)
+		_, err = pq.readAll(t.Context(), []lineReader{unbuilt})
+		return err
+	}
+	assert.EqualError(t, read(), "logs: not implemented: step 4")
+}
+
+// A reader's panic goes on though another reader failed first and its error is the
+// context's cause.
+func TestAReadersPanicOutlivesAnotherReadersError(t *testing.T) {
+	t.Parallel()
+	pq := &pageQuery{req: FetchRequest{PageSize: 3}}
+	failing := scriptedReader(func(context.Context, int) (readerResult, error) { return readerResult{}, errors.New("file broke") })
+	panicking := scriptedReader(func(ctx context.Context, _ int) (readerResult, error) {
+		<-ctx.Done()
+		panic("a bug")
+	})
+
+	assert.PanicsWithValue(t, "a bug", func() {
+		_, _ = pq.readAll(t.Context(), []lineReader{failing, panicking})
+	})
+}
+
+// With one reader in unbuilt code and another in a bug, the bug's panic goes on.
+func TestAReadersBugOutlivesAnotherReadersUnbuiltCode(t *testing.T) {
+	t.Parallel()
+	pq := &pageQuery{req: FetchRequest{PageSize: 3}}
+	unbuilt := scriptedReader(func(context.Context, int) (readerResult, error) { panic("not implemented: step 4") })
+	buggy := scriptedReader(func(ctx context.Context, _ int) (readerResult, error) {
+		<-ctx.Done()
+		panic("a bug")
+	})
+
+	assert.PanicsWithValue(t, "a bug", func() {
+		_, _ = pq.readAll(t.Context(), []lineReader{unbuilt, buggy})
+	})
+}
+
+// A page whose caller's context ended fails with the context's error, whatever cause
+// the caller gave it and whatever a reader answered as it stopped.
+func TestAPageWhoseContextEndedFailsWithItsError(t *testing.T) {
+	t.Parallel()
+	pq := &pageQuery{req: FetchRequest{PageSize: 3}}
+	ctx, cancel := context.WithCancelCause(t.Context())
+	cancel(errors.New("custom"))
+	stopped := scriptedReader(func(ctx context.Context, _ int) (readerResult, error) {
+		<-ctx.Done()
+		return readerResult{}, ctx.Err()
+	})
+	broken := scriptedReader(func(ctx context.Context, _ int) (readerResult, error) {
+		<-ctx.Done()
+		return readerResult{}, errors.New("file broke")
+	})
+	done := scriptedReader(func(context.Context, int) (readerResult, error) { return readerResult{}, nil })
+
+	for _, readers := range [][]lineReader{{stopped}, {broken}, {done}} {
+		_, err := pq.readAll(ctx, readers)
+		assert.ErrorIs(t, err, context.Canceled)
+	}
+}
+
+// A page whose label filter the mirror has no nodes to apply is refused, at its
+// first resolve and at the one after its reads.
+func TestAPageWithNoNodesToFilterByIsRefused(t *testing.T) {
+	t.Parallel()
+	f := newMirror(t, webObjects()...)
+	svc, _ := serviceOver(t, f, newLogServer())
+	scope := Scope{Sources: web1Scope.Sources, Filters: []ScopeFilter{{Field: FilterZone, Values: []string{"eu-1a"}}}}
+
+	_, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: scope, PageFrom: PageFromFirst})
+	_, ok := errors.AsType[refusal.NoNodes](err)
+	assert.True(t, ok, "%v", err)
+
+	_, err = svc.viewMoved(t.Context(), "7", pageSpec{cursor: pageCursor{scope: scope}}, resolvedScope{})
+	_, ok = errors.AsType[refusal.NoNodes](err)
+	assert.True(t, ok, "%v", err)
+}
+
+// webStream is web-1's app as a page reads it.
+var webStream = stream{
+	key: logline.StreamKey{Namespace: "prod", PodName: "web-1", ContainerName: "app"},
+	gen: generation{uid: "uid-web-1", instance: containerID("uid-web-1", "app", 0)},
+}
+
+// webLines is web-1's app's lines at each of seconds.
+func webLines(seconds ...int) []logline.Record {
+	out := make([]logline.Record, len(seconds))
+	for i, s := range seconds {
+		out[i] = line("web-1", "app", time.Duration(s)*time.Second, fmt.Sprint(s))
+	}
+	return out
+}
+
+// A page is cut to its size, and ends at its last line; one with room for every line
+// its reader found is not cut.
+func TestAPageIsCutToItsSize(t *testing.T) {
+	t.Parallel()
+	pq := &pageQuery{req: FetchRequest{PageSize: 3, MaxMessageBytes: MaxMessageBytesCap, MaxPageBytes: MaxPageBytesCap}, cursor: pageCursor{dir: logline.Newer}}
+	pq.readerResults = []readerResult{{st: webStream, records: webLines(0, 1, 2, 3), stop: stop{kind: stopFull}}}
+
+	records, at, notices := pq.cut()
+	assert.Equal(t, webLines(0, 1, 2), records)
+	assert.Equal(t, new(logline.CursorOf(webLines(2)[0])), at)
+	assert.Empty(t, notices)
+
+	pq.readerResults = []readerResult{{st: webStream, records: webLines(0, 1), stop: stop{kind: stopFar}}}
+	records, at, _ = pq.cut()
+	assert.Equal(t, webLines(0, 1), records)
+	assert.Nil(t, at)
+}
+
+// A page stamps the chunks its lines came from, and no chunk its reader read past
+// the page.
+func TestAPageStampsTheChunksOfTheLinesItShows(t *testing.T) {
+	t.Parallel()
+	f := sharedMirror(t)
+	svc, _ := serviceOver(t, f, newLogServer())
+	lines := func(seconds ...int) []logstore.Line {
+		out := make([]logstore.Line, len(seconds))
+		for i, s := range seconds {
+			out[i] = logstore.Line{TS: at(time.Duration(s) * time.Second).UnixNano(), Message: fmt.Sprint(s)}
+		}
+		return out
+	}
+	row := seedStamped(t, svc, f, rowOf("web-1", "app"), false, logstore.Fill{Lines: lines(0, 1)}, logstore.Fill{Lines: lines(5, 6)})
+	reg, err := svc.registry("7", f.active.Cache.ID, "")
+	require.NoError(t, err)
+	var chunks []logstore.Chunk
+	require.NoError(t, reg.File().Read(t.Context(), func(r logstore.Reader) error {
+		chunks, err = r.Chunks(row)
+		return err
+	}))
+	require.Len(t, chunks, 2)
+	var passed []logsync.PassedLine
+	for _, l := range lines(0, 1, 5, 6) {
+		passed = append(passed, logsync.PassedLine{Pos: l.Pos})
+	}
+	pq := &pageQuery{reg: reg, readerResults: []readerResult{{st: webStream, records: webLines(0, 1, 5, 6), passed: passed, chunks: chunks}}}
+
+	pq.stamp(t.Context(), webLines(0, 1))
+
+	require.NoError(t, reg.File().Read(t.Context(), func(r logstore.Reader) error {
+		chunks, err = r.Chunks(row)
+		return err
+	}))
+	assert.NotZero(t, chunks[0].ReadAt)
+	assert.Zero(t, chunks[1].ReadAt)
+}
+
+// An answer holds its lines oldest first, the request as it ran and the first page's
+// clock, and notices that are never nil.
+func TestAnAnswerHoldsItsLinesOldestFirst(t *testing.T) {
+	t.Parallel()
+	req := FetchRequest{PageSize: 3}
+	pq := &pageQuery{req: req, cursor: pageCursor{dir: logline.Older, window: resolvedWindow{resolvedAt: at(time.Hour)}}}
+
+	resp := pq.answer(webLines(2, 1, 0), Page{}, nil)
+	assert.Equal(t, webLines(0, 1, 2), resp.Records)
+	assert.Equal(t, req, resp.Request)
+	assert.Equal(t, at(time.Hour), resp.ResolvedAt)
+	assert.NotNil(t, resp.Notices)
+	assert.Empty(t, resp.Notices)
+}
 
 // A page that reaches code not built yet is an error that names the step, and the
 // process goes on.
@@ -59,4 +448,67 @@ func TestAPageQueryThatPanicsGivesBackItsClaim(t *testing.T) {
 
 	require.EqualError(t, acquire(), "logs: not implemented: step 4")
 	assert.Equal(t, int32(1), f.lease.released.Load())
+}
+
+// A view moves when the instances it reads change under a page's reads.
+func TestAViewMovesWhenItsInstancesChange(t *testing.T) {
+	t.Parallel()
+	f := webMirror(t)
+	svc, _ := serviceOver(t, f, newLogServer())
+	spec := pageSpec{cursor: pageCursor{scope: web1Scope}}
+	resolved, err := resolveOf(t, f, web1Scope)
+	require.NoError(t, err)
+
+	moved, err := svc.viewMoved(t.Context(), "7", spec, resolved)
+	require.NoError(t, err)
+	assert.False(t, moved)
+
+	f.store.Apply(t, web1At(1))
+	moved, err = svc.viewMoved(t.Context(), "7", spec, resolved)
+	require.NoError(t, err)
+	assert.True(t, moved)
+
+	unknown := Scope{Sources: []ScopeSource{{Namespace: "prod", Kind: "unknown", Name: "x"}}}
+	_, err = svc.viewMoved(t.Context(), "7", pageSpec{cursor: pageCursor{scope: unknown}}, resolved)
+	assert.Error(t, err, "a resolve that fails fails the page")
+}
+
+// closedRegistry is a registry over the log file of f's active cache, closed.
+func closedRegistry(t *testing.T, svc *Service, f *fakeService) *logsync.Registry {
+	t.Helper()
+	file, err := svc.files.OpenOrCreate(int64(f.active.Cache.ID))
+	require.NoError(t, err)
+	reg := logsync.NewRegistry(file, nil, nil, logsync.Timing{})
+	require.NoError(t, reg.Close())
+	return reg
+}
+
+// A view with no container takes no syncer; one whose rows the file refuses fails.
+func TestAPageTakesASyncerForEachStream(t *testing.T) {
+	t.Parallel()
+	f := sharedMirror(t)
+	svc, _ := serviceOver(t, f, newLogServer())
+	reg := closedRegistry(t, svc, f)
+
+	empty := &pageQuery{reg: reg}
+	require.NoError(t, empty.takeSyncers(t.Context(), nil, logsync.PageTries))
+	assert.Empty(t, empty.streams)
+
+	pq := &pageQuery{reg: reg, resolved: resolvedScope{streams: []stream{webStream}}}
+	assert.ErrorIs(t, pq.takeSyncers(t.Context(), nil, logsync.PageTries), logstore.ErrClosed)
+}
+
+// A page that showed no line stamps nothing, and one whose stamp the file refuses is
+// still answered.
+func TestAStampThatFailsDoesNotFailThePage(t *testing.T) {
+	t.Parallel()
+	f := sharedMirror(t)
+	svc, _ := serviceOver(t, f, newLogServer())
+	chunk := logstore.Chunk{ID: 1, From: logstore.Pos{TS: at(0).UnixNano()}, To: logstore.Pos{TS: at(0).UnixNano()}}
+	pq := &pageQuery{reg: closedRegistry(t, svc, f), readerResults: []readerResult{{
+		st: webStream, records: webLines(0), passed: []logsync.PassedLine{{Pos: chunk.From}}, chunks: []logstore.Chunk{chunk},
+	}}}
+
+	pq.stamp(t.Context(), nil)
+	pq.stamp(t.Context(), webLines(0))
 }

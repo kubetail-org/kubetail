@@ -123,7 +123,24 @@ func (s *Service) cache(cacheID int64) *cacheFile {
 // under it, so Close finds every registry made before it. It never waits for a cache's
 // lock while holding s.mu.
 func (s *Service) registry(id cluster.ClusterID, cacheID cluster.ClusterCacheID, serverUID string) (*logsync.Registry, error) {
-	panic("not implemented: step 4")
+	c := s.cache(int64(cacheID))
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	s.mu.Lock()
+	closed := s.closed
+	s.mu.Unlock()
+	if closed {
+		return nil, logstore.ErrClosed
+	}
+	if c.reg != nil {
+		return c.reg, nil
+	}
+	file, err := s.files.OpenOrCreate(int64(cacheID))
+	if err != nil {
+		return nil, err
+	}
+	c.reg = logsync.NewRegistry(file, s.locate(id, serverUID), s.openBackend(id, serverUID), s.set.timing)
+	return c.reg, nil
 }
 
 // openBackend is how a registry's follows claim cluster id, pinned to serverUID: a claim
@@ -167,11 +184,17 @@ func recoverUnbuilt(err *error) {
 	if r == nil {
 		return
 	}
-	if msg, ok := r.(string); ok && strings.HasPrefix(msg, "not implemented: step ") {
-		*err = fmt.Errorf("logs: %s", msg)
+	if isUnbuilt(r) {
+		*err = fmt.Errorf("logs: %s", r)
 		return
 	}
 	panic(r)
+}
+
+// isUnbuilt is whether p is the panic of code not built yet.
+func isUnbuilt(p any) bool {
+	msg, ok := p.(string)
+	return ok && strings.HasPrefix(msg, "not implemented: step ")
 }
 
 // Close closes every registry, then the log files, and refuses any registry after. The
