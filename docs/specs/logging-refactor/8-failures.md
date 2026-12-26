@@ -167,7 +167,9 @@ point starts a new session, with no exclusions.
   pod was deleted, or two restarts put it out of reach.
 
 **The cursor's encoding gains one optional field.** A cursor with no exclusions decodes to an
-empty set.
+empty set. The field is bounded: `maxScopeBytes` holds every cursor under `maxCursorBytes` only
+while the scope is its one unbounded part. `TestTheLargestCursorAPageWritesFits` gains the most
+exclusions a page hands on, each at its longest.
 
 ### 5. How readers' stops become a page
 

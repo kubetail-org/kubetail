@@ -189,7 +189,7 @@ func pageSpecOf(req FetchRequest, now time.Time) (pageSpec, error) {
 	var c pageCursor
 	var err error
 	if req.Cursor != nil {
-		c, err = decodeCursor(*req.Cursor) // coverage:ignore step 5 builds a continuation
+		c, err = decodeCursor(*req.Cursor)
 	} else {
 		c, err = firstCursor(req, now)
 	}

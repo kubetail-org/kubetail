@@ -89,6 +89,12 @@ against the cut by the cut's instance; an instance no reader has ranks before ev
 the cut's timestamp each rejected line is read again. That is right for an edge before the whole
 moment and wrong for one that includes it. A test tells the two apart.
 
+A cut can fall between two instances' lines at one timestamp, and an empty backward window can
+end at a moment with no line of its instance. Neither edge is a line, but a cursor's position
+is one (`logline.Cursor.IsLine`, which `decodeCursor` requires). This step settles how a
+cursor carries an edge that is no line, keeps `IsLine` strict for lines, and adds the shapes
+to `testdata/cursors.json`.
+
 ## Acceptance cases
 
 **The page**

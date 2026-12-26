@@ -109,8 +109,8 @@ Example: a page of 2 going newer is 10:00:00, 10:00:03. `web-1` goes on after 10
 Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 
 1. **Where each instance goes on from, and `Next`.** The page works out each reader's start
-   and the cursor it hands on. The merge, the caps and the encoding still panic. Status: In
-   review ([#2866](https://github.com/kubetail-org/kubetail/pull/2866)).
+   and the cursor it hands on. The merge, the caps and the encoding still panic. Status: Done
+   ([#2866](https://github.com/kubetail-org/kubetail/pull/2866)).
 
    - A reader with a position starts at its line and goes on from it, owing the position's
      hole. Going older, a position panics (step 7).
@@ -125,7 +125,22 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
      which panics until task 2. A continuation panics until task 3 builds its `Prev`.
    - Acceptance cases 9, 10, 11 and 13 are written and stay `pending` until the merge and the
      encoding are built. Case 12 needs a mirror a test can change, and is written with task 3.
-2. **The cursor's encoding**, with the fixtures from `main`. Status: Planned.
+2. **The cursor's encoding**, with the fixtures from `main`. Status: In review
+   ([#2868](https://github.com/kubetail-org/kubetail/pull/2868)).
+
+   - The JSON carries `schemaVersion` 1. Another version is `cursor-invalid`, as is a cursor
+     that `main` wrote.
+   - A decoded cursor is checked as a first page builds one: its direction, its clock, its
+     window, its counts and each position's line and hole. Fields it does not know refuse it,
+     and so does a string or a JSON over 1 MiB.
+   - The start and the positions are checked against the window only when it has no padding:
+     a padded window's edges are `resolvedWindow.start` and `end`, which step 10 builds.
+   - Fuzz tests check that every cursor the decoder takes encodes again and decodes to
+     itself.
+   - The scope, the start and each position have the cursor's own JSON shape.
+   - `testdata/cursors.json` pins each fixture's JSON and a string that decodes to it.
+   - Encoding a cursor with an exclusion panics (step 8).
+   - A first page cut by its size hands on a `Next`. A continuation still panics until task 3.
 3. **The merge and the caps.** Pure, with table tests. A continuation read newer hands out a
    `Prev`, which the seeded tests require of every page past a line. Status: Planned.
 
@@ -146,8 +161,10 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
    how many were cut. (G8)
 3. With `ForModel`, a secret that straddles the cap is redacted whole, not cut in half. (G8)
 4. A first line larger than `MaxPageBytes` is kept alone, with `page-byte-limit-exceeded`. (G9)
-5. Every cursor in `testdata/cursors.json` decodes, and encodes again to the same string. A
-   cursor of the old engine's version is `cursor-invalid`. (G34)
+5. Every cursor in `testdata/cursors.json` decodes to its fixture, which encodes to the
+   fixture's pinned JSON. The string is not pinned as `encode`'s output: a Go release may
+   deflate one JSON to other bytes. A cursor of the old engine's version is `cursor-invalid`.
+   (G34)
 6. One window named in two time zones encodes to one string.
 7. A cursor with its bytes changed is `cursor-invalid`. (G34)
 8. A line the grep rejects moves its container's position. A line past the page's cut does not.

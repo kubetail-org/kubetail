@@ -108,14 +108,21 @@ func compare(rec Record, p Cursor) int { return CompareCursors(CursorOf(rec), p)
 // moment, by namespace, pod, container, ordinal and instance id.
 func CompareLines(a, b Record) int { return CompareCursors(CursorOf(a), CursorOf(b)) }
 
-// lineCursorVersion is the version a line cursor's JSON carries first.
+// MinTime and MaxTime are the first and the last moment a line can be stamped at: the
+// file keeps a timestamp as unix nanoseconds.
+var (
+	MinTime = time.Unix(0, math.MinInt64).UTC()
+	MaxTime = time.Unix(0, math.MaxInt64).UTC()
+)
+
+// lineCursorVersion is the schemaVersion a line cursor's JSON carries first.
 const lineCursorVersion = 1
 
 // lineCursorJSON is a line cursor as JSON, its keys in the order written: a
 // line's every field, a container's moment its names and time, a moment its
 // time alone.
 type CursorJSON struct {
-	V             int       `json:"v"`
+	SchemaVersion int       `json:"schemaVersion"`
 	Namespace     string    `json:"ns,omitempty"`
 	PodName       string    `json:"pod,omitempty"`
 	ContainerName string    `json:"c,omitempty"`
@@ -126,32 +133,38 @@ type CursorJSON struct {
 
 // toJSON is c as its JSON object.
 func (c Cursor) ToJSON() CursorJSON {
-	j := CursorJSON{V: lineCursorVersion, Namespace: c.Namespace, PodName: c.PodName, ContainerName: c.ContainerName, Time: c.Timestamp.UTC()}
+	j := CursorJSON{SchemaVersion: lineCursorVersion, Namespace: c.Namespace, PodName: c.PodName, ContainerName: c.ContainerName, Time: c.Timestamp.UTC()}
 	if !c.IsMoment() {
 		j.ID, j.Ordinal = c.ContainerID, &c.Ordinal
 	}
 	return j
 }
 
-// line cursor is j checked: a moment, a container's moment, or a line.
+// line cursor is j checked: a moment, a container's moment, or a line. Its stamp is
+// Decode's to check.
 func (j CursorJSON) Cursor() (Cursor, error) {
-	if j.V != lineCursorVersion {
-		return Cursor{}, ErrCursorVersion
-	}
 	names := j.Namespace != "" || j.PodName != "" || j.ContainerName != ""
-	switch {
-	case j.Time.IsZero(),
-		names && !(validName(j.Namespace) && validName(j.PodName) && validName(j.ContainerName)),
-		(j.ID == "") != (j.Ordinal == nil),
-		j.Ordinal != nil && (!names || !ValidContainerID(j.ID) || *j.Ordinal < 0 || *j.Ordinal == math.MaxInt):
-		// StreamPos steps one past the ordinal, so MaxInt has no cursor past it.
-		return Cursor{}, errBadCursor
-	}
 	c := Cursor{ContainerKey{j.Namespace, j.PodName, j.ContainerName}, RunPlace{ContainerID: j.ID, Timestamp: j.Time.UTC()}}
 	if j.Ordinal != nil {
 		c.Ordinal = *j.Ordinal
 	}
+	switch {
+	case j.Time.IsZero(), j.Time.Before(MinTime), j.Time.After(MaxTime),
+		names && !(validName(j.Namespace) && validName(j.PodName) && validName(j.ContainerName)),
+		(j.ID == "") != (j.Ordinal == nil),
+		j.Ordinal != nil && !c.IsLine():
+		return Cursor{}, errBadCursor
+	}
 	return c, nil
+}
+
+// IsLine is whether c is a cursor a line can have: a time, a valid name each for its
+// namespace, pod and container, a runtime id, and an ordinal with one past it.
+func (c Cursor) IsLine() bool {
+	// StreamPos steps one past the ordinal, so MaxInt has no cursor past it.
+	return !c.Timestamp.IsZero() &&
+		validName(c.Namespace) && validName(c.PodName) && validName(c.ContainerName) &&
+		ValidContainerID(c.ContainerID) && c.Ordinal >= 0 && c.Ordinal < math.MaxInt
 }
 
 // Encode is c as a line cursor: its JSON, base64url with no padding.
@@ -170,11 +183,22 @@ var (
 	ErrCursorVersion = refusal.New(refusal.CodeCursorInvalid, "this cursor is from another version of Kubetail; read again without it")
 )
 
-// Decode is the line cursor s spells.
+// Decode is the line cursor s spells. Its stamp is read alone, so another version is
+// refused as that though its fields differ. Only schemaVersion stamps a line cursor:
+// one stamped "v" has no stamp, and is refused as malformed.
 func Decode(s string) (Cursor, error) {
 	b, err := base64.RawURLEncoding.DecodeString(s)
 	if err != nil {
 		return Cursor{}, errBadCursor
+	}
+	var stamp struct {
+		SchemaVersion int `json:"schemaVersion"`
+	}
+	switch {
+	case json.Unmarshal(b, &stamp) != nil, stamp.SchemaVersion == 0:
+		return Cursor{}, errBadCursor
+	case stamp.SchemaVersion != lineCursorVersion:
+		return Cursor{}, ErrCursorVersion
 	}
 	var j CursorJSON
 	if err := json.Unmarshal(b, &j); err != nil {
