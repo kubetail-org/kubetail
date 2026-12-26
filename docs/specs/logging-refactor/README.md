@@ -401,6 +401,9 @@ same change:
 - **A new ADR**: a view excludes a container instance it cannot read, and goes on. It records
   why availability comes first, why an exclusion is never undone inside a view, and why it
   travels with the view. It names the rule of #2813 as the one rejected.
+- **A new ADR**: a quiet follow is checked against the cluster. It records why the check reads
+  no Kubernetes version, and names a version-gated warning and a timed reopen as the ones
+  rejected.
 - **`2026-10-17-the-log-cache.md`**: mark it amended by a new ADR that removes the tiers and the
   pattern.
 - **`2026-12-22-a-tail-reads-by-instance-in-restart-order.md`** and

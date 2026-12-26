@@ -23,7 +23,8 @@ Every example uses `web-1`, with a line every second from 10:00:00 on.
 | Fetch | `position.go` | A late line, on the next poll |
 | Reader | `reader.go` | Waiting at the follow's stretch |
 | Syncer | `syncer.go` | `Handle.Cover` at the follow's stretch |
-| Syncer | `follow.go` | The follow, and `Following` |
+| Syncer | `follow.go` | The follow, its check, and `Following` |
+| Test fixtures | `logstest/server.go` | A follow that stops at a rotation, as before Kubernetes 1.29 |
 
 ## Design
 
@@ -107,6 +108,32 @@ Example: a follow started at 10:00:30 and has saved up to 10:00:40, while holdin
 10:00:42 in memory. A page going newer from 10:00:35 to 10:00:42 waits for the commit, then
 returns all eight lines.
 
+### 4. A quiet follow is checked
+
+A kubelet before Kubernetes 1.29 can keep a follow on the file it opened, so the follow gives
+nothing past that rotation (G50). Its connection stays open and looks healthy. A follow
+cannot tell that from a quiet container, so it asks the cluster.
+
+- **A connected follow that has received nothing for `FollowCheck` checks** (30 seconds by
+  default, a parameter). A follow that is receiving lines, or not connected, sends no check.
+- **A check is one GET under the follow's claim**, with no follow: `sinceTime` at the second after
+  `Received`'s, or after the follow's start if it has received nothing, and a `limitBytes` of
+  4 KiB. Any line in its answer is one the follow has not received.
+- **A check that finds a line reopens the follow** from `Committed`, as after a quiet connection
+  closed with no error. The new GET cannot join a line rotated away, so its first line carries a
+  hole (G47). `Following.State` stays connected, and the reopen is logged with no line in it.
+- **A check whose answer is empty, or that fails, changes nothing.** A follow that receives a line
+  while its check runs drops the check's answer. The next check comes `FollowCheck` later.
+- **No check reads the Kubernetes version.** It catches any follow left on an old file once that
+  file ends, on any kubelet (G50).
+
+A line later in `Received`'s own second is not seen by a check. A stale follow of a container
+that keeps writing is caught by the check after, once a later second has a line.
+
+Example: a follow of `web-1` has received up to 10:00:40 when the node rotates the log, on
+Kubernetes 1.28. At 10:01:10 the check reads from 10:00:41, finds 10:00:41, and the follow opens
+again from 10:00:40. Every line from 10:00:41 on arrives, the first with a hole.
+
 ## Tasks
 
 Built in this order, top down. Each is one PR into `wip/logging-refactor`.
@@ -116,6 +143,10 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 3. **`Cover` answers at the follow's stretch.** Tested over a follow a test drives.
    Status: Planned.
 4. **The follow.** Status: Planned.
+5. **`logstest.Server` answers a follow as a kubelet before 1.29**, behind a field: a follow
+   gives nothing written after the first rotation since it opened, and stays open. The table's
+   `before` for that row runs against it. Status: Planned.
+6. **A quiet follow is checked.** Status: Planned.
 
 ## Acceptance cases
 
@@ -151,6 +182,19 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 17. A follow resumed at the stream's newest line extends that line's chunk.
 18. A follow whose batch the writer cannot take in time closes its chunk and reads from now.
 19. The seeded tests pass with a follow open on one container while pages are read.
+
+**The check**
+
+20. On a fake that answers as before 1.29, the log rotates under a follow of `web-1`. Within
+    `FollowCheck` of its last line, the follow reopens from `Committed`. Every line of the new
+    file arrives, and the first carries a hole. (G50)
+21. A follow of a quiet, healthy container sends one check each `FollowCheck` and reopens
+    nothing.
+22. A follow that receives a line each second sends no check.
+23. A follow that is not connected sends no check.
+24. A follow that receives a line while its check runs drops the check's answer and does not
+    reopen.
+25. A check that fails changes nothing, and the next one runs `FollowCheck` later.
 
 ## What still panics
 
