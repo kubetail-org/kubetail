@@ -30,6 +30,11 @@ type Scope struct {
 	Grep    string        `json:"grep"`
 }
 
+// isZero is whether s names nothing: no source, no filter and no grep.
+func (s Scope) isZero() bool {
+	return len(s.Sources) == 0 && len(s.Filters) == 0 && s.Grep == ""
+}
+
 // ScopeSource is one resource a scope reads, in its Namespace, by Kind and Name: its
 // Containers by exact name; with none named, every container when AllContainers
 // is set, else each pod's default container. It reads the current and the previous

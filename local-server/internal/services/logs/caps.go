@@ -25,12 +25,22 @@ import (
 // the message goes through logline.ForModel before the cut, so a cut never leaves part
 // of a secret.
 func capMessage(rec logline.Record, max int, forModel bool) logline.Record {
-	panic("not implemented: step 5")
+	if !forModel && len(rec.Message) <= max {
+		return rec
+	}
+	panic("not implemented: step 5") // coverage:ignore step 5 builds the cut of a message
 }
 
 // capPage is records, from the page's starting edge, kept while their messages fit
 // maxBytes. The first line is always kept, with a page-byte-limit-exceeded notice when
 // it alone is over. A line the cap dropped is where the next page starts.
 func capPage(records []logline.Record, maxBytes int) ([]logline.Record, []Notice) {
-	panic("not implemented: step 5")
+	total := 0
+	for _, rec := range records {
+		total += len(rec.Message)
+	}
+	if total <= maxBytes {
+		return records, nil
+	}
+	panic("not implemented: step 5") // coverage:ignore step 5 builds the cut of a page
 }
