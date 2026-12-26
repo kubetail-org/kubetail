@@ -15,9 +15,17 @@
 package logsync
 
 import (
+	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/kubetail-org/kubetail/local-server/internal/lib/testutil"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/kubelet"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstest"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstore"
 )
 
 func TestAHandleKeepsEachWritesHoldUntilItLetsGo(t *testing.T) {
@@ -42,4 +50,274 @@ func TestAWriteThatCommitsAfterReleaseIsLetGoAtOnce(t *testing.T) {
 
 	assert.True(t, released)
 	assert.Nil(t, h.held)
+}
+
+// Two callers of one instance share its syncer, which ends once both have released
+// it; the next caller starts another.
+func TestCallersOfOneInstanceShareItsSyncer(t *testing.T) {
+	t.Parallel()
+	reg, row := testRegistry(t, noJanitor, servesWeb1)
+	b := web1Backend()
+
+	a, other := handleOn(t, reg, row, b), handleOn(t, reg, row, b)
+	require.Same(t, a.s, other.s)
+
+	a.Release()
+	a.Release()
+	assert.Equal(t, 1, a.s.handles, "a second release does nothing")
+	other.Release()
+	testutil.Wait(t, a.s.done, "the syncer's end")
+
+	next := handleOn(t, reg, row, b)
+	assert.NotSame(t, a.s, next.s)
+}
+
+// A syncer whose last handle is released while it reads is the one the next caller
+// takes: no second syncer reads the row beside it, and it goes on once its read ends.
+func TestASyncerTakenWhileItReadsForACallerThatLeftGoesOn(t *testing.T) {
+	t.Parallel()
+	reg, row := testRegistry(t, noJanitor, servesWeb1)
+	b := web1Backend()
+	hold := make(chan struct{})
+	b.Script(logstest.Answer{Hold: hold})
+	first := handleOn(t, reg, row, b)
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := first.Cover(t.Context(), Demand{At: from(10), Want: 10, Keep: keepAll})
+		done <- err
+	}()
+	require.Eventually(t, func() bool { return len(b.Requests()) == 1 }, testutil.Timeout, time.Millisecond)
+	first.Release()
+	second := handleOn(t, reg, row, b)
+	require.Same(t, first.s, second.s)
+	// Released and taken again before the syncer has looked.
+	second.Release()
+	third := handleOn(t, reg, row, b)
+	require.Same(t, first.s, third.s)
+
+	close(hold)
+	require.NoError(t, testutil.Recv(t, done, "the first demand's end"))
+	_, err := third.Cover(t.Context(), Demand{At: from(10), Want: 10, Keep: keepAll})
+	require.NoError(t, err, "the syncer still serves")
+	assert.Len(t, b.Requests(), 1)
+}
+
+// A panic of a demand's read is raised on its caller's goroutine, and the syncer
+// serves the next demand.
+func TestAPanicOfADemandsReadIsRaisedOnItsCaller(t *testing.T) {
+	t.Parallel()
+	calls := 0
+	locate := func(context.Context, Instance) (kubelet.Log, bool, error) {
+		if calls++; calls == 1 {
+			panic("locate broke")
+		}
+		return web1Log, true, nil
+	}
+	reg, row := testRegistry(t, noJanitor, locate)
+	h := handleOn(t, reg, row, web1Backend())
+	d := Demand{At: from(10), Want: 10, Keep: keepAll}
+
+	assert.PanicsWithValue(t, "locate broke", func() { _, _ = h.Cover(t.Context(), d) })
+	_, err := h.Cover(t.Context(), d)
+	assert.NoError(t, err)
+}
+
+// A demand whose gap another demand's read filled while it waited ends Covered with
+// no request.
+func TestADemandWhoseGapWasFilledSendsNoRequest(t *testing.T) {
+	t.Parallel()
+	reg, row := testRegistry(t, noJanitor, servesWeb1)
+	b := web1Backend()
+	d := Demand{At: from(10), Far: upTo(19), Want: 100, Keep: keepAll}
+
+	_, err := handleOn(t, reg, row, b).Cover(t.Context(), d)
+	require.NoError(t, err)
+	o, err := handleOn(t, reg, row, b).Cover(t.Context(), d)
+	require.NoError(t, err)
+
+	assert.Equal(t, Outcome{Ending: Covered}, o)
+	assert.Len(t, b.Requests(), 1)
+}
+
+// A demand whose gap another demand's read filled holds the span that filled it until
+// its own caller has walked, though the other caller has walked and let go.
+func TestADemandWhoseGapWasFilledHoldsItUntilItsCallerWalks(t *testing.T) {
+	t.Parallel()
+	ret := noJanitor
+	ret.Bytes = 0
+	file, row := testFile(t, ret)
+	reg := NewRegistry(file, servesWeb1, nil, DefaultTiming)
+	t.Cleanup(func() { _ = reg.Close() })
+	b := web1Backend()
+	d := Demand{At: from(10), Far: upTo(19), Want: 100, Keep: keepAll}
+	first, second := handleOn(t, reg, row, b), handleOn(t, reg, row, b)
+
+	_, err := first.Cover(t.Context(), d)
+	require.NoError(t, err)
+	_, err = file.Write(t.Context(), []logstore.Fill{{Stream: row, Lines: web1Lines(30, 32)}}, false)
+	require.NoError(t, err)
+	_, err = second.Cover(t.Context(), d)
+	require.NoError(t, err)
+	first.Walked()
+
+	require.NoError(t, file.Sweep(t.Context()))
+	chunks, _ := saved(t, reg, row)
+	require.Len(t, chunks, 1, "the span the demand stood in alone is held")
+	assert.Equal(t, posAt(10), chunks[0].From)
+
+	second.Walked()
+	require.NoError(t, file.Sweep(t.Context()))
+	chunks, _ = saved(t, reg, row)
+	assert.Empty(t, chunks)
+}
+
+// A demand whose gap was filled, then evicted before the demand could hold it, reads
+// the gap again.
+func TestADemandWhoseFilledGapIsEvictedBeforeItsHoldReadsIt(t *testing.T) {
+	t.Parallel()
+	ret := noJanitor
+	ret.Bytes = 0
+	file, row := testFile(t, ret)
+	reg := NewRegistry(file, servesWeb1, nil, DefaultTiming)
+	t.Cleanup(func() { _ = reg.Close() })
+	b := web1Backend()
+	d := Demand{At: from(10), Far: upTo(19), Want: 100, Keep: keepAll}
+	first, second := handleOn(t, reg, row, b), handleOn(t, reg, row, b)
+	_, err := first.Cover(t.Context(), d)
+	require.NoError(t, err)
+	first.Walked()
+	reg.beforeHold = func() { assert.NoError(t, file.Sweep(t.Context())) }
+
+	o, err := second.Cover(t.Context(), d)
+	require.NoError(t, err)
+
+	assert.Equal(t, Covered, o.Ending)
+	assert.Len(t, b.Requests(), 2, "the evicted gap is read again")
+	_, lines := saved(t, reg, row)
+	assert.Equal(t, web1Lines(10, 19), lines)
+}
+
+// A demand standing between two linked chunks holds both: the span holds its place
+// only while both stay.
+func TestADemandBetweenTwoLinkedChunksHoldsBoth(t *testing.T) {
+	t.Parallel()
+	ret := noJanitor
+	ret.Bytes = 0
+	file, row := testFile(t, ret)
+	reg := NewRegistry(file, servesWeb1, nil, DefaultTiming)
+	t.Cleanup(func() { _ = reg.Close() })
+	_, err := file.Write(t.Context(), []logstore.Fill{{Stream: row, Lines: web1Lines(10, 12)}}, false)
+	require.NoError(t, err)
+	_, err = file.Write(t.Context(), []logstore.Fill{{Stream: row, Prev: new(posAt(12)), Lines: web1Lines(14, 16)}}, false)
+	require.NoError(t, err)
+	h := handleOn(t, reg, row, web1Backend())
+
+	o, err := h.Cover(t.Context(), Demand{At: from(13), Want: 100, Keep: keepAll})
+	require.NoError(t, err)
+	assert.Equal(t, Outcome{Ending: Covered}, o)
+
+	require.NoError(t, file.Sweep(t.Context()))
+	chunks, _ := saved(t, reg, row)
+	assert.Len(t, chunks, 2)
+
+	h.Walked()
+	require.NoError(t, file.Sweep(t.Context()))
+	chunks, _ = saved(t, reg, row)
+	assert.Empty(t, chunks)
+}
+
+// What a demand wrote is held until its caller has walked it, and a walk lets go of
+// it.
+func TestADemandsWriteIsHeldUntilItsCallerWalks(t *testing.T) {
+	t.Parallel()
+	reg, row := testRegistry(t, noJanitor, servesWeb1)
+	h := handleOn(t, reg, row, web1Backend())
+
+	_, err := h.Cover(t.Context(), Demand{At: from(10), Want: 10, Keep: keepAll})
+	require.NoError(t, err)
+	assert.NotNil(t, h.held)
+
+	h.Walked()
+	assert.Nil(t, h.held)
+	h.Walked()
+}
+
+// A demand whose context ends while its read waits ends with the context's error.
+func TestADemandEndsWithItsContext(t *testing.T) {
+	t.Parallel()
+	reg, row := testRegistry(t, noJanitor, servesWeb1)
+	b := web1Backend()
+	b.Script(logstest.Answer{Hold: make(chan struct{})})
+	ctx, cancel := context.WithCancel(t.Context())
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := handleOn(t, reg, row, b).Cover(ctx, Demand{At: from(10), Want: 10, Keep: keepAll})
+		done <- err
+	}()
+	require.Eventually(t, func() bool { return len(b.Requests()) == 1 }, testutil.Timeout, time.Millisecond)
+	cancel()
+
+	assert.ErrorIs(t, testutil.Recv(t, done, "the demand's end"), context.Canceled)
+}
+
+// A demand whose context has ended is not queued.
+func TestADemandWithAnEndedContextIsNotQueued(t *testing.T) {
+	t.Parallel()
+	reg, row := testRegistry(t, noJanitor, servesWeb1)
+	b := web1Backend()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	_, err := handleOn(t, reg, row, b).Cover(ctx, Demand{At: from(10), Want: 10, Keep: keepAll})
+
+	assert.ErrorIs(t, err, context.Canceled)
+	assert.Empty(t, b.Requests())
+}
+
+// The registry's close ends a demand waiting on its read, and a demand sent after.
+func TestTheRegistrysCloseEndsADemand(t *testing.T) {
+	t.Parallel()
+	reg, row := testRegistry(t, noJanitor, servesWeb1)
+	b := web1Backend()
+	b.Script(logstest.Answer{Hold: make(chan struct{})})
+	h := handleOn(t, reg, row, b)
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := h.Cover(t.Context(), Demand{At: from(10), Want: 10, Keep: keepAll})
+		done <- err
+	}()
+	require.Eventually(t, func() bool { return len(b.Requests()) == 1 }, testutil.Timeout, time.Millisecond)
+	require.NoError(t, reg.Close())
+
+	assert.Error(t, testutil.Recv(t, done, "the demand's end"))
+	_, err := h.Cover(t.Context(), Demand{At: from(10), Want: 10, Keep: keepAll})
+	assert.ErrorIs(t, err, logstore.ErrClosed)
+}
+
+// A closed registry starts no syncer.
+func TestAClosedRegistryStartsNoSyncer(t *testing.T) {
+	t.Parallel()
+	reg, row := testRegistry(t, noJanitor, servesWeb1)
+	require.NoError(t, reg.Close())
+
+	_, err := reg.Syncer(row, web1, Caller{})
+
+	assert.ErrorIs(t, err, logstore.ErrClosed)
+}
+
+// A file that fails a read fails the demand.
+func TestADemandFailsWhenTheFileFailsARead(t *testing.T) {
+	t.Parallel()
+	file, row := testFile(t, noJanitor)
+	reg := NewRegistry(file, servesWeb1, nil, DefaultTiming)
+	t.Cleanup(func() { _ = reg.Close() })
+	h := handleOn(t, reg, row, web1Backend())
+	require.NoError(t, file.Close())
+
+	_, err := h.Cover(t.Context(), Demand{At: from(10), Want: 10, Keep: keepAll})
+
+	assert.ErrorIs(t, err, logstore.ErrClosed)
 }

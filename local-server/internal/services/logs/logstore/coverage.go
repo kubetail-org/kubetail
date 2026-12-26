@@ -37,19 +37,23 @@ func (p Pos) Compare(q Pos) int {
 
 // Next and Prev are the first place past p and the last before it that a line can
 // sit at: an ordinal is never negative, and one at its bound steps the moment, since
-// a bound that reads none of its moment sits at math.MaxInt.
+// a bound that reads none of its moment sits at math.MaxInt. Before the first place
+// is Oldest, and Newest's Next wraps to the oldest moment.
 func (p Pos) Next() Pos {
 	if p.Ord == math.MaxInt {
 		return Pos{p.TS + 1, 0}
 	}
-	return Pos{p.TS, p.Ord + 1}
+	return Pos{p.TS, max(p.Ord+1, 0)}
 }
 
 func (p Pos) Prev() Pos {
-	if p.Ord <= 0 {
-		return Pos{p.TS - 1, math.MaxInt}
+	switch {
+	case p.Ord > 0:
+		return Pos{p.TS, p.Ord - 1}
+	case p.TS == math.MinInt64:
+		return Oldest
 	}
-	return Pos{p.TS, p.Ord - 1}
+	return Pos{p.TS - 1, math.MaxInt}
 }
 
 // Chunk is one chunks row: every line the kubelet served for the stream from From to
@@ -105,6 +109,16 @@ func (g Gap) Newest() bool { return g.Before == nil || g.Tail != nil }
 type Coverage struct {
 	Spans []Span
 	Gaps  []Gap
+}
+
+// GapAt is the gap that holds p, false when a span holds it.
+func (c Coverage) GapAt(p Pos) (Gap, bool) {
+	for _, g := range c.Gaps {
+		if (g.After == nil || g.After.Compare(p) < 0) && (g.Before == nil || p.Compare(*g.Before) < 0) {
+			return g, true
+		}
+	}
+	return Gap{}, false
 }
 
 // CoverageOf reads chunks, the stream's, with served, whether the kubelet serves the

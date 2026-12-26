@@ -69,6 +69,10 @@ Example: a page of `web-1` has B's and C's lines. It has no line of A.
   page that first learns of the restart trims, then reads both instances.
 - **A line the new instance wrote in the second the old instance finished in** arrives once, under
   its own instance.
+- **A restart can drop a span a demand holds.** A demand whose gap another read filled holds that
+  span until its caller walks, but a hold keeps chunks from the janitor alone: `dropUnproven`
+  still drops them. The caller's next walk meets the gap again, and its demand ends Replaced, not
+  with `errNoProgress`.
 
 ### 3. A rotated log
 

@@ -62,9 +62,9 @@ type reader struct {
 	// lines the test rejected, a replaced timestamp's, or that of a tail's edge that is
 	// a moment with no line.
 	hole *logline.Gap
-	// proved is the range the last demand proved empty, which the next walk alone
+	// proved is the ranges the last demand proved empty, which the next walk alone
 	// crosses.
-	proved *logsync.Proved
+	proved []logsync.Proved
 	budget *walkBudget
 	// lookBytes is what one look for a hole may read.
 	lookBytes int64
@@ -130,7 +130,7 @@ type readerResult struct {
 // it has n lines or another stop. After each walk it tells the syncer it has walked.
 //
 // A walk is one read transaction, so it sees one state of the file. It crosses from one
-// span to the next only through a link, a lost gap or the range the last demand proved,
+// span to the next only through a link, a lost gap or a range the last demand proved,
 // and never passes a line it did not read. A walk that spends the byte budget stops Cut
 // at its last line.
 //
@@ -155,7 +155,7 @@ func (r *reader) next(ctx context.Context, n int) (readerResult, error) {
 	res, err := r.walkToStop(ctx, n)
 	if err != nil {
 		// A call that fails hands out no line, so the reader stays where it stood, with
-		// the range it was owed and no range a demand of this call proved.
+		// the ranges it was owed and no range a demand of this call proved.
 		r.at, r.from, r.proved = at, from, proved
 		return readerResult{}, err
 	}
@@ -214,8 +214,8 @@ func (r *reader) walkToStop(ctx context.Context, n int) (readerResult, error) {
 
 // walk reads one snapshot of the file, cov its coverage, from r.at into res. It stops
 // when res holds n records or the reader reaches its far bound, which set res.stop, or
-// at a gap it cannot cross, which it answers as the demand to send. The range the last
-// demand proved is crossed by this walk alone.
+// at a gap it cannot cross, which it answers as the demand to send. The ranges the last
+// demand proved are crossed by this walk alone.
 func (r *reader) walk(rd logstore.Reader, cov logstore.Coverage, n int, res *readerResult) (*logsync.Demand, error) {
 	proved := r.proved
 	r.proved = nil
@@ -244,11 +244,12 @@ func (r *reader) walk(rd logstore.Reader, cov logstore.Coverage, n int, res *rea
 			}
 			continue
 		}
-		g := gapAt(cov, next)
-		if proved != nil && proved.From.Compare(next) <= 0 && next.Compare(proved.To) <= 0 {
+		// No span holds next, so a gap does.
+		g, _ := cov.GapAt(next)
+		if p, ok := provedAt(proved, next); ok {
 			// Another read may have saved lines inside the range since it was proved:
 			// the crossing stops before them.
-			r.at = proved.To
+			r.at = p.To
 			if g.Before != nil {
 				r.at = logstore.MinPos(r.at, g.Before.Prev())
 			}
@@ -318,6 +319,17 @@ func chunksHolding(chunks []logstore.Chunk, lines []logsync.PassedLine) []logsto
 	return out
 }
 
+// provedAt is the range of proved that holds p, false with none.
+func provedAt(proved []logsync.Proved, p logstore.Pos) (logsync.Proved, bool) {
+	i := slices.IndexFunc(proved, func(r logsync.Proved) bool {
+		return r.From.Compare(p) <= 0 && p.Compare(r.To) <= 0
+	})
+	if i < 0 {
+		return logsync.Proved{}, false
+	}
+	return proved[i], true
+}
+
 // spanAt is the span of cov that holds p, false with none.
 func spanAt(cov logstore.Coverage, p logstore.Pos) (logstore.Span, bool) {
 	i := slices.IndexFunc(cov.Spans, func(s logstore.Span) bool {
@@ -327,14 +339,6 @@ func spanAt(cov logstore.Coverage, p logstore.Pos) (logstore.Span, bool) {
 		return logstore.Span{}, false
 	}
 	return cov.Spans[i], true
-}
-
-// gapAt is the gap of cov that holds p, which no span holds.
-func gapAt(cov logstore.Coverage, p logstore.Pos) logstore.Gap {
-	i := slices.IndexFunc(cov.Gaps, func(g logstore.Gap) bool {
-		return (g.After == nil || g.After.Compare(p) < 0) && (g.Before == nil || p.Compare(*g.Before) < 0)
-	})
-	return cov.Gaps[i]
 }
 
 // walkBudget is the bytes a page's walks may still read from the file, shared by its

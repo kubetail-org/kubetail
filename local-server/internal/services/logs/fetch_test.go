@@ -59,7 +59,6 @@ func firstPageOf(t *testing.T, req FetchRequest, since, until time.Duration) Fet
 // A first page shows its range oldest first, and with nothing past it, no Next (G11).
 func TestAFirstPageShowsItsRangeOldestFirst(t *testing.T) {
 	t.Parallel()
-	pending(t, 4)
 	resp := firstPageOf(t, FetchRequest{}, 0, 9*time.Second)
 
 	assert.Equal(t, []string{"0s even 0", "1s odd 1", "2s even 2", "3s odd 3", "4s even 4", "5s odd 5", "6s even 6", "7s odd 7", "8s even 8", "9s odd 9"}, stamps(resp.Records))
@@ -70,16 +69,49 @@ func TestAFirstPageShowsItsRangeOldestFirst(t *testing.T) {
 // Since and Until include the lines stamped at them (G1).
 func TestAFirstPageIncludesItsBounds(t *testing.T) {
 	t.Parallel()
-	pending(t, 4)
 	resp := firstPageOf(t, FetchRequest{}, 3*time.Second, 5*time.Second)
 
 	assert.Equal(t, []string{"3s odd 3", "4s even 4", "5s odd 5"}, stamps(resp.Records))
 }
 
+// A Since between two lines starts the page at the first line past it.
+func TestAFirstPageStartsBetweenTwoLines(t *testing.T) {
+	t.Parallel()
+	resp := firstPageOf(t, FetchRequest{}, 3500*time.Millisecond, 5*time.Second)
+
+	assert.Equal(t, []string{"4s even 4", "5s odd 5"}, stamps(resp.Records))
+}
+
+// With no Since, a page starts at the log's first line.
+func TestAFirstPageWithNoSinceStartsAtTheFirstLine(t *testing.T) {
+	t.Parallel()
+	svc, _ := serviceOver(t, sharedMirror(t), web1Server())
+
+	resp, err := svc.Fetch(t.Context(), "7", FetchRequest{Sources: web1Scope.Sources, PageFrom: PageFromFirst, Until: timeAt(2 * time.Second)})
+	require.NoError(t, err)
+
+	assert.Equal(t, []string{"0s even 0", "1s odd 1", "2s even 2"}, stamps(resp.Records))
+}
+
+// A line at the first moment the file can hold is a page's first line.
+func TestAFirstPageStartsAtALineAtTheFirstMoment(t *testing.T) {
+	t.Parallel()
+	s := newLogServer()
+	s.Add("prod/web-1/app", minBound.Format(logline.KubeletTimeFormat)+" first")
+	s.Add("prod/web-1/app", at(0).Format(logline.KubeletTimeFormat)+" second")
+	svc, _ := serviceOver(t, sharedMirror(t), s)
+
+	resp, err := svc.Fetch(t.Context(), "7", FetchRequest{Sources: web1Scope.Sources, PageFrom: PageFromFirst, Until: timeAt(0)})
+	require.NoError(t, err)
+
+	require.Len(t, resp.Records, 2)
+	assert.Equal(t, "first", resp.Records[0].Message)
+	assert.Equal(t, "second", resp.Records[1].Message)
+}
+
 // A page keeps the lines its grep matches (G6).
 func TestAFirstPageKeepsTheLinesItsGrepMatches(t *testing.T) {
 	t.Parallel()
-	pending(t, 4)
 	resp := firstPageOf(t, FetchRequest{Grep: "even"}, 0, 9*time.Second)
 
 	assert.Equal(t, []string{"0s even 0", "2s even 2", "4s even 4", "6s even 6", "8s even 8"}, stamps(resp.Records))
@@ -88,7 +120,6 @@ func TestAFirstPageKeepsTheLinesItsGrepMatches(t *testing.T) {
 // A page echoes its request as it ran, with the defaults filled.
 func TestAFirstPageEchoesItsDefaults(t *testing.T) {
 	t.Parallel()
-	pending(t, 4)
 	resp := firstPageOf(t, FetchRequest{}, 0, 9*time.Second)
 
 	assert.Equal(t, DefaultPageSize, resp.Request.PageSize)
@@ -419,7 +450,7 @@ func TestAPageThatReachesUnbuiltCodeIsAnError(t *testing.T) {
 
 	_, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, PageFrom: PageFromFirst})
 
-	assert.EqualError(t, err, "logs: not implemented: step 4")
+	assert.EqualError(t, err, "logs: not implemented: step 12")
 }
 
 // A page query that cannot be acquired gives back what it took and returns its error.
@@ -434,19 +465,16 @@ func TestAPageQueryThatCannotBeAcquiredReturnsItsError(t *testing.T) {
 	assert.EqualError(t, err, "no connection")
 }
 
-// A page query whose acquiring reaches code not built yet gives back the claim it took.
-func TestAPageQueryThatPanicsGivesBackItsClaim(t *testing.T) {
+// A page query that cannot take its syncers gives back the claim it took.
+func TestAPageQueryThatCannotTakeItsSyncersGivesBackItsClaim(t *testing.T) {
 	t.Parallel()
 	f := sharedMirror(t)
 	svc, _ := serviceOver(t, f, newLogServer())
+	svc.cache(int64(f.active.Cache.ID)).reg = closedRegistry(t, svc, f)
 
-	acquire := func() (err error) {
-		defer recoverUnbuilt(&err)
-		_, _, err = svc.acquirePageQuery(t.Context(), "7", pageSpec{cursor: pageCursor{scope: webScope}})
-		return err
-	}
+	_, _, err := svc.acquirePageQuery(t.Context(), "7", pageSpec{cursor: pageCursor{scope: webScope}})
 
-	require.EqualError(t, acquire(), "logs: not implemented: step 4")
+	require.ErrorIs(t, err, logstore.ErrClosed)
 	assert.Equal(t, int32(1), f.lease.released.Load())
 }
 
