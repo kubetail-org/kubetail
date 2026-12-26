@@ -26,11 +26,13 @@ const draw = (covering: boolean) => (
   <>
     <button type="button">Elsewhere</button>
     <div>
-      <p>a line</p>
+      <div data-testid="scroller" tabIndex={-1}>
+        <p>a line</p>
+      </div>
       <button type="button" onClick={onRetry}>
         <span>Try again</span>
       </button>
-      <LinesCover covering={covering} />
+      <LinesCover covering={covering} scroller={document.querySelector<HTMLElement>('[data-testid="scroller"]')} />
     </div>
   </>
 );
@@ -83,14 +85,41 @@ describe('LinesCover', () => {
     expect(onRetry).not.toHaveBeenCalled();
   });
 
-  it('goes at once on a press over no button of the lines, or with another mouse button', () => {
+  it('focuses the scroller on the release of a press over no button of the lines', () => {
     const { rerender } = render(draw(true));
+    // Drawn again, so the cover is handed the scroller drawn the first time.
+    rerender(draw(true));
     under = () => [cover()!, screen.getByText('Elsewhere')];
-    fireEvent.pointerDown(cover()!);
+    fireEvent.pointerDown(cover()!, { pointerId: 1 });
+    expect(capture).toHaveBeenCalledWith(1);
+    rerender(draw(false));
+    expect(document.activeElement).toBe(document.body);
+    fireEvent.pointerUp(cover()!, { pointerId: 1 });
+    expect(document.activeElement).toBe(screen.getByTestId('scroller'));
+    expect(onRetry).not.toHaveBeenCalled();
+    fireEvent.lostPointerCapture(cover()!, { pointerId: 1 });
+    expect(cover()).not.toBeInTheDocument();
+  });
+
+  it('focuses nothing on the release of a press handed to a button', () => {
+    render(draw(true));
     under = () => [cover()!, label()];
+    fireEvent.pointerDown(cover()!);
+    fireEvent.pointerUp(cover()!);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('goes at once on a press with another mouse button', () => {
+    const { rerender } = render(draw(true));
     fireEvent.pointerDown(cover()!, { button: 2 });
     expect(capture).not.toHaveBeenCalled();
     rerender(draw(false));
     expect(cover()).not.toBeInTheDocument();
+  });
+
+  it('ignores the release of a pointer it does not hold', () => {
+    render(draw(true));
+    fireEvent.pointerUp(cover()!, { pointerId: 7 });
+    expect(document.activeElement).toBe(document.body);
   });
 });

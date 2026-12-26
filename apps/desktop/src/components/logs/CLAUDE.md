@@ -37,7 +37,7 @@ The log windows, the log viewer and its headless core, and the transcript's log 
 - **Keys go on the scroller, never `document`**, so a page can hold two viewers. Enter/Space on a cell are taken in the capture phase, before the scroller's intent reader would read Space as scroll-to-bottom. A refused copy goes to `reportError` as `render`.
 - A failed page or follow is drawn, not reported: `errorReportExchange` has reported it.
 - It writes what is on screen to the window's one **`LogViewportHandle`** (`src/lib/log-viewport.ts`), and the empty viewport on unmount.
-- **On a live card (`log-cards/live.tsx`) `takesWheel` is false until the user enters the box**: a cover beside the scroller (`lines-cover.tsx`) leaves the wheel to the chat and hands a press to the button under it. A popover is portaled, so the box tells its events from React's bubbling, never `contains`.
+- **On a live card (`log-cards/live.tsx`) `takesWheel` is false until the user enters the box**: a cover beside the scroller (`lines-cover.tsx`) leaves the wheel to the chat and hands a press to the button under it, or else focuses the scroller on release, so a press that enters leaves the tail following. A popover is portaled, so the box tells its events from React's bubbling, never `contains`.
 
 ## The viewer's library
 

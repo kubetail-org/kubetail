@@ -61,10 +61,18 @@ const draw = async () => {
 };
 
 const box = () => screen.getByTestId('logs-live');
-// jsdom lays nothing out, so nothing is under a pointer.
+// jsdom lays nothing out, so nothing is under a pointer, and has no pointer capture.
 document.elementsFromPoint = () => [];
+HTMLElement.prototype.setPointerCapture = () => {};
 
 const cover = () => screen.queryByTestId('log-lines-cover');
+// A whole press on the lines: the cover holds it until the release.
+const pressLines = () => {
+  const el = cover()!;
+  fireEvent.pointerDown(el, { pointerId: 1 });
+  fireEvent.pointerUp(el, { pointerId: 1 });
+  fireEvent.lostPointerCapture(el, { pointerId: 1 });
+};
 const outside = () => screen.getByRole('button', { name: 'outside' });
 const expectEntered = (entered: boolean) => {
   expect(box()).toHaveAttribute('data-active', String(entered));
@@ -102,7 +110,7 @@ describe('LogsViewLive', () => {
 
   it('is entered by a press on its lines, marked, and left by one outside', async () => {
     await draw();
-    fireEvent.pointerDown(cover()!);
+    pressLines();
     expectEntered(true);
     expect(box()).toHaveClass('border-muted-foreground/50');
     expect(logWindows.claimView).toHaveBeenCalledWith({
@@ -113,6 +121,13 @@ describe('LogsViewLive', () => {
     fireEvent.pointerDown(outside());
     expectEntered(false);
     expect(box()).not.toHaveClass('border-muted-foreground/50');
+  });
+
+  it('focuses its lines on a press there, so their keys work at once', async () => {
+    await draw();
+    pressLines();
+    expect(document.activeElement).toHaveStyle({ overflow: 'auto' });
+    expect(box()).toContainElement(document.activeElement as HTMLElement);
   });
 
   // Safari-family webviews focus no button on a click.
