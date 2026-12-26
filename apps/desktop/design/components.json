@@ -1114,16 +1114,16 @@
       "figma": {
         "node": "4174:4992",
         "name": "Chat/LogsViewCard",
-        "hash": "7c3c53b03ae612f6"
+        "hash": "89b0adb3ec90a023"
       },
       "code": [
         {
           "path": "src/components/chat/log-cards/view-card.tsx",
-          "blob": "8df517248562b6d775f23805a15376a78e238bae"
+          "blob": "09f990a295a957da68e269cc39ca5e06afac44e4"
         },
         {
           "path": "src/components/chat/log-cards/live.tsx",
-          "blob": "611bd137c5b5cdcb6a31f7f4cf91eb252bb09dc2"
+          "blob": "c9e23a7bc456c155c182c91d32875d8822caac3b"
         }
       ],
       "security": true
@@ -1293,12 +1293,12 @@
       "figma": {
         "node": "22:226",
         "name": "LogsWindowBar",
-        "hash": "e1808aa1d1544ab8"
+        "hash": "bd3ff302134da8aa"
       },
       "code": [
         {
           "path": "src/components/logs/log-window/bar.tsx",
-          "blob": "3a7d59c549f90af3b0aff621b0937688c87f30fb"
+          "blob": "328ea5587dfba240afcd979e4977795f544b997a"
         }
       ],
       "notes": [
@@ -1310,13 +1310,13 @@
       "figma": {
         "node": "3982:3209",
         "name": "LogsWindowFooter",
-        "hash": "ac3e9426deb1d869"
+        "hash": "c94a046cc02e6d2a"
       },
       "code": [
         {
           "path": "src/components/logs/log-window/footer.tsx",
           "symbol": "LogsWindowFooter",
-          "blob": "ec400c77807598b26ee2b3000962a9ccbccfa820"
+          "blob": "87ed85d612457337cb88242879e30c8d2f7b74ca"
         }
       ],
       "notes": [
@@ -1339,12 +1339,12 @@
       "figma": {
         "node": "3982:3159",
         "name": "LogViewer/Toolbar",
-        "hash": "3cfebab7f1d951b7"
+        "hash": "287246c369dfc7ae"
       },
       "code": [
         {
           "path": "src/components/logs/log-viewer/toolbar.tsx",
-          "blob": "7ccf98f76e96143c19e0f03770074d769d02b592"
+          "blob": "d604dea428021787b8c6dac9934e26f8b963cc54"
         }
       ]
     },
@@ -1358,11 +1358,72 @@
       "code": [
         {
           "path": "src/components/logs/log-viewer/toolbar.tsx",
-          "blob": "7ccf98f76e96143c19e0f03770074d769d02b592"
+          "blob": "d604dea428021787b8c6dac9934e26f8b963cc54"
         }
       ],
       "notes": [
         "The View popover at its defaults, with no timestamp choice made, so no Reset. A setting row is a label beside a kubetail-ui Select trigger drawn bare."
+      ]
+    },
+    {
+      "id": "logs/log-viewer/source-filter",
+      "figma": {
+        "node": "4201:3536",
+        "name": "LogViewer/SourceFilter",
+        "hash": "6f81ffb14f2693e8"
+      },
+      "code": [
+        {
+          "path": "src/components/logs/log-viewer/source-filter.tsx",
+          "symbol": "SourceFilter",
+          "blob": "46551e675c1461a83180e1837a2a0225c6023410"
+        }
+      ],
+      "notes": [
+        "A view with no filter chosen, so Clear is disabled. The sidebar shows in a viewer at least 900px wide, the popover in a narrower one; a section is drawn open."
+      ]
+    },
+    {
+      "id": "logs/log-viewer/source-filter-toggle",
+      "figma": {
+        "node": "4201:3568",
+        "name": "LogViewer/SourceFilterToggle",
+        "hash": "74e34a05396a2f61"
+      },
+      "code": [
+        {
+          "path": "src/components/logs/log-viewer/source-filter.tsx",
+          "symbol": "SourceFilterToggle",
+          "blob": "46551e675c1461a83180e1837a2a0225c6023410"
+        }
+      ]
+    },
+    {
+      "id": "logs/log-feed-status",
+      "figma": {
+        "node": "4201:3563",
+        "name": "LogFeedStatus",
+        "hash": "2ad41a6c5e12c7b1"
+      },
+      "code": [
+        {
+          "path": "src/components/logs/log-feed-status.tsx",
+          "blob": "02c326c2570b02cb64403b49452b4dff5ef5850a"
+        }
+      ]
+    },
+    {
+      "id": "logs/filter-note",
+      "figma": {
+        "node": "4201:3663",
+        "name": "FilterNote",
+        "hash": "a1ae4ffffea5f515"
+      },
+      "code": [
+        {
+          "path": "src/components/logs/filter-note.tsx",
+          "blob": "e3b9e6bceba7594f3d8803260e8239186e674fec"
+        }
       ]
     },
     {
@@ -2045,7 +2106,7 @@
       "figma": {
         "node": "42:10245",
         "name": "Log window",
-        "hash": "731509f2afcc7227"
+        "hash": "3557aeb3bf1df72f"
       },
       "code": [
         {
@@ -2054,7 +2115,11 @@
         },
         {
           "path": "src/components/logs/log-window/window.tsx",
-          "blob": "7c3c3bab613567f3c8ef9bfab87e734bc5697d90"
+          "blob": "c99282f80eb5318cac377a4c123970802b6861ea"
+        },
+        {
+          "path": "src/components/logs/log-viewer/log-viewer.tsx",
+          "blob": "9ce5708650fed335a809a81ce71865a43351fbb8"
         }
       ]
     },
@@ -2063,12 +2128,44 @@
       "figma": {
         "node": "4178:20953",
         "name": "Log window / View open",
-        "hash": "4b18adabde75fa74"
+        "hash": "706a88093163a4b4"
       },
       "code": [
         {
           "path": "src/components/logs/log-viewer/toolbar.tsx",
-          "blob": "7ccf98f76e96143c19e0f03770074d769d02b592"
+          "blob": "d604dea428021787b8c6dac9934e26f8b963cc54"
+        }
+      ]
+    },
+    {
+      "id": "screens/log-window-filtered",
+      "figma": {
+        "node": "4201:23198",
+        "name": "Log window / Filtered",
+        "hash": "4eb832a8b5d38dcb"
+      },
+      "code": [
+        {
+          "path": "src/components/logs/log-window/window.tsx",
+          "blob": "c99282f80eb5318cac377a4c123970802b6861ea"
+        },
+        {
+          "path": "src/components/logs/log-viewer/log-viewer.tsx",
+          "blob": "9ce5708650fed335a809a81ce71865a43351fbb8"
+        }
+      ]
+    },
+    {
+      "id": "screens/log-window-filter-open",
+      "figma": {
+        "node": "4201:23276",
+        "name": "Log window / Filter open",
+        "hash": "704cffd4687e88f0"
+      },
+      "code": [
+        {
+          "path": "src/components/logs/log-viewer/source-filter.tsx",
+          "blob": "46551e675c1461a83180e1837a2a0225c6023410"
         }
       ]
     },
@@ -2078,6 +2175,28 @@
         "node": "2178:6011",
         "name": "Chat / Working",
         "hash": "0c8156f5f35d1271"
+      },
+      "code": [
+        {
+          "path": "src/layouts/app-layout.tsx",
+          "blob": "f379eb75e9c810719e264d9b2d0cae0b8c9c45bc"
+        },
+        {
+          "path": "src/routes/chat-id.tsx",
+          "blob": "5e927f5bf253f715936173a563b6d8ec55829759"
+        },
+        {
+          "path": "src/components/chat/chat-pane.tsx",
+          "blob": "0623c8313879dfff51419c3d619881fa7e34bc51"
+        }
+      ]
+    },
+    {
+      "id": "screens/chat-live-log-card",
+      "figma": {
+        "node": "4201:25258",
+        "name": "Chat / Live log card",
+        "hash": "c52a3473693e588b"
       },
       "code": [
         {
