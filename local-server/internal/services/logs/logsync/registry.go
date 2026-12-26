@@ -18,6 +18,7 @@ package logsync
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"time"
 
@@ -76,11 +77,16 @@ type Registry struct {
 	// ctx ends every syncer's read when the registry closes.
 	ctx    context.Context
 	cancel context.CancelFunc
-	// mu guards syncers and each syncer's handles.
+	// mu guards syncers, each syncer's handles and closed.
 	mu      sync.Mutex
 	syncers map[int64]*syncer
+	// closed is Close having begun.
+	closed bool
 	// running counts the syncers' goroutines, which Close waits for.
 	running sync.WaitGroup
+	// beforeHold runs between a covered demand's read of the file and its hold, nil
+	// outside tests.
+	beforeHold func()
 }
 
 // NewRegistry is the registry of file's syncers. It takes over file, the caller's
@@ -100,12 +106,35 @@ func (r *Registry) PutStreams(ctx context.Context, rows []logstore.Stream) ([]in
 }
 
 // Syncer is caller's handle on the syncer of inst, filed at row, starting the syncer
-// if none runs. A syncer ends when it has no request, no follow and no handle: the
-// release of its last handle removes it from the registry under mu, so the next caller
-// starts another. Once Close has begun it starts nothing and refuses with
+// if none runs. A syncer ends when it has no request, no follow and no handle: once
+// its last handle is released it removes itself from the registry under mu, so the
+// next caller starts another. Once Close has begun it starts nothing and refuses with
 // logstore.ErrClosed, so no goroutine starts behind Close's wait.
 func (r *Registry) Syncer(row int64, inst Instance, caller Caller) (*Handle, error) {
-	panic("not implemented: step 4")
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed {
+		return nil, fmt.Errorf("logsync: the registry is closing: %w", logstore.ErrClosed)
+	}
+	s, ok := r.syncers[row]
+	if !ok {
+		s = newSyncer(r, row, inst)
+		r.syncers[row] = s
+		r.running.Go(func() { s.run(r.ctx) })
+	}
+	s.handles++
+	return &Handle{s: s, caller: caller}, nil
+}
+
+// removeIdle removes s once it has no handle, and is whether it did.
+func (r *Registry) removeIdle(s *syncer) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if s.handles > 0 {
+		return false
+	}
+	delete(r.syncers, s.row)
+	return true
 }
 
 // Stamp stamps chunks read now, so the janitor leaves what a user is looking at.
@@ -116,6 +145,9 @@ func (r *Registry) Stamp(ctx context.Context, chunks []logstore.Chunk) error {
 // Close cancels every syncer's read, waits for every goroutine of the registry, then
 // closes the file. A waiting demand gets an error.
 func (r *Registry) Close() error {
+	r.mu.Lock()
+	r.closed = true
+	r.mu.Unlock()
 	r.cancel()
 	r.running.Wait()
 	return r.file.Close()

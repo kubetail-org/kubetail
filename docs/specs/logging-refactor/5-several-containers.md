@@ -140,7 +140,8 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 12. `web-1`'s pod is deleted after page 1. Page 2 shows `web-2`'s lines. (G20)
 13. A `Next` sent after the log file is cleared shows the same lines. (G18)
 14. A page that has its lines waits on no reader still reading.
-15. The seeded tests pass with several containers and `Next`. (G18)
+15. The seeded tests pass against the service, with one container and then with several, and
+    `Next`. They are first run against the service here, from step 4. (G18)
 
 ## What still panics
 

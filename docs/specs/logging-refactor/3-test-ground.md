@@ -319,8 +319,8 @@ type pager interface {
 In this step each runs against a `pager` built from the model itself, which proves the generator
 and the checks.
 
-From step 4 each also runs against `Service`. The generator takes a list of what is built
-(`features`): step 4 turns on one container read forward, step 5 several containers, step 7 pages
+From step 5, which builds `Next`, each also runs against `Service`. The generator takes a list
+of what is built (`features`): one container read forward, then step 5 several containers, step 7 pages
 from the end, and so on. A step that builds a behaviour adds it to the list. So the seeded tests never reach a
 panic, and each step is checked by them as far as it goes.
 

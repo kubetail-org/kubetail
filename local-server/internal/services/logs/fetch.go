@@ -269,7 +269,6 @@ func (pq *pageQuery) takeSyncers(ctx context.Context, backend kubelet.Backend, t
 	}
 	limits := kubelet.QueryLimits(kubelet.DefaultQuota, len(streams))
 	far := pq.cursor.far()
-	// coverage:ignore-start task 3 of step 4 builds Registry.Syncer
 	for i, st := range streams {
 		h, err := pq.reg.Syncer(ids[i], st.syncerInstance(), logsync.Caller{Backend: backend, Limits: limits[i], Tries: tries})
 		if err != nil {
@@ -278,7 +277,6 @@ func (pq *pageQuery) takeSyncers(ctx context.Context, backend kubelet.Backend, t
 		pq.streams = append(pq.streams, pageStream{stream: st, row: ids[i], syncer: h, far: far})
 	}
 	return nil
-	// coverage:ignore-stop
 }
 
 // release gives back each stream's syncer.
