@@ -211,6 +211,14 @@ func (st stream) syncerInstance() logsync.Instance {
 	}
 }
 
+// record is l as a record of the instance st reads.
+func (st stream) record(l logstore.Line) logline.Record {
+	return logline.Record{
+		Timestamp: time.Unix(0, l.TS).UTC(), Message: l.Message, Stream: st.lineKey(), Place: st.place,
+		ContainerID: st.gen.instance, Ordinal: l.Ord,
+	}
+}
+
 // instanceCursor is st's container and runtime id, at no moment: what orders its
 // lines against another stream's at one moment.
 func (st stream) instanceCursor() logline.Cursor {
