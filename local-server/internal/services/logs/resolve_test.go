@@ -28,6 +28,7 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/kubelet"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logsync"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/refusal"
 )
 
@@ -851,4 +852,46 @@ func TestTheAskFollowsFromTheContainersIDs(t *testing.T) {
 			assert.Equal(t, c.want == askPrevious, st.log().Previous)
 		})
 	}
+}
+
+// A syncer finds its instance in the mirror: the log that serves it now, and none for
+// an instance no request serves or a pod recreated under its name.
+func TestLocateFindsAnInstancesLog(t *testing.T) {
+	t.Parallel()
+	f := webMirror(t)
+	svc, _ := serviceOver(t, f, newLogServer())
+	locate := svc.locate("7", "")
+	inst := logsync.Instance{Namespace: "prod", PodName: "web-1", PodUID: "uid-web-1", ContainerName: "app", ContainerID: containerID("uid-web-1", "app", 0)}
+
+	log, ok, err := locate(t.Context(), inst)
+	require.NoError(t, err)
+	require.True(t, ok)
+	assert.Equal(t, logline.StreamKey{Namespace: "prod", PodName: "web-1", ContainerName: "app"}, log.Key)
+	assert.False(t, log.Previous)
+	assert.Equal(t, inst.ContainerID, log.Instance)
+
+	f.store.Apply(t, web1At(1))
+	log, ok, err = locate(t.Context(), inst)
+	require.NoError(t, err)
+	require.True(t, ok)
+	assert.True(t, log.Previous, "a restart serves the instance as the previous log")
+
+	for name, other := range map[string]logsync.Instance{
+		"an instance before the previous": {Namespace: "prod", PodName: "web-1", PodUID: "uid-web-1", ContainerName: "app", ContainerID: containerID("uid-web-1", "app", 9)},
+		"another pod of its name":         {Namespace: "prod", PodName: "web-1", PodUID: "uid-other", ContainerName: "app", ContainerID: inst.ContainerID},
+	} {
+		_, ok, err := locate(t.Context(), other)
+		require.NoError(t, err, name)
+		assert.False(t, ok, name)
+	}
+}
+
+// A locate the mirror cannot answer is an error.
+func TestLocateOfAMirrorThatCannotAnswerIsAnError(t *testing.T) {
+	t.Parallel()
+	f := sharedMirror(t)
+	svc, _ := serviceOver(t, f, newLogServer())
+
+	_, _, err := svc.locate("7", "another-server")(t.Context(), logsync.Instance{Namespace: "prod", PodName: "web-1", PodUID: "uid-web-1", ContainerName: "app"})
+	assert.Error(t, err)
 }

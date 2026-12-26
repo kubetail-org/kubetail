@@ -47,9 +47,25 @@ type pageCursor struct {
 }
 
 // firstCursor is the cursor of req's first page at now, the page's clock: the scope,
-// the window, PageFrom's direction and the window's edge to start from.
+// the window, PageFrom's direction and the window's edge to start from. A bound no
+// line can be stamped at is brought to the nearest moment one can.
 func firstCursor(req FetchRequest, now time.Time) (pageCursor, error) {
-	panic("not implemented: step 4")
+	if err := checkWindow(req.Window); err != nil {
+		return pageCursor{}, err
+	}
+	// Checked first: two bounds brought to one moment would hide a Since after its Until.
+	w := req.Window
+	w.Since, w.Until = clampBound(w.Since), clampBound(w.Until)
+	c := pageCursor{
+		scope:  req.Scope,
+		window: resolvedWindow{Window: w, resolvedAt: now.UTC().Round(0)},
+		dir:    logline.Newer,
+	}
+	c.start = c.window.start()
+	if req.PageFrom == PageFromLast {
+		c.dir, c.start = logline.Older, c.window.end()
+	}
+	return c, nil
 }
 
 // decodeCursor is the page cursor s encodes. A cursor of another version, or any
@@ -67,5 +83,9 @@ func (c pageCursor) encode() string {
 // in the future, or its counted After is not yet filled (padLeft), which the window
 // alone cannot tell.
 func (c pageCursor) live(now time.Time) bool {
+	w := c.window
+	if w.Until != nil && !w.Until.After(now) && w.After.Lines == 0 {
+		return false
+	}
 	panic("not implemented: step 12")
 }
