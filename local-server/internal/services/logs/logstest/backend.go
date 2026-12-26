@@ -30,13 +30,14 @@ import (
 // can read and follow. kubelet.New(b.Get) reads it. It answers each parameter as
 // Server does, and records every request.
 type Backend struct {
-	// Refused builds the error Get answers a denial with. Get needs it set to
-	// answer one.
+	// Refused builds the error Get answers a denial with. Unset, Get answers the
+	// Denial itself.
 	Refused func(Denial) error
 
-	mu       sync.Mutex
-	part     int
-	current  *history
+	mu      sync.Mutex
+	part    int
+	current *history
+	// previous is nil until the container restarts.
 	previous *history
 	script   []Answer
 	requests []url.Values
@@ -57,13 +58,11 @@ type Answer struct {
 	After int
 }
 
-// NewBackend is a backend whose log holds lines, and whose instance before has
-// written none. A long message is split every 16 KiB, the runtime's default.
-// Set Refused before a script denies a request.
+// NewBackend is a backend whose log holds lines, and whose container has not
+// restarted: a read of its previous log is refused, as the kubelet refuses it. A
+// long message is split every 16 KiB, the runtime's default.
 func NewBackend(lines ...string) *Backend {
-	previous := newHistory(defaultPart)
-	previous.stop()
-	return &Backend{part: defaultPart, current: newHistory(defaultPart, lines...), previous: previous}
+	return &Backend{part: defaultPart, current: newHistory(defaultPart, lines...)}
 }
 
 // Script answers the next requests, one Answer each, after those scripted
@@ -88,6 +87,13 @@ func (b *Backend) Add(lines ...string) {
 	b.current.add(b.part, lines...)
 }
 
+// AddPart appends one part of a message to the log, as Server's AddPart.
+func (b *Backend) AddPart(line string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.current.addPart(line)
+}
+
 // Rotate drops the log's oldest records from every later read, up to the first
 // one written at or after d past 10:00, as a rotation drops the oldest file. A
 // follow open across it still sends them.
@@ -95,6 +101,23 @@ func (b *Backend) Rotate(d time.Duration) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.current.rotate(at(d))
+}
+
+// Clear empties the log, as Server's Clear.
+func (b *Backend) Clear() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.current.start = len(b.current.records)
+}
+
+// ClearPrevious empties the previous log, as Server's Clear of it. A container
+// that has not restarted has none.
+func (b *Backend) ClearPrevious() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.previous != nil {
+		b.previous.start = len(b.previous.records)
+	}
 }
 
 // Restart has the container run its next instance, writing lines: the log it had
@@ -121,12 +144,12 @@ func (b *Backend) Requests() []url.Values {
 	return slices.Clone(b.requests)
 }
 
-// Get answers one request for the log, its path aside, as the next Answer of the
-// script says. With follow=true the body goes on with each line added after the
+// Get answers one request for the log as the next Answer of the script says. The
+// path only names the pod a missing previous log is refused for. With follow=true the body goes on with each line added after the
 // request until the instance ends, limitBytes is spent, the body is closed or the
 // request's context ends. A body that reaches limitBytes ends clean, a scripted
 // cut or not.
-func (b *Backend) Get(ctx context.Context, _ string, q url.Values) (io.ReadCloser, error) {
+func (b *Backend) Get(ctx context.Context, path string, q url.Values) (io.ReadCloser, error) {
 	q = cloneQuery(q)
 	b.mu.Lock()
 	b.requests = append(b.requests, q)
@@ -143,7 +166,7 @@ func (b *Backend) Get(ctx context.Context, _ string, q url.Values) (io.ReadClose
 		}
 	}
 	if a.Deny != nil && !a.Deny.Late {
-		return nil, b.Refused(*a.Deny)
+		return nil, refusal(b.Refused, *a.Deny)
 	}
 
 	follow := q.Get("follow") == "true"
@@ -152,10 +175,14 @@ func (b *Backend) Get(ctx context.Context, _ string, q url.Values) (io.ReadClose
 	if q.Get("previous") == "true" {
 		h = b.previous
 	}
+	if h == nil {
+		b.mu.Unlock()
+		return nil, refusal(b.Refused, noPrevious(keyOf(path, q)))
+	}
 	recs, sent, ended := h.read(follow)
 	b.mu.Unlock()
-	text := cut(recs, q)
-	out := &stream{ctx: ctx, mu: &b.mu, h: h, from: sinceOf(q), n: sent, left: budgetOf(q), cutAfter: -1, closed: make(chan struct{})}
+	text, open := cut(recs, q)
+	out := &stream{open: open, ctx: ctx, mu: &b.mu, h: h, from: sinceOf(q), n: sent, left: budgetOf(q), cutAfter: -1, closed: make(chan struct{})}
 	if !follow || ended {
 		out.end = io.EOF
 	}
@@ -184,6 +211,8 @@ type stream struct {
 	n    int
 	buf  string
 	left budget
+	// open is whether what the body has sent ends inside a message.
+	open bool
 	// cutAfter is how many more lines the body carries before it breaks, negative
 	// for a body that does not.
 	cutAfter int
@@ -220,7 +249,8 @@ func (f *stream) Read(p []byte) (int, error) {
 			return 0, err
 		}
 		f.n += len(recs)
-		text := write(recs, f.from)
+		var text string
+		text, f.open = write(recs, f.from, f.open)
 		if ended {
 			f.end = io.EOF
 		}
