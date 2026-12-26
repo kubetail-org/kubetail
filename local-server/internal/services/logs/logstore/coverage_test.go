@@ -36,6 +36,27 @@ func linked(c Chunk, prev Pos) Chunk {
 
 // Chunks that overlap are one span, and so are two the later one's link joins; a
 // chunk with no link opens on a gap.
+// Next and Prev step to the places a line can sit at, and stay inside the position
+// space at its ends.
+func TestNextAndPrevStepBetweenPlacesALineCanSitAt(t *testing.T) {
+	t.Parallel()
+	first := Pos{math.MinInt64, 0}
+	for name, c := range map[string]struct{ p, next, prev Pos }{
+		"an ordinary line":        {at(5, 3), at(5, 4), at(5, 2)},
+		"a moment's first line":   {at(5, 0), at(5, 1), Pos{second(5) - 1, math.MaxInt}},
+		"a moment's bound":        {at(5, math.MaxInt), Pos{second(5) + 1, 0}, at(5, math.MaxInt-1)},
+		"a place before a moment": {Pos{second(5), -1}, at(5, 0), Pos{second(5) - 1, math.MaxInt}},
+		"the first place":         {first, Pos{math.MinInt64, 1}, Oldest},
+		"before every line":       {Oldest, first, Oldest},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, c.next, c.p.Next())
+			assert.Equal(t, c.prev, c.p.Prev())
+		})
+	}
+}
+
 func TestCoverageJoinsOverlappingAndLinkedChunks(t *testing.T) {
 	t.Parallel()
 	cov := CoverageOf([]Chunk{
@@ -72,6 +93,20 @@ func TestAStreamWithNoChunkIsOneGap(t *testing.T) {
 
 	assert.Empty(t, cov.Spans)
 	assert.Equal(t, []Gap{{}}, cov.Gaps)
+}
+
+// A place between two chunks is in the gap between them, and a place a chunk covers is
+// in none.
+func TestGapAtFindsTheGapThatHoldsAPlace(t *testing.T) {
+	t.Parallel()
+	cov := CoverageOf([]Chunk{chunk(at(0, 0), at(10, 0)), chunk(at(20, 0), at(30, 0))}, true, nil)
+
+	g, ok := cov.GapAt(at(15, 0))
+	require.True(t, ok)
+	assert.Equal(t, cov.Gaps[1], g)
+
+	_, ok = cov.GapAt(at(5, 0))
+	assert.False(t, ok)
 }
 
 // atBeginning is c marked at the beginning.
