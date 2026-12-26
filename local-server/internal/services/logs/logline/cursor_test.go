@@ -54,11 +54,11 @@ func TestALineCursorIsVersionedJSON(t *testing.T) {
 	raw, err := base64.RawURLEncoding.DecodeString(Encode(c))
 
 	require.NoError(t, err)
-	assert.JSONEq(t, `{"v":1,"ns":"prod","pod":"web-1","c":"app","id":"containerd://uid-web-1-app-0","t":"2026-10-08T10:00:01Z","n":2}`, string(raw))
-	assert.True(t, strings.HasPrefix(string(raw), `{"v":1,"ns":"prod","pod":"web-1","c":"app","id":`), string(raw))
+	assert.JSONEq(t, `{"schemaVersion":1,"ns":"prod","pod":"web-1","c":"app","id":"containerd://uid-web-1-app-0","t":"2026-10-08T10:00:01Z","n":2}`, string(raw))
+	assert.True(t, strings.HasPrefix(string(raw), `{"schemaVersion":1,"ns":"prod","pod":"web-1","c":"app","id":`), string(raw))
 	moment, err := base64.RawURLEncoding.DecodeString(Encode(MomentAt(at(0))))
 	require.NoError(t, err)
-	assert.Equal(t, `{"v":1,"t":"2026-10-08T10:00:00Z"}`, string(moment))
+	assert.Equal(t, `{"schemaVersion":1,"t":"2026-10-08T10:00:00Z"}`, string(moment))
 }
 
 // One line has one cursor string.
@@ -107,27 +107,30 @@ func TestABadLineCursorIsRefused(t *testing.T) {
 	t.Parallel()
 	enc := func(j string) string { return base64.RawURLEncoding.EncodeToString([]byte(j)) }
 	line := func(fields string) string {
-		return enc(`{"v":1,"ns":"prod","pod":"web","c":"app",` + fields + `}`)
+		return enc(`{"schemaVersion":1,"ns":"prod","pod":"web","c":"app",` + fields + `}`)
 	}
 	const ok = `"t":"2026-10-08T10:00:01Z"`
 	for name, c := range map[string]string{
-		"not base64url":     "a+b/",
-		"not JSON":          enc("yesterday"),
-		"another version":   enc(`{"v":2,"t":"2026-10-08T10:00:01Z"}`),
-		"no version":        enc(`{"t":"2026-10-08T10:00:01Z"}`),
-		"an upper-case pod": enc(`{"v":1,"ns":"prod","pod":"Web","c":"app","id":"c://a",` + ok + `,"n":0}`),
-		"a long name":       enc(`{"v":1,"ns":"` + strings.Repeat("a", 254) + `","pod":"web","c":"app","id":"c://a",` + ok + `,"n":0}`),
-		"an empty id":       line(`"id":"",` + ok + `,"n":0`),
-		"a control in id":   line(`"id":"c://a\nb",` + ok + `,"n":0`),
-		"a long id":         line(`"id":"c://` + strings.Repeat("a", 254) + `",` + ok + `,"n":0`),
-		"no time":           line(`"id":"c://a","n":0`),
-		"a zero time":       line(`"id":"c://a","t":"0001-01-01T00:00:00Z","n":0`),
-		"a negative":        line(`"id":"c://a",` + ok + `,"n":-1`),
-		"the last ordinal":  line(`"id":"c://a",` + ok + `,"n":` + strconv.Itoa(math.MaxInt)),
-		"names in part":     enc(`{"v":1,"ns":"prod","pod":"web",` + ok + `}`),
-		"id and not n":      line(`"id":"c://a",` + ok),
-		"n and not id":      line(ok + `,"n":0`),
-		"id with no names":  enc(`{"v":1,"id":"c://a",` + ok + `,"n":0}`),
+		"not base64url":                  "a+b/",
+		"not JSON":                       enc("yesterday"),
+		"another version":                enc(`{"schemaVersion":2,"t":"2026-10-08T10:00:01Z"}`),
+		"no version":                     enc(`{"t":"2026-10-08T10:00:01Z"}`),
+		"an upper-case pod":              enc(`{"schemaVersion":1,"ns":"prod","pod":"Web","c":"app","id":"c://a",` + ok + `,"n":0}`),
+		"a long name":                    enc(`{"schemaVersion":1,"ns":"` + strings.Repeat("a", 254) + `","pod":"web","c":"app","id":"c://a",` + ok + `,"n":0}`),
+		"an empty id":                    line(`"id":"",` + ok + `,"n":0`),
+		"a control in id":                line(`"id":"c://a\nb",` + ok + `,"n":0`),
+		"a long id":                      line(`"id":"c://` + strings.Repeat("a", 254) + `",` + ok + `,"n":0`),
+		"no time":                        line(`"id":"c://a","n":0`),
+		"a zero time":                    line(`"id":"c://a","t":"0001-01-01T00:00:00Z","n":0`),
+		"a time before the file's first": enc(`{"schemaVersion":1,"t":"1500-01-01T00:00:00Z"}`),
+		"a time past year 9999 in UTC":   enc(`{"schemaVersion":1,"t":"9999-12-31T23:59:59-01:00"}`),
+		"a line past the file's last":    line(`"id":"c://a","t":"2500-01-01T00:00:00Z","n":0`),
+		"a negative":                     line(`"id":"c://a",` + ok + `,"n":-1`),
+		"the last ordinal":               line(`"id":"c://a",` + ok + `,"n":` + strconv.Itoa(math.MaxInt)),
+		"names in part":                  enc(`{"schemaVersion":1,"ns":"prod","pod":"web",` + ok + `}`),
+		"id and not n":                   line(`"id":"c://a",` + ok),
+		"n and not id":                   line(ok + `,"n":0`),
+		"id with no names":               enc(`{"schemaVersion":1,"id":"c://a",` + ok + `,"n":0}`),
 	} {
 		_, err := Decode(c)
 		var r refusal.Refusal
@@ -137,12 +140,47 @@ func TestABadLineCursorIsRefused(t *testing.T) {
 	}
 }
 
+// A line's cursor is a line; a moment, and a cursor with a name or an ordinal no line
+// has, is not.
+func TestOnlyALinesCursorIsALine(t *testing.T) {
+	t.Parallel()
+	line := Cursor{ContainerKey{"prod", "web-1", "app"}, RunPlace{ContainerID: "containerd://a", Timestamp: time.Unix(5, 0).UTC()}}
+	assert.True(t, line.IsLine())
+	assert.False(t, MomentAt(line.Timestamp).IsLine())
+
+	for name, change := range map[string]func(*Cursor){
+		"no time":            func(c *Cursor) { c.Timestamp = time.Time{} },
+		"a bad name":         func(c *Cursor) { c.PodName = "Web_1" },
+		"no id":              func(c *Cursor) { c.ContainerID = "" },
+		"a negative ordinal": func(c *Cursor) { c.Ordinal = -1 },
+		"the last ordinal":   func(c *Cursor) { c.Ordinal = math.MaxInt },
+	} {
+		c := line
+		change(&c)
+		assert.False(t, c.IsLine(), name)
+	}
+}
+
 // A cursor of another version says to read again.
 func TestALineCursorOfAnotherVersionSaysToReadAgain(t *testing.T) {
 	t.Parallel()
-	_, err := Decode(base64.RawURLEncoding.EncodeToString([]byte(`{"v":2,"t":"2026-10-08T10:00:01Z"}`)))
+	_, err := Decode(base64.RawURLEncoding.EncodeToString([]byte(`{"schemaVersion":2,"t":"2026-10-08T10:00:01Z"}`)))
 
 	assert.ErrorContains(t, err, "read again")
+}
+
+// Only schemaVersion stamps a line cursor: one stamped "v", of any version, is
+// malformed, not another version.
+func TestALineCursorStampedWithVIsMalformed(t *testing.T) {
+	t.Parallel()
+	enc := func(j string) string { return base64.RawURLEncoding.EncodeToString([]byte(j)) }
+	for _, j := range []string{
+		`{"v":1,"ns":"prod","pod":"web-1","c":"app","id":"c://a","t":"2026-10-08T10:00:01Z","n":2}`,
+		`{"v":2,"t":"2026-10-08T10:00:01Z"}`,
+	} {
+		_, err := Decode(enc(j))
+		assert.Equal(t, errBadCursor, err, j)
+	}
 }
 
 // A cursor takes whatever id a runtime writes, up to 256 bytes: the server handed
@@ -245,4 +283,21 @@ func TestEachStreamsBoundOffOneCursor(t *testing.T) {
 	assert.Equal(t, ats(math.MaxInt), StreamPos(Bound{m, true}, own, Older), "up to a moment")
 	assert.Equal(t, logstore.Oldest, StreamPos(Bound{}, own, Newer), "the start")
 	assert.Equal(t, logstore.Newest, StreamPos(Bound{}, own, Older), "the end")
+}
+
+// Every line cursor Decode takes encodes again, to a string that decodes to the same
+// cursor. The fuzzer varies the JSON a cursor carries.
+func FuzzDecodeLineCursor(f *testing.F) {
+	f.Add(`{"schemaVersion":1,"ns":"prod","pod":"web-1","c":"app","id":"c://a","t":"2026-10-08T10:00:01Z","n":2}`)
+	f.Add(`{"schemaVersion":1,"ns":"prod","pod":"web-1","c":"app","t":"2026-10-08T10:00:01Z"}`)
+	f.Add(`{"schemaVersion":1,"t":"2026-10-08T10:00:01.5Z"}`)
+	f.Fuzz(func(t *testing.T, raw string) {
+		c, err := Decode(base64.RawURLEncoding.EncodeToString([]byte(raw)))
+		if err != nil {
+			return
+		}
+		back, err := Decode(Encode(c))
+		require.NoError(t, err)
+		require.Equal(t, c, back)
+	})
 }

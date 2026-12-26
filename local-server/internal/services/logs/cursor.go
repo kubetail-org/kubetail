@@ -17,9 +17,21 @@ package logs
 //lint:file-ignore U1000 the engine's skeleton: a body not built yet is what calls this
 
 import (
+	"bytes"
+	"cmp"
+	"compress/flate"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"io"
+	"maps"
+	"slices"
+	"sync"
 	"time"
 
+	"github.com/kubetail-org/kubetail/local-server/internal/lib/schemaversion"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/refusal"
 )
 
 // pageCursor is everything a continuation needs and nothing of the file: the scope,
@@ -31,7 +43,7 @@ type pageCursor struct {
 	window resolvedWindow
 	dir    logline.Direction
 	// start is where the first page started from: an instance with no position starts
-	// there.
+	// there. It is a moment, and its own field: a tail clears the window's end.
 	start logline.Bound
 	// positions is the last line each instance passed, which it goes on from.
 	positions map[instanceKey]position
@@ -53,12 +65,16 @@ func firstCursor(req FetchRequest, now time.Time) (pageCursor, error) {
 	if err := checkWindow(req.Window); err != nil {
 		return pageCursor{}, err
 	}
+	if err := checkScopeSize(req.Scope); err != nil {
+		return pageCursor{}, err
+	}
 	// Checked first: two bounds brought to one moment would hide a Since after its Until.
 	w := req.Window
 	w.Since, w.Until = clampBound(w.Since), clampBound(w.Until)
 	c := pageCursor{
-		scope:  req.Scope,
-		window: resolvedWindow{Window: w, resolvedAt: now.UTC().Round(0)},
+		scope: req.Scope,
+		// A clock no line can be stamped at would not decode again.
+		window: resolvedWindow{Window: w, resolvedAt: *clampBound(new(now.UTC().Round(0)))},
 		dir:    logline.Newer,
 	}
 	c.start = c.window.start()
@@ -68,15 +84,354 @@ func firstCursor(req FetchRequest, now time.Time) (pageCursor, error) {
 	return c, nil
 }
 
-// decodeCursor is the page cursor s encodes. A cursor of another version, or any
-// string this version did not write, is cursor-invalid, and the viewer reloads.
-func decodeCursor(s string) (pageCursor, error) {
-	panic("not implemented: step 5")
+// pageCursorVersion is the schemaVersion a page cursor's JSON carries.
+const pageCursorVersion = 1
+
+// maxCursorBytes bounds a page cursor's string and its JSON, far above any cursor a
+// page writes.
+const maxCursorBytes = 1 << 20
+
+// maxMoves bounds pageCursor.moves, which counts modulo it: a count need only differ
+// from the one the page was given.
+const maxMoves = 1 << 20
+
+// maxScopeBytes bounds a scope's JSON as a cursor carries it. A cursor holds its scope
+// whole, and nothing else in it is unbounded, so with this a cursor a page writes always
+// fits maxCursorBytes, its string and its JSON alike.
+const maxScopeBytes = 256 << 10
+
+// errScopeTooLarge refuses a scope too large for a cursor to carry.
+var errScopeTooLarge = refusal.New(refusal.CodeBadScope, fmt.Sprintf("this view's scope is over %d KiB; name fewer sources, containers or filter values", maxScopeBytes>>10))
+
+// checkScopeSize refuses a scope whose JSON, as a cursor carries it, is over
+// maxScopeBytes.
+func checkScopeSize(s Scope) error {
+	raw, err := json.Marshal(scopeJSONOf(s))
+	if err != nil { // coverage:ignore plain values always marshal
+		panic(err)
+	}
+	if len(raw) > maxScopeBytes {
+		return errScopeTooLarge
+	}
+	return nil
 }
 
-// encode is c on the wire. One window named in two time zones encodes to one string.
+var (
+	// errBadCursor refuses a page cursor this version did not write.
+	errBadCursor = refusal.New(refusal.CodeCursorInvalid, "this is not a page cursor a page handed back")
+	// errCursorVersion refuses a page cursor another version wrote.
+	errCursorVersion = refusal.New(refusal.CodeCursorInvalid, "this cursor is from another version of Kubetail; read again without it")
+)
+
+// cursorJSON is a page cursor as JSON, its keys in the order written. encode writes
+// every time in UTC and the positions in instance order, so one cursor has one
+// string; decodeCursor takes them in any zone and order.
+type cursorJSON struct {
+	SchemaVersion int               `json:"schemaVersion"`
+	Scope         scopeJSON         `json:"scope"`
+	Window        windowJSON        `json:"window"`
+	Direction     logline.Direction `json:"direction"`
+	Start         *startJSON        `json:"start,omitempty"`
+	Positions     []positionJSON    `json:"positions,omitempty"`
+	PaddingLeft   int               `json:"paddingLeft,omitempty"`
+	Moves         int               `json:"moves,omitempty"`
+	Follow        bool              `json:"follow,omitempty"`
+}
+
+// scopeJSON is a Scope as JSON. It is the cursor's own shape, so a change to Scope's
+// JSON leaves the cursors already handed out readable.
+type scopeJSON struct {
+	Sources []sourceJSON `json:"sources,omitempty"`
+	Filters []filterJSON `json:"filters,omitempty"`
+	Grep    string       `json:"grep,omitempty"`
+}
+
+// sourceJSON is a ScopeSource as JSON.
+type sourceJSON struct {
+	Namespace     string     `json:"namespace"`
+	Kind          SourceKind `json:"kind"`
+	Name          string     `json:"name"`
+	Containers    []string   `json:"containers,omitempty"`
+	AllContainers bool       `json:"allContainers,omitempty"`
+	Previous      bool       `json:"previous,omitempty"`
+	UID           string     `json:"uid,omitempty"`
+}
+
+// filterJSON is a ScopeFilter as JSON.
+type filterJSON struct {
+	Field  FilterField `json:"field"`
+	Values []string    `json:"values"`
+}
+
+// windowJSON is a resolvedWindow as JSON.
+type windowJSON struct {
+	Since      *time.Time  `json:"since,omitempty"`
+	Until      *time.Time  `json:"until,omitempty"`
+	Before     paddingJSON `json:"before"`
+	After      paddingJSON `json:"after"`
+	ResolvedAt time.Time   `json:"resolvedAt"`
+}
+
+// paddingJSON is a Padding as JSON, its span in nanoseconds.
+type paddingJSON struct {
+	Lines int           `json:"lines,omitempty"`
+	Span  time.Duration `json:"span,omitempty"`
+}
+
+// startJSON is a cursor's start as JSON: a moment, which is all a first page starts
+// from.
+type startJSON struct {
+	At        time.Time `json:"at"`
+	Inclusive bool      `json:"inclusive,omitempty"`
+}
+
+// positionJSON is a position as JSON: its line, the line's sum and the hole owed. The
+// ordinal is a pointer so a cursor that leaves it out is refused, not read as 0.
+type positionJSON struct {
+	Namespace   string    `json:"namespace"`
+	Pod         string    `json:"pod"`
+	Container   string    `json:"container"`
+	ContainerID string    `json:"containerID"`
+	Time        time.Time `json:"time"`
+	Ordinal     *int      `json:"ordinal"`
+	Sum         *uint32   `json:"sum,omitempty"`
+	Hole        *holeJSON `json:"hole,omitempty"`
+}
+
+// holeJSON is a position's hole as JSON.
+type holeJSON struct {
+	After  time.Time `json:"after"`
+	Before time.Time `json:"before"`
+}
+
+// deflaters reuses flate writers: each holds several hundred KB of state, and a page
+// encodes up to three cursors.
+var deflaters = sync.Pool{New: func() any {
+	w, _ := flate.NewWriter(nil, flate.BestCompression) // a valid level never fails
+	return w
+}}
+
+// decodeCursor is the page cursor s encodes. A cursor of another version, or any
+// string this version did not write, is cursor-invalid, and the viewer reloads. Its
+// scope is not checked here: the page resolves it, and keeps that refusal's code.
+func decodeCursor(s string) (pageCursor, error) {
+	if len(s) > maxCursorBytes {
+		return pageCursor{}, errBadCursor
+	}
+	b, err := base64.RawURLEncoding.DecodeString(s)
+	if err != nil {
+		return pageCursor{}, errBadCursor
+	}
+	// The inflate stops at the end of the deflated stream: a byte past it is one no
+	// page wrote.
+	compressed := bytes.NewReader(b)
+	raw, err := io.ReadAll(io.LimitReader(flate.NewReader(compressed), maxCursorBytes+1))
+	if err != nil || len(raw) > maxCursorBytes || compressed.Len() > 0 {
+		return pageCursor{}, errBadCursor
+	}
+	// The stamp is read alone, so another version's fields refuse it as that. It is 0
+	// for anything but one JSON object that carries a stamp.
+	switch schemaversion.Of(raw) {
+	case 0:
+		return pageCursor{}, errBadCursor
+	case pageCursorVersion:
+	default:
+		return pageCursor{}, errCursorVersion
+	}
+	var j cursorJSON
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&j); err != nil {
+		return pageCursor{}, errBadCursor
+	}
+	return j.cursor()
+}
+
+// cursor is the page cursor j spells, checked: a cursor no page writes is
+// cursor-invalid.
+func (j cursorJSON) cursor() (pageCursor, error) {
+	w := Window{
+		Since: inUTC(j.Window.Since), Until: inUTC(j.Window.Until),
+		Before: Padding(j.Window.Before), After: Padding(j.Window.After),
+	}
+	var start logline.Bound
+	if j.Start != nil {
+		start = logline.Bound{At: logline.MomentAt(j.Start.At.UTC()), Inclusive: j.Start.Inclusive}
+	}
+	// Every time is checked in bounds: a time past year 9999 in UTC would not marshal
+	// again, and the file holds none outside them. A padded window's edges are
+	// resolvedWindow.start and end, which step 10 builds, so its start and positions are
+	// checked only with no padding.
+	rw := resolvedWindow{Window: w, resolvedAt: j.Window.ResolvedAt.UTC()}
+	padded := w.Before != (Padding{}) || w.After != (Padding{})
+	switch {
+	case j.Direction != logline.Newer && j.Direction != logline.Older,
+		!inBounds(&j.Window.ResolvedAt),
+		!inBounds(w.Since), !inBounds(w.Until),
+		checkWindow(w) != nil,
+		j.Start != nil && !inBounds(&j.Start.At),
+		!padded && !startFits(start, rw, j.Direction),
+		j.PaddingLeft < 0 || j.PaddingLeft > MaxPageSize,
+		j.Moves < 0 || j.Moves >= maxMoves:
+		return pageCursor{}, errBadCursor
+	}
+	// A scope only firstCursor checked could still grow past maxScopeBytes as JSON
+	// marshals it again, escaping what the cursor spelled plainly.
+	scope := j.Scope.scope()
+	if checkScopeSize(scope) != nil {
+		return pageCursor{}, errBadCursor
+	}
+	c := pageCursor{
+		scope:   scope,
+		window:  rw,
+		dir:     j.Direction,
+		padLeft: j.PaddingLeft,
+		moves:   j.Moves,
+		follow:  j.Follow,
+		start:   start,
+	}
+	if len(j.Positions) > 0 {
+		c.positions = make(map[instanceKey]position, len(j.Positions))
+	}
+	for _, pj := range j.Positions {
+		if pj.Ordinal == nil || !inBounds(&pj.Time) || !padded && !inWindow(pj.Time, w) || pj.Hole != nil && !validHole(*pj.Hole) {
+			return pageCursor{}, errBadCursor
+		}
+		p := position{
+			Namespace: pj.Namespace, PodName: pj.Pod, ContainerName: pj.Container,
+			ContainerID: pj.ContainerID, Timestamp: pj.Time.UTC(), Ordinal: *pj.Ordinal,
+		}
+		key := instanceKey{ContainerKey: p.ContainerKey, ContainerID: p.ContainerID}
+		_, twice := c.positions[key]
+		if !p.IsLine() || twice {
+			return pageCursor{}, errBadCursor
+		}
+		if pj.Sum != nil {
+			p.sum, p.hasSum = *pj.Sum, true
+		}
+		if pj.Hole != nil {
+			p.hole = &logline.Gap{After: pj.Hole.After.UTC(), Before: pj.Hole.Before.UTC()}
+		}
+		c.positions[key] = p
+	}
+	return c, nil
+}
+
+// encode is c on the wire: its JSON, deflated, base64url with no padding. One window
+// named in two time zones encodes to one string.
 func (c pageCursor) encode() string {
-	panic("not implemented: step 5")
+	raw := c.json()
+	var b bytes.Buffer
+	fw := deflaters.Get().(*flate.Writer)
+	defer deflaters.Put(fw)
+	fw.Reset(&b)
+	_, _ = fw.Write(raw) // a bytes.Buffer never fails
+	_ = fw.Close()
+	return base64.RawURLEncoding.EncodeToString(b.Bytes())
+}
+
+// json is c as the JSON encode deflates.
+func (c pageCursor) json() []byte {
+	if len(c.excluded) > 0 {
+		panic("not implemented: step 8") // coverage:ignore step 8 builds exclusions
+	}
+	w := c.window
+	j := cursorJSON{
+		SchemaVersion: pageCursorVersion, Scope: scopeJSONOf(c.scope), Direction: c.dir,
+		Window: windowJSON{
+			Since: inUTC(w.Since), Until: inUTC(w.Until),
+			Before: paddingJSON(w.Before), After: paddingJSON(w.After),
+			ResolvedAt: w.resolvedAt.UTC(),
+		},
+		PaddingLeft: c.padLeft, Moves: c.moves, Follow: c.follow,
+	}
+	if !c.start.At.IsZero() {
+		j.Start = &startJSON{At: c.start.At.Timestamp.UTC(), Inclusive: c.start.Inclusive}
+	}
+	keys := slices.SortedFunc(maps.Keys(c.positions), compareInstances)
+	for _, key := range keys {
+		p := c.positions[key]
+		pj := positionJSON{
+			Namespace: p.Namespace, Pod: p.PodName, Container: p.ContainerName,
+			ContainerID: p.ContainerID, Time: p.Timestamp.UTC(), Ordinal: new(p.Ordinal),
+		}
+		if p.hasSum {
+			pj.Sum = new(p.sum)
+		}
+		if p.hole != nil {
+			pj.Hole = &holeJSON{After: p.hole.After.UTC(), Before: p.hole.Before.UTC()}
+		}
+		j.Positions = append(j.Positions, pj)
+	}
+	raw, err := json.Marshal(j)
+	if err != nil { // coverage:ignore plain values always marshal
+		panic(err)
+	}
+	return raw
+}
+
+// scopeJSONOf is s as a cursor carries it.
+func scopeJSONOf(s Scope) scopeJSON {
+	j := scopeJSON{Grep: s.Grep}
+	for _, src := range s.Sources {
+		j.Sources = append(j.Sources, sourceJSON(src))
+	}
+	for _, f := range s.Filters {
+		j.Filters = append(j.Filters, filterJSON(f))
+	}
+	return j
+}
+
+// scope is the Scope j spells.
+func (j scopeJSON) scope() Scope {
+	s := Scope{Grep: j.Grep}
+	for _, src := range j.Sources {
+		s.Sources = append(s.Sources, ScopeSource(src))
+	}
+	for _, f := range j.Filters {
+		s.Filters = append(s.Filters, ScopeFilter(f))
+	}
+	return s
+}
+
+// compareInstances orders two instances by namespace, pod, container, then the
+// runtime's id.
+func compareInstances(a, b instanceKey) int {
+	return cmp.Or(logline.CompareNames(a.ContainerKey, b.ContainerKey), cmp.Compare(a.ContainerID, b.ContainerID))
+}
+
+// inUTC is t in UTC, nil for nil.
+func inUTC(t *time.Time) *time.Time {
+	if t == nil {
+		return nil
+	}
+	return new(t.UTC())
+}
+
+// inBounds is whether t, nil for open, is a moment a line can be stamped at.
+func inBounds(t *time.Time) bool {
+	return t == nil || !t.Before(minBound) && !t.After(maxBound)
+}
+
+// validHole is whether h is a hole a reader can owe: both edges in bounds, in order.
+func validHole(h holeJSON) bool {
+	return inBounds(&h.After) && inBounds(&h.Before) && !h.Before.Before(h.After)
+}
+
+// startFits is whether start is the one firstCursor gives w going dir: the window's
+// start going newer, its end going older. w has no padding.
+func startFits(start logline.Bound, w resolvedWindow, dir logline.Direction) bool {
+	want := w.start()
+	if dir == logline.Older {
+		want = w.end()
+	}
+	return start.Inclusive == want.Inclusive && start.At.Timestamp.Equal(want.At.Timestamp)
+}
+
+// inWindow is whether a line stamped t can lie in w, which has no padding: at or past
+// Since and at or before Until.
+func inWindow(t time.Time, w Window) bool {
+	return (w.Since == nil || !t.Before(*w.Since)) && (w.Until == nil || !t.After(*w.Until))
 }
 
 // live is whether lines may still arrive inside the window at now: its end is open or

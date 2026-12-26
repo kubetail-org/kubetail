@@ -1,0 +1,1492 @@
+[
+  {
+    "name": "a first page from the first line",
+    "json": {
+      "schemaVersion": 1,
+      "scope": {
+        "sources": [
+          {
+            "namespace": "prod",
+            "kind": "deployment",
+            "name": "web",
+            "containers": [
+              "app"
+            ]
+          }
+        ]
+      },
+      "window": {
+        "since": "2026-10-08T10:00:00Z",
+        "until": "2026-10-08T10:01:00Z",
+        "before": {},
+        "after": {},
+        "resolvedAt": "2026-10-08T11:00:00Z"
+      },
+      "direction": "newer",
+      "start": {
+        "at": "2026-10-08T10:00:00Z",
+        "inclusive": true
+      }
+    },
+    "cursor": "dI_BauwwDEX_5a49kMzi8fCu_1C6aJmFx75DTRPZyMqEEvzvJWm7aSloIbjS0dGGFl85hydqy0XgR4cWSyX8hlYWjWzwLxskzGw1RMKjaklweMuS4JFYp_I-UwzuGIPHyiscYhELWag7AqFWXPqlO6xZUlmPC1kO4nk4_zuNw2n4_zgOftjrGQ6LWJ5-x-NXfOWt6G7aHcLNqJ-tspXpzvRgP1bHb3J3SFkZ7XgZwpUKh2ZBbdcK9rdTljgtLd8Jb7qw948BAA"
+  },
+  {
+    "name": "a first page from the last line",
+    "json": {
+      "schemaVersion": 1,
+      "scope": {
+        "sources": [
+          {
+            "namespace": "prod",
+            "kind": "deployment",
+            "name": "web",
+            "containers": [
+              "app"
+            ]
+          }
+        ]
+      },
+      "window": {
+        "since": "2026-10-08T10:00:00Z",
+        "until": "2026-10-08T10:01:00Z",
+        "before": {},
+        "after": {},
+        "resolvedAt": "2026-10-08T11:00:00Z"
+      },
+      "direction": "older",
+      "start": {
+        "at": "2026-10-08T10:01:00Z",
+        "inclusive": true
+      }
+    },
+    "cursor": "dI-xajQxDITfZWofrK_4-XGXdwgpEq7w2Tpi4pWMrL0lLH73sJukSQioEIz0zcyGnl5pjk-kvQgjeIeepBHChi6LJuoILxs4ztRbTISAppLh8FY4IyBTq_I-ExvccYaAla5wSMIWC5PuCMTWcBmX4bAWzrIeDoUP4nk6_zv56TT9f_RTmPZ5hsPCVupv2X_JV7qJ7kmHQ7wZ6eeq1KXeKT_Yj1f_TR4OuSglOypDaiaFQ7eotseK9rdp4VSXXu6EYLrQGB8DAA"
+  },
+  {
+    "name": "a continuation going newer",
+    "json": {
+      "schemaVersion": 1,
+      "scope": {
+        "sources": [
+          {
+            "namespace": "prod",
+            "kind": "deployment",
+            "name": "web",
+            "containers": [
+              "app"
+            ]
+          }
+        ]
+      },
+      "window": {
+        "since": "2026-10-08T10:00:00Z",
+        "until": "2026-10-08T10:01:00Z",
+        "before": {},
+        "after": {},
+        "resolvedAt": "2026-10-08T11:00:00Z"
+      },
+      "direction": "newer",
+      "start": {
+        "at": "2026-10-08T10:00:00Z",
+        "inclusive": true
+      },
+      "positions": [
+        {
+          "namespace": "prod",
+          "pod": "web-1",
+          "container": "app",
+          "containerID": "containerd://uid-web-1-app-0",
+          "time": "2026-10-08T10:00:05Z",
+          "ordinal": 0,
+          "sum": 5
+        },
+        {
+          "namespace": "prod",
+          "pod": "web-2",
+          "container": "app",
+          "containerID": "containerd://uid-web-2-app-0",
+          "time": "2026-10-08T10:00:03Z",
+          "ordinal": 0,
+          "sum": 3
+        }
+      ]
+    },
+    "cursor": "nJBBazMhEIb_y3t2ibshHx9zK_TSe-mhJQejEzp0V0XdLCX438tuWhrahEDBgzrO6zPPEdm-8mCeOGUJHtQqZBsig47IYUyWM-jlCG8GztFYBiGm4KDwJt6B4Dj24X1gX6CWZyBMvIOCDb4Y8ZzmCJgYsa3bqjCJd2FafhC_JHa6-9e0utH_H1tNel7PUBh9kf53uf0s73gf0kxaFcy-cDptE-fQH9jdlR-t7VdyVXCS2JZlZHieOEEhF5PKjGXKdSbxth-zHBhU0shVIYYsc9JVUTG4k5OmPbcCWpyc3Tzcg75PjlarUVyzNDYmxkZDochw2dhmpgvJiTc9SCvkcQBtqrrB1P2VqbvNtL7ItK7b-jEA"
+  },
+  {
+    "name": "a continuation going older",
+    "json": {
+      "schemaVersion": 1,
+      "scope": {
+        "sources": [
+          {
+            "namespace": "prod",
+            "kind": "deployment",
+            "name": "web",
+            "containers": [
+              "app"
+            ]
+          }
+        ]
+      },
+      "window": {
+        "since": "2026-10-08T10:00:00Z",
+        "until": "2026-10-08T10:01:00Z",
+        "before": {},
+        "after": {},
+        "resolvedAt": "2026-10-08T11:00:00Z"
+      },
+      "direction": "older",
+      "start": {
+        "at": "2026-10-08T10:01:00Z",
+        "inclusive": true
+      },
+      "positions": [
+        {
+          "namespace": "prod",
+          "pod": "web-1",
+          "container": "app",
+          "containerID": "containerd://uid-web-1-app-0",
+          "time": "2026-10-08T10:00:05Z",
+          "ordinal": 0,
+          "sum": 5
+        },
+        {
+          "namespace": "prod",
+          "pod": "web-2",
+          "container": "app",
+          "containerID": "containerd://uid-web-2-app-0",
+          "time": "2026-10-08T10:00:03Z",
+          "ordinal": 0,
+          "sum": 3
+        }
+      ],
+      "moves": 1
+    },
+    "cursor": "nJLBauMwEIbf5T-PieWQZdFtYS97X3poyUGRJlTU1ghJTihB717ktDS0CYGCD5ZG88-nD52Q7TNP5oFT9hKgFSFbiQx9QpY5Wc7QTycEM3GOxjI0YhIHwosPDhqO4yivE4cCWo5B48g7EKyEYnzg1CJgYsS2bivh6IOT4zLBhyVx6Idfneq7_vd_1eu-fY8gzKH48XtZvZd3vJfUSCvB7Aun82_iLOOB3Z_ypVV9JFeC84ltWa4MGR0nEHIxqTQsU24P9cGOc_YHhi5p5kqIkn1Luikqijs76dSlFejFycXOv7_QnyunV6vZu25p7EyMXQ9C8dN1Y5tGJ8n5YEbonpDnCXpT6Q7T8FOm4T7T-irTum4Jkxza01L1bQA"
+  },
+  {
+    "name": "with a counted padding",
+    "json": {
+      "schemaVersion": 1,
+      "scope": {
+        "sources": [
+          {
+            "namespace": "prod",
+            "kind": "deployment",
+            "name": "web",
+            "containers": [
+              "app"
+            ]
+          }
+        ]
+      },
+      "window": {
+        "since": "2026-10-08T10:00:00Z",
+        "until": "2026-10-08T10:01:00Z",
+        "before": {
+          "span": 30000000000
+        },
+        "after": {
+          "lines": 10
+        },
+        "resolvedAt": "2026-10-08T11:00:00Z"
+      },
+      "direction": "newer",
+      "start": {
+        "at": "2026-10-08T09:59:30Z",
+        "inclusive": true
+      },
+      "paddingLeft": 4
+    },
+    "cursor": "ZJA_TwQhEMW_y6u5BO7UeNPZWxoLzRUczCpxdyDA3sZs-O6G9U9xEqp5M7_3ZlYU986TfeZcQhSQUSguJgatKHHOjgvodYXYiUuyjkFIOXoofATxIHhOY_ycWCrU1gbCwmcouCjVBuHcEbAp4dROTWEJ4uOyOQTZiHu9v9sZvdP3T0aT7v8FCrPUMP6XzY985iHm76TJCuig_15TsEPl3MUxSF_C9GLmEscL-4d6hTW_rk3Bh8yubueA8MIZCqXaXDvNXk3qI90e6bAFCuLGuYQLg2qeuSkk632Qt0ceKuimfQ0A"
+  },
+  {
+    "name": "with Seen",
+    "json": {
+      "schemaVersion": 1,
+      "scope": {
+        "sources": [
+          {
+            "namespace": "prod",
+            "kind": "deployment",
+            "name": "web",
+            "containers": [
+              "app"
+            ]
+          }
+        ]
+      },
+      "window": {
+        "since": "2026-10-08T10:00:00Z",
+        "until": "2026-10-08T10:01:00Z",
+        "before": {},
+        "after": {},
+        "resolvedAt": "2026-10-08T11:00:00Z"
+      },
+      "direction": "newer",
+      "start": {
+        "at": "2026-10-08T10:00:00Z",
+        "inclusive": true
+      },
+      "positions": [
+        {
+          "namespace": "prod",
+          "pod": "web-1",
+          "container": "app",
+          "containerID": "containerd://uid-web-1-app-0",
+          "time": "2026-10-08T10:00:05Z",
+          "ordinal": 0
+        },
+        {
+          "namespace": "prod",
+          "pod": "web-2",
+          "container": "app",
+          "containerID": "containerd://uid-web-2-app-0",
+          "time": "2026-10-08T10:00:03Z",
+          "ordinal": 0
+        }
+      ]
+    },
+    "cursor": "nJBBSzMxEIb_y3vO0ux-fCK5CV68iwelhzSZ4uBuEibZLrLkv8tuFUu1FIQckkzmzTPPjOxeabBPJJljgGkVsouJYGbkOIqjDPMyI9iBcrKOYJAkeii8cfAw8JT6-D5QKFDrMxhMtIOCi6FYDiRLBGxK2NZtVZg4-DitP3BYEzvd3TStbvTtY6uNXtYzFMZQuP9Zbj_LO9pHWUirgt0XkuNWKMf-QP6unLW2X8lVwbOQK-vICDSRQCEXK2XBsuUyEwfXj5kPBFNkpKqQYuYl6aKoFP3RSdOeWoFZnZzcPNzDfJ-82WxG9s3a2NiUGg2FwsPvxv4vdFE8B9vD6KqusHR_Zemus_w7Y9nWjwEA"
+  },
+  {
+    "name": "with a hole owed",
+    "json": {
+      "schemaVersion": 1,
+      "scope": {
+        "sources": [
+          {
+            "namespace": "prod",
+            "kind": "deployment",
+            "name": "web",
+            "containers": [
+              "app"
+            ]
+          }
+        ]
+      },
+      "window": {
+        "since": "2026-10-08T10:00:00Z",
+        "until": "2026-10-08T10:01:00Z",
+        "before": {},
+        "after": {},
+        "resolvedAt": "2026-10-08T11:00:00Z"
+      },
+      "direction": "newer",
+      "start": {
+        "at": "2026-10-08T10:00:00Z",
+        "inclusive": true
+      },
+      "positions": [
+        {
+          "namespace": "prod",
+          "pod": "web-1",
+          "container": "app",
+          "containerID": "containerd://uid-web-1-app-0",
+          "time": "2026-10-08T10:00:05Z",
+          "ordinal": 0,
+          "sum": 5
+        },
+        {
+          "namespace": "prod",
+          "pod": "web-2",
+          "container": "app",
+          "containerID": "containerd://uid-web-2-app-0",
+          "time": "2026-10-08T10:00:12Z",
+          "ordinal": 0,
+          "sum": 12,
+          "hole": {
+            "after": "2026-10-08T10:00:03Z",
+            "before": "2026-10-08T10:00:12Z"
+          }
+        }
+      ]
+    },
+    "cursor": "nJJBayshFIX_y1nfITqPPB7uHrzN25cuWrIwekOkMyrqZCjB_17GpDQ0CYGCC_V6jp_nekQ2ex71M6fsgoeShGxCZKgjcpiS4Qz1eoTXI-eoDUMhpmBBeHPeQsFyHML7yL6A2jEozLwFwQRftPOcFgvoGLGpm0qYnbdhbjc43xx70f_upOjEnycplFjGCwiTL264Lstzecu7kBbSStC7wuk0TZzDcGD7t3yTyk_nSrAusSntyfA8cwIhF53KgqXLfSbnzTBld2CokiauhBiyW5zuBhWDPWXSyctUoFomFzv__0F9raxarSZnuybsdIydAKG48XZi64UuJOu8HqAEIU8j1LrSA6b-p0z9QybZ32SSPWEfhvbHzn271opfly2-7V3rpn4MAA"
+  },
+  {
+    "name": "with more than 100 entries",
+    "json": {
+      "schemaVersion": 1,
+      "scope": {
+        "sources": [
+          {
+            "namespace": "prod",
+            "kind": "deployment",
+            "name": "web",
+            "containers": [
+              "app"
+            ]
+          }
+        ]
+      },
+      "window": {
+        "since": "2026-10-08T10:00:00Z",
+        "until": "2026-10-08T10:01:00Z",
+        "before": {},
+        "after": {},
+        "resolvedAt": "2026-10-08T11:00:00Z"
+      },
+      "direction": "newer",
+      "start": {
+        "at": "2026-10-08T10:00:00Z",
+        "inclusive": true
+      },
+      "positions": [
+        {
+          "namespace": "prod",
+          "pod": "many-0",
+          "container": "app",
+          "containerID": "containerd://uid-many-0-app-0",
+          "time": "2026-10-08T10:00:00Z",
+          "ordinal": 0,
+          "sum": 0
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-1",
+          "container": "app",
+          "containerID": "containerd://uid-many-1-app-0",
+          "time": "2026-10-08T10:00:01Z",
+          "ordinal": 0,
+          "sum": 1
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-10",
+          "container": "app",
+          "containerID": "containerd://uid-many-10-app-0",
+          "time": "2026-10-08T10:00:10Z",
+          "ordinal": 0,
+          "sum": 10
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-100",
+          "container": "app",
+          "containerID": "containerd://uid-many-100-app-0",
+          "time": "2026-10-08T10:00:40Z",
+          "ordinal": 0,
+          "sum": 40
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-101",
+          "container": "app",
+          "containerID": "containerd://uid-many-101-app-0",
+          "time": "2026-10-08T10:00:41Z",
+          "ordinal": 0,
+          "sum": 41
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-102",
+          "container": "app",
+          "containerID": "containerd://uid-many-102-app-0",
+          "time": "2026-10-08T10:00:42Z",
+          "ordinal": 0,
+          "sum": 42
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-103",
+          "container": "app",
+          "containerID": "containerd://uid-many-103-app-0",
+          "time": "2026-10-08T10:00:43Z",
+          "ordinal": 0,
+          "sum": 43
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-104",
+          "container": "app",
+          "containerID": "containerd://uid-many-104-app-0",
+          "time": "2026-10-08T10:00:44Z",
+          "ordinal": 0,
+          "sum": 44
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-105",
+          "container": "app",
+          "containerID": "containerd://uid-many-105-app-0",
+          "time": "2026-10-08T10:00:45Z",
+          "ordinal": 0,
+          "sum": 45
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-106",
+          "container": "app",
+          "containerID": "containerd://uid-many-106-app-0",
+          "time": "2026-10-08T10:00:46Z",
+          "ordinal": 0,
+          "sum": 46
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-107",
+          "container": "app",
+          "containerID": "containerd://uid-many-107-app-0",
+          "time": "2026-10-08T10:00:47Z",
+          "ordinal": 0,
+          "sum": 47
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-108",
+          "container": "app",
+          "containerID": "containerd://uid-many-108-app-0",
+          "time": "2026-10-08T10:00:48Z",
+          "ordinal": 0,
+          "sum": 48
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-109",
+          "container": "app",
+          "containerID": "containerd://uid-many-109-app-0",
+          "time": "2026-10-08T10:00:49Z",
+          "ordinal": 0,
+          "sum": 49
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-11",
+          "container": "app",
+          "containerID": "containerd://uid-many-11-app-0",
+          "time": "2026-10-08T10:00:11Z",
+          "ordinal": 0,
+          "sum": 11
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-110",
+          "container": "app",
+          "containerID": "containerd://uid-many-110-app-0",
+          "time": "2026-10-08T10:00:50Z",
+          "ordinal": 0,
+          "sum": 50
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-111",
+          "container": "app",
+          "containerID": "containerd://uid-many-111-app-0",
+          "time": "2026-10-08T10:00:51Z",
+          "ordinal": 0,
+          "sum": 51
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-112",
+          "container": "app",
+          "containerID": "containerd://uid-many-112-app-0",
+          "time": "2026-10-08T10:00:52Z",
+          "ordinal": 0,
+          "sum": 52
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-113",
+          "container": "app",
+          "containerID": "containerd://uid-many-113-app-0",
+          "time": "2026-10-08T10:00:53Z",
+          "ordinal": 0,
+          "sum": 53
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-114",
+          "container": "app",
+          "containerID": "containerd://uid-many-114-app-0",
+          "time": "2026-10-08T10:00:54Z",
+          "ordinal": 0,
+          "sum": 54
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-115",
+          "container": "app",
+          "containerID": "containerd://uid-many-115-app-0",
+          "time": "2026-10-08T10:00:55Z",
+          "ordinal": 0,
+          "sum": 55
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-116",
+          "container": "app",
+          "containerID": "containerd://uid-many-116-app-0",
+          "time": "2026-10-08T10:00:56Z",
+          "ordinal": 0,
+          "sum": 56
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-117",
+          "container": "app",
+          "containerID": "containerd://uid-many-117-app-0",
+          "time": "2026-10-08T10:00:57Z",
+          "ordinal": 0,
+          "sum": 57
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-118",
+          "container": "app",
+          "containerID": "containerd://uid-many-118-app-0",
+          "time": "2026-10-08T10:00:58Z",
+          "ordinal": 0,
+          "sum": 58
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-119",
+          "container": "app",
+          "containerID": "containerd://uid-many-119-app-0",
+          "time": "2026-10-08T10:00:59Z",
+          "ordinal": 0,
+          "sum": 59
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-12",
+          "container": "app",
+          "containerID": "containerd://uid-many-12-app-0",
+          "time": "2026-10-08T10:00:12Z",
+          "ordinal": 0,
+          "sum": 12
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-13",
+          "container": "app",
+          "containerID": "containerd://uid-many-13-app-0",
+          "time": "2026-10-08T10:00:13Z",
+          "ordinal": 0,
+          "sum": 13
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-14",
+          "container": "app",
+          "containerID": "containerd://uid-many-14-app-0",
+          "time": "2026-10-08T10:00:14Z",
+          "ordinal": 0,
+          "sum": 14
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-15",
+          "container": "app",
+          "containerID": "containerd://uid-many-15-app-0",
+          "time": "2026-10-08T10:00:15Z",
+          "ordinal": 0,
+          "sum": 15
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-16",
+          "container": "app",
+          "containerID": "containerd://uid-many-16-app-0",
+          "time": "2026-10-08T10:00:16Z",
+          "ordinal": 0,
+          "sum": 16
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-17",
+          "container": "app",
+          "containerID": "containerd://uid-many-17-app-0",
+          "time": "2026-10-08T10:00:17Z",
+          "ordinal": 0,
+          "sum": 17
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-18",
+          "container": "app",
+          "containerID": "containerd://uid-many-18-app-0",
+          "time": "2026-10-08T10:00:18Z",
+          "ordinal": 0,
+          "sum": 18
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-19",
+          "container": "app",
+          "containerID": "containerd://uid-many-19-app-0",
+          "time": "2026-10-08T10:00:19Z",
+          "ordinal": 0,
+          "sum": 19
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-2",
+          "container": "app",
+          "containerID": "containerd://uid-many-2-app-0",
+          "time": "2026-10-08T10:00:02Z",
+          "ordinal": 0,
+          "sum": 2
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-20",
+          "container": "app",
+          "containerID": "containerd://uid-many-20-app-0",
+          "time": "2026-10-08T10:00:20Z",
+          "ordinal": 0,
+          "sum": 20
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-21",
+          "container": "app",
+          "containerID": "containerd://uid-many-21-app-0",
+          "time": "2026-10-08T10:00:21Z",
+          "ordinal": 0,
+          "sum": 21
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-22",
+          "container": "app",
+          "containerID": "containerd://uid-many-22-app-0",
+          "time": "2026-10-08T10:00:22Z",
+          "ordinal": 0,
+          "sum": 22
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-23",
+          "container": "app",
+          "containerID": "containerd://uid-many-23-app-0",
+          "time": "2026-10-08T10:00:23Z",
+          "ordinal": 0,
+          "sum": 23
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-24",
+          "container": "app",
+          "containerID": "containerd://uid-many-24-app-0",
+          "time": "2026-10-08T10:00:24Z",
+          "ordinal": 0,
+          "sum": 24
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-25",
+          "container": "app",
+          "containerID": "containerd://uid-many-25-app-0",
+          "time": "2026-10-08T10:00:25Z",
+          "ordinal": 0,
+          "sum": 25
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-26",
+          "container": "app",
+          "containerID": "containerd://uid-many-26-app-0",
+          "time": "2026-10-08T10:00:26Z",
+          "ordinal": 0,
+          "sum": 26
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-27",
+          "container": "app",
+          "containerID": "containerd://uid-many-27-app-0",
+          "time": "2026-10-08T10:00:27Z",
+          "ordinal": 0,
+          "sum": 27
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-28",
+          "container": "app",
+          "containerID": "containerd://uid-many-28-app-0",
+          "time": "2026-10-08T10:00:28Z",
+          "ordinal": 0,
+          "sum": 28
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-29",
+          "container": "app",
+          "containerID": "containerd://uid-many-29-app-0",
+          "time": "2026-10-08T10:00:29Z",
+          "ordinal": 0,
+          "sum": 29
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-3",
+          "container": "app",
+          "containerID": "containerd://uid-many-3-app-0",
+          "time": "2026-10-08T10:00:03Z",
+          "ordinal": 0,
+          "sum": 3
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-30",
+          "container": "app",
+          "containerID": "containerd://uid-many-30-app-0",
+          "time": "2026-10-08T10:00:30Z",
+          "ordinal": 0,
+          "sum": 30
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-31",
+          "container": "app",
+          "containerID": "containerd://uid-many-31-app-0",
+          "time": "2026-10-08T10:00:31Z",
+          "ordinal": 0,
+          "sum": 31
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-32",
+          "container": "app",
+          "containerID": "containerd://uid-many-32-app-0",
+          "time": "2026-10-08T10:00:32Z",
+          "ordinal": 0,
+          "sum": 32
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-33",
+          "container": "app",
+          "containerID": "containerd://uid-many-33-app-0",
+          "time": "2026-10-08T10:00:33Z",
+          "ordinal": 0,
+          "sum": 33
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-34",
+          "container": "app",
+          "containerID": "containerd://uid-many-34-app-0",
+          "time": "2026-10-08T10:00:34Z",
+          "ordinal": 0,
+          "sum": 34
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-35",
+          "container": "app",
+          "containerID": "containerd://uid-many-35-app-0",
+          "time": "2026-10-08T10:00:35Z",
+          "ordinal": 0,
+          "sum": 35
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-36",
+          "container": "app",
+          "containerID": "containerd://uid-many-36-app-0",
+          "time": "2026-10-08T10:00:36Z",
+          "ordinal": 0,
+          "sum": 36
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-37",
+          "container": "app",
+          "containerID": "containerd://uid-many-37-app-0",
+          "time": "2026-10-08T10:00:37Z",
+          "ordinal": 0,
+          "sum": 37
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-38",
+          "container": "app",
+          "containerID": "containerd://uid-many-38-app-0",
+          "time": "2026-10-08T10:00:38Z",
+          "ordinal": 0,
+          "sum": 38
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-39",
+          "container": "app",
+          "containerID": "containerd://uid-many-39-app-0",
+          "time": "2026-10-08T10:00:39Z",
+          "ordinal": 0,
+          "sum": 39
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-4",
+          "container": "app",
+          "containerID": "containerd://uid-many-4-app-0",
+          "time": "2026-10-08T10:00:04Z",
+          "ordinal": 0,
+          "sum": 4
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-40",
+          "container": "app",
+          "containerID": "containerd://uid-many-40-app-0",
+          "time": "2026-10-08T10:00:40Z",
+          "ordinal": 0,
+          "sum": 40
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-41",
+          "container": "app",
+          "containerID": "containerd://uid-many-41-app-0",
+          "time": "2026-10-08T10:00:41Z",
+          "ordinal": 0,
+          "sum": 41
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-42",
+          "container": "app",
+          "containerID": "containerd://uid-many-42-app-0",
+          "time": "2026-10-08T10:00:42Z",
+          "ordinal": 0,
+          "sum": 42
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-43",
+          "container": "app",
+          "containerID": "containerd://uid-many-43-app-0",
+          "time": "2026-10-08T10:00:43Z",
+          "ordinal": 0,
+          "sum": 43
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-44",
+          "container": "app",
+          "containerID": "containerd://uid-many-44-app-0",
+          "time": "2026-10-08T10:00:44Z",
+          "ordinal": 0,
+          "sum": 44
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-45",
+          "container": "app",
+          "containerID": "containerd://uid-many-45-app-0",
+          "time": "2026-10-08T10:00:45Z",
+          "ordinal": 0,
+          "sum": 45
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-46",
+          "container": "app",
+          "containerID": "containerd://uid-many-46-app-0",
+          "time": "2026-10-08T10:00:46Z",
+          "ordinal": 0,
+          "sum": 46
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-47",
+          "container": "app",
+          "containerID": "containerd://uid-many-47-app-0",
+          "time": "2026-10-08T10:00:47Z",
+          "ordinal": 0,
+          "sum": 47
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-48",
+          "container": "app",
+          "containerID": "containerd://uid-many-48-app-0",
+          "time": "2026-10-08T10:00:48Z",
+          "ordinal": 0,
+          "sum": 48
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-49",
+          "container": "app",
+          "containerID": "containerd://uid-many-49-app-0",
+          "time": "2026-10-08T10:00:49Z",
+          "ordinal": 0,
+          "sum": 49
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-5",
+          "container": "app",
+          "containerID": "containerd://uid-many-5-app-0",
+          "time": "2026-10-08T10:00:05Z",
+          "ordinal": 0,
+          "sum": 5
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-50",
+          "container": "app",
+          "containerID": "containerd://uid-many-50-app-0",
+          "time": "2026-10-08T10:00:50Z",
+          "ordinal": 0,
+          "sum": 50
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-51",
+          "container": "app",
+          "containerID": "containerd://uid-many-51-app-0",
+          "time": "2026-10-08T10:00:51Z",
+          "ordinal": 0,
+          "sum": 51
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-52",
+          "container": "app",
+          "containerID": "containerd://uid-many-52-app-0",
+          "time": "2026-10-08T10:00:52Z",
+          "ordinal": 0,
+          "sum": 52
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-53",
+          "container": "app",
+          "containerID": "containerd://uid-many-53-app-0",
+          "time": "2026-10-08T10:00:53Z",
+          "ordinal": 0,
+          "sum": 53
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-54",
+          "container": "app",
+          "containerID": "containerd://uid-many-54-app-0",
+          "time": "2026-10-08T10:00:54Z",
+          "ordinal": 0,
+          "sum": 54
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-55",
+          "container": "app",
+          "containerID": "containerd://uid-many-55-app-0",
+          "time": "2026-10-08T10:00:55Z",
+          "ordinal": 0,
+          "sum": 55
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-56",
+          "container": "app",
+          "containerID": "containerd://uid-many-56-app-0",
+          "time": "2026-10-08T10:00:56Z",
+          "ordinal": 0,
+          "sum": 56
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-57",
+          "container": "app",
+          "containerID": "containerd://uid-many-57-app-0",
+          "time": "2026-10-08T10:00:57Z",
+          "ordinal": 0,
+          "sum": 57
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-58",
+          "container": "app",
+          "containerID": "containerd://uid-many-58-app-0",
+          "time": "2026-10-08T10:00:58Z",
+          "ordinal": 0,
+          "sum": 58
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-59",
+          "container": "app",
+          "containerID": "containerd://uid-many-59-app-0",
+          "time": "2026-10-08T10:00:59Z",
+          "ordinal": 0,
+          "sum": 59
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-6",
+          "container": "app",
+          "containerID": "containerd://uid-many-6-app-0",
+          "time": "2026-10-08T10:00:06Z",
+          "ordinal": 0,
+          "sum": 6
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-60",
+          "container": "app",
+          "containerID": "containerd://uid-many-60-app-0",
+          "time": "2026-10-08T10:00:00Z",
+          "ordinal": 0,
+          "sum": 0
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-61",
+          "container": "app",
+          "containerID": "containerd://uid-many-61-app-0",
+          "time": "2026-10-08T10:00:01Z",
+          "ordinal": 0,
+          "sum": 1
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-62",
+          "container": "app",
+          "containerID": "containerd://uid-many-62-app-0",
+          "time": "2026-10-08T10:00:02Z",
+          "ordinal": 0,
+          "sum": 2
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-63",
+          "container": "app",
+          "containerID": "containerd://uid-many-63-app-0",
+          "time": "2026-10-08T10:00:03Z",
+          "ordinal": 0,
+          "sum": 3
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-64",
+          "container": "app",
+          "containerID": "containerd://uid-many-64-app-0",
+          "time": "2026-10-08T10:00:04Z",
+          "ordinal": 0,
+          "sum": 4
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-65",
+          "container": "app",
+          "containerID": "containerd://uid-many-65-app-0",
+          "time": "2026-10-08T10:00:05Z",
+          "ordinal": 0,
+          "sum": 5
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-66",
+          "container": "app",
+          "containerID": "containerd://uid-many-66-app-0",
+          "time": "2026-10-08T10:00:06Z",
+          "ordinal": 0,
+          "sum": 6
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-67",
+          "container": "app",
+          "containerID": "containerd://uid-many-67-app-0",
+          "time": "2026-10-08T10:00:07Z",
+          "ordinal": 0,
+          "sum": 7
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-68",
+          "container": "app",
+          "containerID": "containerd://uid-many-68-app-0",
+          "time": "2026-10-08T10:00:08Z",
+          "ordinal": 0,
+          "sum": 8
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-69",
+          "container": "app",
+          "containerID": "containerd://uid-many-69-app-0",
+          "time": "2026-10-08T10:00:09Z",
+          "ordinal": 0,
+          "sum": 9
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-7",
+          "container": "app",
+          "containerID": "containerd://uid-many-7-app-0",
+          "time": "2026-10-08T10:00:07Z",
+          "ordinal": 0,
+          "sum": 7
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-70",
+          "container": "app",
+          "containerID": "containerd://uid-many-70-app-0",
+          "time": "2026-10-08T10:00:10Z",
+          "ordinal": 0,
+          "sum": 10
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-71",
+          "container": "app",
+          "containerID": "containerd://uid-many-71-app-0",
+          "time": "2026-10-08T10:00:11Z",
+          "ordinal": 0,
+          "sum": 11
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-72",
+          "container": "app",
+          "containerID": "containerd://uid-many-72-app-0",
+          "time": "2026-10-08T10:00:12Z",
+          "ordinal": 0,
+          "sum": 12
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-73",
+          "container": "app",
+          "containerID": "containerd://uid-many-73-app-0",
+          "time": "2026-10-08T10:00:13Z",
+          "ordinal": 0,
+          "sum": 13
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-74",
+          "container": "app",
+          "containerID": "containerd://uid-many-74-app-0",
+          "time": "2026-10-08T10:00:14Z",
+          "ordinal": 0,
+          "sum": 14
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-75",
+          "container": "app",
+          "containerID": "containerd://uid-many-75-app-0",
+          "time": "2026-10-08T10:00:15Z",
+          "ordinal": 0,
+          "sum": 15
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-76",
+          "container": "app",
+          "containerID": "containerd://uid-many-76-app-0",
+          "time": "2026-10-08T10:00:16Z",
+          "ordinal": 0,
+          "sum": 16
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-77",
+          "container": "app",
+          "containerID": "containerd://uid-many-77-app-0",
+          "time": "2026-10-08T10:00:17Z",
+          "ordinal": 0,
+          "sum": 17
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-78",
+          "container": "app",
+          "containerID": "containerd://uid-many-78-app-0",
+          "time": "2026-10-08T10:00:18Z",
+          "ordinal": 0,
+          "sum": 18
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-79",
+          "container": "app",
+          "containerID": "containerd://uid-many-79-app-0",
+          "time": "2026-10-08T10:00:19Z",
+          "ordinal": 0,
+          "sum": 19
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-8",
+          "container": "app",
+          "containerID": "containerd://uid-many-8-app-0",
+          "time": "2026-10-08T10:00:08Z",
+          "ordinal": 0,
+          "sum": 8
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-80",
+          "container": "app",
+          "containerID": "containerd://uid-many-80-app-0",
+          "time": "2026-10-08T10:00:20Z",
+          "ordinal": 0,
+          "sum": 20
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-81",
+          "container": "app",
+          "containerID": "containerd://uid-many-81-app-0",
+          "time": "2026-10-08T10:00:21Z",
+          "ordinal": 0,
+          "sum": 21
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-82",
+          "container": "app",
+          "containerID": "containerd://uid-many-82-app-0",
+          "time": "2026-10-08T10:00:22Z",
+          "ordinal": 0,
+          "sum": 22
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-83",
+          "container": "app",
+          "containerID": "containerd://uid-many-83-app-0",
+          "time": "2026-10-08T10:00:23Z",
+          "ordinal": 0,
+          "sum": 23
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-84",
+          "container": "app",
+          "containerID": "containerd://uid-many-84-app-0",
+          "time": "2026-10-08T10:00:24Z",
+          "ordinal": 0,
+          "sum": 24
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-85",
+          "container": "app",
+          "containerID": "containerd://uid-many-85-app-0",
+          "time": "2026-10-08T10:00:25Z",
+          "ordinal": 0,
+          "sum": 25
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-86",
+          "container": "app",
+          "containerID": "containerd://uid-many-86-app-0",
+          "time": "2026-10-08T10:00:26Z",
+          "ordinal": 0,
+          "sum": 26
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-87",
+          "container": "app",
+          "containerID": "containerd://uid-many-87-app-0",
+          "time": "2026-10-08T10:00:27Z",
+          "ordinal": 0,
+          "sum": 27
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-88",
+          "container": "app",
+          "containerID": "containerd://uid-many-88-app-0",
+          "time": "2026-10-08T10:00:28Z",
+          "ordinal": 0,
+          "sum": 28
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-89",
+          "container": "app",
+          "containerID": "containerd://uid-many-89-app-0",
+          "time": "2026-10-08T10:00:29Z",
+          "ordinal": 0,
+          "sum": 29
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-9",
+          "container": "app",
+          "containerID": "containerd://uid-many-9-app-0",
+          "time": "2026-10-08T10:00:09Z",
+          "ordinal": 0,
+          "sum": 9
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-90",
+          "container": "app",
+          "containerID": "containerd://uid-many-90-app-0",
+          "time": "2026-10-08T10:00:30Z",
+          "ordinal": 0,
+          "sum": 30
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-91",
+          "container": "app",
+          "containerID": "containerd://uid-many-91-app-0",
+          "time": "2026-10-08T10:00:31Z",
+          "ordinal": 0,
+          "sum": 31
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-92",
+          "container": "app",
+          "containerID": "containerd://uid-many-92-app-0",
+          "time": "2026-10-08T10:00:32Z",
+          "ordinal": 0,
+          "sum": 32
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-93",
+          "container": "app",
+          "containerID": "containerd://uid-many-93-app-0",
+          "time": "2026-10-08T10:00:33Z",
+          "ordinal": 0,
+          "sum": 33
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-94",
+          "container": "app",
+          "containerID": "containerd://uid-many-94-app-0",
+          "time": "2026-10-08T10:00:34Z",
+          "ordinal": 0,
+          "sum": 34
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-95",
+          "container": "app",
+          "containerID": "containerd://uid-many-95-app-0",
+          "time": "2026-10-08T10:00:35Z",
+          "ordinal": 0,
+          "sum": 35
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-96",
+          "container": "app",
+          "containerID": "containerd://uid-many-96-app-0",
+          "time": "2026-10-08T10:00:36Z",
+          "ordinal": 0,
+          "sum": 36
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-97",
+          "container": "app",
+          "containerID": "containerd://uid-many-97-app-0",
+          "time": "2026-10-08T10:00:37Z",
+          "ordinal": 0,
+          "sum": 37
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-98",
+          "container": "app",
+          "containerID": "containerd://uid-many-98-app-0",
+          "time": "2026-10-08T10:00:38Z",
+          "ordinal": 0,
+          "sum": 38
+        },
+        {
+          "namespace": "prod",
+          "pod": "many-99",
+          "container": "app",
+          "containerID": "containerd://uid-many-99-app-0",
+          "time": "2026-10-08T10:00:39Z",
+          "ordinal": 0,
+          "sum": 39
+        }
+      ]
+    },
+    "cursor": "tNvPjttGDAbwd5mzFhE5_3Ur0EvvRQ8tcnBsBRW6lgxJziJY-N0LOy0atHRJcECghyYbO19G8vdTlsy7246_j-fDL-O6TcvsBujcdlwuoxve3bZc1-O4ueG3dzcfzuN2ORxHN7jLupxc5_6Y5pMb3Gm8vC5fz-O8u-7xy9zg3sZPrnPHZd4P0zyu97dwh8vFfbx9vHXubZpPy9vjd5jmxztij-kF-pe-_Az90N__-9V17jrv0-t_vwx_ffnT-HlZ70lvnTt83sf12_-u47a8fhlPP-z_ein8_c63zp2mdTzujz-ym8e3cXWd2_bDut9jHfbnmab5-Hrdpi-jG_b1Ot46d1m26f5OTw_qstzP6XyYv7703x-LGx6H8t3P_PSjG_750Wn48OE6nV6-vfLlcLk8Xr9P5_85s2U9TfPh1Q1957br2Q39reNSgToV8KmATAWCVPrDAv60gD4tkBxX35KMjxboaEEUreFa9vzVDPTVDKLLiQ3RkI-GdDSURPMN0TwfzdPRvCRaaIgW-GiBjhYk0WJDtMhHi3S0KImWGqIlPlqioyVJtNwQLfPRMh0tS6KVhmiFj1boaEUSrTZEq3y0SkergmgNjcsXLjzhU1K4LYAKBI00U1HCVNOh8acW6VOLolNrYAp4piLNVJQwBQ1MAc9UpJmKEqaggSngmYo0U1HCFDQwBTxTkWYqSpiCBqaAZyrSTEUJU9DAFPBMRZqpKGEKGpgCnqlIMxUlTEEDU8AzFWmmooSphlrjWw3oVgNJqzWUGt9pQHcaSDqtodL4RgO60UDSaA2FxvcZ0H0Gkj5rqDO-zYBuM5C0WUOZ8V0GdJeBpMsaqoxvMqCbDCRN1lBkfI8B3WMg6DF9jfEt1tMtJigx1D9qI_-kjfSTNgqetFH_oI38czbSz9koeM7GhgvJX0l8ciUll1LvEfIeIe0RCjxCvUfIe4S0RyjwCPUeIe8R0h6hwCPUe4S8R0h7hAKPUO8R8h4h7REKPEK9R8h7hLRHKPAI9R4h7xHSHqHAI31b8GXR02Uh6Aqv98jzHnnaIy_wyOs98rxHnvbICzzyeo8875GnPfICj3zDHcbfYv7JLSa5x_Qeed4jT3vkBR55vUee98jTHnmBR17vkec98rRHXuCR13vkeY887ZEXeOT1HnneI0975AUeeb1HnvfI0x55gUf6DyX_meyfDAsFqfQeBdOBedB7FEzH5UHvUTAdlge9R8F0VB4abn3TQXnQexRMx-RB71EwHZIHvUfBdEQe9B4F0wF50HsUTMfj-nufv_X7J6M3QSq9R9F0Mh71HkXTuXjUexRNp-JR71E0nYlHvUfRdCIeGz6TpvPwqPcomk7Do96jaDoLj3qPoukkPOo9iqZzcP0txt9hPX2HCW6wpPcoWW6GJz1HyXI3POk1SpZzwKTHKFl-PzjpLUqW3xdIeoqS5fNhaqgJ057QQ5R4iHoaIoFDSe9Q4h3qaYcEDCU9Q4lnqKcZEiikv4yWVzHrFcqm_-Im6xnKpjvWWe9QNt2qy3qIsulWXdZLlE236rKeomy6VZf1FmXTrbrc0GKmW3VZr1E23arLeo6y6Vad_sAs9S56j4rpVl3Re1RMt-qK3qNiulVX9B4V0626oveomG7VFb1HxXSrrug9KqZbdUXvUTHdqisN9Wq6VVf0HhXTrTp9Lsu_tVW9R9V0q67qPaqmW3VV71E13aqreo-q6VZd1XtUTbfqqt6jarpVV_UeVdOtuqr3qJpu1VW9R9V0q6429H7LVt3H258DAA"
+  },
+  {
+    "name": "a poll of a live window",
+    "json": {
+      "schemaVersion": 1,
+      "scope": {
+        "sources": [
+          {
+            "namespace": "prod",
+            "kind": "deployment",
+            "name": "web",
+            "containers": [
+              "app"
+            ]
+          }
+        ]
+      },
+      "window": {
+        "since": "2026-10-08T10:00:00Z",
+        "before": {},
+        "after": {},
+        "resolvedAt": "2026-10-08T11:00:00Z"
+      },
+      "direction": "newer",
+      "start": {
+        "at": "2026-10-08T10:00:00Z",
+        "inclusive": true
+      },
+      "follow": true
+    },
+    "cursor": "dI_BSgQxDIbf5T9nYWYPIr35DuJB2UO3zWKxk5S0s0WGvrvMLF4EIYcE8n9fsqGGT178G1tNKnAzoQYtDLeh6mqBK9zHBvEL1-IDw6GYRhC-kkQ4RC5ZvxeWBjrW4ND5CkJQaT4J246ALwWXcRmEniRqPwxJDuJ5Oj-d5uk0Pb_Ok5v2egfhyje1_ZRB8LfG9miNq-Y7x5f2Jzr_RgchJuPQjp8g3NlAqM1b272-_S9NEvJa053hmq08CDfNWftjHD8DAA"
+  },
+  {
+    "name": "with every part of a scope",
+    "json": {
+      "schemaVersion": 1,
+      "scope": {
+        "sources": [
+          {
+            "namespace": "prod",
+            "kind": "pod",
+            "name": "web-1",
+            "allContainers": true,
+            "previous": true,
+            "uid": "uid-web-1"
+          }
+        ],
+        "filters": [
+          {
+            "field": "node",
+            "values": [
+              "node-1",
+              "node-2"
+            ]
+          }
+        ],
+        "grep": "error|warn"
+      },
+      "window": {
+        "since": "2026-10-08T10:00:00Z",
+        "until": "2026-10-08T10:01:00Z",
+        "before": {},
+        "after": {},
+        "resolvedAt": "2026-10-08T11:00:00Z"
+      },
+      "direction": "newer",
+      "start": {
+        "at": "2026-10-08T10:00:00Z",
+        "inclusive": true
+      }
+    },
+    "cursor": "dJBBT8QgEIX_yzvTpN2DMdyMf8F4cLMHtkx1Ijs0A7SH2v9uoOpBY8JhHo8PHm9DGt_o5p5JE0eBHQzSGGeC3ZBi0ZES7HmDuBul2Y0Ei1mjh8E7i6-qierDYqVrN8DAhfAYJTsW0gSbtZDBrLRwLD-6cOUL--7A9ovBxCE35LxhYgr1hERPMFhcKC1N22jPtOGESyVflWZYkGrUj9WpYDdYWXxc22dYWvhTf7rrhr7r75-G3vZ1vcCgSObw1x6-7CtNUWspu4GbMukxKqUYFvIP-Rc6fN-8G3hWGnNrF0IrKQxSdpprLJf_z8QyhpJ4oaOwff8cAA"
+  }
+]

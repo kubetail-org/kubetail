@@ -864,7 +864,7 @@ history.
 | `bad-padding` | a negative count or span, more than 500 lines, or a span over 7 days |
 | `bad-page` | a `PageSize` below 0 or over 500, or a negative byte cap |
 | `bad-grep` | a grep that does not compile, or one over 1000 bytes |
-| `bad-scope` | a filter field or a source kind the service cannot read |
+| `bad-scope` | a filter field or a source kind the service cannot read, or a scope over 256 KiB as JSON |
 | `cursor-invalid` | a cursor, a `Seen` entry or an exclusion that is malformed, of another version of the service, or inconsistent with the request |
 | `too-many` | more than 100 containers in scope, counted after the filters |
 | `no-nodes` | a filter on a node label while the cluster cache holds no nodes |
