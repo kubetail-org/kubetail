@@ -13,6 +13,7 @@
 // limitations under the License.
 // A log view: what a log window or a transcript card reads, as the action Local-Server
 // resolved for a chat's call, or one built here for an object.
+import type { LogsScopeInput } from '@/gql/graphql';
 import type { ChatToolCall } from '@/lib/chats';
 import { logsSourceKind } from '@/lib/object-actions';
 import type { ObjectRef } from '@/lib/object-actions';
@@ -74,5 +75,25 @@ export function objectLogsAction(
     anchor: TAIL,
     pinToEnd: true,
     resolvedAt: '',
+  };
+}
+
+/**
+ * The action's scope as an input, field by field: the action came off a query and carries
+ * `__typename`s an input refuses.
+ */
+export function scopeInput({ sources, filters, grep }: LogsViewAction): LogsScopeInput {
+  return {
+    sources: sources.map(({ namespace, kind, name, containers, allContainers, previous, uid }) => ({
+      namespace,
+      kind,
+      name,
+      containers,
+      allContainers,
+      previous,
+      uid,
+    })),
+    filters: filters.map(({ field, values }) => ({ field, values })),
+    grep,
   };
 }

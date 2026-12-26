@@ -606,6 +606,15 @@ func TestACollectionWatchEndsOnAFrameWhoseItemWentNull(t *testing.T) {
 			},
 			query: `subscription { memoryCollectionWatch(clusterID: "1") { type id memory { id updatedAt } } }`,
 		},
+		"logsStreamCollectionWatch": {
+			server: func(t *testing.T) string {
+				fake := &fakeLogs{streams: []logs.StreamCollectionWatchFrame{{Type: added, Stream: &logs.ScopeStream{Namespace: "prod", PodName: "web-1", ContainerName: "app"}}}}
+				srv := httptest.NewServer(graph.NewServerAroundFields(context.Background(), &graph.Resolver{Logs: fake}, failField("LogsScopeStream", "namespace")))
+				t.Cleanup(srv.Close)
+				return srv.URL
+			},
+			query: `subscription { logsStreamCollectionWatch(id: "7", scope: ` + logsScope + `) { type id stream { namespace } } }`,
+		},
 		"notificationCollectionWatch": {
 			server: func(t *testing.T) string {
 				srv, db, _ := newNotificationServer(t)

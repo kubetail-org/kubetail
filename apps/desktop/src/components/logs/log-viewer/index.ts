@@ -14,5 +14,5 @@
 
 // The log viewer's widgets. The viewer is the whole surface; the rest is its own, but for the
 // parts of a row the transcript's inline window draws the same way.
-export { LogViewer, type LogFeed, type LogViewerProps } from './log-viewer';
+export { LogViewer, type FilterSummary, type LogFeed, type LogViewerProps } from './log-viewer';
 export { CutNotice, Dot, GapNotice, LOG_ROW_PX } from './row';

@@ -29,7 +29,7 @@ apps/desktop/src/CLAUDE.md: 25216
 apps/desktop/src/components/chat/CLAUDE.md: 22528
 apps/desktop/src/components/cluster/CLAUDE.md: 5632
 apps/desktop/src/components/dashboard/CLAUDE.md: 12288
-apps/desktop/src/components/logs/CLAUDE.md: 8192
+apps/desktop/src/components/logs/CLAUDE.md: 8448
 apps/desktop/src/components/monitoring/CLAUDE.md: 3840
 apps/desktop/src/components/settings/CLAUDE.md: 6400
 apps/desktop/src/components/shell/CLAUDE.md: 7168

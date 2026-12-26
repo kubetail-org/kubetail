@@ -31,6 +31,7 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/services/connectors/openrouter"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/envvars"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/foldergrants"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/memory"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/notifications"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/providercredentials"
@@ -1637,6 +1638,16 @@ func (r *subscriptionResolver) LogsTail(ctx context.Context, id apimeta.ClusterI
 	}
 	st := resp.Frames
 	return mapSubscription(ctx, st.Frames, func() { recordSubscriptionFailure(ctx, st.Err()) }, frameOf), nil
+}
+
+// LogsStreamCollectionWatch is the resolver for the logsStreamCollectionWatch field. A
+// refusal, before the first frame or past it, reaches the wire with its code.
+func (r *subscriptionResolver) LogsStreamCollectionWatch(ctx context.Context, id apimeta.ClusterID, scope logs.Scope) (<-chan *logs.StreamCollectionWatchFrame, error) {
+	st, err := r.Logs.WatchStreamCollection(ctx, id, scope)
+	if err != nil {
+		return nil, logsErr(err)
+	}
+	return mapSubscription(ctx, st.Frames, func() { recordSubscriptionFailure(ctx, logsErr(st.Err())) }, func(f logs.StreamCollectionWatchFrame) *logs.StreamCollectionWatchFrame { return &f }), nil
 }
 
 // PermissionSettingsStateWatch is the resolver for the permissionSettingsStateWatch field:

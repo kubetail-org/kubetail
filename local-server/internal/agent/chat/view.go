@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/fencejson"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
 	"github.com/kubetail-org/kubetail/local-server/internal/tools"
 )
@@ -30,12 +31,14 @@ import (
 // call's row.
 // From and To are the first and last visible line's stamps, both nil with none on
 // screen. Grep is the one the viewer runs, which the user can change from the
-// call's; nil keeps the call's. Selected holds the first selected lines,
+// call's; nil keeps the call's. Filters are the ones the viewer applies, the call's
+// and the user's; nil keeps the call's. Selected holds the first selected lines,
 // SelectedCount all of them.
 type Snapshot struct {
 	CallID                     ToolCallID
 	From, To                   *time.Time
 	Grep                       *string
+	Filters                    *[]tools.LogsViewFilter
 	Lines                      int
 	AtEnd, PinnedToEnd, Paused bool
 	Selected                   []SelectedLine
@@ -81,6 +84,9 @@ func (s Snapshot) check() error {
 			return ErrBadRequest
 		}
 	}
+	if s.Filters != nil && logs.CheckFilters(*s.Filters) != nil {
+		return ErrBadRequest
+	}
 	for _, l := range s.Selected {
 		if len(l.Message) > logline.MaxLine {
 			return ErrBadRequest
@@ -98,7 +104,7 @@ type logView struct {
 }
 
 // withView is card with the View section appended: the log view logs names, nil
-// with none, under the grep its snapshot names, and the dashboard part, nil with
+// with none, under the grep and the filters its snapshot names, and the dashboard part, nil with
 // none. Every message reaches the model through logline.ForModel. Selected lines
 // go in order while the section stays under viewBudget; the rest are counted.
 // Without them the section is under it by its shares: the call, the view, the
@@ -114,6 +120,9 @@ func withView(card string, logs *logView, dashboard map[string]any) string {
 	action, snap := logs.action, logs.snap
 	if snap.Grep != nil {
 		action.Grep = *snap.Grep
+	}
+	if snap.Filters != nil {
+		action.Filters = *snap.Filters
 	}
 	fields["call"], fields["view"], fields["shown"] = cutTo(logs.toolUseID, maxViewCall), viewFields(action), shownFields(snap)
 	var kept []map[string]any

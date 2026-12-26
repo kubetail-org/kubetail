@@ -26,6 +26,14 @@ stubResizeObserver();
 // The seam: the client the window builds reads nothing, and says what it was asked.
 const { fetched } = vi.hoisted(() => ({ fetched: [] as FetchQuery[] }));
 vi.mock('urql', () => ({ useClient: () => ({}) }));
+// The source filter's list of containers, which the test sets.
+const { scopeStreams } = vi.hoisted(() => ({
+  scopeStreams: { current: null as import('@/lib/log-source-filter').ScopeStream[] | null },
+}));
+vi.mock('@/lib/log-source-filter', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/log-source-filter')>()),
+  useLogsStreamCollectionWatch: () => scopeStreams.current,
+}));
 vi.mock('@/lib/logs-client', () => ({
   createLogsClient: () => ({
     fetch: (query: FetchQuery) => {
@@ -214,6 +222,32 @@ describe('LogsViewCard', () => {
     expect(root).not.toHaveTextContent('Tail the app');
     expect(root).not.toHaveTextContent(call.output);
     expect(live()).toContainElement(screen.getByRole('button', { name: 'Expand' }));
+  });
+
+  it('says on its source line how much of the view the filter shows', async () => {
+    scopeStreams.current = [
+      {
+        namespace: 'prod',
+        podName: 'web-0',
+        containerName: 'app',
+        source: 0,
+        place: { nodeName: 'n1', region: '', zone: '', os: 'linux', arch: 'arm64' },
+      },
+      {
+        namespace: 'prod',
+        podName: 'web-0',
+        containerName: 'sidecar',
+        source: 0,
+        place: { nodeName: 'n1', region: '', zone: '', os: 'linux', arch: 'arm64' },
+      },
+    ];
+    const { container } = draw({ view: tail });
+    const line = container.firstElementChild!.lastElementChild!;
+    expect(line).not.toHaveTextContent('containers');
+    fireEvent.click(screen.getByRole('button', { name: 'Filter' }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'app' }));
+    expect(line).toHaveTextContent(/and 1 more · 1 of 2 containers$/);
+    scopeStreams.current = null;
   });
 
   it.each([

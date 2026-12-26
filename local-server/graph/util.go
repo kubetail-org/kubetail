@@ -589,8 +589,16 @@ func snapshotOf(in *model.LogsViewSnapshotInput) *chat.Snapshot {
 			Previous: l.Previous, Message: l.Message,
 		}
 	}
+	var filters *[]tools.LogsViewFilter
+	if in.Filters != nil {
+		list := make([]tools.LogsViewFilter, len(in.Filters))
+		for i, f := range in.Filters {
+			list[i] = *f
+		}
+		filters = &list
+	}
 	return &chat.Snapshot{
-		CallID: in.CallID, From: in.From, To: in.To, Grep: in.Grep, Lines: in.Lines,
+		CallID: in.CallID, From: in.From, To: in.To, Grep: in.Grep, Filters: filters, Lines: in.Lines,
 		AtEnd: in.AtEnd, PinnedToEnd: in.PinnedToEnd, Paused: in.Paused,
 		Selected: selected, SelectedCount: in.SelectedCount,
 	}

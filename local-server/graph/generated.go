@@ -819,6 +819,20 @@ type ComplexityRoot struct {
 		TruncatedBytes func(childComplexity int) int
 	}
 
+	LogsScopeStream struct {
+		ContainerName func(childComplexity int) int
+		Namespace     func(childComplexity int) int
+		Place         func(childComplexity int) int
+		PodName       func(childComplexity int) int
+		Source        func(childComplexity int) int
+	}
+
+	LogsStreamCollectionWatchFrame struct {
+		ID     func(childComplexity int) int
+		Stream func(childComplexity int) int
+		Type   func(childComplexity int) int
+	}
+
 	LogsTailFrame struct {
 		Ended  func(childComplexity int) int
 		Notice func(childComplexity int) int
@@ -1325,6 +1339,7 @@ type ComplexityRoot struct {
 		GoogleConnectionStateWatch             func(childComplexity int) int
 		IncidentCollectionWatch                func(childComplexity int) int
 		IncidentOccurrenceEventFeed            func(childComplexity int, incidentID monitor.IncidentID) int
+		LogsStreamCollectionWatch              func(childComplexity int, id apimeta.ClusterID, scope logs.Scope) int
 		LogsTail                               func(childComplexity int, id apimeta.ClusterID, request model.LogsTailInput) int
 		MemoryCollectionWatch                  func(childComplexity int, clusterID *apimeta.ClusterID) int
 		ModelProviderCredentialsStateWatch     func(childComplexity int) int
@@ -1671,6 +1686,7 @@ type SubscriptionResolver interface {
 	TimestampSettingsStateWatch(ctx context.Context) (<-chan *settings.TimestampSettings, error)
 	MemoryCollectionWatch(ctx context.Context, clusterID *apimeta.ClusterID) (<-chan *memory.MemoryCollectionWatchFrame, error)
 	LogsTail(ctx context.Context, id apimeta.ClusterID, request model.LogsTailInput) (<-chan *model.LogsTailFrame, error)
+	LogsStreamCollectionWatch(ctx context.Context, id apimeta.ClusterID, scope logs.Scope) (<-chan *logs.StreamCollectionWatchFrame, error)
 	PermissionSettingsStateWatch(ctx context.Context) (<-chan *model.PermissionSettings, error)
 	SandboxExecutablesStateWatch(ctx context.Context) (<-chan *model.SandboxExecutablesReport, error)
 	FolderGrantsStateWatch(ctx context.Context, chatID *apimeta.ChatID, clusterID *apimeta.ClusterID) (<-chan *model.FolderGrants, error)
@@ -4609,6 +4625,56 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.LogsReadLine.TruncatedBytes(childComplexity), true
 
+	case "LogsScopeStream.containerName":
+		if e.ComplexityRoot.LogsScopeStream.ContainerName == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LogsScopeStream.ContainerName(childComplexity), true
+	case "LogsScopeStream.namespace":
+		if e.ComplexityRoot.LogsScopeStream.Namespace == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LogsScopeStream.Namespace(childComplexity), true
+	case "LogsScopeStream.place":
+		if e.ComplexityRoot.LogsScopeStream.Place == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LogsScopeStream.Place(childComplexity), true
+	case "LogsScopeStream.podName":
+		if e.ComplexityRoot.LogsScopeStream.PodName == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LogsScopeStream.PodName(childComplexity), true
+	case "LogsScopeStream.source":
+		if e.ComplexityRoot.LogsScopeStream.Source == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LogsScopeStream.Source(childComplexity), true
+
+	case "LogsStreamCollectionWatchFrame.id":
+		if e.ComplexityRoot.LogsStreamCollectionWatchFrame.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LogsStreamCollectionWatchFrame.ID(childComplexity), true
+	case "LogsStreamCollectionWatchFrame.stream":
+		if e.ComplexityRoot.LogsStreamCollectionWatchFrame.Stream == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LogsStreamCollectionWatchFrame.Stream(childComplexity), true
+	case "LogsStreamCollectionWatchFrame.type":
+		if e.ComplexityRoot.LogsStreamCollectionWatchFrame.Type == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LogsStreamCollectionWatchFrame.Type(childComplexity), true
+
 	case "LogsTailFrame.ended":
 		if e.ComplexityRoot.LogsTailFrame.Ended == nil {
 			break
@@ -7159,6 +7225,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Subscription.IncidentOccurrenceEventFeed(childComplexity, args["incidentID"].(monitor.IncidentID)), true
+	case "Subscription.logsStreamCollectionWatch":
+		if e.ComplexityRoot.Subscription.LogsStreamCollectionWatch == nil {
+			break
+		}
+
+		args, err := ec.field_Subscription_logsStreamCollectionWatch_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Subscription.LogsStreamCollectionWatch(childComplexity, args["id"].(apimeta.ClusterID), args["scope"].(logs.Scope)), true
 	case "Subscription.logsTail":
 		if e.ComplexityRoot.Subscription.LogsTail == nil {
 			break
@@ -9135,6 +9212,34 @@ func (ec *executionContext) childFields_LogsReadLine(ctx context.Context, field 
 		return ec.fieldContext_LogsReadLine_truncatedBytes(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type LogsReadLine", field.Name)
+}
+
+func (ec *executionContext) childFields_LogsScopeStream(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "namespace":
+		return ec.fieldContext_LogsScopeStream_namespace(ctx, field)
+	case "podName":
+		return ec.fieldContext_LogsScopeStream_podName(ctx, field)
+	case "containerName":
+		return ec.fieldContext_LogsScopeStream_containerName(ctx, field)
+	case "source":
+		return ec.fieldContext_LogsScopeStream_source(ctx, field)
+	case "place":
+		return ec.fieldContext_LogsScopeStream_place(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type LogsScopeStream", field.Name)
+}
+
+func (ec *executionContext) childFields_LogsStreamCollectionWatchFrame(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "type":
+		return ec.fieldContext_LogsStreamCollectionWatchFrame_type(ctx, field)
+	case "id":
+		return ec.fieldContext_LogsStreamCollectionWatchFrame_id(ctx, field)
+	case "stream":
+		return ec.fieldContext_LogsStreamCollectionWatchFrame_stream(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type LogsStreamCollectionWatchFrame", field.Name)
 }
 
 func (ec *executionContext) childFields_LogsTailFrame(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -12070,6 +12175,28 @@ func (ec *executionContext) field_Subscription_incidentOccurrenceEventFeed_args(
 		return nil, err
 	}
 	args["incidentID"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Subscription_logsStreamCollectionWatch_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "id",
+		func(ctx context.Context, v any) (apimeta.ClusterID, error) {
+			return ec.unmarshalNClusterID2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋlibᚋapimetaᚐClusterID(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "scope",
+		func(ctx context.Context, v any) (logs.Scope, error) {
+			return ec.unmarshalNLogsScopeInput2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋlogsᚐScope(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["scope"] = arg1
 	return args, nil
 }
 
@@ -23743,6 +23870,208 @@ func (ec *executionContext) fieldContext_LogsReadLine_truncatedBytes(_ context.C
 	return graphql.NewScalarFieldContext("LogsReadLine", field, false, false, "Int")
 }
 
+func (ec *executionContext) _LogsScopeStream_namespace(ctx context.Context, field graphql.CollectedField, obj *logs.ScopeStream) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_LogsScopeStream_namespace(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Namespace, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_LogsScopeStream_namespace(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("LogsScopeStream", field, false, false, "String")
+}
+
+func (ec *executionContext) _LogsScopeStream_podName(ctx context.Context, field graphql.CollectedField, obj *logs.ScopeStream) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_LogsScopeStream_podName(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.PodName, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_LogsScopeStream_podName(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("LogsScopeStream", field, false, false, "String")
+}
+
+func (ec *executionContext) _LogsScopeStream_containerName(ctx context.Context, field graphql.CollectedField, obj *logs.ScopeStream) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_LogsScopeStream_containerName(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ContainerName, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_LogsScopeStream_containerName(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("LogsScopeStream", field, false, false, "String")
+}
+
+func (ec *executionContext) _LogsScopeStream_source(ctx context.Context, field graphql.CollectedField, obj *logs.ScopeStream) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_LogsScopeStream_source(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Source, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_LogsScopeStream_source(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("LogsScopeStream", field, false, false, "Int")
+}
+
+func (ec *executionContext) _LogsScopeStream_place(ctx context.Context, field graphql.CollectedField, obj *logs.ScopeStream) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_LogsScopeStream_place(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Place, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v logline.Place) graphql.Marshaler {
+			return ec.marshalNLogPlace2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋlogsᚋloglineᚐPlace(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_LogsScopeStream_place(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LogsScopeStream",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_LogPlace(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LogsStreamCollectionWatchFrame_type(ctx context.Context, field graphql.CollectedField, obj *logs.StreamCollectionWatchFrame) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_LogsStreamCollectionWatchFrame_type(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Type, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v apimeta.CollectionWatchFrameType) graphql.Marshaler {
+			return ec.marshalNCollectionWatchFrameType2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋlibᚋapimetaᚐCollectionWatchFrameType(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_LogsStreamCollectionWatchFrame_type(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("LogsStreamCollectionWatchFrame", field, false, false, "CollectionWatchFrameType")
+}
+
+func (ec *executionContext) _LogsStreamCollectionWatchFrame_id(ctx context.Context, field graphql.CollectedField, obj *logs.StreamCollectionWatchFrame) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_LogsStreamCollectionWatchFrame_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID(), nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_LogsStreamCollectionWatchFrame_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("LogsStreamCollectionWatchFrame", field, true, false, "String")
+}
+
+func (ec *executionContext) _LogsStreamCollectionWatchFrame_stream(ctx context.Context, field graphql.CollectedField, obj *logs.StreamCollectionWatchFrame) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_LogsStreamCollectionWatchFrame_stream(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Stream, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *logs.ScopeStream) graphql.Marshaler {
+			return ec.marshalOLogsScopeStream2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋlogsᚐScopeStream(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_LogsStreamCollectionWatchFrame_stream(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LogsStreamCollectionWatchFrame",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_LogsScopeStream(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _LogsTailFrame_type(ctx context.Context, field graphql.CollectedField, obj *model.LogsTailFrame) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -34029,6 +34358,50 @@ func (ec *executionContext) fieldContext_Subscription_logsTail(ctx context.Conte
 	return fc, nil
 }
 
+func (ec *executionContext) _Subscription_logsStreamCollectionWatch(ctx context.Context, field graphql.CollectedField) (ret func(ctx context.Context) graphql.Marshaler) {
+	return graphql.ResolveFieldStream(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Subscription_logsStreamCollectionWatch(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Subscription().LogsStreamCollectionWatch(ctx, fc.Args["id"].(apimeta.ClusterID), fc.Args["scope"].(logs.Scope))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *logs.StreamCollectionWatchFrame) graphql.Marshaler {
+			return ec.marshalNLogsStreamCollectionWatchFrame2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋlogsᚐStreamCollectionWatchFrame(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Subscription_logsStreamCollectionWatch(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Subscription",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_LogsStreamCollectionWatchFrame(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Subscription_logsStreamCollectionWatch_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Subscription_permissionSettingsStateWatch(ctx context.Context, field graphql.CollectedField) (ret func(ctx context.Context) graphql.Marshaler) {
 	return graphql.ResolveFieldStream(
 		ctx,
@@ -37550,7 +37923,7 @@ func (ec *executionContext) unmarshalInputLogsViewSnapshotInput(ctx context.Cont
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"callID", "from", "to", "lines", "atEnd", "pinnedToEnd", "paused", "grep", "selected", "selectedCount"}
+	fieldsInOrder := [...]string{"callID", "from", "to", "lines", "atEnd", "pinnedToEnd", "paused", "grep", "filters", "selected", "selectedCount"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -37613,6 +37986,13 @@ func (ec *executionContext) unmarshalInputLogsViewSnapshotInput(ctx context.Cont
 				return it, err
 			}
 			it.Grep = data
+		case "filters":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("filters"))
+			data, err := ec.unmarshalOLogsViewFilterInput2ᚕᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋlogsᚐScopeFilterᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Filters = data
 		case "selected":
 			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("selected"))
 			data, err := ec.unmarshalNLogsViewSelectedLineInput2ᚕᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋgraphᚋmodelᚐLogsViewSelectedLineInputᚄ(ctx, v)
@@ -43214,6 +43594,102 @@ func (ec *executionContext) _LogsReadLine(ctx context.Context, sel ast.Selection
 	return out
 }
 
+var logsScopeStreamImplementors = []string{"LogsScopeStream"}
+
+func (ec *executionContext) _LogsScopeStream(ctx context.Context, sel ast.SelectionSet, obj *logs.ScopeStream) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, logsScopeStreamImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("LogsScopeStream")
+		case "namespace":
+			out.Values[i] = ec._LogsScopeStream_namespace(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "podName":
+			out.Values[i] = ec._LogsScopeStream_podName(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "containerName":
+			out.Values[i] = ec._LogsScopeStream_containerName(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "source":
+			out.Values[i] = ec._LogsScopeStream_source(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "place":
+			out.Values[i] = ec._LogsScopeStream_place(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var logsStreamCollectionWatchFrameImplementors = []string{"LogsStreamCollectionWatchFrame"}
+
+func (ec *executionContext) _LogsStreamCollectionWatchFrame(ctx context.Context, sel ast.SelectionSet, obj *logs.StreamCollectionWatchFrame) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, logsStreamCollectionWatchFrameImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("LogsStreamCollectionWatchFrame")
+		case "type":
+			out.Values[i] = ec._LogsStreamCollectionWatchFrame_type(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "id":
+			out.Values[i] = ec._LogsStreamCollectionWatchFrame_id(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "stream":
+			out.Values[i] = ec._LogsStreamCollectionWatchFrame_stream(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
 var logsTailFrameImplementors = []string{"LogsTailFrame"}
 
 func (ec *executionContext) _LogsTailFrame(ctx context.Context, sel ast.SelectionSet, obj *model.LogsTailFrame) graphql.Marshaler {
@@ -46594,6 +47070,8 @@ func (ec *executionContext) _Subscription(ctx context.Context, sel ast.Selection
 		return ec._Subscription_memoryCollectionWatch(ctx, fields[0])
 	case "logsTail":
 		return ec._Subscription_logsTail(ctx, fields[0])
+	case "logsStreamCollectionWatch":
+		return ec._Subscription_logsStreamCollectionWatch(ctx, fields[0])
 	case "permissionSettingsStateWatch":
 		return ec._Subscription_permissionSettingsStateWatch(ctx, fields[0])
 	case "sandboxExecutablesStateWatch":
@@ -48819,6 +49297,19 @@ func (ec *executionContext) marshalNLogsReadLine2ᚕgithubᚗcomᚋkubetailᚑor
 	return ret
 }
 
+func (ec *executionContext) unmarshalNLogsScopeInput2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋlogsᚐScope(ctx context.Context, v any) (logs.Scope, error) {
+	res, err := ec.unmarshalInputLogsScopeInput(ctx, v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNLogsStreamCollectionWatchFrame2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋlogsᚐStreamCollectionWatchFrame(ctx context.Context, sel ast.SelectionSet, v *logs.StreamCollectionWatchFrame) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "LogsStreamCollectionWatchFrame!")
+		return graphql.Null
+	}
+	return ec._LogsStreamCollectionWatchFrame(ctx, sel, v)
+}
+
 func (ec *executionContext) marshalNLogsTailFrame2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋgraphᚋmodelᚐLogsTailFrame(ctx context.Context, sel ast.SelectionSet, v *model.LogsTailFrame) graphql.Marshaler {
 	if v == nil {
 		graphql.AddInvalidNullError(ctx, "LogsTailFrame!")
@@ -48935,6 +49426,7 @@ func (ec *executionContext) marshalNLogsViewFilterField2githubᚗcomᚋkubetail�
 
 var (
 	unmarshalNLogsViewFilterField2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋlogsᚐFilterField = map[string]logs.FilterField{
+		"Stream": logs.FilterStream,
 		"Node":   logs.FilterNode,
 		"Region": logs.FilterRegion,
 		"Zone":   logs.FilterZone,
@@ -48942,6 +49434,7 @@ var (
 		"Arch":   logs.FilterArch,
 	}
 	marshalNLogsViewFilterField2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋlogsᚐFilterField = map[logs.FilterField]string{
+		logs.FilterStream: "Stream",
 		logs.FilterNode:   "Node",
 		logs.FilterRegion: "Region",
 		logs.FilterZone:   "Zone",
@@ -48967,6 +49460,11 @@ func (ec *executionContext) unmarshalNLogsViewFilterInput2ᚕgithubᚗcomᚋkube
 		}
 	}
 	return res, nil
+}
+
+func (ec *executionContext) unmarshalNLogsViewFilterInput2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋlogsᚐScopeFilter(ctx context.Context, v any) (*logs.ScopeFilter, error) {
+	res, err := ec.unmarshalInputLogsViewFilterInput(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
 }
 
 func (ec *executionContext) unmarshalNLogsViewSelectedLineInput2ᚕᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋgraphᚋmodelᚐLogsViewSelectedLineInputᚄ(ctx context.Context, v any) ([]*model.LogsViewSelectedLineInput, error) {
@@ -51338,11 +51836,35 @@ func (ec *executionContext) unmarshalOLogsScopeInput2ᚖgithubᚗcomᚋkubetail�
 	return &res, graphql.ErrorOnPath(ctx, err)
 }
 
+func (ec *executionContext) marshalOLogsScopeStream2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋlogsᚐScopeStream(ctx context.Context, sel ast.SelectionSet, v *logs.ScopeStream) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._LogsScopeStream(ctx, sel, v)
+}
+
 func (ec *executionContext) marshalOLogsViewAction2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋtoolsᚐLogsViewAction(ctx context.Context, sel ast.SelectionSet, v *tools.LogsViewAction) graphql.Marshaler {
 	if v == nil {
 		return graphql.Null
 	}
 	return ec._LogsViewAction(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalOLogsViewFilterInput2ᚕᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋlogsᚐScopeFilterᚄ(ctx context.Context, v any) ([]*logs.ScopeFilter, error) {
+	if v == nil {
+		return nil, nil
+	}
+	vSlice := graphql.CoerceList(v)
+	var err error
+	res := make([]*logs.ScopeFilter, len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNLogsViewFilterInput2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋlogsᚐScopeFilter(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
 }
 
 func (ec *executionContext) unmarshalOLogsViewSnapshotInput2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋgraphᚋmodelᚐLogsViewSnapshotInput(ctx context.Context, v any) (*model.LogsViewSnapshotInput, error) {

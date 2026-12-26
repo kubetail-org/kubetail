@@ -287,8 +287,45 @@ describe('LogViewerToolbar', () => {
       expect(box()).toHaveAttribute('aria-invalid', 'false');
     });
   });
+  it("draws the filter's toggle first, with the class the toolbar's buttons take", () => {
+    renderToolbar({
+      filterToggle: (className) => (
+        <button type="button" className={className}>
+          Filter
+        </button>
+      ),
+    });
+    expect(button('Filter')).toHaveClass('hover:bg-app-bar-hover');
+    expect(button('Filter').parentElement!.firstElementChild).toBe(button('Filter'));
+    const rule = button('Filter').nextElementSibling!;
+    expect(rule).toBe(screen.getByTestId('filter-separator'));
+    expect(rule.nextElementSibling).toBe(button('Jump to a time'));
+  });
+
+  it('draws no rule without a filter toggle', () => {
+    renderToolbar();
+    expect(screen.queryByTestId('filter-separator')).toBeNull();
+  });
+
   describe('in the bar layout', () => {
     const box = () => screen.getByRole('textbox', { name: 'Search' });
+
+    it('draws the filter toggle before the jump, in the first column', () => {
+      renderToolbar({
+        layout: 'bar',
+        filterToggle: (className) => (
+          <button type="button" className={className}>
+            Filter
+          </button>
+        ),
+      });
+      expect(button('Filter')).toHaveClass('rounded-full', 'hover:bg-app-bar-hover');
+      const controls = button('Jump to a time').parentElement!;
+      expect(controls.firstElementChild).toBe(button('Filter').parentElement);
+      const rule = button('Filter').parentElement!.nextElementSibling!;
+      expect(rule).toBe(screen.getByTestId('filter-separator'));
+      expect(rule.nextElementSibling).toBe(button('Jump to a time'));
+    });
 
     it("draws the bar's buttons round, washed as the app bar's are where they sit on the bar", () => {
       renderToolbar({ layout: 'bar', grep: '' });

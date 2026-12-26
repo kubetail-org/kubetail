@@ -13,8 +13,9 @@
 // limitations under the License.
 
 // A log window's title bar: the viewer's toolbar, which the viewer portals into the bar's
-// slot, with its playback controls at the left and its grep box, View popover and *Move back to chat* at the right
-// end, and the view's sources after the controls. The slot is `display: contents`, so the parts are the grid's
+// slot, with its filter toggle and playback controls at the left and its grep box, View popover and *Move back to chat* at the right
+// end, and the view's sources after the controls, then how much of them the filter shows. The
+// slot is `display: contents`, so the parts are the grid's
 // items. The sources open a popover with the cluster and what the view reads; the native
 // title names the cluster too. It has no menu, omnibox or history. macOS keeps its traffic
 // lights, which `window_manager.rs` centres in this bar's 40px; the frameless platforms get
@@ -25,6 +26,8 @@ import { Separator } from '@kubetail/ui/elements/separator';
 import { cn } from '@kubetail/ui/lib/utils';
 import { ScrollText } from 'lucide-react';
 
+import { FilterNote } from '@/components/logs/filter-note';
+import type { FilterSummary } from '@/components/logs/log-viewer';
 import { LogsViewDetails } from '@/components/logs/logs-view-details';
 import { TRAFFIC_LIGHT_GUTTER } from '@/components/primitives/traffic-light-gutter';
 import { VisibleText } from '@/components/primitives/visible-text';
@@ -46,11 +49,13 @@ type LogsWindowBarProps = {
   action: LogsViewAction | undefined;
   /** Named in place of the sources while there is no action, as for an object with no log view. */
   name?: string;
+  /** How much of the view the user's filter shows; null while it shows everything. */
+  filtered?: FilterSummary | null;
   /** Takes the element the viewer portals its toolbar into. */
   toolbarSlotRef?: (el: HTMLDivElement | null) => void;
 };
 
-export function LogsWindowBar({ cluster, action, name, toolbarSlotRef }: LogsWindowBarProps) {
+export function LogsWindowBar({ cluster, action, name, filtered = null, toolbarSlotRef }: LogsWindowBarProps) {
   const mac = isMacOS();
   // `deep`, as the app bar is: every pixel drags, and the buttons still click. A press
   // that drags never ends in a click, so `dismissPopupsOnNativeWindowDrag` clicks for it,
@@ -107,6 +112,7 @@ export function LogsWindowBar({ cluster, action, name, toolbarSlotRef }: LogsWin
             </PopoverContent>
           </Popover>
         )}
+        {action && filtered && <FilterNote summary={filtered} className="shrink-0 px-1.5" />}
         {/* With no popover to name it, the cluster is drawn here: it tells this window from another
             cluster's with a source of one name, and stays when the view is gone. */}
         {!action && (name !== undefined || cluster !== undefined) && (

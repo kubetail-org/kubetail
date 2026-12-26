@@ -17,6 +17,7 @@
 // the composer at send, for the snapshot that rides the question. The
 // handle is pushed to a mirror in the log window's app window (`log-window-push.ts`). The shape is useSyncExternalStore's.
 
+import type { LogsViewFilterInput } from '@/gql/graphql';
 import type { CoreState, LogLine } from '@/lib/log-viewer';
 
 /** A selected line as the snapshot reads it. */
@@ -27,6 +28,8 @@ export type LogViewport = Pick<CoreState, 'range' | 'atEnd' | 'pinnedToEnd' | 'v
   paused: boolean;
   /** The grep the viewer runs, which the user can change from the view's. Null with no viewer. */
   grep: string | null;
+  /** The filters the viewer applies: the call's, then the user's. Null with no viewer. */
+  filters: LogsViewFilterInput[] | null;
   /** The lines the user selected, in order: all of them, or the first a log window's push carried. */
   selection: SelectedLine[];
   /** How many lines the user selected. */
@@ -47,6 +50,7 @@ export const EMPTY_LOG_VIEWPORT: LogViewport = {
   paused: false,
   visible: 0,
   grep: null,
+  filters: null,
   selection: [],
   selectedCount: 0,
 };

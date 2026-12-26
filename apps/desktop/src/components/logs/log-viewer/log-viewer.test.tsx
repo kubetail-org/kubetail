@@ -43,6 +43,14 @@ const { reportError, reportHostActionError } = vi.hoisted(() => ({
   reportHostActionError: vi.fn(),
 }));
 const onGrepApplied = vi.fn();
+// The source filter's list of containers, which a test sets.
+const { scopeStreams } = vi.hoisted(() => ({
+  scopeStreams: { current: null as import('@/lib/log-source-filter').ScopeStream[] | null },
+}));
+vi.mock('@/lib/log-source-filter', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/log-source-filter')>()),
+  useLogsStreamCollectionWatch: () => scopeStreams.current,
+}));
 vi.mock('@/lib/error-bus', () => ({ reportError, reportHostActionError, errorMessage: (e: Error) => e.message }));
 
 const { LogViewer } = await import('./log-viewer');
@@ -214,7 +222,10 @@ function Viewer({
   return <LogViewer {...props} timestampChoices={choices} onTimestampChoicesChange={setChoices} />;
 }
 
-type WindowProps = Pick<LogViewerProps, 'toolbarSlot' | 'takesWheel' | 'onFeed'> & { choices?: TimestampChoices };
+type WindowProps = Pick<
+  LogViewerProps,
+  'toolbarSlot' | 'takesWheel' | 'onFeed' | 'filters' | 'onFiltersApplied' | 'onFilterSummary'
+> & { choices?: TimestampChoices };
 
 function tree(query: LogsViewAction, viewport: LogViewportHandle, extra: WindowProps = {}) {
   return (
@@ -382,6 +393,7 @@ describe('LogViewer', { timeout: 30_000 }, () => {
       paused: false,
       visible: shown,
       grep: '',
+      filters: [],
       selection: [],
       selectedCount: 0,
     });
@@ -400,6 +412,7 @@ describe('LogViewer', { timeout: 30_000 }, () => {
       paused: false,
       visible: 0,
       grep: null,
+      filters: null,
       selection: [],
       selectedCount: 0,
     });
@@ -702,6 +715,260 @@ describe('LogViewer', { timeout: 30_000 }, () => {
       await frame();
       const header = [...screen.getByTestId('log-header').querySelectorAll<HTMLElement>('[data-col]')];
       expect(header.map((cell) => cell.dataset.col)).toEqual(['Pos', 'Pod', 'Timestamp', 'Dot', 'Message']);
+    });
+  });
+
+  describe('the source filter', () => {
+    const stream = (podName: string, containerName: string, nodeName = 'n1') => ({
+      namespace: 'prod',
+      podName,
+      containerName,
+      source: 0,
+      place: { nodeName, region: '', zone: 'z1', os: 'linux', arch: 'arm64' },
+    });
+    beforeEach(() => {
+      scopeStreams.current = [stream('web-1', 'app'), stream('web-1', 'istio-proxy'), stream('web-2', 'app', 'n2')];
+    });
+    afterEach(() => {
+      scopeStreams.current = null;
+    });
+    const openFilter = async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Filter' }));
+      await frame();
+    };
+    const check = (name: string | RegExp, i = 0) => fireEvent.click(screen.getAllByRole('checkbox', { name })[i]);
+    const streamFilter = (...values: string[]) => ({ field: 'Stream' as const, values });
+
+    it('lands through the checked containers on the next frame, a frame of checks making one landing', async () => {
+      const s = scripted();
+      const onFiltersApplied = vi.fn();
+      const { viewport } = mount(action(), { onFiltersApplied });
+      await answer(s.fetches[0], page(0, 20, { edges: { ...START, ...END } }));
+      expect(s.follows.filter((f) => !f.closed)).toHaveLength(1);
+      const built0 = built.calls.length;
+      const next = scripted();
+
+      await openFilter();
+      check('istio-proxy');
+      check('app');
+      expect(built.calls).toHaveLength(built0);
+      await frame(2);
+      expect(built.calls).toHaveLength(built0 + 1);
+      const filters = [streamFilter('prod/web-1/istio-proxy', 'prod/web-1/app')];
+      expect(built.calls.at(-1)).toEqual([urql, 'cluster-1', action({ filters })]);
+      expect(onFiltersApplied).toHaveBeenCalledExactlyOnceWith(filters);
+      // The last client's follow ends; the new one lands at the end, where the user was.
+      expect(s.follows.every((f) => f.closed)).toBe(true);
+      expect(next.last().query).toEqual({ kind: 'Last', limit: 300 });
+
+      await answer(next.last(), page(0, 5, { edges: { ...START, ...END } }));
+      expect(viewport.get().filters).toEqual(filters);
+      expect(next.follows.filter((f) => !f.closed)).toHaveLength(1);
+    });
+
+    it('leaves no follow open however fast the checks come', async () => {
+      const first = scripted();
+      mount();
+      await answer(first.fetches[0], page(0, 20, { edges: { ...START, ...END } }));
+      await openFilter();
+      const clients = [first];
+      for (const name of ['istio-proxy', 'app', 'istio-proxy']) {
+        const next = scripted();
+        clients.push(next);
+        check(name);
+        // oxlint-disable-next-line no-await-in-loop -- each check is its own frame
+        await frame(2);
+        // oxlint-disable-next-line no-await-in-loop -- and its landing answers before the next
+        await answer(next.last(), page(0, 5, { edges: { ...START, ...END } }));
+      }
+      const open = clients.flatMap((c) => c.follows).filter((f) => !f.closed);
+      expect(open).toHaveLength(1);
+      expect(clients.at(-1)!.follows).toContain(open[0]);
+    });
+
+    it('keeps the last lines drawn under the overlay until the new landing has read', async () => {
+      const s = scripted();
+      mount();
+      await answer(s.fetches[0], page(0, 20, { edges: { ...START, ...END } }));
+      const next = scripted();
+      await openFilter();
+      check('istio-proxy');
+      await frame(2);
+      expect(screen.getByTestId('log-still')).toHaveTextContent('line 19');
+      await answer(next.last(), page(0, 5, { edges: { ...START, ...END } }));
+      expect(screen.queryByTestId('log-still')).toBeNull();
+    });
+
+    it('keeps the last lines drawn through a store change before the new landing loads', async () => {
+      const s = scripted();
+      const { container } = mount();
+      await answer(s.fetches[0], page(0, 20, { edges: { ...START, ...END } }));
+      const next = scripted();
+      await openFilter();
+      check('istio-proxy');
+      await frame(1);
+      fireEvent.wheel(container.querySelector<HTMLElement>(SCROLLER)!, { deltaY: -10 });
+      await frame(1);
+      expect(screen.getByTestId('log-still')).toHaveTextContent('line 19');
+      await answer(next.last(), page(0, 5, { edges: { ...START, ...END } }));
+      expect(screen.queryByTestId('log-still')).toBeNull();
+    });
+
+    it("reads the action's own filters first, and offers only what they keep", async () => {
+      const s = scripted();
+      const node = { field: 'Node' as const, values: ['n1'] };
+      mount(action({ filters: [node] }));
+      await answer(s.fetches[0], page(0, 20, { edges: { ...START, ...END } }));
+      await openFilter();
+      expect(screen.getAllByRole('checkbox', { name: 'app' })).toHaveLength(1);
+      expect(screen.queryByRole('checkbox', { name: /^n2/ })).toBeNull();
+      check('istio-proxy');
+      await frame(2);
+      expect(built.calls.at(-1)![2]).toEqual(action({ filters: [node, streamFilter('prod/web-1/istio-proxy')] }));
+    });
+
+    it("starts with the filters it is given, over the action's, and marks its toggle", async () => {
+      const s = scripted();
+      const zone = { field: 'Zone' as const, values: ['z1'] };
+      const { viewport } = mount(action(), { filters: [zone] });
+      expect(built.calls.at(-1)![2]).toEqual(action({ filters: [zone] }));
+      await answer(s.fetches[0], page(0, 20, { edges: { ...START, ...END } }));
+      expect(viewport.get().filters).toEqual([zone]);
+      expect(screen.getByTestId('source-filter-active')).toBeInTheDocument();
+    });
+
+    it('says how many containers it keeps, and nothing while it keeps every one', async () => {
+      const s = scripted();
+      const onFilterSummary = vi.fn();
+      mount(action(), { onFilterSummary });
+      await answer(s.fetches[0], page(0, 20, { edges: { ...START, ...END } }));
+      expect(onFilterSummary).toHaveBeenLastCalledWith(null);
+      await openFilter();
+      check(/^n2/);
+      expect(onFilterSummary).toHaveBeenLastCalledWith({ shown: 1, total: 3 });
+      fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+      expect(onFilterSummary).toHaveBeenLastCalledWith(null);
+    });
+
+    it('checks a grep over the filters in effect, and lands with a filter applied while it was checked', async () => {
+      const s = scripted();
+      mount();
+      await answer(s.fetches[0], page(0, 20, { edges: { ...START, ...END } }));
+      await openFilter();
+      check('istio-proxy');
+      await frame(2);
+      const filtered = [streamFilter('prod/web-1/istio-proxy')];
+      await answer(s.last(), page(0, 5, { edges: { ...START, ...END } }));
+
+      const box = screen.getByRole('textbox', { name: 'Search' });
+      fireEvent.change(box, { target: { value: 'boom' } });
+      fireEvent.keyDown(box, { key: 'Enter' });
+      await frame();
+      expect(built.calls.at(-1)![2]).toEqual(action({ grep: '(?i)boom', filters: filtered }));
+      const check1 = s.last();
+
+      check('app');
+      await frame(2);
+      const both = [streamFilter('prod/web-1/istio-proxy', 'prod/web-1/app')];
+      expect(built.calls.at(-1)![2]).toEqual(action({ filters: both }));
+      await answer(check1, page(0, 1, { edges: END }));
+      expect(built.calls.at(-1)![2]).toEqual(action({ grep: '(?i)boom', filters: both }));
+    });
+
+    it('drops a check still waiting for its frame when the viewer closes', async () => {
+      const s = scripted();
+      const { unmount } = mount();
+      await answer(s.fetches[0], page(0, 20, { edges: { ...START, ...END } }));
+      await openFilter();
+      const count = built.calls.length;
+      check('istio-proxy');
+      unmount();
+      await frame();
+      expect(built.calls).toHaveLength(count);
+    });
+
+    describe('its layout', () => {
+      let width = 0;
+      let resized: (() => void)[] = [];
+      beforeEach(() => {
+        resized = [];
+        vi.stubGlobal(
+          'ResizeObserver',
+          class {
+            constructor(private readonly callback: (entries: unknown[], observer: unknown) => void) {}
+
+            // With a real callback's arguments: a popover's positioning reads the entries.
+            private readonly notify = () => this.callback([], this);
+
+            observe() {
+              resized.push(this.notify);
+            }
+
+            unobserve() {}
+
+            disconnect() {
+              resized = resized.filter((callback) => callback !== this.notify);
+            }
+          },
+        );
+        const own = HTMLElement.prototype.getBoundingClientRect;
+        vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function rect(this: HTMLElement) {
+          return this.dataset.testid === 'log-viewer-frame'
+            ? DOMRect.fromRect({ width, height: VIEW })
+            : own.call(this);
+        });
+      });
+      afterEach(() => {
+        vi.restoreAllMocks();
+      });
+      const resize = async (to: number) => {
+        width = to;
+        act(() => resized.forEach((callback) => callback()));
+        await frame();
+      };
+      const sidebar = () => screen.queryByTestId('source-filter');
+
+      it('is a sidebar from 900px, and a popover again only below 860px', async () => {
+        scripted();
+        width = 900;
+        mount();
+        await frame();
+        expect(sidebar()).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Filter' })).toHaveAttribute('aria-pressed', 'true');
+        await resize(870);
+        expect(sidebar()).toBeInTheDocument();
+        await resize(859);
+        expect(sidebar()).toBeNull();
+        await resize(890);
+        expect(sidebar()).toBeNull();
+      });
+
+      it('keeps whether the sidebar is open for the next viewer', async () => {
+        scripted();
+        width = 1000;
+        const { unmount } = mount();
+        await frame();
+        fireEvent.click(screen.getByRole('button', { name: 'Filter' }));
+        expect(sidebar()).toBeNull();
+        expect(localStorage.getItem('kubetail:log-viewer-filter-sidebar')).toBe('false');
+        unmount();
+        mount();
+        await frame();
+        expect(sidebar()).toBeNull();
+      });
+
+      it('shows the sidebar in place of an open popover as it widens, keeping the checks', async () => {
+        scripted();
+        width = 800;
+        localStorage.setItem('kubetail:log-viewer-filter-sidebar', 'false');
+        mount();
+        await openFilter();
+        check('istio-proxy');
+        await resize(1000);
+        expect(screen.getAllByTestId('source-filter')).toHaveLength(1);
+        expect(screen.getByRole('checkbox', { name: 'istio-proxy' })).toBeChecked();
+        expect(screen.getByRole('button', { name: 'Filter' })).toHaveAttribute('aria-pressed', 'true');
+      });
     });
   });
 

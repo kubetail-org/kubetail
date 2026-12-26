@@ -185,6 +185,7 @@ type GoogleConnector interface {
 type LogsService interface {
 	Fetch(ctx context.Context, id cluster.ClusterID, q logs.FetchRequest) (logs.FetchResponse, error)
 	TailFromCursor(ctx context.Context, id cluster.ClusterID, q logs.TailRequest) (logs.TailResponse, error)
+	WatchStreamCollection(ctx context.Context, id cluster.ClusterID, scope logs.Scope) (*cluster.Stream[logs.StreamCollectionWatchFrame], error)
 }
 
 // ExecutableProber is the executable probe: *bash.Tool, or a test's fake. StartProbe

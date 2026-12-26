@@ -15,19 +15,20 @@
 // A log window's page: its bar and footer around the view the host paired it with. The
 // viewer's toolbar goes in the bar, and its feed in the footer. The page asks the host what
 // it shows (`log_window_view`): a chat's call, whose view it reads from the chat's messages,
-// or an object, whose logs it tails. The rest comes from the watches, and the grep the user
-// applied from the URL, so a reload draws the same view.
+// or an object, whose logs it tails. The rest comes from the watches, and the grep and
+// filters the user applied from the URL, so a reload draws the same view.
 import { Button } from '@kubetail/ui/elements/button';
 import { invoke } from '@tauri-apps/api/core';
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import { LogViewer } from '@/components/logs/log-viewer';
-import type { LogFeed } from '@/components/logs/log-viewer';
+import type { FilterSummary, LogFeed } from '@/components/logs/log-viewer';
 import { Loading } from '@/components/primitives/loading';
 import { chatTitleOf, useChatMessages, useChats } from '@/lib/chats';
 import { displayName, useClusters } from '@/lib/clusters';
 import { reportHostError } from '@/lib/error-bus';
+import type { ViewFilter } from '@/lib/log-source-filter';
 import { createLogViewportHandle } from '@/lib/log-viewport';
 import type { LogViewportHandle } from '@/lib/log-viewport';
 import { createViewportPublisher } from '@/lib/log-window-push';
@@ -47,11 +48,15 @@ import { MoveBackButton } from './move-back-button';
  */
 type Answer<S extends LogWindowSource = LogWindowSource> = S & { generation: number };
 
-type GrepProps = {
+type AppliedProps = {
   /** The grep the user applied in this window, from its URL; undefined for none. */
   grep: string | undefined;
   /** Called with each grep the user applies, for the URL to keep. */
   onGrepApplied: (grep: string) => void;
+  /** The filters the user applied in this window, from its URL; undefined for none. */
+  filters: ViewFilter[] | undefined;
+  /** Called with the user's filters each time they apply, for the URL to keep. */
+  onFiltersApplied: (filters: ViewFilter[]) => void;
 };
 
 function Notice({ children }: { children: ReactNode }) {
@@ -62,7 +67,7 @@ function Notice({ children }: { children: ReactNode }) {
   );
 }
 
-export function LogsWindow({ grep, onGrepApplied }: GrepProps) {
+export function LogsWindow(applied: AppliedProps) {
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -87,9 +92,9 @@ export function LogsWindow({ grep, onGrepApplied }: GrepProps) {
 
   if (answer) {
     return answer.type === 'call' ? (
-      <CallPaired answer={answer} grep={grep} onGrepApplied={onGrepApplied} />
+      <CallPaired answer={answer} {...applied} />
     ) : (
-      <ObjectPaired answer={answer} grep={grep} onGrepApplied={onGrepApplied} />
+      <ObjectPaired answer={answer} {...applied} />
     );
   }
   return (
@@ -118,7 +123,13 @@ export function LogsWindow({ grep, onGrepApplied }: GrepProps) {
   );
 }
 
-function CallPaired({ answer, grep, onGrepApplied }: GrepProps & { answer: Answer<CallSource> }) {
+function CallPaired({
+  answer,
+  grep,
+  onGrepApplied,
+  filters,
+  onFiltersApplied,
+}: AppliedProps & { answer: Answer<CallSource> }) {
   const { chats, phase: chatsPhase } = useChats();
   const { messages, phase: messagesPhase } = useChatMessages(answer.chatId);
   const { clusters, phase: clustersPhase } = useClusters();
@@ -136,6 +147,7 @@ function CallPaired({ answer, grep, onGrepApplied }: GrepProps & { answer: Answe
   useSettleTimestampChoices(timestampChoices, setTimestampChoices);
   const [toolbarSlot, setToolbarSlot] = useState<HTMLDivElement | null>(null);
   const [feed, setFeed] = useState<LogFeed | null>(null);
+  const [summary, setSummary] = useState<FilterSummary | null>(null);
   const [publisher] = useState(() =>
     createViewportPublisher({
       generation: answer.generation,
@@ -161,6 +173,9 @@ function CallPaired({ answer, grep, onGrepApplied }: GrepProps & { answer: Answe
           grep={grep ?? state.view.action.grep}
           viewport={viewport}
           onGrepApplied={onGrepApplied}
+          filters={filters}
+          onFiltersApplied={onFiltersApplied}
+          onFilterSummary={setSummary}
           timestampChoices={timestampChoices}
           onTimestampChoicesChange={setTimestampChoices}
           toolbarSlot={toolbarSlot}
@@ -192,7 +207,12 @@ function CallPaired({ answer, grep, onGrepApplied }: GrepProps & { answer: Answe
   return (
     <>
       <TimestampChoicesProvider choices={timestampChoices}>
-        <LogsWindowBar cluster={state.cluster} action={view?.action} toolbarSlotRef={setToolbarSlot} />
+        <LogsWindowBar
+          cluster={state.cluster}
+          action={view?.action}
+          filtered={view ? summary : null}
+          toolbarSlotRef={setToolbarSlot}
+        />
       </TimestampChoicesProvider>
       {body}
       <LogsWindowFooter
@@ -205,7 +225,13 @@ function CallPaired({ answer, grep, onGrepApplied }: GrepProps & { answer: Answe
 
 // An object's logs (`objectLogsAction`). No chat reads this window, so it pushes no
 // viewport.
-function ObjectPaired({ answer, grep, onGrepApplied }: GrepProps & { answer: Answer<ObjectSource> }) {
+function ObjectPaired({
+  answer,
+  grep,
+  onGrepApplied,
+  filters,
+  onFiltersApplied,
+}: AppliedProps & { answer: Answer<ObjectSource> }) {
   const { clusters } = useClusters();
   const cluster = clusters?.find((c) => c.id === answer.clusterId);
   const [viewport] = useState(createLogViewportHandle);
@@ -213,12 +239,19 @@ function ObjectPaired({ answer, grep, onGrepApplied }: GrepProps & { answer: Ans
   useSettleTimestampChoices(timestampChoices, setTimestampChoices);
   const [toolbarSlot, setToolbarSlot] = useState<HTMLDivElement | null>(null);
   const [feed, setFeed] = useState<LogFeed | null>(null);
+  const [summary, setSummary] = useState<FilterSummary | null>(null);
   const action = objectLogsAction(answer);
 
   return (
     <>
       <TimestampChoicesProvider choices={timestampChoices}>
-        <LogsWindowBar cluster={cluster} action={action} name={answer.name} toolbarSlotRef={setToolbarSlot} />
+        <LogsWindowBar
+          cluster={cluster}
+          action={action}
+          name={answer.name}
+          filtered={action ? summary : null}
+          toolbarSlotRef={setToolbarSlot}
+        />
       </TimestampChoicesProvider>
       {action ? (
         <View
@@ -227,6 +260,9 @@ function ObjectPaired({ answer, grep, onGrepApplied }: GrepProps & { answer: Ans
           grep={grep ?? ''}
           viewport={viewport}
           onGrepApplied={onGrepApplied}
+          filters={filters}
+          onFiltersApplied={onFiltersApplied}
+          onFilterSummary={setSummary}
           timestampChoices={timestampChoices}
           onTimestampChoicesChange={setTimestampChoices}
           toolbarSlot={toolbarSlot}
@@ -247,6 +283,9 @@ function View({
   grep,
   viewport,
   onGrepApplied,
+  filters,
+  onFiltersApplied,
+  onFilterSummary,
   timestampChoices,
   onTimestampChoicesChange,
   toolbarSlot,
@@ -262,6 +301,10 @@ function View({
   grep: string;
   viewport: LogViewportHandle;
   onGrepApplied: (grep: string) => void;
+  /** The filters the user applied, over the action's own. */
+  filters: ViewFilter[] | undefined;
+  onFiltersApplied: (filters: ViewFilter[]) => void;
+  onFilterSummary: (summary: FilterSummary | null) => void;
   timestampChoices: TimestampChoices;
   onTimestampChoicesChange: (choices: TimestampChoices) => void;
   toolbarSlot: HTMLElement | null;
@@ -296,6 +339,9 @@ function View({
         pinToEnd={view.action.pinToEnd}
         viewport={viewport}
         onGrepApplied={onGrepApplied}
+        filters={filters}
+        onFiltersApplied={onFiltersApplied}
+        onFilterSummary={onFilterSummary}
         timestampChoices={timestampChoices}
         onTimestampChoicesChange={onTimestampChoicesChange}
         toolbarSlot={toolbarSlot}

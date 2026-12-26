@@ -1766,8 +1766,10 @@ type LogsViewFilter {
   values: [String!]!
 }
 
-"What a line can be filtered by: the node it ran on, and the node's labels."
+"What a line can be filtered by: its stream, the node it ran on, and the node's labels."
 enum LogsViewFilterField {
+  "The stream itself, each value `namespace/pod/container`. The viewer's alone: the model's log tools refuse it."
+  Stream
   Node
   Region
   Zone
@@ -2036,6 +2038,25 @@ type LogStream {
   previous: Boolean!
 }
 
+"One container a scope's sources lead to, named as a `Stream` filter's value names it."
+type LogsScopeStream {
+  namespace: String!
+  podName: String!
+  containerName: String!
+  "The index of the first of the scope's sources that leads to the container."
+  source: Int!
+  place: LogPlace!
+}
+
+type LogsStreamCollectionWatchFrame {
+  "Whether this container was added (incl. the on-subscribe snapshot), modified, or deleted."
+  type: CollectionWatchFrameType!
+  "The container's `namespace/pod/container`, set on every frame but the `Bookmark`. The client keys on it."
+  id: String
+  "The affected container. On `Deleted`, its last-known state; the client removes it by `id`. Always set on `Added` and `Modified`; null on `Bookmark`."
+  stream: LogsScopeStream
+}
+
 "Where a stream's pod runs: its node and the node's labels. Empty where the mirror does not know. It takes no part in naming the container."
 type LogPlace {
   nodeName: String!
@@ -2176,6 +2197,8 @@ input LogsViewSnapshotInput {
   paused: Boolean!
   "The grep the viewer runs, which the user can change from the call's. Null keeps the call's."
   grep: String
+  "The filters the viewer applies: the call's and the user's. Null keeps the call's."
+  filters: [LogsViewFilterInput!]
   "The selected lines, in order, at most 50."
   selected: [LogsViewSelectedLineInput!]!
   "How many lines are selected, `selected` included."
@@ -3632,6 +3655,13 @@ type Subscription {
   naming the last line held of each container.
   """
   logsTail(id: ClusterID!, request: LogsTailInput!): LogsTailFrame!
+  """
+  A collection watch of the containers a scope's sources lead to, its filters dropped, keyed
+  by `namespace/pod/container`: what a view's source filter offers. It follows pods as they
+  come and go, and the labels of the nodes they run on. It refuses what `logsFetch` refuses
+  of the scope, with the same codes.
+  """
+  logsStreamCollectionWatch(id: ClusterID!, scope: LogsScopeInput!): LogsStreamCollectionWatchFrame!
 
   # --- Permissions ---
   "A state watch of the permission modes and rules, as Settings shows them: the value on subscribe, then a fresh value on each write of a mode, an always rule or a cluster that changes it. A read that fails ends the watch with its reason."

@@ -86,6 +86,17 @@ describe('LogsWindowBar', () => {
     expect(trigger.querySelector('svg.lucide-scroll-text')).toHaveAttribute('aria-hidden', 'true');
   });
 
+  it('says how much of the view the filter shows, after the sources, and nothing while it shows all', () => {
+    const { rerender } = render(
+      <LogsWindowBar cluster={undefined} action={action([source('worker')])} filtered={{ shown: 2, total: 6 }} />,
+    );
+    const note = screen.getByTestId('logs-filtered');
+    expect(note).toHaveTextContent('2 of 6 containers');
+    expect(note.previousElementSibling).toBe(screen.getByRole('button', { name: 'worker' }));
+    rerender(<LogsWindowBar cluster={undefined} action={action([source('worker')])} filtered={null} />);
+    expect(screen.queryByTestId('logs-filtered')).toBeNull();
+  });
+
   it('counts the sources past the first', () => {
     render(<LogsWindowBar cluster={undefined} action={action([source('worker'), source('web'), source('db')])} />);
     expect(screen.getByTestId('logs-window-sources')).toHaveTextContent('worker and 2 more');
