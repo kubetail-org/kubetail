@@ -21,9 +21,11 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/amorey/gochan/watch"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -43,36 +45,51 @@ func consoleTool(t *testing.T) (*Tool, *fakeSandboxer) {
 	return tl, fake
 }
 
-// consoleEnd starts req and answers the run once it ends, every frame
-// before it in frames.
-func consoleEnd(t *testing.T, tl *Tool, req ConsoleRequest) (end ConsoleRun, frames []ConsoleRun) {
+// consoleEnd starts req and answers its run once it ends.
+func consoleEnd(t *testing.T, tl *Tool, req ConsoleRequest) ConsoleRun {
 	t.Helper()
 	rx := tl.WatchConsoleState()
 	defer rx.Close()
 	_, err := tl.StartConsoleCommand(req)
 	require.NoError(t, err)
+	return awaitConsoleEnd(t, rx)
+}
+
+// awaitConsoleEnd answers the run once rx delivers its end. The watch keeps
+// its latest value alone, so a frame before the end may never arrive.
+func awaitConsoleEnd(t *testing.T, rx *watch.Receiver[*ConsoleRun]) ConsoleRun {
+	t.Helper()
 	for {
-		run := testutil.Recv(t, rx.Chan(), "a console frame")
-		if run == nil {
-			continue
-		}
-		frames = append(frames, *run)
-		if !run.Running {
-			return *run, frames
+		run := testutil.Recv(t, rx.Chan(), "the run's end")
+		if run != nil && !run.Running {
+			return *run
 		}
 	}
 }
 
 // A command runs in the sandbox and ends with its output, its exit code and
-// how long it ran; its first frame names it, running.
+// how long it ran; while it runs, its frame names it, running.
 func TestAConsoleCommandRunsInTheSandbox(t *testing.T) {
 	t.Parallel()
 
 	tl, fake := consoleTool(t)
+	// The fake sends on entered before it waits at the gate; nothing reads it.
+	fake.entered, fake.gate = make(chan struct{}, 1), make(chan struct{})
+	release := sync.OnceFunc(func() { close(fake.gate) })
+	t.Cleanup(release)
+	rx := tl.WatchConsoleState()
+	defer rx.Close()
 
-	end, frames := consoleEnd(t, tl, ConsoleRequest{Command: "echo out; echo err >&2; exit 3"})
+	req := ConsoleRequest{Command: "echo out; echo err >&2; exit 3"}
+	_, err := tl.StartConsoleCommand(req)
+	require.NoError(t, err)
+	// The gate holds the run before it starts, so its running frame is the latest.
+	running := testutil.Recv(t, rx.Chan(), "the running frame")
+	require.NotNil(t, running)
+	assert.Equal(t, ConsoleRun{ConsoleRequest: req, Number: 1, Running: true}, *running)
+	release()
+	end := awaitConsoleEnd(t, rx)
 
-	assert.Equal(t, ConsoleRun{Command: "echo out; echo err >&2; exit 3", Number: 1, Running: true}, frames[0])
 	assert.Equal(t, "out\nerr\n", end.Output)
 	require.NotNil(t, end.ExitCode)
 	assert.Equal(t, 3, *end.ExitCode)
@@ -90,8 +107,8 @@ func TestEachConsoleCommandHasAWorkspaceOfItsOwn(t *testing.T) {
 
 	tl, _ := consoleTool(t)
 
-	first, _ := consoleEnd(t, tl, ConsoleRequest{Command: "pwd"})
-	second, _ := consoleEnd(t, tl, ConsoleRequest{Command: "pwd"})
+	first := consoleEnd(t, tl, ConsoleRequest{Command: "pwd"})
+	second := consoleEnd(t, tl, ConsoleRequest{Command: "pwd"})
 
 	assert.Equal(t, 1, first.Number)
 	assert.Equal(t, 2, second.Number)
@@ -155,7 +172,7 @@ func TestAConsoleCommandWithNetworkHasTheInternet(t *testing.T) {
 
 	tl, fake := consoleTool(t)
 
-	end, _ := consoleEnd(t, tl, ConsoleRequest{Command: "true", FullNetwork: true})
+	end := consoleEnd(t, tl, ConsoleRequest{Command: "true", FullNetwork: true})
 
 	assert.True(t, end.FullNetwork)
 	require.Len(t, fake.seen(), 1)
@@ -169,7 +186,7 @@ func TestAConsoleCommandOnAGoneClusterCouldNotStart(t *testing.T) {
 	tl, fake := consoleTool(t)
 	tl.clusterSvc = fakeService{clusters: map[apimeta.ClusterID]*cluster.Cluster{}}
 
-	end, _ := consoleEnd(t, tl, ConsoleRequest{Command: "echo ran", ClusterID: "7"})
+	end := consoleEnd(t, tl, ConsoleRequest{Command: "echo ran", ClusterID: "7"})
 
 	assert.Nil(t, end.ExitCode)
 	assert.Equal(t, "could not start: "+errClusterGone.Error(), end.Notice)
@@ -183,7 +200,7 @@ func TestAConsoleCommandTheSandboxRefusesCouldNotStart(t *testing.T) {
 	tl, fake := consoleTool(t)
 	fake.cmdErr = &ConsoleRefusal{"refused by the policy"}
 
-	end, _ := consoleEnd(t, tl, ConsoleRequest{Command: "echo ran"})
+	end := consoleEnd(t, tl, ConsoleRequest{Command: "echo ran"})
 
 	assert.Nil(t, end.ExitCode)
 	assert.Equal(t, "could not start: refused by the policy", end.Notice)
@@ -199,14 +216,14 @@ func TestAConsoleCommandsSetupIsBounded(t *testing.T) {
 	tl.console.setup = 50 * time.Millisecond
 	fake.onSystem, fake.holdSys = func() {}, make(chan struct{})
 
-	end, _ := consoleEnd(t, tl, ConsoleRequest{Command: "echo ran"})
+	end := consoleEnd(t, tl, ConsoleRequest{Command: "echo ran"})
 
 	assert.Equal(t, "could not start: the sandbox was not ready in time", end.Notice)
 	assert.Empty(t, fake.seen())
 
 	close(fake.holdSys)
 	tl.console.setup = consoleSetup // a loaded runner can take 50ms to build a run
-	next, _ := consoleEnd(t, tl, ConsoleRequest{Command: "echo ran"})
+	next := consoleEnd(t, tl, ConsoleRequest{Command: "echo ran"})
 	assert.Equal(t, "ran\n", next.Output)
 }
 
@@ -218,7 +235,7 @@ func TestAConsoleCommandsDirectoryIsBounded(t *testing.T) {
 
 	tl, fake := consoleTool(t)
 	made, release := stallScratchDirs(t, tl)
-	end, _ := consoleEnd(t, tl, ConsoleRequest{Command: "echo ran"})
+	end := consoleEnd(t, tl, ConsoleRequest{Command: "echo ran"})
 
 	assert.Equal(t, "could not start: the sandbox was not ready in time", end.Notice)
 	assert.Empty(t, fake.seen())
@@ -237,7 +254,7 @@ func TestAConsoleCommandWhoseDependencyTimesOutNeverRunsUnconfined(t *testing.T)
 		return nil, context.DeadlineExceeded
 	}
 
-	end, _ := consoleEnd(t, tl, ConsoleRequest{Command: "echo ran"})
+	end := consoleEnd(t, tl, ConsoleRequest{Command: "echo ran"})
 
 	assert.Equal(t, "could not start: read the user's environment variables: context deadline exceeded", end.Notice)
 	assert.Nil(t, end.ExitCode)
@@ -254,7 +271,7 @@ func TestAConsoleCommandWithNoDirectoryCouldNotStart(t *testing.T) {
 	require.NoError(t, os.WriteFile(file, nil, 0o600))
 	tl.tmpDir = filepath.Join(file, "tmp")
 
-	end, _ := consoleEnd(t, tl, ConsoleRequest{Command: "echo ran"})
+	end := consoleEnd(t, tl, ConsoleRequest{Command: "echo ran"})
 
 	assert.True(t, strings.HasPrefix(end.Notice, "could not start: "), end.Notice)
 	assert.Empty(t, fake.seen())
@@ -272,7 +289,7 @@ func TestAConsoleDirectoryThatCannotBeRemovedIsLogged(t *testing.T) {
 	logs := testutil.CaptureLogs(t)
 
 	// The workspace is one folder under the tmp directory the removal opens.
-	end, _ := consoleEnd(t, tl, ConsoleRequest{Command: `/bin/chmod 0 "${PWD%/*/*}"`})
+	end := consoleEnd(t, tl, ConsoleRequest{Command: `/bin/chmod 0 "${PWD%/*/*}"`})
 
 	require.NotNil(t, end.ExitCode)
 	assert.Zero(t, *end.ExitCode, end.Output)
@@ -398,7 +415,7 @@ func TestConsoleOutputIsRedactedAndCapped(t *testing.T) {
 
 	tl, _ := consoleTool(t)
 
-	end, _ := consoleEnd(t, tl, ConsoleRequest{Command: "echo 'Authorization: Bearer abc.def.ghi'; head -c 300000 /dev/zero"})
+	end := consoleEnd(t, tl, ConsoleRequest{Command: "echo 'Authorization: Bearer abc.def.ghi'; head -c 300000 /dev/zero"})
 
 	assert.NotContains(t, end.Output, "abc.def.ghi")
 	// The cap cut the line of zeros, which counts whole as discarded.
@@ -418,7 +435,7 @@ func TestTheSandboxRefusesAConsoleCommandsRead(t *testing.T) {
 	secret := filepath.Join(testutil.GrantableDir(t), "secret")
 	require.NoError(t, os.WriteFile(secret, []byte("the secret\n"), 0o600))
 
-	end, _ := consoleEnd(t, tl, ConsoleRequest{Command: "/bin/cat " + secret})
+	end := consoleEnd(t, tl, ConsoleRequest{Command: "/bin/cat " + secret})
 
 	require.NotNil(t, end.ExitCode, end.Notice)
 	assert.NotZero(t, *end.ExitCode)
@@ -436,8 +453,8 @@ func TestAConsoleCommandChangesNoCluster(t *testing.T) {
 	tl.sandboxer = confining(t)
 	t.Cleanup(func() { _ = tl.Close() })
 
-	read, _ := consoleEnd(t, tl, ConsoleRequest{Command: clientLine(), ClusterID: "7"})
-	change, _ := consoleEnd(t, tl, ConsoleRequest{Command: clientLine("delete"), ClusterID: "7"})
+	read := consoleEnd(t, tl, ConsoleRequest{Command: clientLine(), ClusterID: "7"})
+	change := consoleEnd(t, tl, ConsoleRequest{Command: clientLine("delete"), ClusterID: "7"})
 
 	assert.Contains(t, read.Output, "web-1\n")
 	assert.Equal(t, []string{"Bearer users-own"}, api.credentials(), "the read alone reached the cluster")
