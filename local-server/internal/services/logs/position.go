@@ -17,6 +17,7 @@ package logs
 //lint:file-ignore U1000 the engine's skeleton: a body not built yet is what calls this
 
 import (
+	"cmp"
 	"slices"
 	"time"
 
@@ -50,6 +51,22 @@ type position struct {
 	hole   *logline.Gap
 }
 
+// keyOfRecord is the instance rec is a line of.
+func keyOfRecord(rec logline.Record) instanceKey {
+	return instanceKey{ContainerKey: logline.CursorOf(rec).ContainerKey, ContainerID: rec.ContainerID}
+}
+
+// countByInstance is how many of records each instance gave. A page holds a prefix of
+// each reader's records, so an instance's count is how many of its reader's the page
+// shows.
+func countByInstance(records []logline.Record) map[instanceKey]int {
+	out := map[instanceKey]int{}
+	for _, rec := range records {
+		out[keyOfRecord(rec)]++
+	}
+	return out
+}
+
 // readerStart is where a reader starts: its place, the line it goes on from, nil with
 // none, and the hole it owes its first kept line.
 type readerStart struct {
@@ -61,10 +78,16 @@ type readerStart struct {
 // startOf is where st's reader starts: strictly past its position going newer,
 // strictly before it going older, and from the first page's start with none.
 func (c pageCursor) startOf(st stream) readerStart {
-	if len(c.positions) > 0 {
-		panic("not implemented: step 5") // coverage:ignore step 5 builds positions
+	p, ok := c.positions[keyOf(st)]
+	if !ok {
+		return readerStart{at: logline.StreamPos(c.start, st.instanceCursor(), c.dir)}
 	}
-	return readerStart{at: logline.StreamPos(c.start, st.instanceCursor(), c.dir)}
+	if c.dir == logline.Older {
+		panic("not implemented: step 7") // coverage:ignore step 7 builds pages from the end
+	}
+	// A reader stands at the line it passed and reads on from past it.
+	at := p.Pos()
+	return readerStart{at: at, from: &logsync.PassedLine{Pos: at, Sum: p.sum, HasSum: p.hasSum}, hole: p.hole}
 }
 
 // far is every reader's far bound: the window's edge the pages go toward, nil when it
@@ -122,22 +145,104 @@ func (c pageCursor) far() *logstore.Pos {
 // the cut. A hole past the cut is the next page's to find. A position of an instance
 // the view no longer reads, and an exclusion of one, is dropped.
 func (c pageCursor) nextCursors(readerResults []readerResult, records []logline.Record, cut *logline.Cursor, viewMoved bool, now time.Time) Page {
-	switch {
-	case c.dir == logline.Older:
+	if c.dir == logline.Older {
 		panic("not implemented: step 7") // coverage:ignore step 7 builds pages from the end
-	case len(c.positions) > 0:
-		// A continuation has passed lines, which a Prev goes back to.
-		panic("not implemented: step 5") // coverage:ignore step 5 builds continuations
 	}
+	if len(c.positions) > 0 {
+		// A continuation has passed lines, which a Prev goes back to.
+		panic("not implemented: step 5") // coverage:ignore task 3 of step 5 builds a continuation's Prev
+	}
+	after, ok := c.cursorAfter(readerResults, records, cut, viewMoved, now)
+	if !ok {
+		// A first page read newer starts at the window's start, so it has no Prev either.
+		return Page{}
+	}
+	return Page{Next: new(after.encode())} // coverage:ignore task 2 of step 5 builds the encoding
+}
+
+// cursorAfter is the cursor a page read newer hands on as its Next, and whether it
+// hands one on (nextCursors).
+func (c pageCursor) cursorAfter(readerResults []readerResult, records []logline.Record, cut *logline.Cursor, viewMoved bool, now time.Time) (pageCursor, bool) {
 	readToEnd := !slices.ContainsFunc(readerResults, func(rr readerResult) bool {
 		return rr.stop.kind != stopFar && rr.stop.kind != stopEnd
 	})
-	if !readToEnd || cut != nil || viewMoved || c.live(now) {
-		// A cursor to hand on, and its encoding.
-		panic("not implemented: step 5") // coverage:ignore step 5 builds the cursor handed on
+	if readToEnd && cut == nil && !viewMoved && !c.live(now) {
+		return pageCursor{}, false
 	}
-	// A first page read newer starts at the window's start, so it has no Prev either.
-	return Page{}
+	if len(c.excluded) > 0 {
+		panic("not implemented: step 8") // coverage:ignore step 8 drops the exclusion of an instance the view no longer reads
+	}
+	out := c
+	positions, moved := c.positionsAfter(readerResults, records, cut)
+	out.positions, out.moves = positions, 0
+	if !moved {
+		out.moves = c.moves + 1
+	}
+	return out, true
+}
+
+// positionsAfter is where each instance the page read goes on from, going newer
+// (nextCursors), and whether any passed a line.
+func (c pageCursor) positionsAfter(readerResults []readerResult, records []logline.Record, cut *logline.Cursor) (map[instanceKey]position, bool) {
+	shown := countByInstance(records)
+	// within is whether a line lies at or before the cut, as the merge orders lines: by
+	// timestamp, then by instance in the readers' order, then by ordinal. Nil when
+	// nothing cut the page. logline.CompareCursors ranks the ordinal before the
+	// instance, so it would misplace two instances of one container at one timestamp.
+	var within func(rank int, p logstore.Pos) bool
+	if cut != nil {
+		cutKey := instanceKey{ContainerKey: cut.ContainerKey, ContainerID: cut.ContainerID}
+		cutRank := slices.IndexFunc(readerResults, func(rr readerResult) bool { return keyOf(rr.st) == cutKey })
+		cutTS := cut.Timestamp.UnixNano()
+		within = func(rank int, p logstore.Pos) bool {
+			return cmp.Or(cmp.Compare(p.TS, cutTS), cmp.Compare(rank, cutRank), cmp.Compare(p.Ord, cut.Ordinal)) <= 0
+		}
+	}
+	out := map[instanceKey]position{}
+	moved := false
+	for rank, rr := range readerResults {
+		if rr.stop.edge != nil {
+			panic("not implemented: step 6") // coverage:ignore step 6 builds going on from a stop's edge
+		}
+		if rr.hole != nil || rr.replaced {
+			panic("not implemented: step 11") // coverage:ignore step 11 builds holes and replaced timestamps
+		}
+		key := keyOf(rr.st)
+		var withinCut func(logstore.Pos) bool
+		if within != nil {
+			withinCut = func(p logstore.Pos) bool { return within(rank, p) }
+		}
+		passed := lastPassed(rr, shown[key], withinCut)
+		if passed == nil {
+			if p, ok := c.positions[key]; ok {
+				out[key] = p
+			}
+			continue
+		}
+		out[key] = position{Cursor: rr.st.instanceCursor().At(passed.Pos), sum: passed.Sum, hasSum: passed.HasSum}
+		moved = true
+	}
+	return out, moved
+}
+
+// lastPassed is the last line of rr a page read newer passed, nil with none: the page
+// shows the first shown of rr's records, and withinCut is whether a line of rr lies at
+// or before the page's cut, nil when nothing cut it.
+func lastPassed(rr readerResult, shown int, withinCut func(logstore.Pos) bool) *logsync.PassedLine {
+	var kept *logsync.PassedLine
+	if shown > 0 {
+		kept = &rr.passed[shown-1]
+	}
+	// A kept line off the page is past the cut, and so is every line read after it.
+	if shown < len(rr.records) || rr.last == nil {
+		return kept
+	}
+	// Every kept line is on the page: a line read past the last is one the test
+	// rejected.
+	if withinCut == nil || withinCut(rr.last.Pos) {
+		return rr.last
+	}
+	return kept
 }
 
 // withSeen is c with seen merged into its positions: one line cursor per instance, the
