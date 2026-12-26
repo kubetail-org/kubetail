@@ -15,6 +15,19 @@
 package logs
 
 import (
+	"bytes"
+	"compress/flate"
+	"encoding/base64"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io"
+	"math"
+	"math/rand/v2"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -61,4 +74,422 @@ func TestAWindowWhoseEndHasPassedIsNotLive(t *testing.T) {
 
 	assert.False(t, c.live(at(time.Second)))
 	assert.False(t, c.live(at(time.Minute)))
+}
+
+var updateCursors = flag.Bool("update-cursors", false, "add the fixtures testdata/cursors.json lacks")
+
+// cursorsFile holds the golden page cursors, each by its fixture's name.
+const cursorsFile = "testdata/cursors.json"
+
+// oldEngineCursor is a first page's cursor as the engine on main wrote it.
+const oldEngineCursor = "dJAxa8UwDIT_y80K2Bk6aCv9C51aOjiJUkxdO8hK3hD830vyWvpoeaBBd8eJD-3YwJ5QwTtqWXWUCn7dkcOn1CWMAsaiZQLhI-bpUKc4cjAuMnQehLFkCzGLVnBeUyKElJ5uzDmkKoRFZYtl_THaG2GOyW567yoLGGiEywkV8wnRu_6hc75z_bN37I55AWHNFtP_2H_Hg8xFBbw3QphN9Lqq1JI2mR7tT9X_Xq4W1A6C64fsHkNrhAw2XYUwgB0hgF37GgA"
+
+// goldenCursor is one fixture: its name in testdata/cursors.json, and the cursor its
+// entry spells.
+type goldenCursor struct {
+	name string
+	want pageCursor
+}
+
+// goldenCursors are the fixtures of testdata/cursors.json. A later step that adds a
+// field adds fixtures; none changes one.
+func goldenCursors() []goldenCursor {
+	first := pageCursor{
+		scope:  webScope,
+		window: resolvedWindow{Window: Window{Since: timeAt(0), Until: timeAt(time.Minute)}, resolvedAt: at(time.Hour)},
+		dir:    logline.Newer,
+	}
+	first.start = first.window.start()
+	last := first
+	last.dir, last.start = logline.Older, first.window.end()
+	with := func(c pageCursor, positions ...position) pageCursor {
+		c.positions = map[instanceKey]position{}
+		for _, p := range positions {
+			c.positions[instanceKey{ContainerKey: p.ContainerKey, ContainerID: p.ContainerID}] = p
+		}
+		return c
+	}
+	seen := func(st stream, s int) position {
+		p := positionAt(st, s)
+		p.sum, p.hasSum = 0, false
+		return p
+	}
+	owing := positionAt(web2Stream, 12)
+	owing.hole = &logline.Gap{After: at(3 * time.Second), Before: at(12 * time.Second)}
+
+	padded := first
+	padded.window.Before = Padding{Span: 30 * time.Second}
+	padded.window.After = Padding{Lines: 10}
+	padded.start = logline.Bound{At: logline.MomentAt(at(-30 * time.Second)), Inclusive: true}
+	padded.padLeft = 4
+
+	var many []position
+	for i := range 120 {
+		pod := fmt.Sprintf("many-%d", i)
+		st := stream{
+			key: logline.StreamKey{Namespace: "prod", PodName: pod, ContainerName: "app"},
+			gen: generation{uid: "uid-" + pod, instance: containerID("uid-"+pod, "app", 0)},
+		}
+		many = append(many, positionAt(st, i%60))
+	}
+
+	poll := first
+	poll.window.Until, poll.follow = nil, true
+
+	scoped := first
+	scoped.scope = Scope{
+		Sources: []ScopeSource{{Namespace: "prod", Kind: SourcePod, Name: "web-1", AllContainers: true, Previous: true, UID: "uid-web-1"}},
+		Filters: []ScopeFilter{{Field: FilterNode, Values: []string{"node-1", "node-2"}}},
+		Grep:    "error|warn",
+	}
+
+	return []goldenCursor{
+		{name: "a first page from the first line", want: first},
+		{name: "a first page from the last line", want: last},
+		{name: "a continuation going newer", want: with(first, positionAt(webStream, 5), positionAt(web2Stream, 3))},
+		{name: "a continuation going older", want: func() pageCursor {
+			c := with(last, positionAt(webStream, 5), positionAt(web2Stream, 3))
+			c.moves = 1
+			return c
+		}()},
+		{name: "with a counted padding", want: padded},
+		{name: "with Seen", want: with(first, seen(webStream, 5), seen(web2Stream, 3))},
+		{name: "with a hole owed", want: with(first, positionAt(webStream, 5), owing)},
+		{name: "with more than 100 entries", want: with(first, many...)},
+		{name: "a poll of a live window", want: poll},
+		{name: "with every part of a scope", want: scoped},
+	}
+}
+
+// namedCursor is one entry of testdata/cursors.json: a cursor's JSON, and the string
+// a page handed out for it.
+type namedCursor struct {
+	Name   string          `json:"name"`
+	JSON   json.RawMessage `json:"json"`
+	Cursor string          `json:"cursor"`
+}
+
+// Every golden string decodes to its cursor, which is written as its golden JSON
+// (G34). The strings are pinned to be read, not written again: a Go release may
+// deflate one JSON to other bytes. -update-cursors adds the entries the file lacks
+// and changes none: a cursor handed out stays readable.
+func TestEveryGoldenCursorDecodesAndEncodesAgain(t *testing.T) {
+	t.Parallel()
+	fixtures := goldenCursors()
+	data, err := os.ReadFile(cursorsFile)
+	require.NoError(t, err)
+	var golden []namedCursor
+	require.NoError(t, json.Unmarshal(data, &golden))
+	if *updateCursors {
+		for _, f := range fixtures {
+			if !slices.ContainsFunc(golden, func(g namedCursor) bool { return g.Name == f.name }) {
+				golden = append(golden, namedCursor{Name: f.name, JSON: f.want.json(), Cursor: f.want.encode()})
+			}
+		}
+		data, err := json.MarshalIndent(golden, "", "  ")
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(cursorsFile, append(data, '\n'), 0o644))
+	}
+	require.Len(t, golden, len(fixtures))
+
+	for i, f := range fixtures {
+		t.Run(f.name, func(t *testing.T) {
+			t.Parallel()
+			g := golden[i]
+			require.Equal(t, f.name, g.Name)
+			c, err := decodeCursor(g.Cursor)
+			require.NoError(t, err)
+			assert.Equal(t, f.want, c)
+
+			var want bytes.Buffer
+			require.NoError(t, json.Compact(&want, g.JSON))
+			assert.Equal(t, want.String(), string(f.want.json()))
+			assert.Equal(t, want.String(), inflated(t, f.want.encode()))
+		})
+	}
+}
+
+// A cursor the engine on main wrote is cursor-invalid (G34).
+func TestACursorOfTheOldEngineIsRefused(t *testing.T) {
+	t.Parallel()
+	_, err := decodeCursor(oldEngineCursor)
+	r, ok := refusal.As(err)
+	require.True(t, ok, "%v", err)
+	assert.Equal(t, refusal.CodeCursorInvalid, r.Code)
+}
+
+// A cursor of another schemaVersion is refused as that, whatever else it holds.
+func TestACursorOfAnotherVersionIsRefused(t *testing.T) {
+	t.Parallel()
+	_, err := decodeCursor(deflated(t, `{"schemaVersion":2,"lines":[]}`))
+	assert.Equal(t, errCursorVersion, err)
+}
+
+// One window named in two time zones encodes to one string.
+func TestOneWindowInTwoTimeZonesEncodesToOneString(t *testing.T) {
+	t.Parallel()
+	since, until := at(0), at(time.Minute)
+	east, west := time.FixedZone("east", 9*3600), time.FixedZone("west", -5*3600)
+	c := func(zone *time.Location) pageCursor {
+		return pageCursor{
+			window: resolvedWindow{Window: Window{Since: new(since.In(zone)), Until: new(until.In(zone))}, resolvedAt: at(time.Hour).In(zone)},
+			dir:    logline.Newer,
+		}
+	}
+
+	assert.Equal(t, c(east).encode(), c(west).encode())
+}
+
+// deflated is raw as a page cursor carries it: deflated, base64url with no padding.
+func deflated(t *testing.T, raw string) string {
+	t.Helper()
+	var b bytes.Buffer
+	w, err := flate.NewWriter(&b, flate.BestCompression)
+	require.NoError(t, err)
+	_, err = w.Write([]byte(raw))
+	require.NoError(t, err)
+	require.NoError(t, w.Close())
+	return base64.RawURLEncoding.EncodeToString(b.Bytes())
+}
+
+// inflated is the JSON the page cursor s carries.
+func inflated(t *testing.T, s string) string {
+	t.Helper()
+	b, err := base64.RawURLEncoding.DecodeString(s)
+	require.NoError(t, err)
+	raw, err := io.ReadAll(flate.NewReader(bytes.NewReader(b)))
+	require.NoError(t, err)
+	return string(raw)
+}
+
+// A string no page writes is cursor-invalid (G34).
+func TestACursorNoPageWroteIsRefused(t *testing.T) {
+	t.Parallel()
+	good := pageCursor{window: resolvedWindow{resolvedAt: at(time.Hour)}, dir: logline.Newer}.encode()
+	goodBytes, err := base64.RawURLEncoding.DecodeString(good)
+	require.NoError(t, err)
+	const (
+		window = `"window":{"before":{},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"}`
+		head   = `{"schemaVersion":1,"direction":"newer",` + window
+		since  = `{"schemaVersion":1,"direction":"newer","window":{"since":"2026-10-08T10:00:00Z","before":{},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"}`
+		until  = `{"schemaVersion":1,"direction":"older","window":{"until":"2026-10-08T10:01:00Z","before":{},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"}`
+		names  = `"namespace":"prod","pod":"web-1","container":"app","containerID":"containerd://a"`
+		line   = names + `,"time":"2026-10-08T10:00:05Z","ordinal":0`
+	)
+	for _, tc := range []struct {
+		name, cursor string
+	}{
+		{"not base64url", "not a cursor!"},
+		{"not deflated", base64.RawURLEncoding.EncodeToString([]byte(`{"schemaVersion":1}`))},
+		{"cut short", good[:len(good)/2]},
+		{"bytes past the deflated stream", base64.RawURLEncoding.EncodeToString(append(goodBytes, 0))},
+		{"too long", strings.Repeat("A", maxCursorBytes+1)},
+		{"too long inflated", deflated(t, head+`,"scope":{"grep":"`+strings.Repeat("a", maxCursorBytes)+`"}}`)},
+		{"not JSON", deflated(t, `{"schemaVersion":1,`)},
+		{"no version", deflated(t, `{"direction":"newer",`+window+`}`)},
+		{"a field no page writes", deflated(t, head+`,"x":1}`)},
+		{"a second value", deflated(t, head+`} {}`)},
+		{"no direction", deflated(t, `{"schemaVersion":1,`+window+`}`)},
+		{"no clock", deflated(t, `{"schemaVersion":1,"direction":"newer","window":{"before":{},"after":{}}}`)},
+		{"a clock past year 9999 in UTC", deflated(t, `{"schemaVersion":1,"direction":"newer","window":{"before":{},"after":{},"resolvedAt":"9999-12-31T23:59:59-01:00"}}`)},
+		{"crossed bounds", deflated(t, `{"schemaVersion":1,"direction":"newer","window":{"since":"2026-10-08T10:01:00Z","until":"2026-10-08T10:00:00Z","before":{},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"}}`)},
+		{"a bound no line can have", deflated(t, `{"schemaVersion":1,"direction":"newer","window":{"since":"1500-01-01T00:00:00Z","before":{},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"}}`)},
+		{"padding owed past its limit", deflated(t, head+`,"paddingLeft":501}`)},
+		{"a negative count of moves", deflated(t, head+`,"moves":-1}`)},
+		{"a start no line can have", deflated(t, head+`,"start":{"at":"1500-01-01T00:00:00Z"}}`)},
+		{"a start with an open since", deflated(t, head+`,"start":{"at":"2026-10-08T10:00:00Z","inclusive":true}}`)},
+		{"no start with a since", deflated(t, since+`}`)},
+		{"a start before its since", deflated(t, since+`,"start":{"at":"2026-10-08T09:59:00Z","inclusive":true}}`)},
+		{"a start past its since", deflated(t, since+`,"start":{"at":"2026-10-08T10:00:01Z","inclusive":true}}`)},
+		{"a start that leaves out its since", deflated(t, since+`,"start":{"at":"2026-10-08T10:00:00Z"}}`)},
+		{"no start with an until, going older", deflated(t, until+`}`)},
+		{"a start before its until, going older", deflated(t, until+`,"start":{"at":"2026-10-08T10:00:00Z","inclusive":true}}`)},
+		{"a start with an open until, going older", deflated(t, `{"schemaVersion":1,"direction":"older",`+window+`,"start":{"at":"2026-10-08T10:01:00Z","inclusive":true}}`)},
+		{"a start that leaves out its until, going older", deflated(t, until+`,"start":{"at":"2026-10-08T10:01:00Z"}}`)},
+		{"a position before its since", deflated(t, `{"schemaVersion":1,"direction":"newer","window":{"since":"2026-10-08T10:00:05Z","until":"2026-10-08T10:01:00Z","before":{},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"},"start":{"at":"2026-10-08T10:00:05Z","inclusive":true},"positions":[{`+names+`,"time":"2026-10-08T10:00:01Z","ordinal":0}]}`)},
+		{"a position past its until", deflated(t, `{"schemaVersion":1,"direction":"newer","window":{"since":"2026-10-08T10:00:05Z","until":"2026-10-08T10:01:00Z","before":{},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"},"start":{"at":"2026-10-08T10:00:05Z","inclusive":true},"positions":[{`+names+`,"time":"2026-10-08T10:01:01Z","ordinal":0}]}`)},
+		{"a count of moves at its bound", deflated(t, head+`,"moves":`+strconv.Itoa(maxMoves)+`}`)},
+		{"a scope that escapes past its bound", deflated(t, head+`,"scope":{"sources":[{"namespace":"prod","kind":"pod","name":"web-1","containers":["app","`+strings.Repeat("<", 180_000)+`"]}]}}`)},
+		{"a position that is no line", deflated(t, head+`,"positions":[{"time":"2026-10-08T10:00:05Z","ordinal":0}]}`)},
+		{"a position with no ordinal", deflated(t, head+`,"positions":[{`+names+`,"time":"2026-10-08T10:00:05Z"}]}`)},
+		{"a position with a null ordinal", deflated(t, head+`,"positions":[{`+names+`,"time":"2026-10-08T10:00:05Z","ordinal":null}]}`)},
+		{"a position before the file's first moment", deflated(t, head+`,"positions":[{`+names+`,"time":"1500-01-01T00:00:00Z","ordinal":0}]}`)},
+		{"a position past the file's last moment", deflated(t, head+`,"positions":[{`+names+`,"time":"2500-01-01T00:00:00Z","ordinal":0}]}`)},
+		{"a hole past the file's last moment", deflated(t, head+`,"positions":[{`+line+`,"hole":{"after":"2026-10-08T10:00:01Z","before":"2500-01-01T00:00:00Z"}}]}`)},
+		{"one instance twice", deflated(t, head+`,"positions":[{`+line+`},{`+line+`}]}`)},
+		{"a hole in reverse", deflated(t, head+`,"positions":[{`+line+`,"hole":{"after":"2026-10-08T10:00:05Z","before":"2026-10-08T10:00:01Z"}}]}`)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := decodeCursor(tc.cursor)
+			assert.Equal(t, errBadCursor, err)
+		})
+	}
+}
+
+// A cursor a page could write decodes: a position at ordinal 0, and a start that
+// padding moves outward.
+func TestACursorAPageCouldWriteDecodes(t *testing.T) {
+	t.Parallel()
+	const line = `"namespace":"prod","pod":"web-1","container":"app","containerID":"containerd://a","time":"2026-10-08T10:00:05Z","ordinal":0`
+	for _, tc := range []struct {
+		name, json string
+	}{
+		{"a position at ordinal 0", `{"schemaVersion":1,"direction":"newer","window":{"before":{},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"},"positions":[{` + line + `}]}`},
+		{"a start an open until's padding widens, going older", `{"schemaVersion":1,"direction":"older","window":{"before":{},"after":{"span":60000000000},"resolvedAt":"2026-10-08T10:00:10Z"},"start":{"at":"2026-10-08T10:01:10Z","inclusive":true}}`},
+		{"a position before a since past the clock, in its padding", `{"schemaVersion":1,"direction":"newer","window":{"since":"2026-10-08T10:00:12Z","before":{"span":1000000000},"after":{"lines":1},"resolvedAt":"2026-10-08T10:00:10Z"},"start":{"at":"2026-10-08T10:00:09Z","inclusive":true},"positions":[{"namespace":"prod","pod":"web-1","container":"app","containerID":"containerd://a","time":"2026-10-08T10:00:09Z","ordinal":0}]}`},
+		{"a position in the span padding", `{"schemaVersion":1,"direction":"newer","window":{"since":"2026-10-08T10:00:05Z","before":{"span":5000000000},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"},"start":{"at":"2026-10-08T10:00:00Z","inclusive":true},"positions":[{` + line + `}]}`},
+		{"a start padding moves outward", `{"schemaVersion":1,"direction":"newer","window":{"since":"2026-10-08T10:00:00Z","before":{"span":30000000000},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"},"start":{"at":"2026-10-08T09:59:30Z","inclusive":true}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := decodeCursor(deflated(t, tc.json))
+			assert.NoError(t, err)
+		})
+	}
+}
+
+// scopeOfSize is a scope whose JSON, as a cursor carries it, is n bytes: one source
+// whose last container's name pads it out.
+func scopeOfSize(n int) Scope {
+	s := Scope{Sources: []ScopeSource{{Namespace: "prod", Kind: SourcePod, Name: "web-1", Containers: []string{""}}}}
+	size := func() int {
+		raw, err := json.Marshal(scopeJSONOf(s))
+		if err != nil {
+			panic(err)
+		}
+		return len(raw)
+	}
+	s.Sources[0].Containers[0] = strings.Repeat("a", n-size())
+	return s
+}
+
+// A scope whose JSON is over maxScopeBytes is bad-scope, before a first page reads;
+// one at it is read.
+func TestAScopeTooLargeForACursorIsRefused(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		size int
+		err  error
+	}{{maxScopeBytes, nil}, {maxScopeBytes + 1, errScopeTooLarge}} {
+		_, err := firstCursor(FetchRequest{Scope: scopeOfSize(tc.size), PageFrom: PageFromFirst}, at(time.Hour))
+		assert.Equal(t, tc.err, err, "%d bytes", tc.size)
+	}
+}
+
+// randomText is n bytes drawn from chars, which deflate cannot shrink much.
+func randomText(r *rand.Rand, chars string, n int) string {
+	b := make([]byte, n)
+	for i := range b {
+		b[i] = chars[r.IntN(len(chars))]
+	}
+	return string(b)
+}
+
+// The largest cursor a page writes fits maxCursorBytes, its JSON and its string: a
+// scope at maxScopeBytes, and a position for each of MaxStreams containers' two
+// instances with every field at its longest. So encode never writes a cursor
+// decodeCursor refuses.
+func TestTheLargestCursorAPageWritesFits(t *testing.T) {
+	t.Parallel()
+	r := rand.New(rand.NewChaCha8([32]byte{}))
+	const nameChars = "abcdefghijklmnopqrstuvwxyz0123456789-."
+	// JSON escapes these to six bytes each, and the rest are hard to deflate.
+	const idChars = `<>&"\` + "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:/-_."
+
+	scope := Scope{Grep: randomText(r, idChars, logline.MaxGrep)}
+	for {
+		src := ScopeSource{
+			Namespace: randomText(r, nameChars, 253), Kind: SourcePod, Name: randomText(r, nameChars, 253),
+			Containers: []string{randomText(r, nameChars, 253)}, UID: randomText(r, idChars, 36),
+		}
+		scope.Sources = append(scope.Sources, src)
+		if checkScopeSize(scope) != nil {
+			scope.Sources = scope.Sources[:len(scope.Sources)-1]
+			break
+		}
+	}
+	c, err := firstCursor(FetchRequest{
+		Scope: scope, PageFrom: PageFromFirst,
+		Since: timeAt(0), Until: timeAt(time.Minute),
+	}, at(time.Hour))
+	require.NoError(t, err)
+	c.positions = map[instanceKey]position{}
+	for range 2 * MaxStreams {
+		p := position{
+			Namespace: randomText(r, nameChars, 253), PodName: randomText(r, nameChars, 253),
+			ContainerName: randomText(r, nameChars, 253),
+			ContainerID:   randomText(r, idChars, 256), Timestamp: at(30*time.Second + 123456789), Ordinal: math.MaxInt - 1,
+			sum: math.MaxUint32, hasSum: true,
+			hole: &logline.Gap{After: minBound, Before: maxBound},
+		}
+		c.positions[instanceKey{ContainerKey: p.ContainerKey, ContainerID: p.ContainerID}] = p
+	}
+	c.padLeft, c.moves = MaxPageSize, maxMoves-1
+
+	s := c.encode()
+	assert.LessOrEqual(t, len(c.json()), maxCursorBytes)
+	assert.LessOrEqual(t, len(s), maxCursorBytes)
+	back, err := decodeCursor(s)
+	require.NoError(t, err)
+	assert.Equal(t, s, back.encode())
+}
+
+// A first page's clock outside the moments a line can be stamped at is brought inside
+// them, so its cursor decodes again.
+func TestAFirstPagesClockIsOneACursorHolds(t *testing.T) {
+	t.Parallel()
+	for _, now := range []time.Time{time.Date(1500, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(2500, 1, 1, 0, 0, 0, 0, time.UTC)} {
+		c, err := firstCursor(FetchRequest{Scope: web1Scope, PageFrom: PageFromFirst}, now)
+		require.NoError(t, err)
+		back, err := decodeCursor(c.encode())
+		require.NoError(t, err, "%s", now)
+		assert.Equal(t, c, back)
+	}
+}
+
+// Every cursor decodeCursor takes encodes again within maxCursorBytes, to a string that
+// decodes to the same cursor, so encode drops nothing a decoded cursor holds. The
+// fuzzer varies the JSON a cursor carries, since a changed deflated byte rarely
+// inflates: the seeds are the golden cursors' JSON.
+func FuzzDecodeCursor(f *testing.F) {
+	data, err := os.ReadFile(cursorsFile)
+	require.NoError(f, err)
+	var golden []namedCursor
+	require.NoError(f, json.Unmarshal(data, &golden))
+	for _, g := range golden {
+		f.Add(string(g.JSON))
+	}
+	f.Fuzz(func(t *testing.T, raw string) {
+		c, err := decodeCursor(deflated(t, raw))
+		if err != nil {
+			return
+		}
+		s := c.encode()
+		require.LessOrEqual(t, len(c.json()), maxCursorBytes)
+		require.LessOrEqual(t, len(s), maxCursorBytes)
+		back, err := decodeCursor(s)
+		require.NoError(t, err)
+		require.Equal(t, withoutEmptyLists(c), back)
+	})
+}
+
+// withoutEmptyLists is c with each empty list in its scope as none: a cursor writes
+// neither, so the two decode alike.
+func withoutEmptyLists(c pageCursor) pageCursor {
+	scope := Scope{Grep: c.scope.Grep}
+	for _, src := range c.scope.Sources {
+		if len(src.Containers) == 0 {
+			src.Containers = nil
+		}
+		scope.Sources = append(scope.Sources, src)
+	}
+	for _, f := range c.scope.Filters {
+		if len(f.Values) == 0 {
+			f.Values = nil
+		}
+		scope.Filters = append(scope.Filters, f)
+	}
+	c.scope = scope
+	return c
 }

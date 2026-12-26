@@ -66,6 +66,21 @@ func TestAFirstPageShowsItsRangeOldestFirst(t *testing.T) {
 	assert.Empty(t, resp.Notices)
 }
 
+// A first page cut by its size hands on a Next that goes on from its last line (G18).
+func TestAFirstPageCutBySizeHandsOnANext(t *testing.T) {
+	t.Parallel()
+	resp := firstPageOf(t, FetchRequest{PageSize: 3}, 0, 9*time.Second)
+
+	assert.Equal(t, []string{"0s even 0", "1s odd 1", "2s even 2"}, stamps(resp.Records))
+	assert.Nil(t, resp.Page.Prev)
+	require.NotNil(t, resp.Page.Next)
+	next, err := decodeCursor(*resp.Page.Next)
+	require.NoError(t, err)
+	last := logline.CursorOf(resp.Records[2])
+	require.Len(t, next.positions, 1)
+	assert.Equal(t, last, next.positions[keyOfRecord(resp.Records[2])].Cursor)
+}
+
 // Since and Until include the lines stamped at them (G1).
 func TestAFirstPageIncludesItsBounds(t *testing.T) {
 	t.Parallel()
@@ -138,6 +153,8 @@ func TestARequestThatCannotBeServedIsRefused(t *testing.T) {
 	}{
 		{"since after until", FetchRequest{Scope: web1Scope, PageFrom: PageFromFirst, Since: timeAt(5 * time.Second), Until: timeAt(3 * time.Second)}, refusal.CodeInvalidRange},
 		{"a cursor with a scope", FetchRequest{Scope: web1Scope, Cursor: new("token")}, refusal.CodeConflictingParameters},
+		{"a cursor no page wrote", FetchRequest{Cursor: new("token")}, refusal.CodeCursorInvalid},
+		{"a scope too large for a cursor", FetchRequest{Scope: scopeOfSize(maxScopeBytes + 1), PageFrom: PageFromFirst}, refusal.CodeBadScope},
 		{"a grep that does not compile", FetchRequest{Sources: web1Scope.Sources, Grep: "(", PageFrom: PageFromFirst}, refusal.CodeBadGrep},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

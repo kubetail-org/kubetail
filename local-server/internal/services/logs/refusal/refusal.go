@@ -39,7 +39,8 @@ const (
 	CodeBadPage Code = "bad-page"
 	// CodeBadPadding is a Padding past its limits.
 	CodeBadPadding Code = "bad-padding"
-	// CodeBadScope is a filter field or a source kind the service cannot read.
+	// CodeBadScope is a filter field or a source kind the service cannot read, or a
+	// scope too large for a page cursor to carry.
 	CodeBadScope Code = "bad-scope"
 	// CodeNotMirrored, CodeNoNodes and CodeTooMany are a scope the mirror refuses:
 	// Unmirrored, NoNodes, and more streams than the service reads at once.

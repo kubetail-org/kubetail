@@ -157,7 +157,7 @@ func (c pageCursor) nextCursors(readerResults []readerResult, records []logline.
 		// A first page read newer starts at the window's start, so it has no Prev either.
 		return Page{}
 	}
-	return Page{Next: new(after.encode())} // coverage:ignore task 2 of step 5 builds the encoding
+	return Page{Next: new(after.encode())}
 }
 
 // cursorAfter is the cursor a page read newer hands on as its Next, and whether it
@@ -176,7 +176,7 @@ func (c pageCursor) cursorAfter(readerResults []readerResult, records []logline.
 	positions, moved := c.positionsAfter(readerResults, records, cut)
 	out.positions, out.moves = positions, 0
 	if !moved {
-		out.moves = c.moves + 1
+		out.moves = (c.moves + 1) % maxMoves
 	}
 	return out, true
 }
