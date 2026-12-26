@@ -30,6 +30,8 @@ import (
 	"sync/atomic"
 	"testing/iotest"
 	"time"
+
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
 )
 
 // Server is the API server's log endpoint over containers' logs held in memory,
@@ -45,6 +47,8 @@ type Server struct {
 	logs map[string]*history
 	// Refuse answers a container's requests with a status and a message, and
 	// RefuseReads its requests that follow nothing. Refuse wins over RefuseReads.
+	// With neither, a previous log no call wrote is a 400, as the kubelet answers
+	// for a container that has not restarted.
 	Refuse, RefuseReads map[string]Denial
 	// Queries is every request's query, in order, and Keys each one's container.
 	Queries []url.Values
@@ -66,7 +70,7 @@ type Server struct {
 	// before its body fails.
 	Broken *int
 	// Refused builds the error Get answers a refused request with, from the
-	// refusal. Get needs it set to answer a refusal.
+	// refusal. Unset, Get answers the Denial itself.
 	Refused func(Denial) error
 }
 
@@ -82,6 +86,16 @@ type Denial struct {
 	Message string
 	PodGone bool
 	Late    bool
+}
+
+func (d Denial) Error() string { return fmt.Sprintf("%d %s", d.Code, d.Message) }
+
+// refusal is the error refused builds from d, or d when refused is nil.
+func refusal(refused func(Denial) error, d Denial) error {
+	if refused == nil {
+		return d
+	}
+	return refused(d)
 }
 
 // defaultPart is the most bytes of a message the runtime writes as one part.
@@ -109,10 +123,11 @@ func recordsOf(line string, part int) []record {
 	if strings.Contains(line, "\n") {
 		for p := range strings.SplitSeq(line, "\n") {
 			stamp, text, _ := strings.Cut(p, " ")
-			out = append(out, record{at: timeOf(p), stamp: stamp, text: text, partial: true})
+			out = append(out, record{at: timeOf(p), stamp: kubeletStamp(stamp), text: text, partial: true})
 		}
 	} else {
 		stamp, text, _ := strings.Cut(line, " ")
+		stamp = kubeletStamp(stamp)
 		if part <= 0 || len(text) <= part {
 			return []record{{at: timeOf(line), stamp: stamp, text: text}}
 		}
@@ -159,6 +174,14 @@ func (h *history) add(part int, lines ...string) {
 	h.wake()
 }
 
+// addPart appends one part of a message the runtime has yet to finish: the
+// record written next goes on with it.
+func (h *history) addPart(line string) {
+	stamp, text, _ := strings.Cut(line, " ")
+	h.records = append(h.records, record{at: timeOf(line), stamp: kubeletStamp(stamp), text: text, partial: true})
+	h.wake()
+}
+
 // rotate drops the file's oldest records, up to the first one written at or
 // after t, as a rotation drops the oldest file. The file may then open inside a
 // message.
@@ -200,9 +223,9 @@ func (h *history) after(n int) ([]record, bool, <-chan struct{}) {
 	return slices.Clone(h.records[min(n, last):last]), h.ended, h.changed
 }
 
-// unread is after for a follow whose request is ctx, read under mu. The context is
-// checked under the lock that guards h, so a line added once the request has ended
-// is never sent.
+// unread is after for a follow whose request is ctx, read under mu. The context
+// is checked under the lock that guards h, so a line added once the request has
+// ended is never sent.
 func unread(ctx context.Context, mu sync.Locker, h *history, n int) ([]record, bool, <-chan struct{}, error) {
 	mu.Lock()
 	defer mu.Unlock()
@@ -256,6 +279,15 @@ func (s *Server) Add(key string, lines ...string) {
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
 	s.log_UNSAFE(key).add(s.Part, lines...)
+}
+
+// AddPart appends one part of a message to key's log, "<ts> <text>", as the
+// runtime writes a message it has yet to finish: a read serves the parts so far
+// with no newline, and the next line added goes on with them.
+func (s *Server) AddPart(key, line string) {
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	s.log_UNSAFE(key).addPart(line)
 }
 
 // Restart has key's container run its next instance, writing lines: the log it had
@@ -358,7 +390,7 @@ func keyOf(path string, q url.Values) string {
 func (s *Server) Get(_ context.Context, path string, q url.Values) (io.ReadCloser, error) {
 	a := s.serve(keyOf(path, q), q)
 	if a.refused != nil && !a.refused.Late {
-		return nil, s.Refused(*a.refused)
+		return nil, refusal(s.Refused, *a.refused)
 	}
 	if a.broken {
 		return brokenBody(a.text), nil
@@ -413,13 +445,15 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		defer s.Mu.Unlock()
 		s.Closed[key]++
 	}()
-	n, left, from := a.sent, a.left, sinceOf(q)
+	n, left, from, open := a.sent, a.left, sinceOf(q), a.open
 	for !left.spent() && !a.done {
 		recs, ended, changed, err := unread(r.Context(), &s.Mu, a.log, n)
 		if err != nil {
 			return
 		}
-		_, _ = w.Write([]byte(left.take(write(recs, from))))
+		var text string
+		text, open = write(recs, from, open)
+		_, _ = w.Write([]byte(left.take(text)))
 		w.(http.Flusher).Flush()
 		n += len(recs)
 		if ended || left.spent() {
@@ -435,9 +469,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // answer is how serve answers one request.
 type answer struct {
 	// text is the log as the request's parameters cut it, with a late refusal's
-	// message after it. broken is whether the body breaks after it.
+	// message after it. broken is whether the body breaks after it, and open
+	// whether it ends inside a message, which a follow goes on with.
 	text   string
 	broken bool
+	open   bool
 	// refused is the refusal set for the container, nil for none.
 	refused *Denial
 	// log is the instance read, and sent how many of its records the answer
@@ -463,14 +499,22 @@ func (s *Server) serve(key string, q url.Values) answer {
 		hook(n)
 	}
 	s.Mu.Lock()
-	h := s.log_UNSAFE(key)
-	recs, sent, ended := h.read(q.Get("follow") == "true")
-	// The instance before has stopped, whichever call first wrote its log.
-	a := answer{log: h, sent: sent, done: ended || q.Get("previous") == "true", left: budgetOf(q)}
 	refused, isRefused := s.Refuse[key]
 	if read, ok := s.RefuseReads[key]; ok && !isRefused && q.Get("follow") != "true" {
 		refused, isRefused = read, true
 	}
+	if !isRefused && q.Get("previous") == "true" && s.logs[key] == nil {
+		refused, isRefused = noPrevious(key), true
+	}
+	if isRefused && !refused.Late {
+		// A refusal reads no log, so it makes none: a previous log stays missing.
+		s.Mu.Unlock()
+		return answer{refused: &refused}
+	}
+	h := s.log_UNSAFE(key)
+	recs, sent, ended := h.read(q.Get("follow") == "true")
+	// The instance before has stopped, whichever call first wrote its log.
+	a := answer{log: h, sent: sent, done: ended || q.Get("previous") == "true", left: budgetOf(q)}
 	broken := -1
 	if s.Broken != nil && !isRefused && q.Get("follow") != "true" {
 		broken, s.Broken = *s.Broken, nil
@@ -478,11 +522,8 @@ func (s *Server) serve(key string, q url.Values) answer {
 	s.Mu.Unlock()
 	if isRefused {
 		a.refused = &refused
-		if !refused.Late {
-			return a
-		}
 	}
-	a.text = cut(recs, q)
+	a.text, a.open = cut(recs, q)
 	if broken >= 0 {
 		a.text, a.broken = firstLines(a.text, broken), true
 	}
@@ -494,30 +535,43 @@ func (s *Server) serve(key string, q url.Values) answer {
 	return a
 }
 
+// noPrevious is the kubelet's answer for the previous log of key, a container that
+// has not restarted.
+func noPrevious(key string) Denial {
+	var pod, container string
+	// A key is "" for a path that names no pod's log.
+	if parts := strings.Split(key, "/"); len(parts) >= 3 {
+		pod, container = parts[1], parts[2]
+	}
+	return Denial{Code: http.StatusBadRequest, Message: fmt.Sprintf("previous terminated container %q in pod %q not found", container, pod)}
+}
+
 // Split is one message the runtime wrote in parts, each "<ts> <text>" with a time
 // of its own, as a log line of Server or Backend: the kubelet serves it whole, at
 // its first part's time, unless a read begins inside it.
 func Split(parts ...string) string { return strings.Join(parts, "\n") }
 
-// cut is recs as a read answers them: tailLines keeps the last records, then the
-// kubelet writes them.
-func cut(recs []record, q url.Values) string {
+// cut is recs as a read answers them, and whether that ends inside a message:
+// tailLines keeps the last records, then the kubelet writes them.
+func cut(recs []record, q url.Values) (string, bool) {
 	if tail := q.Get("tailLines"); tail != "" {
 		n, _ := strconv.Atoi(tail)
 		recs = recs[len(recs)-min(max(n, 0), len(recs)):]
 	}
-	return write(recs, sinceOf(q))
+	return write(recs, sinceOf(q), false)
 }
 
-// write is recs as the kubelet writes them to a body, from a line's start. A
-// record before from is dropped. A record is stamped only when it starts a line,
-// and ends one only when it is its message's last part. So a message whose first
-// part is dropped comes with no timestamp, and one whose last part is dropped
-// runs into the next line. A part with no text starts a line, as the kubelet's
-// does.
-func write(recs []record, from time.Time) string {
+// write is recs as the kubelet writes them to a body, after a line open says is
+// unfinished, and whether the body then ends inside a message. Only a reader that
+// wrote the message's earlier parts goes on with it: a new one starts a line. A
+// record before from is dropped. A record is stamped only when it
+// starts a line, and ends one only when it is its message's last part. So a
+// message whose first part is dropped comes with no timestamp, and one whose last
+// part is dropped runs into the next line. A part with no text starts a line, as
+// the kubelet's does.
+func write(recs []record, from time.Time, open bool) (string, bool) {
 	var b strings.Builder
-	newLine := true
+	newLine := !open
 	for _, r := range recs {
 		if !r.at.Before(from) {
 			if newLine {
@@ -530,7 +584,7 @@ func write(recs []record, from time.Time) string {
 		}
 		newLine = !r.partial || r.text == ""
 	}
-	return b.String()
+	return b.String(), !newLine
 }
 
 // sinceOf is q's sinceTime, which the API server cuts to the whole second.
@@ -588,15 +642,25 @@ func (b *budget) take(text string) string {
 // spent is whether the body has reached its limit, where the kubelet ends it.
 func (b *budget) spent() bool { return b.limited && b.left == 0 }
 
+// kubeletStamp is stamp as the kubelet writes a time, with nine fractional digits,
+// or stamp as it is when it is no time.
+func kubeletStamp(stamp string) string {
+	ts, err := time.Parse(time.RFC3339Nano, stamp)
+	if err != nil {
+		return stamp
+	}
+	return ts.Format(logline.KubeletTimeFormat)
+}
+
 // timeOf is the time line opens with, zero with none.
 func timeOf(line string) time.Time {
 	ts, _ := time.Parse(time.RFC3339Nano, strings.SplitN(line, " ", 2)[0])
 	return ts
 }
 
-// Stamped is a log line at d past 10:00 saying msg.
+// Stamped is a log line at d past 10:00 saying msg, stamped as the kubelet stamps it.
 func Stamped(d time.Duration, msg string) string {
-	return at(d).Format(time.RFC3339Nano) + " " + msg
+	return at(d).Format(logline.KubeletTimeFormat) + " " + msg
 }
 
 // LineEvery is n lines a second apart from 10:00, saying their index.
@@ -630,8 +694,10 @@ func WideLines(n, size int) []string {
 
 // LoudLine is the loud tests' message. They run under smallCaps, where a second
 // holds 1 KiB: a loud second is a dozen lines of LoudLine, which the body carries
-// in 126 bytes.
-var LoudLine = strings.Repeat("x", 100)
+// in loudLineBytes each.
+var LoudLine = strings.Repeat("x", loudLineBytes-len(Stamped(0, "")+"\n"))
+
+const loudLineBytes = 126
 
 // Pauser pauses the first body a getter it wraps answers, not counting a first line's
 // read or a follow's, after its first N lines until Gate closes or the read's context

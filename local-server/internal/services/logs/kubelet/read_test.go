@@ -89,6 +89,7 @@ func TestAForwardReadOfAFinishedInstanceSaysAtEnd(t *testing.T) {
 	t.Parallel()
 	s := newLogServer()
 	s.Add("prod/web/app", logstest.LineEvery(5)...)
+	s.Add("prod/web/app/previous", logstest.LineEvery(5)...)
 	done := web
 	done.Finished = true
 	read := func(st Log, o Options) *Read {
@@ -403,9 +404,8 @@ func TestAForwardReadIsCutAtItsLimit(t *testing.T) {
 	assert.NoError(t, r.Err)
 	assert.True(t, r.Short)
 	assert.Equal(t, logline.CursorOf(recs[len(recs)-1]), r.Stop)
-	// 8 KiB is about 330 lines, as the body arrives a buffer at a time.
-	assert.Less(t, len(recs), 400)
-	assert.Greater(t, len(recs), 300)
+	// The body arrives a buffer at a time, so the cut is near the limit.
+	assert.InDelta(t, c.Query/WireBytes(time.Time{}, "100"), len(recs), 50)
 }
 
 // A forward read is never cut before its first line in range: the lines of its

@@ -25,6 +25,7 @@ LDFLAGS := -ldflags="-s -w -X 'github.com/kubetail-org/kubetail/cli/cmd.version=
 	install-web lint-web vet-web test-web cover-web \
 	lint-local-server vet-local-server staticcheck-local-server test-local-server cover-local-server \
 	test-local-server-keyring test-local-server-sandbox test-local-server-livecache test-local-server-liveswitch \
+	test-local-server-kubelets \
 	generate-local-server-prompts \
 	install-desktop generate-desktop build-desktop lint-desktop vet-desktop test-desktop cover-desktop \
 	lint-desktop-scripts lint-desktop-host lint-desktop-webview lint-desktop-shared \
@@ -351,6 +352,15 @@ test-local-server-livecache: ## Check every model whose key is set reads its sec
 
 test-local-server-liveswitch: ## Walk one chat across every dialect with the keys in the environment
 	cd local-server && go test -tags liveswitch -count=1 -v -run TestAChatSwitchesAcrossEveryDialect ./internal/agent/catalog
+
+# It makes a kind cluster per Kubernetes release in RELEASES, so it needs kind,
+# kubectl and Docker. No check of a change runs it: what a kubelet answers
+# changes with Kubernetes, not with Kubetail's code. KUBELET_TABLE_KIND_CONFIG
+# names a kind config.
+RELEASES ?= latest
+test-local-server-kubelets: ## Run the kubelet table on a kind cluster per Kubernetes release (RELEASES="1.21.14 latest", ROWS="<id> <id>")
+	@test -n "$(strip $(RELEASES))" || { echo "RELEASES names no Kubernetes release" >&2; exit 2; }
+	cd local-server && KUBELET_TABLE_KIND="$(RELEASES)" KUBELET_TABLE_ROWS="$(ROWS)" go test -count=1 -v -timeout 60m -run '^TestRealKubeletsAnswerAsTheTableSays$$' ./internal/services/logs/logstest
 
 cover-local-server: ## List the changed lines in local-server/ no test covers (FULL=1 runs every test)
 	bash scripts/cover-changed.sh local-server

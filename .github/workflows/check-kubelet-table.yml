@@ -1,0 +1,97 @@
+name: check-kubelet-table
+
+# Runs the kubelet table (make test-local-server-kubelets) on a new kind cluster
+# per Kubernetes release, a job each. What a kubelet answers changes with
+# Kubernetes, not with Kubetail's code, so no pull request runs it: the schedule
+# runs kind's newest release monthly, which Dependabot moves with kind-action,
+# and a dispatch runs the releases it names. A scheduled failure opens an issue.
+
+on:
+  schedule:
+    - cron: "23 6 2 * *"
+  workflow_dispatch:
+    inputs:
+      releases:
+        description: The Kubernetes releases to run on, a JSON array of kindest/node versions or "latest"
+        type: string
+        default: '["1.21.14", "1.25.3", "1.25.16", "1.28.15", "1.29.14", "latest"]'
+
+permissions:
+  contents: read
+
+jobs:
+  # GitHub starts scheduled runs in forks too. Outside kubetail-org/kubetail
+  # this job runs only for a dispatch, and every other job needs it.
+  plan:
+    name: Plan
+    if: >-
+      github.repository == 'kubetail-org/kubetail'
+      || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-slim
+    steps:
+      - run: "true"
+
+  table:
+    name: Kind (${{ matrix.release }})
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        # A JSON array, since an expression cannot split a list.
+        release: ${{ fromJSON(inputs.releases || '["latest"]') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # It installs a kubectl of its own too. A later step's PATH entry comes
+      # first, so this runs before setup-environment, whose pinned kubectl
+      # wins.
+      - name: Install kind
+        uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          install_only: true
+      # Reads ci-local-server.yml's Build and Test cache and saves no Go cache.
+      - uses: ./.github/actions/setup-environment
+        with:
+          setup-go: "true"
+          go-cache-key: local-server-test-linux-amd64
+          install-kubectl: "true"
+      - name: Run the table
+        env:
+          RELEASES: ${{ matrix.release }}
+        run: make test-local-server-kubelets
+
+  # A scheduled failure opens an issue, or comments on the one still open, so
+  # it reaches a maintainer without anyone watching the Actions tab.
+  report:
+    name: Report · Failures
+    needs: table
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    permissions:
+      issues: write
+    steps:
+      - name: Open or update the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Fix the kubelet table failing on kind's newest Kubernetes"
+          number=$(gh issue list --state open --label desktop \
+            --search "\"$title\" in:title" --json number --jq '.[0].number // empty')
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body "Failed again: $RUN_URL"
+          else
+            gh issue create --title "$title" --label testing,desktop --body "## Summary
+
+          The kubelet table failed on a kind cluster of kind's newest Kubernetes release: $RUN_URL
+
+          A row a kubelet fails is a finding: a new Kubernetes or containerd can answer the log endpoint otherwise than \`local-server/internal/services/logs/logstest/testdata/kubelet.json\` says. \`kubelet_table_kind_test.go\` beside it says what to change.
+
+          ## Done when
+
+          - The check-kubelet-table workflow passes on kind's newest release."
+          fi
