@@ -142,8 +142,8 @@ tests that need them.
 ### 5. The kubelet, checked on a real cluster
 
 Both fakes, the reference model and [step 2's mechanism](2-skeleton.md#8-continuity) rest on how
-the kubelet answers. Step 2 measured that once, by hand. This task makes it a test that runs
-again on every Kubernetes version CI covers.
+the kubelet answers. Step 2 measured that once, by hand. This task makes it a table that the
+fakes are held to on every test run, and a test that holds real kubelets to it.
 
 - **One table of kubelet behaviour**: each row a request and the answer expected. `sinceTime`
   rounds down to the second. A read that does not follow serves the current file alone. A follow
@@ -152,22 +152,40 @@ again on every Kubernetes version CI covers.
   ends with no newline. A previous log the kubelet cannot read answers a 200 whose body is the
   failure. A file that opens inside a message gives the parts it holds as a line, at the first
   of their times (G51).
-- **G50's follow and G51's mixed streams need races the table cannot set up on demand.** A row
-  for each runs where kind can force it, and is marked by hand where it cannot.
-- **The same table drives `logstest.Server` and a real cluster.** The real side is a pytest file
-  in `e2e/`, which already stands up kind on the oldest and the latest Kubernetes CI covers. It
-  needs a pod that writes on command and the raw log endpoint, not the rest of Kubetail.
+- **G51's mixed streams and a file that opens inside a message run on kind**: a container can
+  write part of a message, a line on the other stream, then the rest, and the filler that forces
+  a rotation can go on with an unfinished message. G50's follow, which a rotation must reach at
+  the wrong moment, is marked by hand.
+- **The same table drives both fakes and a real cluster.**
+  `logstest/testdata/kubelet.json` is the table, and `logstest/kubelet_table_test.go` runs it
+  against `Server` and `Backend` and says what each step and template means.
+  `logstest/kubelet_table_kind_test.go` runs the same steps on real kubelets
+  (`make test-local-server-kubelets`): a kind cluster per Kubernetes release, with a pod per row
+  read through the raw log endpoint. One interpreter reads the table for all three. It reads it
+  strictly: an unknown key, or a row no run could follow, fails every test of the table.
+- **No check of a change runs it on kind.** What the kubelet answers changes with Kubernetes and
+  the runtime, not with Kubetail's code, and a check is complete only over many releases, patches
+  included. It is run by hand or by dispatching the `check-kubelet-table` workflow, a job per
+  release: before a release, for a new Kubernetes version and for a new row. The workflow also
+  runs monthly on kind's newest release, and opens an issue when that fails.
 - **A row the real cluster fails is a finding**: the table, the fake and step 2's mechanism are
-  changed together.
-- **Three rows need the fakes changed first.** Both fakes keep a log as the file's records, one a
-  part, and share these gaps:
-  - *A message still being written.* The fakes can hold one, but no call writes one. The call
-    that does also makes a follow remember whether its last record ended a line: until then
-    every batch a follow sends starts a line, which holds while every `Add` writes whole messages.
-  - *A previous log that does not exist.* The kubelet answers an error, the fakes an empty log.
-    The row decides the fakes' default. Until then a test scripts the denial.
-  - *The timestamp's width.* The kubelet writes nine fractional digits, `logstest.Stamped` as few
-    as the time needs, which moves where `limitBytes` cuts.
+  changed together. A step's `before` is keyed by the releases that changed the answer, one per
+  minor version for a backport, and holds what an older kubelet gives instead, or a list of the
+  answers it may give. The fakes answer as the newest.
+- **The fakes changed to match the table.** Both fakes write each time with nine fractional
+  digits, as the kubelet does, and so does `logstest.Stamped`; `kubelet.WireBytes` counts that
+  width too. Both refuse the previous log of a container that has not restarted with the
+  kubelet's 400. `AddPart` writes a part of a message still being written, and a follow
+  remembers whether its last record ended a line.
+- **What kind showed** (1.21.14, 1.25.3, 1.25.16, 1.28.15, 1.29.14 and 1.35.0):
+  - A rotation cuts the message the runtime is writing, however short: the old file ends with a
+    part, the new one opens with the rest (G51).
+  - containerd holds up to the last 16 KiB of an unfinished message, and when it writes that as a
+    part depends on how the bytes arrive. A row expects any number of those bytes (`<x...>`).
+  - Before 1.29 a follow can stay on the file it opened and give nothing past a rotation, or go
+    on with the new file: 1.21 gave both answers to one row (G50). Before 1.26, 1.25.4, 1.24.8
+    and 1.23.14, the kubelet stamps each part, so a split message carries its later parts' times
+    inside its text (G51), and a read that starts inside one gets a stamped rest (G49).
 - **What it cannot cover**: kind runs containerd alone. Whether CRI-O or a Windows node gives two
   lines one timestamp, which G48 rests on, stays a check by hand.
 - A new edge case anyone suspects is a new row.
@@ -316,9 +334,10 @@ Built in this order. Each is one PR into `wip/logging-refactor`.
    Status: Done ([#2841](https://github.com/kubetail-org/kubetail/pull/2841)).
 3. **The reference model** and its table tests. Status: Done ([#2842](https://github.com/kubetail-org/kubetail/pull/2842)).
 4. **The seeded test of stable history** and the file check, running against the model. Status:
-   In review ([#2843](https://github.com/kubetail-org/kubetail/pull/2843)).
-5. **The kubelet table**, against `logstest.Server` in `logstest` and against kind in `e2e/`.
-   Status: Planned.
+   Done ([#2843](https://github.com/kubetail-org/kubetail/pull/2843)).
+5. **The kubelet table**, against `logstest.Server` and `logstest.Backend` in `logstest` and against kind clusters by
+   `kubelet_table_kind_test.go`.
+   Status: In review ([#2850](https://github.com/kubetail-org/kubetail/pull/2850)).
 
 ## Acceptance cases
 
@@ -338,9 +357,9 @@ Built in this order. Each is one PR into `wip/logging-refactor`.
 7. `TestTheFileKeepsItsInvariant`'s check fails on a file given a chunk that claims a line the
    kubelet never served, and on one with a line missing inside a chunk.
 
-8. The kubelet table passes against `logstest.Server` and against kind on the oldest and the
-   latest Kubernetes CI covers. A row changed to expect `sinceTime` in nanoseconds fails on
-   both.
+8. The kubelet table passes against `logstest.Server` and `logstest.Backend`, and against kind on the
+   oldest and the latest Kubernetes Kubetail supports. A row changed to expect `sinceTime` in
+   nanoseconds fails on both.
 
 Cases 6 and 7 matter most: a seeded test that cannot fail checks nothing.
 

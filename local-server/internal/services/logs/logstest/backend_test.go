@@ -65,9 +65,8 @@ func TestABackendAnswersWithItsLog(t *testing.T) {
 	text, err = readBackend(t, b, query("tailLines=1"))
 	require.NoError(t, err)
 	assert.Equal(t, body(lines[3]), text)
-	text, err = readBackend(t, b, query("previous=true"))
-	require.NoError(t, err)
-	assert.Empty(t, text, "the instance before wrote nothing")
+	_, err = b.Get(t.Context(), webPath, query("previous=true"))
+	require.EqualError(t, err, `400 previous terminated container "app" in pod "web-1" not found`, "no restart left a previous log")
 
 	assert.Equal(t, []map[string][]string{query(), query("tailLines=1"), query("previous=true")}, toMaps(b.Requests()))
 }
@@ -112,6 +111,29 @@ func TestADenialIsTheErrorRefusedBuilds(t *testing.T) {
 	se, ok := errors.AsType[*kubelet.StatusError](end.Err)
 	require.True(t, ok, "%v", end.Err)
 	assert.Equal(t, http.StatusServiceUnavailable, se.Code)
+}
+
+// With no Refused, each fake answers a refusal with the Denial itself.
+func TestARefusalIsTheDenialWithNoRefused(t *testing.T) {
+	t.Parallel()
+	want := Denial{Code: http.StatusBadRequest, Message: `previous terminated container "app" in pod "web-1" not found`}
+	_, err := NewBackend(LineEvery(1)...).Get(t.Context(), webPath, query("previous=true"))
+	assert.Equal(t, want, err, "the backend")
+	s := New()
+	s.Add(webKey, LineEvery(1)...)
+	_, err = s.Get(t.Context(), webPath, query("previous=true"))
+	assert.Equal(t, want, err, "the server")
+	assert.EqualError(t, err, `400 previous terminated container "app" in pod "web-1" not found`)
+}
+
+// A previous log asked for by a path that names no pod is refused, not a panic.
+func TestAPreviousLogOfNoPodIsRefused(t *testing.T) {
+	t.Parallel()
+	want := Denial{Code: http.StatusBadRequest, Message: `previous terminated container "" in pod "" not found`}
+	_, err := NewBackend().Get(t.Context(), "", query("previous=true"))
+	assert.Equal(t, want, err, "the backend")
+	_, err = New().Get(t.Context(), "", query("previous=true"))
+	assert.Equal(t, want, err, "the server")
 }
 
 // A cut follow waits for the lines its first answer lacks, sends them, then
@@ -299,6 +321,12 @@ func TestABackendRotatesAndRestartsAsTheServerDoes(t *testing.T) {
 	text, err = readBackend(t, b, query("previous=true"))
 	require.NoError(t, err)
 	assert.Equal(t, body(Stamped(3*time.Second, "cd")), text)
+
+	b.ClearPrevious()
+	text, err = readBackend(t, b, query("previous=true"))
+	require.NoError(t, err)
+	assert.Empty(t, text)
+	NewBackend().ClearPrevious()
 }
 
 // A held answer waits for its gate, then answers with the log as it is then; a
@@ -564,6 +592,7 @@ func TestABackendsFollowKeepsItsSinceTime(t *testing.T) {
 // appLog is what a test does to one container's log, in either fake.
 type appLog interface {
 	Add(lines ...string)
+	AddPart(line string)
 	Rotate(d time.Duration)
 	Restart(lines ...string)
 	End()
@@ -573,6 +602,7 @@ type appLog interface {
 type serverLog struct{ s *Server }
 
 func (l serverLog) Add(lines ...string)     { l.s.Add(webKey, lines...) }
+func (l serverLog) AddPart(line string)     { l.s.AddPart(webKey, line) }
 func (l serverLog) Rotate(d time.Duration)  { l.s.Rotate(webKey, d) }
 func (l serverLog) Restart(lines ...string) { l.s.Restart(webKey, lines...) }
 func (l serverLog) End()                    { l.s.End(webKey) }
@@ -594,6 +624,27 @@ func TestTheBackendFollowsAsTheServerDoes(t *testing.T) {
 		after  func(appLog)
 		want   string
 	}{
+		{
+			name:   "a message finished after its parts were sent",
+			before: func(l appLog) { l.AddPart(Stamped(time.Second, "ab")) },
+			query:  query("follow=true"),
+			after:  func(l appLog) { l.Add(Stamped(2*time.Second, "cd")); l.End() },
+			want:   body(Stamped(time.Second, "abcd")),
+		},
+		{
+			name:   "opened past an unfinished part, it stamps the next part",
+			before: func(l appLog) { l.AddPart(Stamped(time.Second, "ab")) },
+			query:  query("follow=true", "tailLines=0"),
+			after:  func(l appLog) { l.Add(Stamped(2*time.Second, "cd")); l.End() },
+			want:   body(Stamped(2*time.Second, "cd")),
+		},
+		{
+			name:   "opened after a rotation dropped an unfinished part, it stamps the next part",
+			before: func(l appLog) { l.AddPart(Stamped(time.Second, "ab")); l.Rotate(2 * time.Second) },
+			query:  query("follow=true"),
+			after:  func(l appLog) { l.Add(Stamped(3*time.Second, "cd")); l.End() },
+			want:   body(Stamped(3*time.Second, "cd")),
+		},
 		{
 			name:   "lines added, then the end",
 			before: func(l appLog) { l.Add(lines[0]) },
@@ -672,8 +723,8 @@ func TestTheBackendFollowsAsTheServerDoes(t *testing.T) {
 			want:   "",
 		},
 		{
-			name:   "a previous log no restart left is empty and ended",
-			before: func(appLog) {},
+			name:   "an empty previous log ends at once",
+			before: func(l appLog) { l.Restart() },
 			query:  query("follow=true", "previous=true"),
 			after:  func(appLog) {},
 			want:   "",
