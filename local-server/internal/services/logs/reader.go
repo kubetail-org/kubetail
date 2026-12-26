@@ -18,6 +18,9 @@ package logs
 
 import (
 	"context"
+	"errors"
+	"hash/crc32"
+	"slices"
 	"sync/atomic"
 
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
@@ -142,7 +145,196 @@ type readerResult struct {
 // the walk reads (holeBefore, G21). A replaced timestamp's is its oldest line's. Going
 // older the reader meets that line last, and owes the hole until it gives it.
 func (r *reader) next(ctx context.Context, n int) (readerResult, error) {
-	panic("not implemented: step 4")
+	if r.dir == logline.Older {
+		panic("not implemented: step 7")
+	}
+	if r.hole != nil {
+		panic("not implemented: step 11") // coverage:ignore step 11 builds holes
+	}
+	at, from, proved := r.at, r.from, r.proved
+	res, err := r.walkToStop(ctx, n)
+	if err != nil {
+		// A call that fails hands out no line, so the reader stays where it stood, with
+		// the range it was owed and no range a demand of this call proved.
+		r.at, r.from, r.proved = at, from, proved
+		return readerResult{}, err
+	}
+	return res, nil
+}
+
+// errNoProgress is a demand ending Covered with the reader's place still in its gap.
+var errNoProgress = errors.New("logs: a covered demand left its reader in the gap")
+
+// walkToStop walks the file, demanding each gap a walk stops at, until a walk stops
+// for another reason.
+func (r *reader) walkToStop(ctx context.Context, n int) (readerResult, error) {
+	res := readerResult{st: r.st}
+	var asked *logstore.Pos
+	for {
+		var chunks []logstore.Chunk
+		var d *logsync.Demand
+		err := r.file.Read(ctx, func(rd logstore.Reader) error {
+			var err error
+			if chunks, err = rd.Chunks(r.row); err != nil {
+				return err
+			}
+			d, err = r.walk(rd, logstore.CoverageOf(chunks, r.st.ask() != askNone, nil), n, &res)
+			return err
+		})
+		r.syncer.Walked()
+		if err != nil {
+			return readerResult{}, err
+		}
+		if d == nil {
+			res.chunks = chunksHolding(chunks, res.passed)
+			return res, nil
+		}
+		if asked != nil && *asked == d.At {
+			return readerResult{}, errNoProgress
+		}
+		asked = &d.At
+		o, err := r.syncer.Cover(ctx, *d)
+		if err != nil {
+			return readerResult{}, err
+		}
+		switch o.Ending {
+		case logsync.Covered:
+		case logsync.Live:
+			panic("not implemented: step 12")
+		case logsync.Cut:
+			panic("not implemented: step 9")
+		case logsync.Replaced:
+			panic("not implemented: step 11")
+		default:
+			panic("not implemented: step 8")
+		}
+		r.proved = o.Proved
+	}
+}
+
+// walk reads one snapshot of the file, cov its coverage, from r.at into res. It stops
+// when res holds n records or the reader reaches its far bound, which set res.stop, or
+// at a gap it cannot cross, which it answers as the demand to send. The range the last
+// demand proved is crossed by this walk alone.
+func (r *reader) walk(rd logstore.Reader, cov logstore.Coverage, n int, res *readerResult) (*logsync.Demand, error) {
+	proved := r.proved
+	r.proved = nil
+	for {
+		if r.far != nil && r.at.Compare(*r.far) >= 0 {
+			res.stop = stop{kind: stopFar}
+			return nil, nil
+		}
+		// No line lies past Newest, and its Next wraps to the oldest moment.
+		if r.at == logstore.Newest {
+			res.stop = stop{kind: stopEnd}
+			return nil, nil
+		}
+		next := r.at.Next()
+		if span, ok := spanAt(cov, next); ok {
+			to := span.To
+			if r.far != nil {
+				to = logstore.MinPos(to, *r.far)
+			}
+			if err := r.readTo(rd, to, n, res); err != nil {
+				return nil, err
+			}
+			if len(res.records) >= n {
+				res.stop = stop{kind: stopFull}
+				return nil, nil
+			}
+			continue
+		}
+		g := gapAt(cov, next)
+		if proved != nil && proved.From.Compare(next) <= 0 && next.Compare(proved.To) <= 0 {
+			// Another read may have saved lines inside the range since it was proved:
+			// the crossing stops before them.
+			r.at = proved.To
+			if g.Before != nil {
+				r.at = logstore.MinPos(r.at, g.Before.Prev())
+			}
+			continue
+		}
+		switch {
+		case g.Lost:
+			panic("not implemented: step 11") // coverage:ignore step 11 builds lost gaps
+		case g.Tailed:
+			panic("not implemented: step 12") // coverage:ignore step 12 builds the follow
+		}
+		d := logsync.Demand{At: r.at, Dir: r.dir, From: r.from, Want: n - len(res.records), Keep: r.keep}
+		if r.far != nil && (g.Before == nil || r.far.Compare(*g.Before) < 0) {
+			d.Far = r.far
+		}
+		return &d, nil
+	}
+}
+
+// readTo reads the lines past r.at up to to, which one span holds, until res holds n
+// records. It adds each line the caller's test keeps to res, and moves the reader past
+// the lines it read: to to itself unless res filled first.
+func (r *reader) readTo(rd logstore.Reader, to logstore.Pos, n int, res *readerResult) error {
+	// Only the last line read needs a sum, so it is taken once the read ends.
+	var last logstore.Line
+	read := false
+	err := rd.Lines(r.row, r.at, to, func(l logstore.Line) bool {
+		last, read = l, true
+		if res.first == nil {
+			res.first = new(passedLine(l))
+		}
+		if r.keep(l.TS, l.Message) {
+			res.records = append(res.records, r.st.record(l))
+			res.passed = append(res.passed, passedLine(l))
+		}
+		return len(res.records) < n
+	})
+	if err != nil {
+		return err
+	}
+	if read {
+		r.at, r.from = last.Pos, new(passedLine(last))
+		res.last = r.from
+	}
+	if len(res.records) < n {
+		r.at = to
+	}
+	return nil
+}
+
+// passedLine is l as a reader passes it, with the sum of its message as the file
+// stores it.
+func passedLine(l logstore.Line) logsync.PassedLine {
+	return logsync.PassedLine{Pos: l.Pos, Sum: crc32.ChecksumIEEE([]byte(l.Message)), HasSum: true}
+}
+
+// chunksHolding is the chunks that hold one of lines, in their order.
+func chunksHolding(chunks []logstore.Chunk, lines []logsync.PassedLine) []logstore.Chunk {
+	var out []logstore.Chunk
+	for _, c := range chunks {
+		if slices.ContainsFunc(lines, func(l logsync.PassedLine) bool {
+			return c.From.Compare(l.Pos) <= 0 && l.Pos.Compare(c.To) <= 0
+		}) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// spanAt is the span of cov that holds p, false with none.
+func spanAt(cov logstore.Coverage, p logstore.Pos) (logstore.Span, bool) {
+	i := slices.IndexFunc(cov.Spans, func(s logstore.Span) bool {
+		return s.From.Compare(p) <= 0 && p.Compare(s.To) <= 0
+	})
+	if i < 0 {
+		return logstore.Span{}, false
+	}
+	return cov.Spans[i], true
+}
+
+// gapAt is the gap of cov that holds p, which no span holds.
+func gapAt(cov logstore.Coverage, p logstore.Pos) logstore.Gap {
+	i := slices.IndexFunc(cov.Gaps, func(g logstore.Gap) bool {
+		return (g.After == nil || g.After.Compare(p) < 0) && (g.Before == nil || p.Compare(*g.Before) < 0)
+	})
+	return cov.Gaps[i]
 }
 
 // walkBudget is the bytes a page's walks may still read from the file, shared by its
