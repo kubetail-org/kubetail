@@ -14,7 +14,11 @@
 
 package logline
 
-import "github.com/kubetail-org/kubetail/local-server/internal/lib/safe"
+import (
+	"strings"
+
+	"github.com/kubetail-org/kubetail/local-server/internal/lib/safe"
+)
 
 // MaxLine is the longest message Local-Server hands out, in bytes: maxMessage and
 // the ellipsis that ends a cut one.
@@ -24,5 +28,26 @@ const MaxLine = MaxMessage + len("…")
 // colours among them, then redacted, as a Bash result is. The file and the viewer
 // keep the line unredacted; this runs at read time, on every line a model reads.
 func ForModel(s string) string {
-	return safe.Redact(StripControl(s))
+	out := safe.Redact(StripControl(s))
+	// A cut line is about MaxMessage long. A shorter one wrote its own ellipsis.
+	if len(s) > MaxMessage/2 {
+		out = dropCutAuthority(out)
+	}
+	return out
+}
+
+// dropCutAuthority removes the authority of a URL that the line's cut ended inside
+// it. The cut may have taken the @ that closes a userinfo, which then reads as a
+// host.
+func dropCutAuthority(s string) string {
+	body, cut := strings.CutSuffix(s, "…")
+	i := strings.LastIndex(body, "://")
+	if !cut || i < 0 {
+		return s
+	}
+	i += len("://")
+	if strings.ContainsAny(body[i:], "/?# \t\"<>\\") {
+		return s
+	}
+	return body[:i] + "…"
 }

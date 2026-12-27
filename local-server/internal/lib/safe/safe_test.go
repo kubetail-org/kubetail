@@ -48,6 +48,48 @@ func TestSafeStripsCredentialShapesAndKeepsTheDiagnostic(t *testing.T) {
 			kept: []string{"api.example.com", "/healthz", "no route to host"},
 		},
 		{
+			name: "a URL whose password holds an @ and a quote",
+			in:   "clone https://user:p@ss'word@example.org/path failed",
+			gone: []string{"user:", "p@ss", "ss'word"},
+			kept: []string{"https://[redacted]@example.org/path failed"},
+		},
+		{
+			name: "a URL whose path holds a quote before its query",
+			in:   "GET https://node.example/o'hara?token=hunter2 404",
+			gone: []string{"hunter2"},
+			kept: []string{"https://node.example/o'hara?[redacted] 404"},
+		},
+		{
+			name: "a URL whose password holds an @ and a hash",
+			in:   "open postgres://user:p@hunter2!#end@db.example/app failed",
+			gone: []string{"user:", "hunter2", "end"},
+			kept: []string{"postgres://[redacted]@db.example/app failed"},
+		},
+		{
+			name: "a URL in a list, after one without a userinfo",
+			in:   "brokers=https://node.example,https://user:hunter2@example.org/",
+			gone: []string{"user:", "hunter2"},
+			kept: []string{"brokers=https://node.example,https://[redacted]@example.org/"},
+		},
+		{
+			name: "a URL joined to the path of the one before",
+			in:   "GET https://node.example/ahttps://user:hunter2@example.org/",
+			gone: []string{"user:", "hunter2"},
+			kept: []string{"https://node.example/ahttps://[redacted]@example.org/"},
+		},
+		{
+			name: "a header after a URL in a list",
+			in:   "https://node.example,Authorization: Basic dXNlcjpwYXNz",
+			gone: []string{"dXNlcjpwYXNz"},
+			kept: []string{"https://node.example,Authorization: [redacted]"},
+		},
+		{
+			name: "a field after a URL's fragment",
+			in:   `https://node.example#frag,"password":"hunter2"`,
+			gone: []string{"hunter2"},
+			kept: []string{"https://node.example#frag,"},
+		},
+		{
 			name: "a URL whose userinfo holds a field or flag shape keeps its @ for the URL rule",
 			in: "Get https://alice:secret,token:more@host/path: refused\n" +
 				"Get https://alice:secret--token=more@host/path: refused\n",
@@ -691,4 +733,116 @@ func TestAForgottenSecretIsNotBlanked(t *testing.T) {
 
 	assert.Equal(t, "token rotating-token-0123456789", safe.String("token rotating-token-0123456789"))
 	assert.Equal(t, "token "+safe.Redacted, safe.String("token shared-token-0123456789"))
+}
+
+// An @ past the URL's end or in its path ends no userinfo, and nothing else about a URL
+// without one is a reason to take its host.
+func TestRedact_KeepsAURLThatHoldsNoCredential(t *testing.T) {
+	for _, in := range []string{
+		`{"url":"https://node.example","owner":"ops@example.org"}`,
+		`{'url':'https://node.example','owner':'ops@example.org'}`,
+		"https://node.example/docs#ops@example.org",
+		"https://node.example:8443/path/ops@example.org",
+		"https://[::1]:8443/healthz",
+		"http://[fe80::1%25eth-0]:8080/",
+		"mongodb://node1:27017,node2:27017/db",
+		"GET https://node.example/disk%full 404",
+		"retry https://node.example, then stop",
+		"use `https://node.example` or [a](https://node.example)[b](https://other.example).",
+		"https://node.example…",
+		`{'msg': 'GET https://node.example/p', 'status': 500}`,
+	} {
+		t.Run(in, func(t *testing.T) {
+			assert.Equal(t, in, safe.Redact(in))
+			assert.False(t, safe.HasSecret(in))
+		})
+	}
+}
+
+// An @ in a fragment that follows the host ends no userinfo: the host stays. The fragment
+// goes to its @ as a userinfo would, since a host is all that tells it from a password
+// that holds a #.
+func TestRedact_KeepsTheHostBeforeAFragmentThatHoldsAnAt(t *testing.T) {
+	assert.Equal(t, "https://node.example#[redacted]@example.org", safe.Redact("https://node.example#ops@example.org"))
+	for _, in := range []string{
+		"https://user:p#ss@db.example/app",
+		"https://[admin:hunter2]#x@db.example/app",
+		"https://--tokenhunter2#x@db.example/app",
+	} {
+		assert.Equal(t, "https://[redacted]@db.example/app", safe.Redact(in))
+	}
+}
+
+// Every URL credential in a line goes, whatever stands around the URL and whatever the
+// password and the query hold. Left out are what ends a URL for every reader: a blank, a
+// ", <, > or \, and in a URL a ' opened, a '. So are a /, ? and # in the password, which
+// end the authority, and a ' in the query, which ends it.
+func TestRedact_RemovesAURLsCredentialsWhateverSurroundsThem(t *testing.T) {
+	const password, token = "zqPASSWORDqz", "zqTOKENqz"
+	for _, before := range []string{"", "GET ", "url=", "'", `"`, "(", "https://node.example,", "https://node.example/a"} {
+		for _, after := range []string{"", " failed", `"`, "\nnext"} {
+			for _, mark := range []string{"", "@", "'", ",", ";", ":", "!", "$", "&", "=", "(", "*", "`", "%", "\x1b[31m", "…"} {
+				if before == "'" && mark == "'" {
+					continue
+				}
+				for _, path := range []string{"", "/p", "/o'hara", "/a/b@c"} {
+					if before == "'" && path == "/o'hara" {
+						continue
+					}
+					// A ' ends a query.
+					queryMark := strings.ReplaceAll(mark, "'", "")
+					in := before + "https://user:" + mark + password + mark + "x@db.example" + path +
+						"?a=" + queryMark + token + queryMark + "#" + token + after
+					t.Run(in, func(t *testing.T) {
+						out := safe.Redact(in)
+						assert.NotContains(t, out, password)
+						assert.NotContains(t, out, token)
+						assert.Contains(t, out, "db.example"+path+"?"+safe.Redacted+after)
+						assert.True(t, safe.HasSecret(in))
+					})
+				}
+			}
+		}
+	}
+}
+
+// HasSecret reads a URL as Redact does: a userinfo is one, a query is not.
+func TestHasSecret_FindsAURLsUserinfoWhereverRedactDoes(t *testing.T) {
+	for in, want := range map[string]bool{
+		"https://user:p@ss'word@example.org/path":             true,
+		"https://node.example,https://user:hunter2@db/app":    true,
+		"https://docs?tab=1,'https://user:hunter2@db/app'":    true,
+		"https://node.example/o'hara?view=logs":               false,
+		"https://node.example/a?next=https://other.example/b": false,
+	} {
+		t.Run(in, func(t *testing.T) {
+			assert.Equal(t, want, safe.HasSecret(in))
+		})
+	}
+}
+
+// A ' after a query ends it, so the text past a quoted message stays.
+func TestRedact_EndsAQueryAtAQuote(t *testing.T) {
+	for in, want := range map[string]string{
+		`{'msg': 'GET https://node.example/p?x=1', 'status': 500}`:     `{'msg': 'GET https://node.example/p?[redacted]', 'status': 500}`,
+		"repo=https://node.example/o'reilly/x.git?ref=a',branch='dev'": "repo=https://node.example/o'reilly/x.git?[redacted]',branch='dev'",
+	} {
+		t.Run(in, func(t *testing.T) {
+			assert.Equal(t, want, safe.Redact(in))
+		})
+	}
+}
+
+// A second pass keeps what the first left.
+func TestRedact_KeepsItsOwnURLMarks(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://user:hunter2@example.org/path?token=x": "https://[redacted]@example.org/path?[redacted]",
+		"https://user:p@ss'word@example.org/o'hara?t=x": "https://[redacted]@example.org/o'hara?[redacted]",
+	} {
+		t.Run(in, func(t *testing.T) {
+			once := safe.Redact(in)
+			assert.Equal(t, want, once)
+			assert.Equal(t, once, safe.Redact(once))
+		})
+	}
 }
