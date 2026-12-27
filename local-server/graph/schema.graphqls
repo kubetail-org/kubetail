@@ -2539,6 +2539,8 @@ type AuthState {
   restoring: Boolean!
   authenticated: Boolean!
   identity: Identity
+  "Why the last sign-in failed, or the session ended. Null once another starts, and while authenticated."
+  failure: ConnectorFailure
 }
 
 # --- Connectors ---

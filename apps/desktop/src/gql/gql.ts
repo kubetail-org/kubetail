@@ -26,7 +26,7 @@ type Documents = {
     "\n  subscription ClusterCacheSyncStateWatch($id: ClusterID!, $cacheID: ObjectID!) {\n    clusterCacheSyncStateWatch(id: $id, cacheID: $cacheID) {\n      exists\n      discovery {\n        reason\n        message\n      }\n      kinds {\n        apiVersion\n        resource\n        reason\n        message\n        objectCount\n      }\n    }\n  }\n": typeof types.ClusterCacheSyncStateWatchDocument,
     "\n  subscription ClusterCachedKindCollectionWatch($cacheID: ObjectID!) {\n    clusterCachedKindCollectionWatch(cacheID: $cacheID) {\n      type\n      id\n      kind {\n        id\n        spec {\n          apiVersion\n          resource\n        }\n      }\n    }\n  }\n": typeof types.ClusterCachedKindCollectionWatchDocument,
     "\n  mutation ClusterConnectionRetry($id: ClusterID!) {\n    clusterConnectionRetry(id: $id)\n  }\n": typeof types.ClusterConnectionRetryDocument,
-    "\n  subscription AuthStateWatch {\n    authStateWatch {\n      restoring\n      authenticated\n      identity {\n        sub\n        email\n        name\n      }\n    }\n  }\n": typeof types.AuthStateWatchDocument,
+    "\n  subscription AuthStateWatch {\n    authStateWatch {\n      restoring\n      authenticated\n      identity {\n        sub\n        email\n        name\n      }\n      failure\n    }\n  }\n": typeof types.AuthStateWatchDocument,
     "\n  mutation AuthLoginStart {\n    authLoginStart\n  }\n": typeof types.AuthLoginStartDocument,
     "\n  mutation AuthLogout {\n    authLogout\n  }\n": typeof types.AuthLogoutDocument,
     "\n  query ChatPermissionRulesGet($chatID: ChatID!) {\n    chatPermissionRulesGet(chatID: $chatID) {\n      id\n      line\n    }\n  }\n": typeof types.ChatPermissionRulesGetDocument,
@@ -164,7 +164,7 @@ const documents: Documents = {
     "\n  subscription ClusterCacheSyncStateWatch($id: ClusterID!, $cacheID: ObjectID!) {\n    clusterCacheSyncStateWatch(id: $id, cacheID: $cacheID) {\n      exists\n      discovery {\n        reason\n        message\n      }\n      kinds {\n        apiVersion\n        resource\n        reason\n        message\n        objectCount\n      }\n    }\n  }\n": types.ClusterCacheSyncStateWatchDocument,
     "\n  subscription ClusterCachedKindCollectionWatch($cacheID: ObjectID!) {\n    clusterCachedKindCollectionWatch(cacheID: $cacheID) {\n      type\n      id\n      kind {\n        id\n        spec {\n          apiVersion\n          resource\n        }\n      }\n    }\n  }\n": types.ClusterCachedKindCollectionWatchDocument,
     "\n  mutation ClusterConnectionRetry($id: ClusterID!) {\n    clusterConnectionRetry(id: $id)\n  }\n": types.ClusterConnectionRetryDocument,
-    "\n  subscription AuthStateWatch {\n    authStateWatch {\n      restoring\n      authenticated\n      identity {\n        sub\n        email\n        name\n      }\n    }\n  }\n": types.AuthStateWatchDocument,
+    "\n  subscription AuthStateWatch {\n    authStateWatch {\n      restoring\n      authenticated\n      identity {\n        sub\n        email\n        name\n      }\n      failure\n    }\n  }\n": types.AuthStateWatchDocument,
     "\n  mutation AuthLoginStart {\n    authLoginStart\n  }\n": types.AuthLoginStartDocument,
     "\n  mutation AuthLogout {\n    authLogout\n  }\n": types.AuthLogoutDocument,
     "\n  query ChatPermissionRulesGet($chatID: ChatID!) {\n    chatPermissionRulesGet(chatID: $chatID) {\n      id\n      line\n    }\n  }\n": types.ChatPermissionRulesGetDocument,
@@ -355,7 +355,7 @@ export function graphql(source: "\n  mutation ClusterConnectionRetry($id: Cluste
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  subscription AuthStateWatch {\n    authStateWatch {\n      restoring\n      authenticated\n      identity {\n        sub\n        email\n        name\n      }\n    }\n  }\n"): (typeof documents)["\n  subscription AuthStateWatch {\n    authStateWatch {\n      restoring\n      authenticated\n      identity {\n        sub\n        email\n        name\n      }\n    }\n  }\n"];
+export function graphql(source: "\n  subscription AuthStateWatch {\n    authStateWatch {\n      restoring\n      authenticated\n      identity {\n        sub\n        email\n        name\n      }\n      failure\n    }\n  }\n"): (typeof documents)["\n  subscription AuthStateWatch {\n    authStateWatch {\n      restoring\n      authenticated\n      identity {\n        sub\n        email\n        name\n      }\n      failure\n    }\n  }\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

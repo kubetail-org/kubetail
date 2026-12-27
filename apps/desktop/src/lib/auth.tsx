@@ -21,7 +21,7 @@ import { createContext, useCallback, useContext, useMemo } from 'react';
 import { useMutation } from 'urql';
 
 import { graphql } from '@/gql';
-import type { AuthStateWatchSubscription } from '@/gql/graphql';
+import type { AuthStateWatchSubscription, ConnectorFailure } from '@/gql/graphql';
 import { stateWatchReducer } from '@/lib/graphql/state-watch';
 import { useFoldedSubscription } from '@/lib/graphql/use-folded-subscription';
 
@@ -35,9 +35,11 @@ export type Identity = {
 export type AuthState = {
   authenticated: boolean;
   identity: Identity | null;
+  // Why the last sign-in failed; null once another starts.
+  failure: ConnectorFailure | null;
 };
 
-const SIGNED_OUT: AuthState = { authenticated: false, identity: null };
+const SIGNED_OUT: AuthState = { authenticated: false, identity: null, failure: null };
 
 const AuthStateWatchDocument = graphql(`
   subscription AuthStateWatch {
@@ -49,6 +51,7 @@ const AuthStateWatchDocument = graphql(`
         email
         name
       }
+      failure
     }
   }
 `);
@@ -78,6 +81,7 @@ function toAuthState(s: AuthStateWatchSubscription['authStateWatch']): AuthState
   return {
     authenticated: s.authenticated,
     identity: s.identity ? { sub: s.identity.sub, email: s.identity.email, name: s.identity.name } : null,
+    failure: s.failure,
   };
 }
 
@@ -98,7 +102,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   // Resulting state arrives over the subscription; mutation errors go to the error
   // bus and are rethrown to callers. A browser sign-in's outcome is never a
-  // mutation error — it shows up as an auth-state change (or stays signed-out).
+  // mutation error — it shows up as an auth-state change, a failure included.
   const login = useCallback(async () => {
     const res = await runStartLogin({});
     if (res.error) throw res.error;

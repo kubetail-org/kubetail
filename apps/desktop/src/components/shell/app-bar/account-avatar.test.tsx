@@ -16,6 +16,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { ConnectorFailure } from '@/lib/connectors';
 import { mockTauriCore } from '@/test-utils';
 
 // Mocks ---------------------------------------------------------------
@@ -36,9 +37,9 @@ const { AccountAvatar } = await import('./account-avatar');
 
 // Helpers -------------------------------------------------------------
 
-function signedOut(over: { loading?: boolean } = {}) {
+function signedOut(over: { loading?: boolean; failure?: ConnectorFailure } = {}) {
   useAuthStateMock.mockReturnValue({
-    authState: { authenticated: false, identity: null },
+    authState: { authenticated: false, identity: null, failure: over.failure ?? null },
     loading: over.loading ?? false,
     login,
     logout,
@@ -47,7 +48,7 @@ function signedOut(over: { loading?: boolean } = {}) {
 
 function signedIn(identity: { name?: string; email?: string } | null = { email: 'andres.morey@example.com' }) {
   useAuthStateMock.mockReturnValue({
-    authState: { authenticated: true, identity },
+    authState: { authenticated: true, identity, failure: null },
     loading: false,
     login,
     logout,
@@ -116,6 +117,53 @@ describe('AccountAvatar', () => {
       render(<AccountAvatar />);
       await openMenu();
       expect(await menuItem('Sign in')).toHaveAttribute('data-disabled');
+    });
+  });
+
+  describe('after a sign-in that failed', () => {
+    const dot = () => screen.queryByTestId('sign-in-failed-dot');
+
+    it.each<[ConnectorFailure, string]>([
+      ['NotSaved', 'This computer could not save the sign-in.'],
+      ['Unavailable', 'Kubetail Cloud could not be reached.'],
+      ['Refused', 'Kubetail Cloud refused the sign-in.'],
+    ])('marks the avatar and says why in the menu for %s', async (failure, text) => {
+      signedOut({ failure });
+      render(<AccountAvatar />);
+      expect(avatar()).toHaveAccessibleName('Account: Guest, sign-in failed');
+      expect(dot()).toBeInTheDocument();
+
+      await openMenu();
+      expect(await screen.findByText(text)).toBeInTheDocument();
+      expect(await menuItem('Sign in')).toHaveAccessibleDescription(text);
+    });
+
+    // The user declined, or walked away from the browser: said when asked, no dot.
+    it.each<[ConnectorFailure, string]>([
+      ['Declined', 'You declined on Kubetail Cloud’s page.'],
+      ['TimedOut', 'The sign-in timed out.'],
+    ])('says %s in the menu alone', async (failure, text) => {
+      signedOut({ failure });
+      render(<AccountAvatar />);
+      expect(dot()).not.toBeInTheDocument();
+      await openMenu();
+      expect(await screen.findByText(text)).toBeInTheDocument();
+    });
+
+    it('starts another from the same menu', async () => {
+      signedOut({ failure: 'NotSaved' });
+      render(<AccountAvatar />);
+      const user = await openMenu();
+      await user.click(await menuItem('Sign in'));
+      expect(login).toHaveBeenCalledTimes(1);
+    });
+
+    it('is unmarked once nothing failed', async () => {
+      render(<AccountAvatar />);
+      expect(avatar()).toHaveAccessibleName('Account: Guest');
+      expect(dot()).not.toBeInTheDocument();
+      await openMenu();
+      expect(await menuItem('Sign in')).not.toHaveAccessibleDescription();
     });
   });
 

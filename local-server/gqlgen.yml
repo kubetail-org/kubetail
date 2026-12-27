@@ -1140,6 +1140,8 @@ models:
         resolver: true
       identity:
         resolver: true
+      failure:
+        resolver: true
 
   # --- Model provider credentials ---
   ModelProviderCredentialState:

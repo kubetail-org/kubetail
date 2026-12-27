@@ -21,9 +21,9 @@ import (
 )
 
 // WatchState streams the state: current on subscribe, then each change of
-// account, the end of the restore included. The engine also publishes a
-// sign-in under way, failed or cancelled, each of which the wire draws as
-// signed out.
+// account or of why it is signed out, the end of the restore included. The
+// engine also publishes a sign-in under way or cancelled, which the wire draws
+// as signed out.
 func (s *Service) WatchState() (<-chan connectors.State, func()) {
 	in, unsubscribe := s.engine.WatchState()
 	out := make(chan connectors.State)
@@ -54,8 +54,14 @@ func (s *Service) WatchState() (<-chan connectors.State, func()) {
 type account struct {
 	restoring, connected bool
 	subject, email, name string
+	// failure is why the last sign-in failed, "" but while Failed.
+	failure connectors.Failure
 }
 
 func accountOf(st connectors.State) account {
-	return account{st.Phase == connectors.Restoring, st.Phase == connectors.Connected, st.Subject, st.Email, st.Name}
+	a := account{restoring: st.Phase == connectors.Restoring, connected: st.Phase == connectors.Connected, subject: st.Subject, email: st.Email, name: st.Name}
+	if st.Phase == connectors.Failed {
+		a.failure = st.Failure
+	}
+	return a
 }

@@ -25,7 +25,7 @@ import (
 )
 
 // WatchState sends the first state, then only a change of account: a sign-in
-// under way, failed or cancelled is still signed out.
+// under way or cancelled is still signed out.
 func TestWatchStateSendsOnlyAccountChanges(t *testing.T) {
 	t.Parallel()
 	e := newFakeEngine()
@@ -40,9 +40,8 @@ func TestWatchStateSendsOnlyAccountChanges(t *testing.T) {
 	// Each publish returns once the filter has taken the state, so a frame sent
 	// for any of these would arrive before the sign-in's.
 	e.publish(t, connectors.State{Phase: connectors.SigningIn, Session: 1})
-	e.publish(t, connectors.State{Phase: connectors.Failed, Failure: connectors.Unavailable, Session: 1})
-	e.publish(t, connectors.State{Phase: connectors.SigningIn, Session: 2})
-	e.publish(t, connectors.State{Phase: connectors.SignedOut, Session: 3})
+	e.publish(t, connectors.State{Phase: connectors.SignedOut, Session: 2})
+	e.publish(t, connectors.State{Phase: connectors.SigningIn, Session: 3})
 
 	ada := connectors.State{Phase: connectors.Connected, Session: 4, Subject: "u1", Email: "ada@example.com", Name: "Ada"}
 	e.publish(t, ada)
@@ -51,6 +50,35 @@ func TestWatchStateSendsOnlyAccountChanges(t *testing.T) {
 	e.publish(t, connectors.State{Phase: connectors.Connected, Session: 4, Subject: "u1", Email: "ada@example.com", Name: "Ada", RevocationUnconfirmed: true})
 	e.publish(t, signedOut)
 	assert.Equal(t, signedOut, testutil.Recv(t, states, "the sign-out"))
+}
+
+// A sign-in that fails is sent with its reason, once, and the next attempt
+// takes the reason away.
+func TestWatchStateSendsAFailedSignIn(t *testing.T) {
+	t.Parallel()
+	e := newFakeEngine()
+	s := newTestService(t, e)
+	states, cancel := s.WatchState()
+	defer cancel()
+
+	signedOut := connectors.State{Phase: connectors.SignedOut}
+	e.publish(t, signedOut)
+	assert.Equal(t, signedOut, testutil.Recv(t, states, "the first state"))
+
+	e.publish(t, connectors.State{Phase: connectors.SigningIn, Session: 1})
+	notSaved := connectors.State{Phase: connectors.Failed, Failure: connectors.NotSaved, Session: 1}
+	e.publish(t, notSaved)
+	assert.Equal(t, notSaved, testutil.Recv(t, states, "the failure"))
+
+	// The same failure again is no change; the attempt after it is.
+	e.publish(t, connectors.State{Phase: connectors.Failed, Failure: connectors.NotSaved, Session: 1, RevocationUnconfirmed: true})
+	retry := connectors.State{Phase: connectors.SigningIn, Session: 2}
+	e.publish(t, retry)
+	assert.Equal(t, retry, testutil.Recv(t, states, "the next attempt"))
+
+	declined := connectors.State{Phase: connectors.Failed, Failure: connectors.Declined, Session: 2}
+	e.publish(t, declined)
+	assert.Equal(t, declined, testutil.Recv(t, states, "the second failure"))
 }
 
 // Cancel ends the engine's subscription, and the stream with it, even while a

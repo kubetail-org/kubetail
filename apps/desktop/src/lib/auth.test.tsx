@@ -32,7 +32,12 @@ const { AuthProvider, useAuthState } = await import('./auth');
 const flush = () => act(async () => {});
 
 type GqlIdentity = { sub: string; email: string; name: string };
-type GqlAuthState = { restoring: boolean; authenticated: boolean; identity: GqlIdentity | null };
+type GqlAuthState = {
+  restoring: boolean;
+  authenticated: boolean;
+  identity: GqlIdentity | null;
+  failure: string | null;
+};
 
 // The mutation response graphql_query returns; overridable per-test.
 let mutationBody: unknown = { data: { login: true, logout: true } };
@@ -45,8 +50,9 @@ const SIGNED_IN: GqlAuthState = {
   restoring: false,
   authenticated: true,
   identity: { sub: 'sub-1', email: 'a@example.com', name: 'Ada' },
+  failure: null,
 };
-const SIGNED_OUT: GqlAuthState = { restoring: false, authenticated: false, identity: null };
+const SIGNED_OUT: GqlAuthState = { restoring: false, authenticated: false, identity: null, failure: null };
 
 function renderAuthState() {
   const client = createGraphqlClient();
@@ -104,7 +110,7 @@ describe('AuthProvider / useAuthState', () => {
       pushAuthState(SIGNED_OUT);
     });
     await waitFor(() => expect(result.current.loading).toBe(false));
-    expect(result.current.authState).toEqual({ authenticated: false, identity: null });
+    expect(result.current.authState).toEqual({ authenticated: false, identity: null, failure: null });
   });
 
   it('stays loading while the account is restoring, and not after', async () => {
@@ -141,6 +147,7 @@ describe('AuthProvider / useAuthState', () => {
       expect(result.current.authState).toEqual({
         authenticated: true,
         identity: { sub: 'sub-1', email: 'a@example.com', name: 'Ada' },
+        failure: null,
       }),
     );
     expect(result.current.loading).toBe(false);
@@ -158,6 +165,18 @@ describe('AuthProvider / useAuthState', () => {
       pushAuthState(SIGNED_OUT);
     });
     await waitFor(() => expect(result.current.authState.authenticated).toBe(false));
+  });
+
+  it('carries why a sign-in failed until the next one starts', async () => {
+    const { result } = renderAuthState();
+    await flush();
+    act(() => pushAuthState({ ...SIGNED_OUT, failure: 'NotSaved' }));
+    await waitFor(() => expect(result.current.authState.failure).toBe('NotSaved'));
+    expect(result.current.authState.authenticated).toBe(false);
+    expect(result.current.loading).toBe(false);
+
+    act(() => pushAuthState(SIGNED_OUT));
+    await waitFor(() => expect(result.current.authState.failure).toBeNull());
   });
 
   it('login() runs the authLoginStart mutation', async () => {

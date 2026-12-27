@@ -74,6 +74,14 @@ func (r *authStateResolver) Identity(ctx context.Context, obj *connectors.State)
 	return &oauth.Identity{UserID: obj.Subject, Email: obj.Email, Name: obj.Name}, nil
 }
 
+// Failure is the resolver for the failure field.
+func (r *authStateResolver) Failure(ctx context.Context, obj *connectors.State) (*connectors.Failure, error) {
+	if obj.Phase != connectors.Failed {
+		return nil, nil
+	}
+	return &obj.Failure, nil
+}
+
 // Model is the resolver for the model field.
 func (r *chatResolver) Model(ctx context.Context, obj *chat.Chat) (*model.ChatModel, error) {
 	return &model.ChatModel{ProviderID: obj.ProviderID, ModelID: obj.ModelID, Effort: obj.Effort}, nil

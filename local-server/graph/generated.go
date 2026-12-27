@@ -96,6 +96,7 @@ type ComplexityRoot struct {
 
 	AuthState struct {
 		Authenticated func(childComplexity int) int
+		Failure       func(childComplexity int) int
 		Identity      func(childComplexity int) int
 		Restoring     func(childComplexity int) int
 	}
@@ -1441,6 +1442,7 @@ type AuthStateResolver interface {
 	Restoring(ctx context.Context, obj *connectors.State) (bool, error)
 	Authenticated(ctx context.Context, obj *connectors.State) (bool, error)
 	Identity(ctx context.Context, obj *connectors.State) (*oauth.Identity, error)
+	Failure(ctx context.Context, obj *connectors.State) (*connectors.Failure, error)
 }
 type ChatResolver interface {
 	Model(ctx context.Context, obj *chat.Chat) (*model.ChatModel, error)
@@ -1752,6 +1754,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.AuthState.Authenticated(childComplexity), true
+	case "AuthState.failure":
+		if e.ComplexityRoot.AuthState.Failure == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AuthState.Failure(childComplexity), true
 	case "AuthState.identity":
 		if e.ComplexityRoot.AuthState.Identity == nil {
 			break
@@ -7816,6 +7824,8 @@ func (ec *executionContext) childFields_AuthState(ctx context.Context, field gra
 		return ec.fieldContext_AuthState_authenticated(ctx, field)
 	case "identity":
 		return ec.fieldContext_AuthState_identity(ctx, field)
+	case "failure":
+		return ec.fieldContext_AuthState_failure(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type AuthState", field.Name)
 }
@@ -12491,6 +12501,29 @@ func (ec *executionContext) fieldContext_AuthState_identity(_ context.Context, f
 		},
 	}
 	return fc, nil
+}
+
+func (ec *executionContext) _AuthState_failure(ctx context.Context, field graphql.CollectedField, obj *connectors.State) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AuthState_failure(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.AuthState().Failure(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *connectors.Failure) graphql.Marshaler {
+			return ec.marshalOConnectorFailure2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋconnectorsᚐFailure(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_AuthState_failure(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AuthState", field, true, true, "ConnectorFailure")
 }
 
 func (ec *executionContext) _BackgroundTask_status(ctx context.Context, field graphql.CollectedField, obj *chat.BackgroundTask) (ret graphql.Marshaler) {
@@ -38812,6 +38845,12 @@ func (ec *executionContext) _AuthState(ctx context.Context, sel ast.SelectionSet
 				true, false,
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._AuthState_identity(ctx, field, obj)
+				})
+		case "failure":
+			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
+				true, false,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._AuthState_failure(ctx, field, obj)
 				})
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))

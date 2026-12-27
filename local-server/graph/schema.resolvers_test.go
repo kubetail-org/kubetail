@@ -1090,6 +1090,25 @@ func TestAuthStateWhileRestoring(t *testing.T) {
 	}
 }
 
+// A failed sign-in is signed out with its reason, and a reason left on any
+// other state is not served.
+func TestAuthStateCarriesWhyASignInFailed(t *testing.T) {
+	for _, tc := range []struct {
+		state connectors.State
+		want  any
+	}{
+		{connectors.State{Phase: connectors.Failed, Failure: connectors.NotSaved}, "NotSaved"},
+		{connectors.State{Phase: connectors.Failed, Failure: connectors.Unavailable}, "Unavailable"},
+		{connectors.State{Phase: connectors.SigningIn, Failure: connectors.NotSaved}, nil},
+		{connectors.State{Phase: connectors.SignedOut}, nil},
+	} {
+		srv := httptest.NewServer(graph.NewServer(context.Background(), &graph.Resolver{Auth: newFakeAuthState(tc.state, oauth.Identity{})}))
+		data := firstFrame(t, srv.URL, `subscription { authStateWatch { authenticated failure } }`)
+		assert.Equal(t, map[string]any{"authenticated": false, "failure": tc.want}, data["authStateWatch"], tc.state.Phase)
+		srv.Close()
+	}
+}
+
 // The auth state watch starts on the current signed-in identity.
 func TestAuthStateWatchSignedIn(t *testing.T) {
 	svc := signedInFakeAuth(oauth.Identity{UserID: "u1", Email: "a@x.com", Name: "Ada"})
