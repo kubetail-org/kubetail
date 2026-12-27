@@ -250,7 +250,7 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 1. **Exclusions on the wire, from the viewer down.** The warning, the reload, the viewer's set,
    `LogsRead`, the GraphQL fields, `make generate-desktop`, `Exclusion` and `refusal.Stream`.
    Built against the wire, with the resolver's fake service returning exclusions.
-   Status: In review ([#2896](https://github.com/kubetail-org/kubetail/pull/2896)).
+   Status: Done ([#2896](https://github.com/kubetail-org/kubetail/pull/2896)).
 
    - A record's `stream` gains `instance`, its `ContainerID`, so the viewer drops a line of an
      instance it holds an exclusion for. A notice's stream names no instance: it is null there.
@@ -276,7 +276,15 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
      shows, the `stream-excluded` notice is not drawn beside it.
    - `LogsRead` writes an `excluded:` line per exclusion under the notices, and its action's
      notices keep their stream.
-2. **The refusals.** One table test for the request's codes. Status: Planned.
+2. **The refusals.** One table test for the request's codes.
+   Status: In review ([#2897](https://github.com/kubetail-org/kubetail/pull/2897)).
+
+   - The table is `TestARequestThatCannotBeServedIsRefused`, through `Fetch`: every code G34
+     lists, the mirror's among them, and that no request reached the kubelet. The refusals of
+     `Seen` beside a `Prev` or a counted `After`, and of a malformed `Seen` entry, wait for
+     step 10, which builds `Seen`.
+   - Every code was already raised where G34 says. The task adds no code, and folds the
+     earlier refusal tests into the table.
 3. **Exclusions in the cursor**, and the merge with a request's. Pure. Status: Planned.
 4. **Stops become a page.** Sections 5 and 6, over readers a test makes stop. Status: Planned.
 5. **The tries.** `tries.go`, `Retry-After`, and where a try starts, tested at the syncer under
