@@ -484,7 +484,8 @@ func TestADemandOlderLinksUpOverAnEmptyWindow(t *testing.T) {
 }
 
 // With a test that keeps one line a minute, a demand for 3 lines reads back until the
-// file holds 4 kept lines, in one span. The tailLines window off the end keeps none.
+// span that ends at the log's last line holds 4 kept lines. The tailLines window off
+// the end keeps none, and a window stopped part way stays an island below the span.
 // (Case 13.)
 func TestADemandOlderWithASparseGrepReadsUntilItHoldsOneMore(t *testing.T) {
 	t.Parallel()
@@ -498,12 +499,13 @@ func TestADemandOlderWithASparseGrepReadsUntilItHoldsOneMore(t *testing.T) {
 	require.NoError(t, err)
 
 	spans := spansOf(t, reg, row)
-	require.Len(t, spans, 1)
-	assert.Equal(t, posAt(599), spans[0].To)
+	require.NotEmpty(t, spans)
+	newest := spans[len(spans)-1]
+	assert.Equal(t, posAt(599), newest.To)
 	_, lines := saved(t, reg, row)
 	kept := 0
 	for _, l := range lines {
-		if everyMinute(l.TS, l.Message) {
+		if l.Pos.Compare(newest.From) >= 0 && everyMinute(l.TS, l.Message) {
 			kept++
 		}
 	}
