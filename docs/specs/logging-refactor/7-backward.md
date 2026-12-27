@@ -102,7 +102,7 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
    - The newest page of a live window read older still panics (step 12's `Follow`).
    - Cases 1 to 3, and G18's example from both ends, pass over readers a test scripts
      (`sliceReader`). Through the service they wait for task 3.
-2. **The reader going older.** Tested over files a test writes. Status: In review
+2. **The reader going older.** Tested over files a test writes. Status: Done
    ([#2890](https://github.com/kubetail-org/kubetail/pull/2890)).
 
    - One walk reads either way: it steps, bounds and crosses a proved range by the
@@ -122,9 +122,55 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
    - Cases 6 and 7 pass over files a test writes, with a syncer the test scripts
      (`writesOlder`). Through the service a demand going older still panics, until
      task 3.
-3. **One window off the end.** The syncer's first backward window. Status: Planned.
+3. **One window off the end.** The syncer's first backward window. Status: In review
+   ([#2891](https://github.com/kubetail-org/kubetail/pull/2891)).
+
+   - A demand going older reads one window, whichever kind the kubelet reads first:
+     tailLines off the log's end with no line above, else a window of time ending at
+     the line it goes on from or at `d.At`. The read is then refused its next GET
+     (`Options.More`), and the rest of the gap below the window stays a live gap. The
+     reader's next demand reads on from the window's oldest line, so pages from the
+     end move back one window a demand.
+   - The window ends at the line the demand goes on from, which it joins as a forward
+     read does and links up to where the file holds it. A read the kubelet ends on its
+     own, refused no GET, is whole (`kubelet.Read.Whole`): it links down to the chunk
+     below the gap, or proves the range down to `d.Far`, or marks its chunk
+     at-beginning at the log's first line. A first window off a finished instance's
+     end marks its chunk at-end.
+   - A demand going older ends Covered only with a place its walk can reach. Below a
+     chunk marked at-beginning, it proves the range down to the log's beginning, so
+     the walk ends there though the janitor evicts the mark. A log emptied between the
+     read's GETs is at its beginning, as an empty log is, and the read proves its
+     whole range.
+   - `kubelet.Read.AtBeginning` holds only for a read with no lower bound that took
+     every line back to the log's first, or found the log empty. A read with `Since`
+     never sees the lines before it, and one its context ended proved nothing.
+   - A tailLines window with no whole line, though the probe before it found one, may
+     be a log rotated under the read or a log whose end is one message still being
+     written. The read probes and reads the window again, up to `tailTries` times,
+     while the stream's limits last: a log found empty is at its beginning, one whose
+     every window holds no whole line fails the read (`errNoWholeLine`), which panics
+     until step 8 builds a failed read, and one whose limits run out is cut short.
+     Only that window tries again (`tailWindow`'s `again`), never an error a check
+     passes on.
+   - `kubelet.Options.Check` is asked before every GET of a read. The syncer locates
+     its instance there, so a backward read locates before each of its GETs.
+   - A demand whose context ends writes nothing.
+   - Cases 1 to 3 pass through the service (`TestServicePagesFromTheEndReachTheStart`).
+     The seeded tests from the end (case 5) wait for task 4: their windows reach past
+     the log's end, where a window holds no line.
+   - `graph/logs_fetch_test.go` passes, and loses its `pending` tag.
 4. **Windows of time.** Links, islands, the empty window, the stop between windows.
    Status: Planned.
+
+   - Still panics after task 3: a window cut part way (`WindowCut`), and an empty
+     window that does not end the read.
+   - The first window of time is sized from `defaultReach`: `Options.Near`, the rate
+     of the saved lines above the gap, is this task's.
+   - The read goes on, window by window, until the file holds `Want` kept lines plus
+     one, and a cancel waits for the window to end (case 12). Task 3's read writes
+     nothing once its context ends.
+   - Turn on `built.backward` in `seeded_test.go`.
 
 ## Acceptance cases
 

@@ -933,6 +933,39 @@ func TestAReaderCrossesTheLogsBeginningAfterItsMarkIsEvicted(t *testing.T) {
 	assert.Empty(t, b.Requests())
 }
 
+// Going older, while a reader's demand waits, another read finds the log to begin at
+// the chunk the reader stands below, and the janitor evicts that chunk after the
+// demand ends: the reader ends on the demand's proof, not on the mark the janitor
+// took.
+func TestAReaderGoingOlderEndsAtTheLogsBeginningAfterItsMarkIsEvicted(t *testing.T) {
+	t.Parallel()
+	file, row := evictingFile(t)
+	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 10, 19)}, false)
+	require.NoError(t, err)
+	h, b := web1Syncer(t, file, row, func() {})
+	marked := web1Fill(row, 10, 19)
+	marked.AtBeginning = true
+	r := &reader{
+		file: file, st: web1Stream(), row: row, dir: logline.Older, at: posAt(10 * time.Second),
+		from: new(logsync.PassedLineOf(web1Line(10))),
+		keep: func(int64, string) bool { return true },
+		syncer: coverFunc{h, func(ctx context.Context, d logsync.Demand) (logsync.Outcome, error) {
+			_, err := file.Write(ctx, []logstore.Fill{marked}, false)
+			require.NoError(t, err)
+			o, err := h.Cover(ctx, d)
+			assert.NoError(t, file.Sweep(ctx))
+			return o, err
+		}},
+	}
+
+	res, err := r.next(t.Context(), 5)
+	require.NoError(t, err)
+
+	assert.Empty(t, res.records)
+	assert.Equal(t, stop{kind: stopEnd}, res.stop)
+	assert.Empty(t, b.Requests())
+}
+
 // coverFunc is a coverer whose demands go to cover, and whose walks to h.
 type coverFunc struct {
 	h     *logsync.Handle
