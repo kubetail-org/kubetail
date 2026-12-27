@@ -760,47 +760,11 @@ func TestASecondTailsEdgeAgreesWithARunningFollow(t *testing.T) {
 	assert.Equal(t, 2, read[3].Ordinal)
 }
 
-// Two identical lines at one time, a page of one, and a third identical line
-// written between the pages: the second page joins the first at the line it
-// delivered and gives the other two, each once (G18, G19).
-func TestIdenticalLinesAtOneTimeJoinAcrossPages(t *testing.T) {
-	t.Parallel()
-	s := newLogServer()
-	s.Add("prod/web/app", logstest.Stamped(0, "first"), logstest.Stamped(time.Second, "x"), logstest.Stamped(time.Second, "x"))
-	page := drain(readForward(t.Context(), s.Get, web, Options{Since: from(time.Second)}))
-	delivered := anchorOf(page[0])
-
-	s.Add("prod/web/app", logstest.Stamped(time.Second, "x"))
-	next, joined := joinAt(delivered, pageFrom(t, s.Get, web, delivered))
-
-	assert.True(t, joined)
-	assert.Equal(t, []string{"x", "x"}, messages(next))
-	assert.Equal(t, []int{1, 2}, []int{next[0].Ordinal, next[1].Ordinal})
-}
-
-// Two identical lines that begin the log, a page of one, and a file that no longer
-// holds them: the cluster still serves both, numbered as the first read numbered
-// them, so the next page joins by position alone, and stable history is paged
-// without a repeat (G18).
-func TestStableHistoryJoinsByPositionWithoutTheFile(t *testing.T) {
-	t.Parallel()
-	s := newLogServer()
-	s.Add("prod/web/app", logstest.Stamped(time.Second, "x"), logstest.Stamped(time.Second, "x"))
-	page := drain(readForward(t.Context(), s.Get, web, Options{}))
-	evicted := anchor{at: logline.CursorOf(page[0])}
-
-	next, joined := joinAt(evicted, pageFrom(t, s.Get, web, evicted))
-
-	assert.True(t, joined)
-	require.Len(t, next, 1)
-	assert.Equal(t, lineAt(web.Key, time.Second, 1), logline.CursorOf(next[0]))
-}
-
-// The node rotates the log between two lines with one timestamp, and the file no
-// longer holds the one delivered. The cluster serves the other at the delivered
-// one's position, and the position alone joins, so it is never delivered: G48's
-// loss, which a message the file still holds would have caught (G47).
-func TestARotationInsideATimestampLosesALineTheFileNoLongerHolds(t *testing.T) {
+// The node rotates the log between two lines with one timestamp. The cluster serves
+// the other at the delivered one's position with another message, so a read that
+// holds the delivered message cannot join: it delivers that line again with the
+// rest, with a hole (G47).
+func TestARotationInsideATimestampIsAHoleWhereTheMessageIsHeld(t *testing.T) {
 	t.Parallel()
 	s := newLogServer()
 	s.Add("prod/web/app", logstest.Stamped(time.Second, "x"), logstest.Stamped(time.Second, "y"), logstest.Stamped(2*time.Second, "z"))
@@ -809,13 +773,9 @@ func TestARotationInsideATimestampLosesALineTheFileNoLongerHolds(t *testing.T) {
 
 	s.Clear("prod/web/app")
 	s.Add("prod/web/app", logstest.Stamped(time.Second, "y"), logstest.Stamped(2*time.Second, "z"))
-	served := pageFrom(t, s.Get, web, anchorOf(x))
-	evicted, joined := joinAt(anchor{at: logline.CursorOf(x)}, served)
-	held, heldJoined := joinAt(anchorOf(x), served)
+	held, joined := joinAt(anchorOf(x), pageFrom(t, s.Get, web, anchorOf(x)))
 
-	assert.True(t, joined)
-	assert.Equal(t, []string{"z"}, messages(evicted))
-	assert.False(t, heldJoined)
+	assert.False(t, joined)
 	assert.Equal(t, []string{"y", "z"}, messages(held))
 }
 

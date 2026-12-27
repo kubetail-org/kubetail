@@ -27,7 +27,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/kubelet"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstest"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstore"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logsync"
 )
@@ -201,9 +203,9 @@ func TestAReaderHandsOutTheLinesItsTestKeeps(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, []logline.Record{web1Record(0), web1Record(2), web1Record(4)}, res.records)
-	assert.Equal(t, []logsync.PassedLine{passedLine(web1Line(0)), passedLine(web1Line(2)), passedLine(web1Line(4))}, res.passed)
-	assert.Equal(t, new(passedLine(web1Line(0))), res.first)
-	assert.Equal(t, new(passedLine(web1Line(4))), res.last)
+	assert.Equal(t, []logsync.PassedLine{logsync.PassedLineOf(web1Line(0)), logsync.PassedLineOf(web1Line(2)), logsync.PassedLineOf(web1Line(4))}, res.passed)
+	assert.Equal(t, new(logsync.PassedLineOf(web1Line(0))), res.first)
+	assert.Equal(t, new(logsync.PassedLineOf(web1Line(4))), res.last)
 }
 
 // A reader over lines the file holds hands them out with no demand, and the chunk
@@ -241,7 +243,7 @@ func TestAReaderDemandsFromTheLastLineItRead(t *testing.T) {
 	assert.Len(t, res.records, 10)
 	require.Len(t, s.demands, 1)
 	assert.Equal(t, upTo, s.demands[0].At)
-	assert.Equal(t, new(passedLine(web1Line(4))), s.demands[0].From)
+	assert.Equal(t, new(logsync.PassedLineOf(web1Line(4))), s.demands[0].From)
 	assert.Equal(t, 5, s.demands[0].Want)
 	require.Len(t, res.chunks, 2)
 	assert.Equal(t, posAt(0), res.chunks[0].From)
@@ -411,12 +413,12 @@ func TestAReaderThatFailsStaysWhereItStood(t *testing.T) {
 
 	require.Len(t, res.records, 10)
 	assert.Equal(t, web1Record(0), res.records[0])
-	assert.Equal(t, new(passedLine(web1Line(0))), res.first)
+	assert.Equal(t, new(logsync.PassedLineOf(web1Line(0))), res.first)
 }
 
-// A far bound past the gap's newer edge is left out of the demand: the gap ends
-// before it.
-func TestAReaderDemandsNoFarBoundPastItsGap(t *testing.T) {
+// A far bound past the gap's newer edge stays in the demand: the chunk that ends the
+// gap may be gone by the time the syncer reads it.
+func TestAReaderDemandsItsFarBoundPastItsGap(t *testing.T) {
 	t.Parallel()
 	file, row := readerFile(t)
 	newer := web1Lines(posAt(9*time.Second), nil)
@@ -431,7 +433,7 @@ func TestAReaderDemandsNoFarBoundPastItsGap(t *testing.T) {
 	require.ErrorIs(t, err, stopped)
 
 	require.Len(t, s.demands, 1)
-	assert.Nil(t, s.demands[0].Far)
+	assert.Equal(t, r.far, s.demands[0].Far)
 }
 
 // A demand that ends Covered and leaves the reader in its gap fails the reader, which
@@ -882,6 +884,128 @@ func TestAReaderChargesTheBudgetAnotherReaderSpent(t *testing.T) {
 	assert.Equal(t, stop{kind: stopCut, edge: &edge}, res.stop)
 	assert.Equal(t, int64(-6), budget.left.Load())
 	assert.Len(t, sB.demands, 1)
+}
+
+// The janitor evicts the chunk of the line a reader goes on from while its syncer
+// reads the gap: the link down is lost with it, and the reader crosses to the lines
+// the read wrote on what the read proved, rather than demanding its place again.
+func TestAReaderGoesOnWhenItsLinkDownIsEvictedDuringTheRead(t *testing.T) {
+	t.Parallel()
+	file, row := evictingFile(t)
+	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 9)}, false)
+	require.NoError(t, err)
+	// A syncer locates after it has read the file, and before its GET.
+	h, b := web1Syncer(t, file, row, func() { assert.NoError(t, file.Sweep(t.Context())) })
+	r := &reader{
+		file: file, syncer: h, st: web1Stream(), row: row, dir: logline.Newer,
+		at: web1Line(9).Pos, from: new(logsync.PassedLineOf(web1Line(9))),
+		keep: func(int64, string) bool { return true },
+	}
+
+	res, err := r.next(t.Context(), 5)
+	require.NoError(t, err)
+
+	assert.Equal(t, web1Records(10, 14), res.records)
+	assert.Len(t, b.Requests(), 1)
+}
+
+// While a reader's demand waits, another read finds the log to begin at a later
+// chunk than the one the reader stands below, and the janitor evicts that chunk
+// after the demand ends: the reader crosses the gap on the demand's proof, not on
+// the mark the janitor took.
+func TestAReaderCrossesTheLogsBeginningAfterItsMarkIsEvicted(t *testing.T) {
+	t.Parallel()
+	file, row := evictingFile(t)
+	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 9)}, false)
+	require.NoError(t, err)
+	h, b := web1Syncer(t, file, row, func() {})
+	later := web1Fill(row, 20, 30)
+	later.AtBeginning = true
+	r := &reader{
+		file: file, st: web1Stream(), row: row, dir: logline.Newer, at: logstore.Oldest,
+		keep: func(int64, string) bool { return true },
+		syncer: coverFunc{h, func(ctx context.Context, d logsync.Demand) (logsync.Outcome, error) {
+			_, err := file.Write(ctx, []logstore.Fill{later}, false)
+			require.NoError(t, err)
+			o, err := h.Cover(ctx, d)
+			assert.NoError(t, file.Sweep(ctx))
+			return o, err
+		}},
+	}
+
+	res, err := r.next(t.Context(), 5)
+	require.NoError(t, err)
+
+	assert.Equal(t, web1Records(0, 4), res.records)
+	assert.Empty(t, b.Requests())
+}
+
+// coverFunc is a coverer whose demands go to cover, and whose walks to h.
+type coverFunc struct {
+	h     *logsync.Handle
+	cover func(context.Context, logsync.Demand) (logsync.Outcome, error)
+}
+
+func (c coverFunc) Cover(ctx context.Context, d logsync.Demand) (logsync.Outcome, error) {
+	return c.cover(ctx, d)
+}
+
+func (c coverFunc) Walked() { c.h.Walked() }
+
+// evictingFile is a file with web-1's app filed in it, whose sweep evicts every chunk
+// nothing holds, and the row's id.
+func evictingFile(t *testing.T) (*logstore.Store, int64) {
+	t.Helper()
+	ret := testRetention
+	ret.Bytes = 0
+	files := logstore.NewManager(t.TempDir(), ret)
+	t.Cleanup(func() { assert.NoError(t, files.Close()) })
+	file, err := files.OpenOrCreate(1)
+	require.NoError(t, err)
+	ids, err := file.PutStreams(t.Context(), []logstore.Stream{rowOf("web-1", "app")})
+	require.NoError(t, err)
+	return file, ids[0]
+}
+
+// web1Syncer is a handle on the syncer of web-1's app in row of file, whose reads go
+// to the backend it answers, which holds web-1's lines. Its locate runs located
+// first. The test releases it when it ends.
+func web1Syncer(t *testing.T, file *logstore.Store, row int64, located func()) (*logsync.Handle, *logstest.Backend) {
+	t.Helper()
+	b := logstest.NewBackend()
+	for n := range 60 {
+		b.Add(fmt.Sprintf("%s line %d", at(time.Duration(n)*time.Second).Format(logline.KubeletTimeFormat), n))
+	}
+	id := containerID("uid-web-1", "app", 0)
+	locate := func(context.Context, logsync.Instance) (kubelet.Log, bool, error) {
+		located()
+		return kubelet.Log{Key: web1Stream().key, Instance: id}, true, nil
+	}
+	reg := logsync.NewRegistry(file, locate, nil, logsync.DefaultTiming)
+	t.Cleanup(func() { _ = reg.Close() })
+	inst := logsync.Instance{Namespace: "prod", PodName: "web-1", PodUID: "uid-web-1", ContainerName: "app", ContainerID: id}
+	h, err := reg.Syncer(row, inst, logsync.Caller{Backend: kubelet.New(b.Get)})
+	require.NoError(t, err)
+	t.Cleanup(h.Release)
+	return h, b
+}
+
+// A reader that starts below a chunk at the log's beginning crosses the lost gap
+// before it with no demand, and hands out the chunk's lines with no hole.
+func TestAReaderCrossesTheLostGapBeforeTheLogsBeginning(t *testing.T) {
+	t.Parallel()
+	file, row := readerFile(t)
+	f := web1Fill(row, 5, 9)
+	f.AtBeginning = true
+	_, err := file.Write(t.Context(), []logstore.Fill{f}, false)
+	require.NoError(t, err)
+	r := web1Reader(file, row, &scriptedSyncer{cover: noDemand(t)}, logstore.Oldest)
+
+	res, err := r.next(t.Context(), 5)
+	require.NoError(t, err)
+
+	assert.Equal(t, web1Records(5, 9), res.records)
+	assert.Equal(t, stop{kind: stopFull}, res.stop)
 }
 
 // A finished instance read to its last line ends its reader, whether or not the walk

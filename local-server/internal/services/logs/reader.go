@@ -19,7 +19,6 @@ package logs
 import (
 	"context"
 	"errors"
-	"hash/crc32"
 	"slices"
 	"sync/atomic"
 
@@ -279,11 +278,15 @@ func (r *reader) walk(rd logstore.Reader, cov logstore.Coverage, n int, res *rea
 			continue
 		}
 		// A lost gap with no span past it ends the reader, spent or not: the instance
-		// gives no more lines, so none can carry its hole.
+		// gives no more lines, so none can carry its hole. One before the log's
+		// beginning is crossed with no hole: the walk has passed no line.
 		switch {
 		case g.Lost && g.Before == nil:
 			res.stop = stop{kind: stopEnd}
 			return nil, nil
+		case g.BeforeBeginning:
+			r.at = g.Before.Prev()
+			continue
 		case g.Lost:
 			panic("not implemented: step 11") // coverage:ignore step 11 builds lost gaps
 		case g.Tailed:
@@ -295,10 +298,7 @@ func (r *reader) walk(rd logstore.Reader, cov logstore.Coverage, n int, res *rea
 			res.stop = stop{kind: stopCut, edge: new(res.last.Pos)}
 			return nil, nil
 		}
-		d := logsync.Demand{At: r.at, Dir: r.dir, From: r.from, Want: n - len(res.records), Keep: r.keep}
-		if r.far != nil && (g.Before == nil || r.far.Compare(*g.Before) < 0) {
-			d.Far = r.far
-		}
+		d := logsync.Demand{At: r.at, Dir: r.dir, From: r.from, Far: r.far, Want: n - len(res.records), Keep: r.keep}
 		return &d, nil
 	}
 }
@@ -314,11 +314,11 @@ func (r *reader) readTo(rd logstore.Reader, to logstore.Pos, n int, res *readerR
 	err := rd.Lines(r.row, r.at, to, func(l logstore.Line) bool {
 		last, read = l, true
 		if res.first == nil {
-			res.first = new(passedLine(l))
+			res.first = new(logsync.PassedLineOf(l))
 		}
 		if r.keep(l.TS, l.Message) {
 			res.records = append(res.records, r.st.record(l))
-			res.passed = append(res.passed, passedLine(l))
+			res.passed = append(res.passed, logsync.PassedLineOf(l))
 		}
 		spent = !r.budget.take(int64(len(l.Message)))
 		return len(res.records) < n && !spent
@@ -327,19 +327,13 @@ func (r *reader) readTo(rd logstore.Reader, to logstore.Pos, n int, res *readerR
 		return false, err
 	}
 	if read {
-		r.at, r.from = last.Pos, new(passedLine(last))
+		r.at, r.from = last.Pos, new(logsync.PassedLineOf(last))
 		res.last = r.from
 	}
 	if len(res.records) < n && !spent {
 		r.at = to
 	}
 	return spent, nil
-}
-
-// passedLine is l as a reader passes it, with the sum of its message as the file
-// stores it.
-func passedLine(l logstore.Line) logsync.PassedLine {
-	return logsync.PassedLine{Pos: l.Pos, Sum: crc32.ChecksumIEEE([]byte(l.Message)), HasSum: true}
 }
 
 // chunksHolding is the chunks that hold one of lines, in their order.

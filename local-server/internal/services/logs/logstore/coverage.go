@@ -83,17 +83,20 @@ type Span struct{ From, To Pos }
 // exclusive: After nil for the range older than every span, Before nil for the
 // range newer. It is Lost when the kubelet cannot serve it: older than an
 // at-beginning chunk, past an at-end chunk, or in a stream the kubelet does not
-// serve. Tailed is a gap
+// serve. BeforeBeginning is the lost gap older than every span of a stream the
+// kubelet serves: it lies before the log's first line, so a walk crosses it with no
+// hole. Tailed is a gap
 // past the start of the tailer running on the stream, to be crossed and never filled:
 // the tailer reads on from its start, and writes its first chunk only on its first
 // commit. Tail is that start on the gap that ends at it, whose Before is then the
 // place just past the start, where the tailer's first chunk may begin.
 type Gap struct {
-	After  *Pos
-	Before *Pos
-	Lost   bool
-	Tailed bool
-	Tail   *Pos
+	After           *Pos
+	Before          *Pos
+	Lost            bool
+	BeforeBeginning bool
+	Tailed          bool
+	Tail            *Pos
 }
 
 // Live is whether a fill may be offered the gap: it is neither lost nor its tailer's.
@@ -147,6 +150,7 @@ func CoverageOf(chunks []Chunk, served bool, tail *Pos) Coverage {
 		if i < len(cov.Spans) {
 			g.Before = &cov.Spans[i].From
 			g.Lost = beforeBeginning(chunks, *g.Before)
+			g.BeforeBeginning = g.Lost && i == 0 && served
 		} else {
 			g.Lost = atEnd
 		}
@@ -170,7 +174,7 @@ func cutAtTail(g Gap, tail *Pos) []Gap {
 	start, cut := *tail, tail.Next()
 	below, past := g, g
 	below.Before, below.Tail = &cut, &start
-	past.After, past.Tailed = &start, true
+	past.After, past.Tailed, past.BeforeBeginning = &start, true, false
 	return []Gap{below, past}
 }
 
