@@ -153,7 +153,17 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
      syncer, seeded.
 4. **The seeded runs against the service.** A pager over the service for the generator's
    worlds, `checkStableTraversal` through it, and `TestTheFileKeepsItsInvariant` over
-   random forward pages and evictions (case 5). Status: Planned.
+   random forward pages and evictions (case 5). Status: In review.
+
+   - `servicePager` builds a mirror and a `logstest.Server` from a world, and its first
+     page reads the world's containers. `built` is what the seeded runs against it
+     generate: several containers, forward, closed windows. Step 7 adds `backward`,
+     step 12 `live`.
+   - A first page resolves its window at the service's clock (`settings.now`), so a run
+     compares `ResolvedAt` with the model's.
+   - `TestServicePagesJoinWithoutLossOrRepeat` runs `checkStableTraversal` through the
+     service. `TestTheFileKeepsItsInvariant` also checks the file after every page
+     (`fileBreaks`) and evicts random chunks before the next.
 
 Task 1 builds `cutAtStops` for an edge that is a line of the reader that stopped, which is
 the only edge this step makes. An edge with no line comes with step 9's Cut outcome, and that
