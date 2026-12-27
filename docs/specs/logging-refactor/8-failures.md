@@ -85,12 +85,18 @@ once.
 
 - Forward, that is the last line written. Example: `web-1` sends 10:00:00 and then fails. The
   next try asks for lines after 10:00:00.
-- Backward, it is the last window that completed. A window that broke is read again whole.
+- Backward, it is the last window that completed, an empty one included. A window that broke is
+  read again whole.
 
 So Kubetail may ask the cluster for some lines twice. The caller never gets a line twice.
 
 **A failure after lines is still a failure.** The lines are written. The outcome is Failed, with
 the edge the read reached.
+
+**An ending after lines keeps them too.** Example: `web-1` sends 10:00:00 and fails, and the next
+try gets a 403. The outcome is Ended, with its edge at 10:00:00, so the page shows that line and
+then excludes `web-1` as `denied`. A pod that is gone by the next try is the same, with nothing
+said.
 
 **A write the file refuses is a Go error.**
 
@@ -308,7 +314,7 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
    - Nothing caps how many exclusions a request sends: a long session's set may name instances
      that are gone, and the page drops those.
 4. **Stops become a page.** Sections 5 and 6, over readers a test makes stop.
-   Status: In review ([#2899](https://github.com/kubetail-org/kubetail/pull/2899)).
+   Status: Done ([#2899](https://github.com/kubetail-org/kubetail/pull/2899)).
 
    - A demand that Ended stops its reader at End with its cause. An End whose cause is a
      `denied` refusal excludes the instance; any other End leaves it out with nothing said.
@@ -338,7 +344,33 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
    - The syncer's failed reads, `tries.go`, and the panic for a Cut with a cause (step 9)
      stay.
 5. **The tries.** `tries.go`, `Retry-After`, and where a try starts, tested at the syncer under
-   `testing/synctest`. Status: Planned.
+   `testing/synctest`.
+   Status: In review ([#2900](https://github.com/kubetail-org/kubetail/pull/2900)).
+
+   - `tried` serves each demand. A read that fails writes what it received and answers a
+     `failedTry`; the next try is the demand again from the try's edge, with the kept lines it
+     wrote taken from `Want`, so `cover` finds its gap in the file as for any demand.
+   - The answer wait and the stall wait are `kubelet.Options.AnswerWait` and `StallWait`: each
+     GET waits for its response, and each read of a body waits for bytes. A follow's body never
+     stalls. A backward try sends several GETs, and each has the answer wait.
+   - `StatusError.RetryAfter` takes whole seconds, as the API server writes them. The waiting a
+     demand has left is the waits it has not taken. The deadline is checked against a
+     `Retry-After` alone.
+   - A denied End's cause is a `denied` refusal wrapping the status; a Failed one's is a
+     `read-failed` refusal wrapping the last failure. A gone pod's End carries the status alone.
+   - An Ended outcome carries the edge and the proved ranges of the tries before it, as a Failed
+     one does: a 403 or a gone pod after a try that wrote lines, or after a backward read's first
+     windows. The reader walks to that edge as it does for a Failed demand, then stops at End
+     with the cause, so the page shows the lines before it excludes a denied instance (G26).
+     An End has no edge of its own: a position never goes on from one.
+   - Any other status fails at once, but on a previous log it is the log the node removed, which
+     panics until step 11. The tagged tool tests still reach it, so none is untagged.
+   - A connection that reaches another server is fatal, as a revoked claim is. A retired one,
+     and `errNoWholeLine`, are transient: the next try goes over the connection's successor.
+   - The zero `Tries` is one try, whose GETs wait for ever.
+   - Cases 37 and 38 run through the real engine in
+     `TestAPageThatExcludesItsOnlyInstanceKeepsTheLinesItRead`.
+   - Case 36, `TestChangingHistoryIsReported`, is not written yet.
 
 ## Acceptance cases
 

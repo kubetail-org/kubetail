@@ -547,6 +547,22 @@ func TestServeHTTPReadsAndRefuses(t *testing.T) {
 	}
 }
 
+// Over HTTP a refusal's RetryAfter is its Retry-After header, in whole seconds.
+func TestServeHTTPAsksForItsRetryAfter(t *testing.T) {
+	t.Parallel()
+	s := newServer()
+	srv := httptest.NewServer(s)
+	t.Cleanup(srv.Close)
+	s.SetRefusal(webKey, &Denial{Code: http.StatusTooManyRequests, Message: "slow down", RetryAfter: 30 * time.Second})
+
+	resp, err := http.Get(srv.URL + webPath + "?" + query().Encode())
+	require.NoError(t, err)
+	require.NoError(t, resp.Body.Close())
+
+	assert.Equal(t, http.StatusTooManyRequests, resp.StatusCode)
+	assert.Equal(t, "30", resp.Header.Get("Retry-After"))
+}
+
 // A broken read over HTTP sends its lines and drops the connection.
 func TestServeHTTPBreaksARead(t *testing.T) {
 	t.Parallel()

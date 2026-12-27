@@ -55,6 +55,10 @@ import (
 //     that window is written: a window cut part way is written as an island, and the
 //     read sends no GET after. The read and its writes outlive the demand by
 //     WriteGrace.
+//   - A read that fails drops the window it is in, and answers a failedTry, which
+//     tried judges: its edge is the oldest line written, or the start of the empty
+//     windows that completed below it, which it proves, and the next try links up
+//     over them.
 func (s *syncer) backward(ctx context.Context, h *Handle, d Demand, e edges) (Outcome, error) {
 	log, err := s.locateServed(ctx)
 	if err != nil {
@@ -63,11 +67,14 @@ func (s *syncer) backward(ctx context.Context, h *Handle, d Demand, e edges) (Ou
 	rctx, stop := outlive(ctx, s.reg.timing.WriteGrace)
 	defer stop()
 	b := &backwardRead{s: s, h: h, log: log, d: d, e: e, top: d.At.Prev()}
-	if e.from != nil {
+	switch {
+	case e.from != nil:
 		b.top = e.from.Pos.Prev()
 		if e.held != nil {
 			b.up = &e.from.Pos
 		}
+	case e.up != nil:
+		b.up = &e.up.Pos
 	}
 	// answers holds whether the read may send its next GET, given once a window is
 	// written. The read asks before any GET that follows a window, so the answer to
@@ -75,7 +82,9 @@ func (s *syncer) backward(ctx context.Context, h *Handle, d Demand, e edges) (Ou
 	// only after the last.
 	answers := make(chan bool, 1)
 	o := kubelet.Options{
-		Limits: h.caller.Limits,
+		Limits:     h.caller.Limits,
+		AnswerWait: h.caller.Tries.AnswerWait,
+		StallWait:  h.caller.Tries.StallWait,
 		// The file is to hold Want kept lines past d.At, plus one, which says more lie
 		// older.
 		Batch: int64(d.Want + 1),
@@ -148,8 +157,22 @@ func (s *syncer) backward(ctx context.Context, h *Handle, d Demand, e edges) (Ou
 		return Outcome{}, err
 	}
 	switch {
+	case kubelet.FailureKind(r.Err) == kubelet.FailLimit:
+		panic("not implemented: step 9") // coverage:ignore step 9 builds a read stopped at a loud second
 	case r.Err != nil:
-		panic("not implemented: step 8") // coverage:ignore step 8 builds a failed read
+		// The completed windows are written. The window the read failed inside is
+		// dropped, so the next try reads it again whole.
+		f := &failedTry{error: r.Err, edge: b.oldest, from: passedAt(b.oldest), kept: b.kept, previous: log.Previous}
+		if !r.Stop.IsZero() && r.Stop.IsMoment() {
+			// Empty windows completed below every line written, from the moment the
+			// read stopped at. A read cut before any window completed has no stop.
+			start := logstore.Pos{TS: r.Stop.Timestamp.UnixNano()}
+			b.out.prove(start, b.top)
+			f.edge, f.from, f.up = &start, nil, b.up
+		}
+		slices.Reverse(b.out.Proved)
+		f.proved = b.out.Proved
+		return Outcome{}, f
 	case r.Short:
 		panic("not implemented: step 9") // coverage:ignore step 9 builds a read cut at a limit
 	}
@@ -201,6 +224,8 @@ type backwardRead struct {
 	// up is where the next window links up to: the oldest line written, or the line
 	// the demand goes on from while none is, nil with neither.
 	up *logstore.Pos
+	// oldest is the oldest line written, nil before the first.
+	oldest *logstore.Pos
 	// top is the newest place below every line written, down to which the read has
 	// proved.
 	top logstore.Pos
@@ -245,6 +270,7 @@ func (b *backwardRead) window(ctx context.Context, lines []logstore.Line) error 
 	b.out.prove(lines[n-1].Pos.Next(), b.top)
 	b.top = lines[0].Pos.Prev()
 	b.up = new(lines[0].Pos)
+	b.oldest = b.up
 	for _, l := range lines {
 		if b.d.Keep(l.TS, l.Message) {
 			b.kept++

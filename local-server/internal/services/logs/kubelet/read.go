@@ -68,6 +68,14 @@ var errNoWholeLine = errors.New("logs: the log's last lines are one message stil
 // errShort is a read a limit cut before the end of its range.
 var errShort = errors.New("logs: the read stopped short")
 
+// ErrNoAnswer is a GET whose response did not start within Options.AnswerWait, and
+// ErrStalled a body that sent nothing for Options.StallWait. Each is a transient
+// failure, and its words are the user's.
+var (
+	ErrNoAnswer = errors.New("the cluster did not answer the request for this log in time")
+	ErrStalled  = errors.New("the cluster stopped sending this log")
+)
+
 // counted is a body whose bytes are charged to a stream's limits as they arrive.
 type counted struct {
 	io.Reader
@@ -112,6 +120,12 @@ type Options struct {
 	// Check, when set, is asked before each GET the read sends, with the read's
 	// context, and ends the read with its error.
 	Check func(context.Context) error
+	// AnswerWait is how long a GET waits for its response to start before it fails
+	// with ErrNoAnswer, and StallWait how long an open body may send nothing before
+	// it fails with ErrStalled; zero waits for ever. A follow's quiet log owes no
+	// line, so StallWait never ends one.
+	AnswerWait time.Duration
+	StallWait  time.Duration
 }
 
 // keep is whether o counts rec as kept: every line with no Keep.
@@ -926,7 +940,62 @@ func (r *reader) open(q url.Values, o Options) (io.ReadCloser, error) {
 		}
 	}
 	o.Limits.get()
-	return r.get(r.ctx, logPath(r.Key), q)
+	ctx, cancel := context.WithCancelCause(r.ctx)
+	if o.AnswerWait > 0 {
+		answer := time.AfterFunc(o.AnswerWait, func() { cancel(ErrNoAnswer) })
+		defer answer.Stop()
+	}
+	body, err := r.get(ctx, logPath(r.Key), q)
+	if err != nil {
+		err = waitedOut(ctx, err)
+		cancel(nil)
+		return nil, err
+	}
+	stall := o.StallWait
+	if o.Follow {
+		stall = 0
+	}
+	return &watched{body: body, ctx: ctx, cancel: cancel, stall: stall}, nil
+}
+
+// watched is a GET's body that fails with ErrStalled once one read of it waits
+// stall, none for zero. Its close ends its GET's context.
+type watched struct {
+	body   io.ReadCloser
+	ctx    context.Context
+	cancel context.CancelCauseFunc
+	stall  time.Duration
+}
+
+func (w *watched) Read(p []byte) (int, error) {
+	if w.stall > 0 {
+		stalled := time.AfterFunc(w.stall, func() { w.cancel(ErrStalled) })
+		defer stalled.Stop()
+	}
+	n, err := w.body.Read(p)
+	if err != nil && !errors.Is(err, io.EOF) {
+		err = waitedOut(w.ctx, err)
+	}
+	return n, err
+}
+
+func (w *watched) Close() error {
+	err := w.body.Close()
+	w.cancel(nil)
+	return err
+}
+
+// waitedOut is err, or ErrNoAnswer or ErrStalled when a wait ended ctx: the
+// request reports either as a plain cancel. A refusal stays one though the wait cut
+// its Status's body: its code is what FailureKind classifies.
+func waitedOut(ctx context.Context, err error) error {
+	if _, refused := errors.AsType[*StatusError](err); refused {
+		return err
+	}
+	if cause := context.Cause(ctx); errors.Is(cause, ErrNoAnswer) || errors.Is(cause, ErrStalled) {
+		return cause
+	}
+	return err
 }
 
 // logPath is key's pod's log path.

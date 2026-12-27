@@ -18,6 +18,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"math"
 	"net/http"
 	"net/url"
 	"strings"
@@ -398,6 +399,39 @@ func TestARefusalWithNoStatusIsItsCode(t *testing.T) {
 	_, err = c.Get(t.Context(), "/api/v1/namespaces/prod/pods/web/log", nil)
 
 	assert.EqualError(t, err, "the API server answered 502")
+}
+
+// A refusal carries the wait its Retry-After asks for in whole seconds, as the API
+// server writes it, and none for any other value.
+func TestARefusalCarriesItsRetryAfter(t *testing.T) {
+	t.Parallel()
+	for header, want := range map[string]time.Duration{
+		"30":                            30 * time.Second,
+		"0":                             0,
+		"":                              0,
+		"-5":                            0,
+		"soon":                          0,
+		"Wed, 21 Oct 2026 07:28:00 GMT": 0,
+		"2147483648":                    math.MaxInt32 * time.Second,
+		"99999999999999999999":          math.MaxInt32 * time.Second,
+		"-99999999999999999999":         0,
+		"99999999999999999999junk":      0,
+		"+5":                            0,
+	} {
+		svc := serving(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Retry-After", header)
+			w.WriteHeader(http.StatusTooManyRequests)
+		}))
+		c, err := Acquire(t.Context(), svc, "7", "uid-1")
+		require.NoError(t, err)
+
+		_, err = c.Get(t.Context(), "/api/v1/namespaces/prod/pods/web/log", nil)
+		c.Close()
+
+		se, ok := errors.AsType[*StatusError](err)
+		require.True(t, ok, header)
+		assert.Equal(t, want, se.RetryAfter, header)
+	}
 }
 
 // Close releases the lease.
