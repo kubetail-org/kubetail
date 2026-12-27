@@ -540,7 +540,7 @@ func toolError(text string) string {
 // keeps it.
 func (j *runJournal) newToolCall(call llm.Block) *toolCallEntry {
 	return &toolCallEntry{
-		ID: newToolCallID(), LLMCallID: j.llmCalls[len(j.llmCalls)-1].ID, Position: j.toolPosition,
+		ID: newToolCallID(), LLMCallID: j.llmCalls[len(j.llmCalls)-1].ID, RunID: j.runID, Position: j.toolPosition,
 		Name: call.Name, Contract: string(j.s.tools.ContractOf(call.Name)), ToolUseID: call.ID, Arguments: string(call.Input),
 		CreatedAt: normalizeTime(j.s.now()), AgentCallID: j.agentCallID,
 	}

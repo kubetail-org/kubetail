@@ -343,6 +343,9 @@ type ToolCall struct {
 	ID        ToolCallID `json:"id"`
 	ToolUseID string     `json:"toolUseID"`
 	Name      string     `json:"name"`
+	// RunID is the run whose model asked for the call: the turn's, or a
+	// subagent's.
+	RunID RunID `json:"runID"`
 	// Contract is the shape the call's stored JSON is in; "" for a call of a tool
 	// the box did not hold.
 	Contract  string          `json:"contract"`
@@ -573,7 +576,7 @@ func marshalToolCalls(rows []toolCallEntry, box tools.Box) rawjson.RawJSON {
 			runsOn = ToolCallRunsOnModelProvider
 		}
 		c := ToolCall{
-			ID: r.ID, ToolUseID: r.ToolUseID, Name: r.Name, Contract: r.Contract, Arguments: argumentsJSON(r.Arguments),
+			ID: r.ID, RunID: r.RunID, ToolUseID: r.ToolUseID, Name: r.Name, Contract: r.Contract, Arguments: argumentsJSON(r.Arguments),
 			Status: status, RunsOn: runsOn, ActionKind: actionKindOf(box, r), Action: actionOf(box, r),
 			Output: r.Result, IsError: r.Error != "", Background: backgroundTaskOf(box, r),
 			SandboxActions: sandboxActionsOf(r), Sandbox: r.Sandbox,

@@ -768,7 +768,7 @@ func TestToolCallsMatchTheStoredRead(t *testing.T) {
 	describedArgs, _ := json.Marshal(map[string]string{"command": odd, "description": oddDescription})
 	row := func(seq int, status, result, errText string, start sql.NullInt64) toolCallEntry {
 		return toolCallEntry{
-			ID: newToolCallID(), LLMCallID: call.ID, Position: seq, Name: bash.Name, Contract: string(bash.ContractName), ToolUseID: "toolu_" + string(rune('a'+seq)),
+			ID: newToolCallID(), LLMCallID: call.ID, RunID: call.RunID, Position: seq, Name: bash.Name, Contract: string(bash.ContractName), ToolUseID: "toolu_" + string(rune('a'+seq)),
 			Arguments: args, Result: result, Error: errText, Status: status, CreatedAt: now,
 			StartedAt: start, FinishedAt: finished,
 		}
@@ -1121,6 +1121,7 @@ func TestACallWithWritesReadsOnce(t *testing.T) {
 	require.NoError(t, err)
 
 	require.Len(t, byRun[runID], 1, "the call reads once")
+	row.RunID = runID
 	stored := marshalToolCalls(byRun[runID], testReaders)
 	assert.Equal(t, marshalToolCalls([]toolCallEntry{row}, testReaders), stored)
 	var got []ToolCall
