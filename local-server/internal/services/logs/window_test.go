@@ -63,6 +63,14 @@ func TestAWindowWithNoPaddingIsItsBounds(t *testing.T) {
 	assert.Equal(t, logline.Bound{}, open.end())
 }
 
+// A read going newer leaves the window's start behind it, one going older its end.
+func TestTheEdgeBehindAReadIsWhereItStarts(t *testing.T) {
+	t.Parallel()
+	w := resolvedWindow{Since: timeAt(3 * time.Second), Until: timeAt(5 * time.Second)}
+	assert.Equal(t, w.start(), w.edgeBehind(logline.Newer))
+	assert.Equal(t, w.end(), w.edgeBehind(logline.Older))
+}
+
 // A bound no line can be stamped at is brought to the nearest moment one can, so its
 // place in the file does not wrap. One a line can be stamped at, and an open one, stay.
 func TestABoundOutsideALinesTimesIsBroughtInside(t *testing.T) {

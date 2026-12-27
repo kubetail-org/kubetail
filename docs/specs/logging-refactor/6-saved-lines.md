@@ -115,7 +115,7 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
      a stalled locate cannot hold up the registry's close.
    - A registry that closes ends a read the same way, and closes the file after.
 3. **The links.** Moves the joined cases of `kubelet/continuity_test.go` onto the syncer's own
-   read. Status: In review
+   read. Status: Done
    ([#2876](https://github.com/kubetail-org/kubetail/pull/2876)).
 
    - A demand that stands at the line it goes on from reads from that line's second, the
@@ -153,7 +153,7 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
      syncer, seeded.
 4. **The seeded runs against the service.** A pager over the service for the generator's
    worlds, `checkStableTraversal` through it, and `TestTheFileKeepsItsInvariant` over
-   random forward pages and evictions (case 5). Status: In review
+   random forward pages and evictions (case 5). Status: Done
    ([#2880](https://github.com/kubetail-org/kubetail/pull/2880)).
 
    - `servicePager` builds a mirror and a `logstest.Server` from a world, and its first

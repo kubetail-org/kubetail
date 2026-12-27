@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -803,4 +804,205 @@ func TestANextAnswersTheSameAfterTheFileIsCleared(t *testing.T) {
 	after, err := svc.Fetch(t.Context(), "7", FetchRequest{Cursor: first.Page.Next})
 	require.NoError(t, err)
 	assert.Equal(t, before.Records, after.Records)
+}
+
+// sliceStream is one instance a sliceReader reads, its lines oldest first, and the
+// messages its page's grep rejects.
+type sliceStream struct {
+	st       stream
+	lines    []logline.Record
+	rejected []string
+}
+
+// sliceReader is a reader of s's lines from start, the way dir goes, up to far: a
+// reader over a file that holds every line.
+func sliceReader(s sliceStream, start readerStart, dir logline.Direction, far *logstore.Pos) lineReader {
+	// past is whether p lies past q the way dir goes.
+	past := func(p, q logstore.Pos) bool {
+		if dir == logline.Older {
+			return p.Compare(q) < 0
+		}
+		return p.Compare(q) > 0
+	}
+	lines := slices.Clone(s.lines)
+	if dir == logline.Older {
+		slices.Reverse(lines)
+	}
+	return scriptedReader(func(_ context.Context, n int) (readerResult, error) {
+		rr := readerResult{st: s.st, stop: stop{kind: stopEnd}}
+		for _, rec := range lines {
+			p := logline.CursorOf(rec).Pos()
+			if !past(p, start.at) {
+				continue
+			}
+			if far != nil && past(p, *far) {
+				rr.stop.kind = stopFar
+				break
+			}
+			passed := logsync.PassedLine{Pos: p}
+			if rr.first == nil {
+				rr.first = new(passed)
+			}
+			rr.last = new(passed)
+			if slices.Contains(s.rejected, rec.Message) {
+				continue
+			}
+			rr.records, rr.passed = append(rr.records, rec), append(rr.passed, passed)
+			if len(rr.records) == n {
+				rr.stop.kind = stopFull
+				break
+			}
+		}
+		return rr, nil
+	})
+}
+
+// slicePage is the page c answers over streams, in G11's order, read by sliceReaders,
+// at closed.
+func slicePage(t *testing.T, c pageCursor, size int, streams ...sliceStream) FetchResponse {
+	t.Helper()
+	readers := make([]lineReader, len(streams))
+	for i, s := range streams {
+		readers[i] = sliceReader(s, c.startOf(s.st), c.dir, c.far())
+	}
+	pq := &pageQuery{req: FetchRequest{PageSize: size, MaxMessageBytes: MaxMessageBytesCap, MaxPageBytes: MaxPageBytesCap}, cursor: c}
+	results, err := pq.readAll(t.Context(), readers)
+	require.NoError(t, err)
+	pq.readerResults = results
+	records, cut, notices := pq.cut()
+	return pq.answer(records, pq.nextCursors(records, cut, false, closed), notices)
+}
+
+// cursorOf is the page cursor token encodes.
+func cursorOf(t *testing.T, token string) pageCursor {
+	t.Helper()
+	c, err := decodeCursor(token)
+	require.NoError(t, err)
+	return c
+}
+
+// From the end of a window of a line a second, a page shows its newest lines oldest
+// first, and Prev pages reach the window's start. A Next turns back and shows again
+// what lies past its page (G11, G18, G19).
+func TestPagesFromTheEndReachTheStart(t *testing.T) {
+	t.Parallel()
+	seconds := make([]int, 60)
+	for i := range seconds {
+		seconds[i] = i
+	}
+	web := sliceStream{st: webStream, lines: webLines(seconds...)}
+	c, err := firstCursor(FetchRequest{Since: timeAt(0), Until: timeAt(59 * time.Second), PageFrom: PageFromLast}, closed)
+	require.NoError(t, err)
+
+	pages := []FetchResponse{slicePage(t, c, 10, web)}
+	for prev := pages[0].Page.Prev; prev != nil; prev = pages[len(pages)-1].Page.Prev {
+		require.Less(t, len(pages), 6, "the pages did not reach the window's start")
+		pages = append(pages, slicePage(t, cursorOf(t, *prev), 10, web))
+	}
+	require.Len(t, pages, 6)
+	for i, page := range pages {
+		assert.Equal(t, seconds[50-10*i:60-10*i], secondsOf(page.Records), "page %d", i+1)
+	}
+	assert.Nil(t, pages[0].Page.Next)
+
+	require.NotNil(t, pages[1].Page.Next)
+	back := slicePage(t, cursorOf(t, *pages[1].Page.Next), 10, web)
+	assert.Equal(t, seconds[50:], secondsOf(back.Records))
+	assert.Nil(t, back.Page.Next)
+}
+
+// Pages of one line from the end give every line of two containers once, newest page
+// first, the reverse of the pages from the start: two lines at one moment come in
+// G11's order (G11, G18).
+func TestPagesFromEitherEndGiveTheSameLines(t *testing.T) {
+	t.Parallel()
+	web1 := sliceStream{st: webStream, lines: webLines(0, 5, 20)}
+	web2 := sliceStream{st: web2Stream, lines: []logline.Record{
+		line("web-2", "app", 3*time.Second, "3"), line("web-2", "app", 12*time.Second, "12"), line("web-2", "app", 20*time.Second, "20"),
+	}}
+	// traverse is every line of the pages from from, in the order the pages give them.
+	traverse := func(from PageFrom) []logline.Record {
+		c, err := firstCursor(FetchRequest{Since: timeAt(0), Until: timeAt(time.Minute), PageFrom: from}, closed)
+		require.NoError(t, err)
+		var out []logline.Record
+		// A page of one line each, and one more that finds the window's end.
+		for range len(web1.lines) + len(web2.lines) + 1 {
+			resp := slicePage(t, c, 1, web1, web2)
+			out = append(out, resp.Records...)
+			way := resp.Page.Next
+			if from == PageFromLast {
+				way = resp.Page.Prev
+			}
+			if way == nil {
+				return out
+			}
+			c = cursorOf(t, *way)
+		}
+		t.Fatal("the pages did not reach the window's end")
+		return nil
+	}
+
+	forward := traverse(PageFromFirst)
+	assert.Equal(t, []int{0, 3, 5, 12, 20, 20}, secondsOf(forward))
+	assert.Equal(t, "web-1", forward[4].Stream.PodName)
+	backward := traverse(PageFromLast)
+	slices.Reverse(backward)
+	assert.Equal(t, forward, backward)
+}
+
+// Going older, an instance that read past the page's cut through lines the grep
+// rejected goes on from the cut, not from the window's end, whichever side of the cut
+// the merge orders its lines at the cut's timestamp (G11, G18, G19).
+func TestPagesFromTheEndGoOnFromTheCutPastRejectedLines(t *testing.T) {
+	t.Parallel()
+	// linesOf is pod's lines at each of seconds, each with message msg.
+	linesOf := func(pod, msg string, seconds ...int) []logline.Record {
+		out := make([]logline.Record, len(seconds))
+		for i, s := range seconds {
+			out[i] = line(pod, "app", time.Duration(s)*time.Second, msg)
+		}
+		return out
+	}
+	suffix := make([]int, 20)
+	for i := range suffix {
+		suffix[i] = 40 + i
+	}
+	for _, tc := range []struct {
+		name string
+		// noisy is the pod whose suffix the grep rejects; it ends with a match at 10.
+		noisy, full string
+	}{
+		{"ranked after the cut's instance", "web-2", "web-1"},
+		{"ranked before the cut's instance", "web-1", "web-2"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			streams := map[string]stream{"web-1": webStream, "web-2": web2Stream}
+			noisy := sliceStream{st: streams[tc.noisy], lines: append(linesOf(tc.noisy, "match", 10), linesOf(tc.noisy, "noise", suffix...)...), rejected: []string{"noise"}}
+			full := sliceStream{st: streams[tc.full], lines: linesOf(tc.full, "match", suffix...)}
+			ordered := []sliceStream{noisy, full}
+			if tc.noisy == "web-2" {
+				ordered = []sliceStream{full, noisy}
+			}
+			c, err := firstCursor(FetchRequest{Since: timeAt(0), Until: timeAt(time.Minute), PageFrom: PageFromLast}, closed)
+			require.NoError(t, err)
+
+			var got []logline.Record
+			for range 5 {
+				resp := slicePage(t, c, 5, ordered...)
+				got = append(resp.Records, got...)
+				if resp.Page.Prev == nil {
+					break
+				}
+				c = cursorOf(t, *resp.Page.Prev)
+				// The noisy instance's reader starts at no line, past every line it
+				// rejected on the newer side of the page's oldest line.
+				start := c.startOf(noisy.st)
+				assert.Nil(t, start.from)
+				assert.Equal(t, resp.Records[0].Timestamp.UnixNano(), start.at.TS)
+			}
+			want := append(linesOf(tc.noisy, "match", 10), full.lines...)
+			assert.Equal(t, want, got)
+		})
+	}
 }

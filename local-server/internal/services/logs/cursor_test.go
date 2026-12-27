@@ -35,6 +35,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstore"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/refusal"
 )
 
@@ -158,6 +159,13 @@ func goldenCursors() []goldenCursor {
 		{name: "with more than 100 entries", want: with(first, many...)},
 		{name: "a poll of a live window", want: poll},
 		{name: "with every part of a scope", want: scoped},
+		{name: "a continuation going older from a cut", want: func() pageCursor {
+			// A cut at 10:00:05 of an instance ranked between the two: web-1 still reads
+			// its lines there, and web-2 none.
+			after := position{Cursor: web2Stream.instanceCursor().At(logstore.Pos{TS: at(5 * time.Second).UnixNano(), Ord: 0}), atCut: true}
+			before := position{Cursor: webStream.instanceCursor().At(logstore.Pos{TS: at(5 * time.Second).UnixNano(), Ord: math.MaxInt}), atCut: true}
+			return with(last, before, after)
+		}()},
 	}
 }
 
@@ -317,6 +325,11 @@ func TestACursorNoPageWroteIsRefused(t *testing.T) {
 		{"a position past the file's last moment", deflated(t, head+`,"positions":[{`+names+`,"time":"2500-01-01T00:00:00Z","ordinal":0}]}`)},
 		{"a hole past the file's last moment", deflated(t, head+`,"positions":[{`+line+`,"hole":{"after":"2026-10-08T10:00:01Z","before":"2500-01-01T00:00:00Z"}}]}`)},
 		{"one instance twice", deflated(t, head+`,"positions":[{`+line+`},{`+line+`}]}`)},
+		{"a cut going newer", deflated(t, head+`,"positions":[{`+line+`,"atCut":true}]}`)},
+		{"a cut with a sum", deflated(t, until+`,"start":{"at":"2026-10-08T10:01:00Z","inclusive":true},"positions":[{`+line+`,"sum":5,"atCut":true}]}`)},
+		{"a position at the ordinal bound", deflated(t, until+`,"start":{"at":"2026-10-08T10:01:00Z","inclusive":true},"positions":[{`+names+`,"time":"2026-10-08T10:00:05Z","ordinal":`+strconv.Itoa(math.MaxInt)+`}]}`)},
+		{"a cut between two lines of its timestamp", deflated(t, until+`,"start":{"at":"2026-10-08T10:01:00Z","inclusive":true},"positions":[{`+names+`,"time":"2026-10-08T10:00:05Z","ordinal":1,"atCut":true}]}`)},
+		{"a cut that is no instance's", deflated(t, until+`,"start":{"at":"2026-10-08T10:01:00Z","inclusive":true},"positions":[{"time":"2026-10-08T10:00:05Z","ordinal":`+strconv.Itoa(math.MaxInt)+`,"atCut":true}]}`)},
 		{"a hole in reverse", deflated(t, head+`,"positions":[{`+line+`,"hole":{"after":"2026-10-08T10:00:05Z","before":"2026-10-08T10:00:01Z"}}]}`)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

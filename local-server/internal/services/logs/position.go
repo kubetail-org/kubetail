@@ -17,6 +17,7 @@ package logs
 //lint:file-ignore U1000 the engine's skeleton: a body not built yet is what calls this
 
 import (
+	"math"
 	"slices"
 	"time"
 
@@ -42,11 +43,14 @@ func keyOf(st stream) instanceKey {
 
 // position is where one instance stands in a cursor: the last line it passed; with
 // hasSum that line's sum (logsync.PassedLine), which a Seen entry does not carry; and
-// a hole the instance's reader still owes.
+// a hole the instance's reader still owes. With atCut it is no line of the instance
+// but a page's cut going older, as the merge orders the instance against it
+// (cutPlace), and carries no sum.
 type position struct {
 	logline.Cursor
 	sum    uint32
 	hasSum bool
+	atCut  bool
 	hole   *logline.Gap
 }
 
@@ -81,11 +85,12 @@ func (c pageCursor) startOf(st stream) readerStart {
 	if !ok {
 		return readerStart{at: logline.StreamPos(c.start, st.instanceCursor(), c.dir)}
 	}
-	if c.dir == logline.Older {
-		panic("not implemented: step 7") // coverage:ignore step 7 builds pages from the end
-	}
-	// A reader stands at the line it passed and reads on from past it.
+	// A reader stands at the line it passed and reads on from past it, the way c goes.
+	// At a cut it stands at no line.
 	at := p.Pos()
+	if p.atCut {
+		return readerStart{at: at, hole: p.hole}
+	}
 	return readerStart{at: at, from: &logsync.PassedLine{Pos: at, Sum: p.sum, HasSum: p.hasSum}, hole: p.hole}
 }
 
@@ -94,10 +99,7 @@ func (c pageCursor) startOf(st stream) readerStart {
 func (c pageCursor) far() *logstore.Pos {
 	// The far edge is a moment, which names no instance. Read from the far side, it
 	// stands at the last place the window holds.
-	edge := c.window.end()
-	if c.dir == logline.Older {
-		edge = c.window.start()
-	}
+	edge := c.window.edgeBehind(c.dir.Back())
 	if edge.At.IsZero() {
 		return nil
 	}
@@ -107,22 +109,24 @@ func (c pageCursor) far() *logstore.Pos {
 // nextCursors is the page's place after readerResults, how the readers went, records,
 // the lines the page shows, and cut, where the page ends (pageQuery.cut), at now
 // (G19). Prev is set when a line is known to lie older inside the window, or a stretch
-// that way is not read yet; Next likewise going newer. A page read newer cannot tell a
-// line its pages showed from one the grep rejected, so it sets Prev once they passed
-// any: where they showed none, that Prev leads to an empty page. Follow is set on a live
-// window's newest page, never beside Next.
+// that way is not read yet; Next likewise going newer. A page cannot tell a line its
+// pages showed from one the grep rejected, so it sets the cursor back the way it came
+// once they passed any: where they showed none, that cursor leads to an empty page.
+// Follow is set on a live window's newest page, never beside Next.
 //
 // viewMoved, or a reader stopped Replaced, sets the cursor the pages go toward even at
 // the window's end: the next page resolves the instances again. Such a page may have
 // moved no position, so the cursor counts it (pageCursor.moves) and is never the one
 // the page was given.
 //
-// Going newer, each instance goes on from its own last line passed: a line the grep
-// rejects is passed, a line past the page's cut is not. Going older, every instance
-// goes on from the page's cut, ordered as the merge orders (G11): at the cut's timestamp
-// by namespace, pod, container, the instance (compareStreams), then the ordinal.
-// logline.StreamPos ranks the ordinal before the instance, so it would skip or repeat a
-// line where two instances of one container share a timestamp.
+// Each instance goes on from its own last line passed: a line the grep rejects is
+// passed, a line past the page's cut is not. Going newer, that keeps a late line due
+// (G12). Going older, every instance goes on from the cut as the merge orders it (G11).
+// A reader meets its instance's lines in order, so where it read no line past the cut,
+// its last line passed stands for the cut. One that read past it may have rejected
+// lines between its last line passed and the cut, which the page does not keep: it goes
+// on from the cut itself (position.atCut), or each page that other instances fill would
+// read those lines again.
 //
 // A reader that stopped Cut or Failed goes on from its stop's edge, though it passed no
 // line: a backward read can spend its budget on empty windows, and the next page must
@@ -130,12 +134,11 @@ func (c pageCursor) far() *logstore.Pos {
 // reader that read beyond it, to its own stop or a line the size or a cap left out,
 // goes on from cut, so the next page gives that line (G18).
 //
-// A position is never looser than the one it came with: going older, an instance whose
-// Seen entry or last page stands before the cut keeps it (G33), whether or not it gave
-// a line. A result that gave a replaced timestamp again is the exception: the position
-// it came with names a line that is gone, so its own lines stand, or the page would
-// give them again (G19). A page hands back the positions it came with only where its
-// readers proved nothing.
+// A position is never looser than the one it came with: a reader reads on from past
+// it, so a line it passed lies farther. An instance that passed no line keeps the
+// position it came with (G33). A result that gave a replaced timestamp again is the
+// exception: the position it came with names a line that is gone, so its own lines
+// stand, or the page would give them again (G19).
 //
 // A position's sum is its line's own (readerResult.passed), never one taken from a
 // record the page capped. Where an instance's last line within the cut is one the
@@ -146,33 +149,42 @@ func (c pageCursor) far() *logstore.Pos {
 // the cut. A hole past the cut is the next page's to find. A position of an instance
 // the view no longer reads, and an exclusion of one, is dropped.
 func (c pageCursor) nextCursors(readerResults []readerResult, records []logline.Record, cut *mergePlace, viewMoved bool, now time.Time) Page {
+	// A page with no position reads every instance from the window's edge: nothing lies
+	// behind it. A position is a line the pages before passed, kept or not.
+	fromEdge := len(c.positions) == 0
+	// Read older, such a page is the window's newest, which polls a live window.
+	if fromEdge && c.dir == logline.Older && c.live(now) {
+		panic("not implemented: step 12") // coverage:ignore step 12 builds the follow
+	}
+	var back, ahead *string
+	if !fromEdge {
+		back = new(c.cursorBack(readerResults).encode())
+	}
+	if after, ok := c.cursorAhead(readerResults, records, cut, viewMoved, now); ok {
+		ahead = new(after.encode())
+	}
 	if c.dir == logline.Older {
-		panic("not implemented: step 7") // coverage:ignore step 7 builds pages from the end
+		return Page{Prev: ahead, Next: back}
 	}
-	var page Page
-	// A first page read newer starts at the window's start, so it has no Prev. A
-	// position is a line the pages before passed, kept or not.
-	if len(c.positions) > 0 {
-		page.Prev = new(c.cursorBefore(readerResults).encode())
-	}
-	if after, ok := c.cursorAfter(readerResults, records, cut, viewMoved, now); ok {
-		page.Next = new(after.encode())
-	}
-	return page
+	return Page{Prev: back, Next: ahead}
 }
 
-// cursorBefore is the cursor a page read newer hands on as its Prev: read older, each
-// instance from strictly before the first line its reader read. The reader went on
-// from the instance's last line passed, so what lies older is what earlier pages
-// passed, and what lies newer is a line the grep rejects, one on the page or one past
-// it. An instance whose reader read no line has none newer inside the window, so it
-// reads from the window's end.
-func (c pageCursor) cursorBefore(readerResults []readerResult) pageCursor {
+// cursorBack is the cursor a page hands on back the way it came: its Prev read newer,
+// its Next read older. Each instance reads back from strictly before the first line its
+// reader read. The reader went on from the instance's last line passed, so what lies
+// back is what earlier pages passed, and what lies ahead is a line the grep rejects,
+// one on the page or one past it. An instance whose reader reached its bound with no
+// line has none ahead inside the window, so it reads from the window's edge.
+func (c pageCursor) cursorBack(readerResults []readerResult) pageCursor {
 	out := c
-	out.dir, out.start, out.moves = logline.Older, c.window.end(), 0
+	out.dir, out.moves = c.dir.Back(), 0
+	out.start = c.window.edgeBehind(out.dir)
 	out.positions = map[instanceKey]position{}
 	for _, rr := range readerResults {
 		if rr.first == nil {
+			if rr.stop.kind == stopCut || rr.stop.kind == stopFailed {
+				panic("not implemented: step 9") // coverage:ignore step 9 builds a read stopped before its first line
+			}
 			continue
 		}
 		out.positions[keyOf(rr.st)] = position{Cursor: rr.st.instanceCursor().At(rr.first.Pos), sum: rr.first.Sum, hasSum: rr.first.HasSum}
@@ -180,20 +192,21 @@ func (c pageCursor) cursorBefore(readerResults []readerResult) pageCursor {
 	return out
 }
 
-// cursorAfter is the cursor a page read newer hands on as its Next, and whether it
-// hands one on (nextCursors).
-func (c pageCursor) cursorAfter(readerResults []readerResult, records []logline.Record, cut *mergePlace, viewMoved bool, now time.Time) (pageCursor, bool) {
+// cursorAhead is the cursor a page hands on the way it reads, its Next read newer and
+// its Prev read older, and whether it hands one on (nextCursors).
+func (c pageCursor) cursorAhead(readerResults []readerResult, records []logline.Record, cut *mergePlace, viewMoved bool, now time.Time) (pageCursor, bool) {
 	readToEnd := !slices.ContainsFunc(readerResults, func(rr readerResult) bool {
 		return rr.stop.kind != stopFar && rr.stop.kind != stopEnd
 	})
-	if readToEnd && cut == nil && !viewMoved && !c.live(now) {
+	// Only a window's newer end is live.
+	if readToEnd && cut == nil && !viewMoved && !(c.dir == logline.Newer && c.live(now)) {
 		return pageCursor{}, false
 	}
 	if len(c.excluded) > 0 {
 		panic("not implemented: step 8") // coverage:ignore step 8 drops the exclusion of an instance the view no longer reads
 	}
 	out := c
-	positions, moved := c.positionsAfter(readerResults, records, cut)
+	positions, moved := c.positionsAhead(readerResults, records, cut)
 	out.positions, out.moves = positions, 0
 	if !moved {
 		out.moves = (c.moves + 1) % maxMoves
@@ -201,9 +214,9 @@ func (c pageCursor) cursorAfter(readerResults []readerResult, records []logline.
 	return out, true
 }
 
-// positionsAfter is where each instance the page read goes on from, going newer
+// positionsAhead is where each instance the page read goes on from, the way it reads
 // (nextCursors), and whether any passed a line.
-func (c pageCursor) positionsAfter(readerResults []readerResult, records []logline.Record, cut *mergePlace) (map[instanceKey]position, bool) {
+func (c pageCursor) positionsAhead(readerResults []readerResult, records []logline.Record, cut *mergePlace) (map[instanceKey]position, bool) {
 	shown := countByInstance(records)
 	out := map[instanceKey]position{}
 	moved := false
@@ -220,8 +233,18 @@ func (c pageCursor) positionsAfter(readerResults []readerResult, records []logli
 		var withinCut func(logstore.Pos) bool
 		if cut != nil {
 			withinCut = func(p logstore.Pos) bool {
-				return compareMergePlaces(mergePlace{rank: rank, pos: p}, *cut) <= 0
+				return compareMergePlacesIn(c.dir, mergePlace{rank: rank, pos: p}, *cut) <= 0
 			}
+		}
+		if c.dir == logline.Older && cut != nil && rank != cut.rank && rr.last != nil && !withinCut(rr.last.Pos) {
+			at := position{Cursor: rr.st.instanceCursor().At(cutPlace(rank, *cut)), atCut: true}
+			if came, ok := c.positions[key]; ok && came.Pos().Compare(at.Pos()) <= 0 {
+				out[key] = came
+				continue
+			}
+			out[key] = at
+			moved = true
+			continue
 		}
 		passed := lastPassed(rr, shown[key], withinCut)
 		if passed == nil {
@@ -236,9 +259,20 @@ func (c pageCursor) positionsAfter(readerResults []readerResult, records []logli
 	return out, moved
 }
 
-// lastPassed is the last line of rr a page read newer passed, nil with none: the page
-// shows the first shown of rr's records, and withinCut is whether a line of rr lies at
-// or before the page's cut, nil when nothing cut it.
+// cutPlace is where the reader ranked rank stands at cut, another reader's, going
+// older: reading on from strictly before it, it gives what the merge orders past the
+// cut. At the cut's timestamp, a reader ranked after the cut's gives no line and one
+// ranked before gives every line, as logline.StreamPos bounds a moment.
+func cutPlace(rank int, cut mergePlace) logstore.Pos {
+	if rank > cut.rank {
+		return logstore.Pos{TS: cut.pos.TS, Ord: 0}
+	}
+	return logstore.Pos{TS: cut.pos.TS, Ord: math.MaxInt}
+}
+
+// lastPassed is the last line of rr a page passed, the way it reads, nil with none:
+// the page shows the first shown of rr's records, and withinCut is whether a line of rr
+// lies at or before the page's cut that way, nil when nothing cut it.
 func lastPassed(rr readerResult, shown int, withinCut func(logstore.Pos) bool) *logsync.PassedLine {
 	var kept *logsync.PassedLine
 	if shown > 0 {
