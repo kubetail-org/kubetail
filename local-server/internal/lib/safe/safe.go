@@ -83,6 +83,10 @@ var (
 	// A URL, to the first character that cannot be in one. Its query and userinfo are the
 	// two parts that carry credentials; the host and path are the diagnostic.
 	urlRE = regexp.MustCompile(`[a-zA-Z][a-zA-Z0-9+.\-]*://[^\s"'<>\\]+`)
+	// Where a URL starts, for redactWideURLs.
+	schemeRE = regexp.MustCompile(`[a-zA-Z][a-zA-Z0-9+.\-]*://`)
+	// A URL's host without a port: a name or a bracketed IP literal.
+	hostRE = regexp.MustCompile(`^(?:[\p{L}\p{N}][\p{L}\p{N}_.~-]*|\[[0-9A-Fa-f:.]+\])$`)
 	// A bearer token in free text, and a JWT wherever it appears. A JWT is identified by
 	// its header segment, the base64 of `{"` — a length guess over dot-separated words
 	// would also match a hostname.
@@ -266,7 +270,9 @@ func Redact(s string) string {
 	s = jwtRE.ReplaceAllString(s, Redacted)
 	s = apiKeyRE.ReplaceAllString(s, Redacted)
 	s = awsKeyRE.ReplaceAllString(s, Redacted)
-	return prefixedRE.ReplaceAllString(s, Redacted)
+	s = prefixedRE.ReplaceAllString(s, Redacted)
+	// Last, and it only removes, so it takes no delimiter another rule reads.
+	return redactWideURLs(s)
 }
 
 // HasSecret reports whether s holds a credential: a registered value, or a shape
@@ -288,7 +294,7 @@ func HasSecret(s string) bool {
 			return true
 		}
 	}
-	return false
+	return redactWideUserinfos(s) != s
 }
 
 // redactFields rewrites every line fieldRE matches to the name, its delimiter and the
@@ -355,7 +361,15 @@ func redactURL(u string) string {
 	if i := strings.Index(head, "//"); i >= 0 {
 		authority, rest, _ := strings.Cut(head[i+2:], "/")
 		if at := strings.LastIndex(authority, "@"); at >= 0 {
-			head = head[:i+2] + Redacted + "@" + authority[at+1:]
+			// A # after a host opens the fragment, and the @ past it ends no userinfo: the
+			// host stays. A # after anything that cannot be a host is a password's.
+			host, _, ok := strings.Cut(authority[:at], "#")
+			if ok && hostRE.MatchString(host) {
+				host += "#"
+			} else {
+				host = ""
+			}
+			head = head[:i+2] + host + Redacted + "@" + authority[at+1:]
 			if rest != "" {
 				head += "/" + rest
 			}
@@ -365,4 +379,80 @@ func redactURL(u string) string {
 		return head + "?" + Redacted
 	}
 	return head
+}
+
+// redactWideURLs is the URL rule again, for the URLs urlRE cuts short or misses. A URL's
+// authority and path read on through a ' unless one opened the URL: a userinfo or path
+// may hold one (`p@ss'word`, `o'hara`), and `'https://…'` ends at its quote. A query ends
+// at a ', as urlRE's does. A URL that starts inside another's authority or path, as in a
+// comma-separated list, is a URL of its own.
+func redactWideURLs(s string) string {
+	return redactWideQueries(redactWideUserinfos(s))
+}
+
+// urlStops ends a URL wherever it stands, as urlRE's class does but for the '.
+const urlStops = " \t\n\f\r\"<>\\"
+
+// urlStopsAt is urlStops for the URL that starts at start, with the ' that opened it.
+func urlStopsAt(s string, start int) string {
+	if start > 0 && s[start-1] == '\'' {
+		return urlStops + "'"
+	}
+	return urlStops
+}
+
+// redactWideUserinfos redacts the userinfo of every URL redactWideURLs reads.
+func redactWideUserinfos(s string) string {
+	var b strings.Builder
+	done := 0
+	for _, m := range schemeRE.FindAllStringIndex(s, -1) {
+		authority := s[m[1] : m[1]+indexAnyOrLen(s[m[1]:], "/?#"+urlStopsAt(s, m[0]))]
+		if at := strings.LastIndex(authority, "@"); at >= 0 {
+			b.WriteString(s[done:m[1]])
+			b.WriteString(Redacted)
+			done = m[1] + at
+		}
+	}
+	if done == 0 {
+		return s
+	}
+	b.WriteString(s[done:])
+	return b.String()
+}
+
+// redactWideQueries redacts the query of every URL redactWideURLs reads. A URL inside a
+// query goes with it.
+func redactWideQueries(s string) string {
+	var b strings.Builder
+	// next is the first ? or stop after the URL last read, kept so a run of URLs is
+	// scanned once.
+	done, next := 0, -1
+	for _, m := range schemeRE.FindAllStringIndex(s, -1) {
+		if m[0] < done {
+			continue
+		}
+		if next < m[1] {
+			next = m[1] + indexAnyOrLen(s[m[1]:], "?"+urlStops)
+		}
+		stops := urlStopsAt(s, m[0])
+		if next == len(s) || s[next] != '?' || strings.ContainsAny(s[m[1]:next], stops) {
+			continue
+		}
+		b.WriteString(s[done : next+1])
+		b.WriteString(Redacted)
+		done = next + 1 + indexAnyOrLen(s[next+1:], urlStops+"'")
+	}
+	if done == 0 {
+		return s
+	}
+	b.WriteString(s[done:])
+	return b.String()
+}
+
+// indexAnyOrLen is the index of the first of chars in s, or its length where it holds none.
+func indexAnyOrLen(s, chars string) int {
+	if i := strings.IndexAny(s, chars); i >= 0 {
+		return i
+	}
+	return len(s)
 }
