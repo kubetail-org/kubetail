@@ -25,6 +25,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"math"
 	"slices"
 	"sync"
 	"time"
@@ -77,10 +78,10 @@ func firstCursor(req FetchRequest, now time.Time) (pageCursor, error) {
 		window: resolvedWindow{Window: w, resolvedAt: *clampBound(new(now.UTC().Round(0)))},
 		dir:    logline.Newer,
 	}
-	c.start = c.window.start()
 	if req.PageFrom == PageFromLast {
-		c.dir, c.start = logline.Older, c.window.end()
+		c.dir = logline.Older
 	}
+	c.start = c.window.edgeBehind(c.dir)
 	return c, nil
 }
 
@@ -185,8 +186,9 @@ type startJSON struct {
 	Inclusive bool      `json:"inclusive,omitempty"`
 }
 
-// positionJSON is a position as JSON: its line, the line's sum and the hole owed. The
-// ordinal is a pointer so a cursor that leaves it out is refused, not read as 0.
+// positionJSON is a position as JSON: its line, or with AtCut a page's cut, the line's
+// sum and the hole owed. The ordinal is a pointer so a cursor that leaves it out is
+// refused, not read as 0.
 type positionJSON struct {
 	Namespace   string    `json:"namespace"`
 	Pod         string    `json:"pod"`
@@ -195,6 +197,7 @@ type positionJSON struct {
 	Time        time.Time `json:"time"`
 	Ordinal     *int      `json:"ordinal"`
 	Sum         *uint32   `json:"sum,omitempty"`
+	AtCut       bool      `json:"atCut,omitempty"`
 	Hole        *holeJSON `json:"hole,omitempty"`
 }
 
@@ -303,9 +306,13 @@ func (j cursorJSON) cursor() (pageCursor, error) {
 		}
 		key := instanceKey{ContainerKey: p.ContainerKey, ContainerID: p.ContainerID}
 		_, twice := c.positions[key]
-		if !p.IsLine() || twice {
+		named := p.IsLine() && !pj.AtCut || pj.AtCut && isCutPlace(p.Cursor)
+		// Only a page read older writes a cut, which names no line to sum.
+		cutFits := !pj.AtCut || c.dir == logline.Older && pj.Sum == nil
+		if !named || !cutFits || twice {
 			return pageCursor{}, errBadCursor
 		}
+		p.atCut = pj.AtCut
 		if pj.Sum != nil {
 			p.sum, p.hasSum = *pj.Sum, true
 		}
@@ -358,6 +365,7 @@ func (c pageCursor) json() []byte {
 		if p.hasSum {
 			pj.Sum = new(p.sum)
 		}
+		pj.AtCut = p.atCut
 		if p.hole != nil {
 			pj.Hole = &holeJSON{After: p.hole.After.UTC(), Before: p.hole.Before.UTC()}
 		}
@@ -418,13 +426,20 @@ func validHole(h holeJSON) bool {
 	return inBounds(&h.After) && inBounds(&h.Before) && !h.Before.Before(h.After)
 }
 
+// isCutPlace is whether c is a cut a page read older writes (cutPlace): at its
+// timestamp, before every line or past every line, never between two.
+func isCutPlace(c logline.Cursor) bool {
+	if c.Ordinal != 0 && c.Ordinal != math.MaxInt {
+		return false
+	}
+	c.Ordinal = 0
+	return c.IsLine()
+}
+
 // startFits is whether start is the one firstCursor gives w going dir: the window's
 // start going newer, its end going older. w has no padding.
 func startFits(start logline.Bound, w resolvedWindow, dir logline.Direction) bool {
-	want := w.start()
-	if dir == logline.Older {
-		want = w.end()
-	}
+	want := w.edgeBehind(dir)
 	return start.Inclusive == want.Inclusive && start.At.Timestamp.Equal(want.At.Timestamp)
 }
 

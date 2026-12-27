@@ -103,3 +103,29 @@ func TestAPageIsCutAtTheNearestStop(t *testing.T) {
 	assert.Equal(t, []int{0, 1, 3}, secondsOf(records))
 	assert.Equal(t, &mergePlace{rank: 1, pos: passedAt(3).Pos}, at)
 }
+
+// Going older, a reader stopped Cut cuts the page at its edge.
+func TestAPageReadOlderIsCutAtTheNearestStop(t *testing.T) {
+	t.Parallel()
+	web := cutAt(readerRead(webStream, stopCut, 9, 5))
+	// cutWith is the page of web's lines and web2's, cut, and its cut.
+	cutWith := func(web2 readerResult) ([]logline.Record, *mergePlace) {
+		results := []readerResult{web, web2}
+		merged := mergeLines([][]logline.Record{web.records, web2.records}, logline.Older, 10)
+		return cutAtStops(merged, results, logline.Older)
+	}
+
+	t.Run("a later instance's line at the edge's timestamp comes before it (G11)", func(t *testing.T) {
+		t.Parallel()
+		records, at := cutWith(readerRead(web2Stream, stopFull, 8, 5, 3))
+		assert.Equal(t, []int{9, 8, 5, 5}, secondsOf(records))
+		assert.Equal(t, "web-2", records[2].Stream.PodName)
+		assert.Equal(t, &mergePlace{rank: 0, pos: passedAt(5).Pos}, at)
+	})
+	t.Run("of two edges the newer cuts", func(t *testing.T) {
+		t.Parallel()
+		records, at := cutWith(cutAt(readerRead(web2Stream, stopCut, 8, 6)))
+		assert.Equal(t, []int{9, 8, 6}, secondsOf(records))
+		assert.Equal(t, &mergePlace{rank: 1, pos: passedAt(6).Pos}, at)
+	})
+}

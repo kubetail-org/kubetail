@@ -71,6 +71,14 @@ func compareMergePlaces(a, b mergePlace) int {
 	return cmp.Or(cmp.Compare(a.pos.TS, b.pos.TS), cmp.Compare(a.rank, b.rank), cmp.Compare(a.pos.Ord, b.pos.Ord))
 }
 
+// compareMergePlacesIn orders two places as a merge read dir meets them.
+func compareMergePlacesIn(dir logline.Direction, a, b mergePlace) int {
+	if dir == logline.Older {
+		return compareMergePlaces(b, a)
+	}
+	return compareMergePlaces(a, b)
+}
+
 // ranksOf is each instance's rank in readerResults.
 func ranksOf(readerResults []readerResult) map[instanceKey]int {
 	out := make(map[instanceKey]int, len(readerResults))
@@ -100,7 +108,7 @@ func cutAtStops(records []logline.Record, readerResults []readerResult, dir logl
 				panic("not implemented: step 9") // coverage:ignore step 9 builds a read cut before its first line
 			}
 			edge := mergePlace{rank: rank, pos: *rr.stop.edge}
-			if cut == nil || compareMergePlaces(edge, *cut) < 0 {
+			if cut == nil || compareMergePlacesIn(dir, edge, *cut) < 0 {
 				cut = &edge
 			}
 		}
@@ -108,12 +116,9 @@ func cutAtStops(records []logline.Record, readerResults []readerResult, dir logl
 	if cut == nil {
 		return records, nil
 	}
-	if dir == logline.Older {
-		panic("not implemented: step 7") // coverage:ignore step 7 builds the cut going older
-	}
 	ranks := ranksOf(readerResults)
 	past := slices.IndexFunc(records, func(rec logline.Record) bool {
-		return compareMergePlaces(mergePlaceOf(ranks, rec), *cut) > 0
+		return compareMergePlacesIn(dir, mergePlaceOf(ranks, rec), *cut) > 0
 	})
 	if past >= 0 {
 		records = records[:past]
