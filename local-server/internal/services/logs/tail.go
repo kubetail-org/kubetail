@@ -44,7 +44,7 @@ func (s *Service) TailFromCursor(ctx context.Context, id cluster.ClusterID, req 
 	}()
 	defer recoverUnbuilt(&err)
 
-	req, c, grep, err := tailStartCursor(req, time.Now())
+	req, c, grep, err := tailStartCursor(req, s.set.now())
 	if err != nil {
 		return TailResponse{}, err
 	}

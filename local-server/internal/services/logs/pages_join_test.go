@@ -36,10 +36,27 @@ import (
 func TestPagesJoinWithoutLossOrRepeat(t *testing.T) {
 	t.Parallel()
 	for seed := range seeds(300) {
-		c := newGen(uint64(seed), everything).stableCase()
-		if found := checkStableTraversal(t.Context(), newModelPager(c.w, c.now), c); len(found) > 0 {
-			t.Errorf("seed %d, %s, %+v:\n%s\n%s", seed, c.name, c.req, strings.Join(found, "\n"), c.w)
-		}
+		t.Run(fmt.Sprint(seed), func(t *testing.T) {
+			t.Parallel()
+			c := newGen(uint64(seed), everything).stableCase()
+			if found := checkStableTraversal(t.Context(), newModelPager(c.w, c.now), c); len(found) > 0 {
+				t.Errorf("%s, %+v:\n%s\n%s", c.name, c.req, strings.Join(found, "\n"), c.w)
+			}
+		})
+	}
+}
+
+// The service's pages of stable history join as the model's do (G18, G19).
+func TestServicePagesJoinWithoutLossOrRepeat(t *testing.T) {
+	t.Parallel()
+	for seed := range seeds(100) {
+		t.Run(fmt.Sprint(seed), func(t *testing.T) {
+			t.Parallel()
+			c := newGen(uint64(seed), built).stableCase()
+			if found := checkStableTraversal(t.Context(), newServicePager(t, c.w, c.now), c); len(found) > 0 {
+				t.Errorf("%s, %+v:\n%s\n%s", c.name, c.req, strings.Join(found, "\n"), c.w)
+			}
+		})
 	}
 }
 
