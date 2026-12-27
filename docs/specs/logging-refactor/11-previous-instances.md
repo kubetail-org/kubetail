@@ -111,7 +111,8 @@ two spans with a lost gap between them.
 A **hole** is a stretch of a container's log that nobody can read any more. The file records it
 as a lost gap.
 
-- **A reader crosses a lost gap** as it crosses a link, with no demand.
+- **A reader crosses a lost gap** as it crosses a link, with no demand. A lost gap with no span
+  past it ends the reader, which step 6 built.
 - **A record carries the hole before it** (`Record.Gap`): every lost gap between it and the line
   of its stream before it that the caller was given.
 - **A hole between two lines goes to the later one**, whichever way the walk reads.

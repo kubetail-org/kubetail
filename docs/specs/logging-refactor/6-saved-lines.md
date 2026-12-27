@@ -63,7 +63,8 @@ Example: the file holds 10:00:00 to 10:00:09 and 10:00:30 to 10:00:39. A demand 
 - **A reader reports the first and the last row it read**, kept by the grep or not, so the cursor
   goes on from them.
 - **A walk has a byte budget** (`settings.walkBudget`). One that spends it stops Cut at its last
-  line, and the page ends there with more to read.
+  line, and the page ends there with more to read. One that spends it on the last line before
+  its far bound stops Far.
 - **A chunk evicted between two walks is a gap on the second**, and is demanded again.
 
 ### 4. The stamp
@@ -79,15 +80,39 @@ Example: the file holds 10:00:00 to 10:00:09 and 10:00:30 to 10:00:39. A demand 
 
 Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 
-1. **The walk over gaps, and the stamp.** Tested over files a test writes. Status: Planned.
+1. **The walk over gaps, and the stamp.** Tested over files a test writes. Status: In review
+   ([#2870](https://github.com/kubetail-org/kubetail/pull/2870)).
+
+   - A walk counts the message of each line it reads against the page's budget, which
+     its readers share. Once a line spends it, the walk reads no more lines, and stops
+     Cut at that line where a saved line or an unproved gap lies before its far bound.
+     It crosses a range the last demand proved empty to find out, and looks for a saved
+     line by position alone (`logstore.Reader.HasLine`). With none, it stops Far. A walk
+     reads one line before it checks, so a page whose budget another reader spent still
+     moves.
+   - A lost gap with no span past it, after a finished instance's last line or on an
+     instance no request serves, ends the reader with no demand, whether or not its walk
+     spent the budget. No later line exists to carry its hole. A lost gap between two
+     spans still panics (step 11).
+   - `cutAtStops` cuts the page at the nearest edge of a reader stopped Cut. The page's
+     cut is a `mergePlace`: a reader's rank and a place in its stream. The merge's order
+     of two places is stated once (`compareMergePlaces`), and `positionsAfter` reads it.
+     The cut instance goes on from its edge.
+   - The stamp follows the cut through the lines the page shows.
+   - An edge that is no line still panics (step 9), as do a reader stopped Replaced
+     (step 11) and a cut going older (step 7).
+   - A page over saved lines through the service needs task 3: a demand beside saved
+     lines panics until then. Cases 1, 2, 4 and 5, and step 5's cases 10 to 15, wait for it.
 2. **The queue and the cancel.** Status: Planned.
 3. **The links.** Moves the joined cases of `kubelet/continuity_test.go` onto the syncer's own
    read. Status: Planned.
 
-The task that builds `cutAtStops` settles what its cut names. `positionsAfter` places a line
-against the cut by the cut's instance; an instance no reader has ranks before every other, so at
-the cut's timestamp each rejected line is read again. That is right for an edge before the whole
-moment and wrong for one that includes it. A test tells the two apart.
+Task 1 builds `cutAtStops` for an edge that is a line of the reader that stopped, which is
+the only edge this step makes. An edge with no line comes with step 9's Cut outcome, and that
+step settles what its cut names. `positionsAfter` places a line against the cut by the cut's
+rank; a rank before every reader's puts the cut before the whole moment, so at the cut's
+timestamp each rejected line is read again. That is right for an edge before the whole moment
+and wrong for one that includes it. A test tells the two apart.
 
 A cut can fall between two instances' lines at one timestamp, and an empty backward window can
 end at a moment with no line of its instance. Neither edge is a line, but a cursor's position
@@ -116,9 +141,8 @@ step 11's panic there (`TestLinesAtOneMomentArePagedOneAtATime`).
 
 6. Over a file that holds 10:00:00 to 10:00:59, a reader that wants 10 lines returns them and the
    backend saw no request.
-7. Over the two spans of section 1's example, a reader that wants 15 lines from 10:00:00
-   returns them in order,
-   and the backend saw one read of the gap.
+7. Over the two spans of section 1's example, a reader that wants 35 lines from 10:00:00
+   returns them in order, and the backend saw one read of the gap.
 8. A chunk evicted between two walks is demanded again. No line is skipped. (G18)
 9. A range a demand proved empty is crossed once. A later walk with no new demand stops at it.
 10. A walk that spends its byte budget stops Cut at its last line.
@@ -135,5 +159,5 @@ step 11's panic there (`TestLinesAtOneMomentArePagedOneAtATime`).
 ## What still panics
 
 - A walk going older (step 7).
-- A lost gap, and the hole a record carries (step 11).
+- A lost gap with a span past it, and the hole a record carries (step 11).
 - The follow's stretch (step 12).
