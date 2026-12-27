@@ -22,16 +22,17 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-// As reads the Refusal out of a bare refusal, an Unmirrored or a NoNodes, wrapped
-// or not, and finds none in any other error.
+// As reads the Refusal out of a bare refusal, an Unmirrored, a NoNodes or a
+// ReadFailed, wrapped or not, and finds none in any other error.
 func TestAsReadsTheRefusal(t *testing.T) {
 	t.Parallel()
 	want := New(CodeNotMirrored, "no pods")
 	for name, err := range map[string]error{
-		"bare":       want,
-		"wrapped":    fmt.Errorf("fetch: %w", want),
-		"unmirrored": Unmirrored{Refusal: want, Source: -1},
-		"no nodes":   fmt.Errorf("fetch: %w", NoNodes{Refusal: want}),
+		"bare":        want,
+		"wrapped":     fmt.Errorf("fetch: %w", want),
+		"unmirrored":  Unmirrored{Refusal: want, Source: -1},
+		"no nodes":    fmt.Errorf("fetch: %w", NoNodes{Refusal: want}),
+		"read failed": fmt.Errorf("fetch: %w", ReadFailed{Refusal: want, Streams: []Stream{{PodName: "web-1"}}}),
 	} {
 		got, ok := As(err)
 		assert.True(t, ok, name)

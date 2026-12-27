@@ -85,9 +85,10 @@ const (
 // Outcome is how a demand ended, and what its read proved that the file cannot hold.
 type Outcome struct {
 	Ending Ending
-	// Edge is where a Cut, a Failed or a Replaced read stopped: the last place it
-	// proved, nil when it proved none, as when a restart came before its first write. Forward, every line up to it is saved; backward,
-	// every line from it on.
+	// Edge is where a Cut, a Failed or a Replaced read stopped, or an Ended one that
+	// wrote lines first: the last place it proved, nil when it proved none, as when a
+	// restart came before its first write. Forward, every line up to it is saved;
+	// backward, every line from it on.
 	Edge *logstore.Pos
 	// Proved is the ranges the read proved empty, oldest first. The walk that follows
 	// the demand crosses them, once.

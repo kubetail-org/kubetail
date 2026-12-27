@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -302,6 +303,30 @@ func TestAnExcludedRestartCannotLeakThroughThePreviousInstance(t *testing.T) {
 	assert.Equal(t, denied.Instance, fresh.Records[1].ContainerID)
 }
 
+// An exclusion of an instance that leaves the view during the page's reads is in effect
+// no more: web-1 restarts twice while web-2 is read, so the page lists no exclusion of
+// web-1's first instance, and its cursor carries none. (G31)
+func TestAnExclusionOfAnInstanceThatLeftDuringThePagesReadsIsDropped(t *testing.T) {
+	t.Parallel()
+	f := webMirror(t)
+	s := webServer()
+	var restart sync.Once
+	s.OnRequest = func(int) { restart.Do(func() { f.store.Apply(t, web1At(2)) }) }
+	svc, _ := serviceOver(t, f, s)
+
+	resp, err := svc.Fetch(t.Context(), "7", FetchRequest{
+		Scope: webScope, PageFrom: PageFromFirst, Until: timeAt(time.Minute), PageSize: 1,
+		Excluded: []string{exclusionOf(webStream).Encode()},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []int{3}, secondsOf(resp.Records))
+	assert.Empty(t, resp.Excluded)
+	require.NotNil(t, resp.Page.Next)
+	next, err := decodeCursor(*resp.Page.Next)
+	require.NoError(t, err)
+	assert.Empty(t, next.excluded)
+}
+
 // A cursor made before an exclusion, sent with it, reads none of the instance, though
 // the file holds its lines. Sent without it, it reads them. (G29, G31)
 func TestACursorMadeBeforeAnExclusionLeavesItsInstanceOutWhenSentWithIt(t *testing.T) {
@@ -518,7 +543,7 @@ func TestAPageWithNoNodesToFilterByIsRefusedAfterItsReads(t *testing.T) {
 	svc, _ := serviceOver(t, f, newLogServer())
 	scope := Scope{Sources: web1Scope.Sources, Filters: []ScopeFilter{{Field: FilterZone, Values: []string{"eu-1a"}}}}
 
-	_, err := svc.viewMoved(t.Context(), "7", pageSpec{cursor: pageCursor{scope: scope}}, resolvedScope{})
+	_, _, err := svc.viewMoved(t.Context(), "7", pageSpec{cursor: pageCursor{scope: scope}}, resolvedScope{})
 	_, ok := errors.AsType[refusal.NoNodes](err)
 	assert.True(t, ok, "%v", err)
 }
@@ -691,7 +716,7 @@ func TestAnAnswerHoldsItsLinesOldestFirst(t *testing.T) {
 	req := FetchRequest{PageSize: 3}
 	pq := &pageQuery{req: req, cursor: pageCursor{dir: logline.Older, window: resolvedWindow{resolvedAt: at(time.Hour)}}}
 
-	resp := pq.answer(webLines(2, 1, 0), Page{}, nil)
+	resp := pq.answer(webLines(2, 1, 0), Page{}, nil, pq.cursor.excluded)
 	assert.Equal(t, webLines(0, 1, 2), resp.Records)
 	assert.Equal(t, req, resp.Request)
 	assert.Equal(t, at(time.Hour), resp.ResolvedAt)
@@ -744,17 +769,21 @@ func TestAViewMovesWhenItsInstancesChange(t *testing.T) {
 	resolved, err := resolveOf(t, f, web1Scope)
 	require.NoError(t, err)
 
-	moved, err := svc.viewMoved(t.Context(), "7", spec, resolved)
+	current, moved, err := svc.viewMoved(t.Context(), "7", spec, resolved)
 	require.NoError(t, err)
 	assert.False(t, moved)
+	assert.Equal(t, resolved.streams, current)
 
 	f.store.Apply(t, web1At(1))
-	moved, err = svc.viewMoved(t.Context(), "7", spec, resolved)
+	current, moved, err = svc.viewMoved(t.Context(), "7", spec, resolved)
 	require.NoError(t, err)
 	assert.True(t, moved)
+	want, err := resolveOf(t, f, web1Scope)
+	require.NoError(t, err)
+	assert.Equal(t, want.streams, current)
 
 	unknown := Scope{Sources: []ScopeSource{{Namespace: "prod", Kind: "unknown", Name: "x"}}}
-	_, err = svc.viewMoved(t.Context(), "7", pageSpec{cursor: pageCursor{scope: unknown}}, resolved)
+	_, _, err = svc.viewMoved(t.Context(), "7", pageSpec{cursor: pageCursor{scope: unknown}}, resolved)
 	assert.Error(t, err, "a resolve that fails fails the page")
 }
 
@@ -1045,7 +1074,7 @@ func slicePage(t *testing.T, c pageCursor, size int, streams ...sliceStream) Fet
 	require.NoError(t, err)
 	pq.readerResults = results
 	records, cut, notices := pq.cut()
-	return pq.answer(records, pq.nextCursors(records, cut, false, closed), notices)
+	return pq.answer(records, pq.nextCursors(records, cut, false, pq.cursor.excluded, closed), notices, pq.cursor.excluded)
 }
 
 // cursorOf is the page cursor token encodes.
@@ -1251,4 +1280,321 @@ func TestServicePagesBackOverABurstAfterADaysQuiet(t *testing.T) {
 		require.NoError(t, err)
 	}
 	assert.Equal(t, want, got)
+}
+
+// webView is a page query over web-1's and web-2's app, going newer, with room for
+// every line.
+func webView() *pageQuery {
+	return &pageQuery{
+		req:      FetchRequest{PageSize: 10, MaxMessageBytes: MaxMessageBytesCap, MaxPageBytes: MaxPageBytesCap},
+		cursor:   pageCursor{dir: logline.Newer},
+		resolved: resolvedScope{streams: []stream{webStream, web2Stream}},
+	}
+}
+
+// ended is rr stopped at End with cause.
+func ended(rr readerResult, cause error) readerResult {
+	rr.stop = stop{kind: stopEnd, cause: cause}
+	return rr
+}
+
+// streamsOf is the containers err names as a read-failed page's, nil for any other
+// error.
+func streamsOf(err error) []refusal.Stream {
+	failed, _ := errors.AsType[refusal.ReadFailed](err)
+	return failed.Streams
+}
+
+// errDenied is a 403's cause, as a demand that ended on one carries it.
+var errDenied = refusal.New(refusal.CodeDenied, `pods "web-1" is forbidden`)
+
+// A reader that failed after 10:00:00 excludes its instance as read-failed. The page
+// keeps that line, goes on with web-2 to its end without a cut, names web-1 in a
+// stream-excluded notice, and hands the exclusion on. (G26, G30)
+func TestAFailedReaderExcludesItsInstanceAndThePageGoesOn(t *testing.T) {
+	t.Parallel()
+	pq := webView()
+	pq.readerResults = []readerResult{failedAt(readerRead(webStream, stopFailed, 0), 2), readerRead(web2Stream, stopFar, 3, 12)}
+
+	records, at, capped := pq.cut()
+	notices, err := pq.excludeStopped(records, pq.resolved.streams)
+	require.NoError(t, err)
+
+	want := Exclusion{Stream: webStream.lineKey(), Instance: webStream.gen.instance, Reason: refusal.CodeReadFailed, Message: "the node sent nothing"}
+	assert.Equal(t, []int{0, 3, 12}, secondsOf(records))
+	assert.Nil(t, at)
+	assert.Empty(t, capped)
+	assert.Equal(t, []Notice{excludedNotice(want)}, notices)
+	assert.Equal(t, []Exclusion{want}, pq.cursor.excluded)
+	assert.Equal(t, []Exclusion{want}, pq.answer(records, Page{}, notices, pq.cursor.excluded).Excluded)
+}
+
+// A page of two lines that web-2 fills leaves out web-1's 10:00:05, read before its
+// reader failed, or before the cluster denied it. The page does not exclude web-1,
+// or that line would never be shown: the next page gives it and meets the failure.
+// (G26)
+func TestAnInstanceWithALineThePageLeftOutIsNotExcluded(t *testing.T) {
+	t.Parallel()
+	for name, web1 := range map[string]readerResult{
+		"failed": failedAt(readerRead(webStream, stopFailed, 5), 7),
+		"denied": ended(readerRead(webStream, stopEnd, 5), errDenied),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			pq := webView()
+			pq.req.PageSize = 2
+			pq.readerResults = []readerResult{web1, readerRead(web2Stream, stopFar, 0, 1)}
+
+			records, at, _ := pq.cut()
+			notices, err := pq.excludeStopped(records, pq.resolved.streams)
+			require.NoError(t, err)
+
+			assert.Equal(t, []int{0, 1}, secondsOf(records))
+			assert.Empty(t, notices)
+			assert.Nil(t, pq.cursor.excluded)
+			next, ok := pq.cursor.cursorAhead(pq.readerResults, records, at, false, closed)
+			require.True(t, ok)
+			assert.Equal(t, map[instanceKey]position{keyOf(web2Stream): positionAt(web2Stream, 1)}, next.positions)
+		})
+	}
+}
+
+// A page whose every instance failed, one of them with a line the page left out, is
+// a page, not an error: the next page gives that line. (G26, G35)
+func TestAPageThatLeftOutALineOfItsLastInstanceIsNotAnError(t *testing.T) {
+	t.Parallel()
+	pq := webView()
+	pq.req.PageSize = 1
+	pq.readerResults = []readerResult{failedAt(readerRead(webStream, stopFailed, 0, 1), 2), failedAt(readerRead(web2Stream, stopFailed), 2)}
+
+	records, _, _ := pq.cut()
+	notices, err := pq.excludeStopped(records, pq.resolved.streams)
+	require.NoError(t, err)
+
+	want := Exclusion{Stream: web2Stream.lineKey(), Instance: web2Stream.gen.instance, Reason: refusal.CodeReadFailed, Message: "the node sent nothing"}
+	assert.Equal(t, []int{0}, secondsOf(records))
+	assert.Equal(t, []Exclusion{want}, pq.cursor.excluded)
+	assert.Equal(t, []Notice{excludedNotice(want)}, notices)
+}
+
+// What each reader's end does: a 403 excludes its instance as denied, after the lines
+// it had; a pod gone, a container not started, or any other end excludes nothing and
+// says nothing. (G27)
+func TestWhatEachEndDoesToItsInstance(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name     string
+		cause    error
+		excluded bool
+	}{
+		{"denied", errDenied, true},
+		{"gone", nil, false},
+		{"another refusal", refusal.New(refusal.CodeNotMirrored, "not mirrored"), false},
+		{"another error", errors.New("waiting to start"), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			pq := webView()
+			pq.readerResults = []readerResult{ended(readerRead(webStream, stopEnd, 0), tc.cause), readerRead(web2Stream, stopFar, 3)}
+
+			records, _, _ := pq.cut()
+			notices, err := pq.excludeStopped(records, pq.resolved.streams)
+			require.NoError(t, err)
+
+			assert.Equal(t, []int{0, 3}, secondsOf(records))
+			if !tc.excluded {
+				assert.Empty(t, notices)
+				assert.Nil(t, pq.cursor.excluded)
+				return
+			}
+			want := Exclusion{Stream: webStream.lineKey(), Instance: webStream.gen.instance, Reason: refusal.CodeDenied, Message: errDenied.Reason}
+			assert.Equal(t, []Exclusion{want}, pq.cursor.excluded)
+			assert.Equal(t, []Notice{excludedNotice(want)}, notices)
+		})
+	}
+}
+
+// An exclusion's message is its cause's, which the wire cleans; a Failed stop with no
+// cause still says why. A cursor carries the exclusion without it or its Previous. (G31)
+func TestAnExclusionsMessageIsItsCauses(t *testing.T) {
+	t.Parallel()
+	cause := errors.New("dial node-1: connection refused")
+	rr := failedAt(readerRead(webStream, stopFailed), 2)
+	rr.stop.cause = cause
+	e, ok := rr.exclusion()
+	require.True(t, ok)
+	assert.Equal(t, cause.Error(), e.Message)
+	decoded, err := decodeExclusion(e.Encode())
+	require.NoError(t, err)
+	e.Message, e.Stream.Previous = "", false
+	assert.Equal(t, e, decoded)
+
+	rr.stop.cause = nil
+	e, ok = rr.exclusion()
+	require.True(t, ok)
+	assert.NotEmpty(t, e.Message)
+}
+
+// A page whose every instance is excluded, with no line to show, is an error, which
+// records no exclusion: unauthorized where the cluster denied each, else read-failed,
+// naming each. (G35)
+func TestAPageWhoseEveryInstanceIsExcludedIsAnError(t *testing.T) {
+	t.Parallel()
+	failed := func(st stream) readerResult { return failedAt(readerRead(st, stopFailed), 1) }
+	denied := func(st stream) readerResult { return ended(readerRead(st, stopEnd), errDenied) }
+	for _, tc := range []struct {
+		name    string
+		results []readerResult
+		code    refusal.Code
+		streams []refusal.Stream
+	}{
+		{"failed", []readerResult{failed(webStream), failed(web2Stream)}, refusal.CodeReadFailed, []refusal.Stream{webStream.lineKey(), web2Stream.lineKey()}},
+		{"denied", []readerResult{denied(webStream), denied(web2Stream)}, refusal.CodeUnauthorized, nil},
+		{"denied and failed", []readerResult{denied(webStream), failed(web2Stream)}, refusal.CodeReadFailed, []refusal.Stream{webStream.lineKey(), web2Stream.lineKey()}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			pq := webView()
+			pq.readerResults = tc.results
+
+			records, _, _ := pq.cut()
+			notices, err := pq.excludeStopped(records, pq.resolved.streams)
+
+			assert.Nil(t, notices)
+			r, ok := refusal.As(err)
+			require.True(t, ok)
+			assert.Equal(t, tc.code, r.Code)
+			assert.Equal(t, tc.streams, streamsOf(err))
+		})
+	}
+}
+
+// A page whose readers all failed with no line is not an error where an instance
+// joined the view during its reads: it hands on a cursor, which reads that instance.
+// (G35)
+func TestAPageWhoseViewGainedAnInstanceDuringItsReadsIsNotAnError(t *testing.T) {
+	t.Parallel()
+	pq := webView()
+	pq.readerResults = []readerResult{
+		failedAt(readerRead(webStream, stopFailed), 1),
+		failedAt(readerRead(web2Stream, stopFailed), 1),
+	}
+	restarted := web2Stream
+	restarted.gen.instance = containerID("uid-web-2", "app", 1)
+
+	current := []stream{webStream, web2Stream, restarted}
+	records, at, _ := pq.cut()
+	notices, err := pq.excludeStopped(records, current)
+
+	require.NoError(t, err)
+	assert.Len(t, notices, 2)
+	assert.Len(t, pq.cursor.excluded, 2)
+	next, ok := pq.cursor.cursorAhead(pq.readerResults, records, at, true, closed)
+	require.True(t, ok)
+	assert.False(t, next.excludes(restarted))
+}
+
+// An excluded view names each instance as the page resolved it: an exclusion does not
+// carry previous, so a container's two instances are told apart by their streams. (G35)
+func TestAnExcludedViewNamesEachInstanceAsTheViewResolvesIt(t *testing.T) {
+	t.Parallel()
+	last, current := webStream, webStream
+	last.current, last.last = containerID("uid-web-1", "app", 1), webStream.gen.instance
+	current.current, current.last = last.current, last.last
+	current.gen.instance = last.current
+	pq := webView()
+	pq.cursor.excluded = mergeExclusions(nil, []Exclusion{exclusionOf(current), exclusionOf(last)})
+
+	err := pq.viewExcluded([]stream{current, last})
+
+	streams := streamsOf(err)
+	require.Len(t, streams, 2)
+	assert.Equal(t, []refusal.Stream{last.lineKey(), current.lineKey()}, streams)
+	assert.True(t, streams[0].Previous)
+	assert.False(t, streams[1].Previous)
+}
+
+// A page that excludes every instance of its view, with a line to show, is a page:
+// web-1's reader failed after 10:00:00 and 10:00:05, and web-2's with no line. The
+// page shows the two lines, excludes both and names each in a notice. Its window is
+// closed, so it hands on no cursor ahead, and the cursor back carries the exclusions
+// and no position: the page it leads to reads nothing. (G26, G35)
+func TestAPageWithLinesWhoseEveryInstanceIsExcludedIsAPage(t *testing.T) {
+	t.Parallel()
+	for name, web1 := range map[string]readerResult{
+		"failed": failedAt(readerRead(webStream, stopFailed, 0, 5), 7),
+		"denied": ended(readerRead(webStream, stopEnd, 0, 5), errDenied),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			pq := webView()
+			pq.cursor.window.Until = timeAt(time.Minute)
+			pq.readerResults = []readerResult{web1, failedAt(readerRead(web2Stream, stopFailed), 1)}
+
+			records, at, _ := pq.cut()
+			notices, err := pq.excludeStopped(records, pq.resolved.streams)
+			require.NoError(t, err)
+
+			assert.Equal(t, []int{0, 5}, secondsOf(records))
+			require.Len(t, pq.cursor.excluded, 2)
+			assert.Equal(t, []Notice{excludedNotice(pq.cursor.excluded[0]), excludedNotice(pq.cursor.excluded[1])}, notices)
+			assert.Equal(t, pq.cursor.excluded, pq.answer(records, Page{}, notices, pq.cursor.excluded).Excluded)
+			_, ok := pq.cursor.cursorAhead(pq.readerResults, records, at, false, closed)
+			assert.False(t, ok)
+			back := pq.cursor.cursorBack(pq.readerResults)
+			assert.Empty(t, back.positions)
+			assert.Equal(t, pq.cursor.excluded, back.excluded)
+		})
+	}
+}
+
+// A view with no instance in it is not an error. (G35)
+func TestAnEmptyViewIsNotExcluded(t *testing.T) {
+	t.Parallel()
+	pq := webView()
+	pq.resolved.streams = nil
+
+	notices, err := pq.excludeStopped(nil, pq.resolved.streams)
+
+	require.NoError(t, err)
+	assert.Empty(t, notices)
+}
+
+// A request that excludes every instance of its view is an error that asks the
+// cluster for nothing: unauthorized where each was denied, else read-failed, naming
+// each. (G29, G35)
+func TestARequestThatExcludesEveryInstanceIsAnError(t *testing.T) {
+	t.Parallel()
+	deny := func(e Exclusion) Exclusion {
+		e.Reason, e.Message = refusal.CodeDenied, "forbidden"
+		return e
+	}
+	for _, tc := range []struct {
+		name     string
+		excluded []Exclusion
+		code     refusal.Code
+		streams  []refusal.Stream
+	}{
+		{"read-failed", []Exclusion{exclusionOf(webStream), deny(exclusionOf(web2Stream))}, refusal.CodeReadFailed, []refusal.Stream{webStream.key, web2Stream.key}},
+		{"denied", []Exclusion{deny(exclusionOf(webStream)), deny(exclusionOf(web2Stream))}, refusal.CodeUnauthorized, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s := webServer()
+			svc, _ := serviceOver(t, sharedMirror(t), s)
+			var tokens []string
+			for _, e := range tc.excluded {
+				tokens = append(tokens, e.Encode())
+			}
+
+			_, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, PageFrom: PageFromFirst, Until: timeAt(time.Minute), Excluded: tokens})
+
+			r, ok := refusal.As(err)
+			require.True(t, ok, "%v", err)
+			assert.Equal(t, tc.code, r.Code)
+			assert.Equal(t, tc.streams, streamsOf(err))
+			assert.Empty(t, s.RequestsOf("prod/web-1/app"))
+			assert.Empty(t, s.RequestsOf("prod/web-2/app"))
+		})
+	}
 }

@@ -63,18 +63,26 @@ func (s *Service) Fetch(ctx context.Context, id cluster.ClusterID, req FetchRequ
 		return FetchResponse{}, err
 	}
 	// Resolve again, to see whether the view moved under the reads.
-	viewMoved, err := s.viewMoved(ctx, id, spec, pq.resolved)
+	current, viewMoved, err := s.viewMoved(ctx, id, spec, pq.resolved)
 	if err != nil {
 		return FetchResponse{}, err
 	}
 	// 7. Merge the readers' lines by time and cut the page.
 	records, cutAt, notices := pq.cut()
+	// Exclude each instance whose reader failed, or that the cluster denied.
+	excluded, err := pq.excludeStopped(records, current)
+	if err != nil {
+		return FetchResponse{}, err // coverage:ignore step 8 task 5 builds a read that fails
+	}
+	notices = append(excluded, notices...)
 	// Stamp the chunks the page's lines came from, so the janitor leaves them.
 	pq.stamp(ctx, records)
-	// 8. Work out the next cursors from where each reader stopped, within the cut.
-	place := pq.nextCursors(records, cutAt, viewMoved, now)
+	// 8. Work out the next cursors from where each reader stopped, within the cut. They
+	// and the answer carry only the exclusions of instances still in the view (G31).
+	handedOn := exclusionsIn(pq.cursor.excluded, current)
+	place := pq.nextCursors(records, cutAt, viewMoved, handedOn, now)
 	// 9. Answer.
-	return pq.answer(records, place, notices), nil
+	return pq.answer(records, place, notices, handedOn), nil
 }
 
 // acquirePageQuery resolves spec's scope, claims the cluster and takes each stream's
@@ -125,20 +133,20 @@ func (s *Service) acquirePageQuery(ctx context.Context, id cluster.ClusterID, sp
 	return pq, done, nil
 }
 
-// viewMoved is whether the instances of spec's scope are no longer resolved's: it
-// resolves again, after the page's reads. A syncer locates its instance at each GET, so
-// it reads a restarted instance's log to its end without a word, while the instance
-// that took its place has no reader. The page then hands on a cursor, and the next
-// page reads it.
-func (s *Service) viewMoved(ctx context.Context, id cluster.ClusterID, spec pageSpec, resolved resolvedScope) (bool, error) {
+// viewMoved is the streams of spec's scope now, and whether their instances are no
+// longer resolved's: it resolves again, after the page's reads. A syncer locates its
+// instance at each GET, so it reads a restarted instance's log to its end without a
+// word, while the instance that took its place has no reader. The page then hands on
+// a cursor, and the next page reads it.
+func (s *Service) viewMoved(ctx context.Context, id cluster.ClusterID, spec pageSpec, resolved resolvedScope) ([]stream, bool, error) {
 	again, err := resolveScope(ctx, s.clusters, id, resolved.serverUID, spec.cursor.scope, false)
 	if err != nil {
-		return false, err
+		return nil, false, err
 	}
 	if again.noNodes != nil {
-		return false, again.noNodes
+		return nil, false, again.noNodes
 	}
-	return !slices.Equal(resolved.instances(), again.instances()), nil
+	return again.streams, !slices.Equal(resolved.instances(), again.instances()), nil
 }
 
 // normalizeRequest is req as it runs, defaults filled and caps applied. A first page
@@ -264,10 +272,10 @@ func (spec pageSpec) keepLine(ts int64, message string) bool {
 // none for an instance the cursor excludes, which the page then never reads (G29), but
 // files its row all the same: the store trims a restart's lines by both instances' rows,
 // so a mirror's lines of an excluded instance filed under the one before it are still
-// dropped. Each stream's far bound is the cursor's. It keeps what it took in streams, in
-// G11's order of instances, as it goes, so release gives back a failed call's too. The
-// scope's reading of the mirror has ended: a reading holds one of the mirror's
-// connections.
+// dropped. A view whose every instance it excludes is an error (viewExcluded). Each
+// stream's far bound is the cursor's. It keeps what it took in streams, in G11's order
+// of instances, as it goes, so release gives back a failed call's too. The scope's
+// reading of the mirror has ended: a reading holds one of the mirror's connections.
 func (pq *pageQuery) takeSyncers(ctx context.Context, backend kubelet.Backend, tries logsync.Tries) error {
 	if len(pq.resolved.streams) == 0 {
 		return nil
@@ -280,7 +288,7 @@ func (pq *pageQuery) takeSyncers(ctx context.Context, backend kubelet.Backend, t
 		}
 	}
 	if read == 0 {
-		panic("not implemented: step 8") // coverage:ignore step 8 makes a view whose every instance is excluded an error
+		return pq.viewExcluded(streams)
 	}
 	rows := make([]logstore.Stream, len(streams))
 	for i, st := range streams {
@@ -408,14 +416,15 @@ func (pq *pageQuery) readAll(ctx context.Context, readers []lineReader) ([]reade
 // cut is the page's lines: the readers' lines merged by time, cut at the nearest Cut
 // or Replaced stop, to the page size and to the byte caps, each message capped. at is
 // where the page ends in the merge, the farthest place any reader may go on from, nil
-// when no stop, size or cap cut it. Its notices name what is new on the page: a
-// container cut by a loud second, a previous log the node removed, an excluded
-// instance, a first line over the page's byte cap, and on the window's last page a
-// hole no line carried.
+// when no stop, size or cap cut it. A Failed stop does not cut the page (G30). Its
+// notices name what is new on the page: a container cut by a loud second, a previous
+// log the node removed, a first line over the page's byte cap, and on the window's
+// last page a hole no line carried. excludeStopped adds the instances the page
+// excludes.
 func (pq *pageQuery) cut() (records []logline.Record, at *mergePlace, notices []Notice) {
 	for _, rr := range pq.readerResults {
-		if rr.stop.cause != nil {
-			panic("not implemented: step 8") // coverage:ignore step 8 builds a stop with a cause
+		if rr.stop.kind == stopCut && rr.stop.cause != nil {
+			panic("not implemented: step 9") // coverage:ignore step 9 builds a stop at a limit or a loud second
 		}
 		if rr.hole != nil {
 			panic("not implemented: step 11") // coverage:ignore step 11 builds holes
@@ -438,6 +447,66 @@ func (pq *pageQuery) cut() (records []logline.Record, at *mergePlace, notices []
 		at = new(mergePlaceOf(ranks, kept[len(kept)-1]))
 	}
 	return kept, at, notices
+}
+
+// excludeStopped excludes the instance of each reader that stopped Failed, as
+// read-failed, or that the cluster denied, as denied (G27). It adds each to the
+// cursor's exclusions and answers its stream-excluded notice, in the readers' order.
+// A reader that ended for another reason, the pod gone or the container not started,
+// excludes nothing.
+//
+// records is the page's lines. An instance with a line the page left out is not
+// excluded, or that line would never be shown: the next page gives it and meets the
+// failure (G26).
+//
+// A view whose every instance now, streams as the page resolved them again after its
+// reads, is then excluded is an error (viewExcluded), which records no exclusion, only
+// where the page shows no line: a page with lines is a useful answer, and so is the
+// cursor to an instance that joined the view during the reads (G35).
+func (pq *pageQuery) excludeStopped(records []logline.Record, streams []stream) ([]Notice, error) {
+	shown := countByInstance(records)
+	var made []Exclusion
+	var notices []Notice
+	for _, rr := range pq.readerResults {
+		if shown[keyOf(rr.st)] < len(rr.records) {
+			continue
+		}
+		if e, ok := rr.exclusion(); ok {
+			made = append(made, e)
+			notices = append(notices, excludedNotice(e))
+		}
+	}
+	pq.cursor.excluded = mergeExclusions(pq.cursor.excluded, made)
+	if len(records) == 0 {
+		if err := pq.viewExcluded(streams); err != nil {
+			return nil, err
+		}
+	}
+	return notices, nil
+}
+
+// viewExcluded is the error of a view, streams its instances, whose every instance the
+// cursor excludes, nil while it reads one, or holds none: unauthorized where the
+// cluster denied each, else read-failed, naming each. An exclusion does not carry
+// previous, so each is named as streams resolve it, in G11's order (G35).
+func (pq *pageQuery) viewExcluded(streams []stream) error {
+	reads := func(st stream) bool { return !pq.cursor.excludes(st) }
+	if len(streams) == 0 || slices.ContainsFunc(streams, reads) {
+		return nil
+	}
+	failed := func(e Exclusion) bool { return e.Reason != refusal.CodeDenied }
+	if !slices.ContainsFunc(exclusionsIn(pq.cursor.excluded, streams), failed) {
+		return refusal.New(refusal.CodeUnauthorized, "the cluster refused to show any log of this view")
+	}
+	sorted := slices.SortedFunc(slices.Values(streams), compareStreams)
+	names := make([]refusal.Stream, len(sorted))
+	for i, st := range sorted {
+		names[i] = st.lineKey()
+	}
+	return refusal.ReadFailed{
+		Refusal: refusal.New(refusal.CodeReadFailed, "no container of this view could be read"),
+		Streams: names,
+	}
 }
 
 // stamp stamps, through the registry, the chunks records came from, and none a reader
@@ -465,19 +534,20 @@ func (pq *pageQuery) stamp(ctx context.Context, records []logline.Record) {
 }
 
 // nextCursors is the page's place after its readers' results and records, the lines
-// the page shows (pageCursor.nextCursors).
-func (pq *pageQuery) nextCursors(records []logline.Record, cut *mergePlace, viewMoved bool, now time.Time) Page {
-	return pq.cursor.nextCursors(pq.readerResults, records, cut, viewMoved, now)
+// the page shows, its cursors carrying handedOn (pageCursor.nextCursors).
+func (pq *pageQuery) nextCursors(records []logline.Record, cut *mergePlace, viewMoved bool, handedOn []Exclusion, now time.Time) Page {
+	return pq.cursor.nextCursors(pq.readerResults, records, cut, viewMoved, handedOn, now)
 }
 
 // answer is the response: the request as it ran, the first page's clock, the page's
-// place, its lines oldest first, its notices, never nil, and the exclusions in effect.
-func (pq *pageQuery) answer(records []logline.Record, place Page, notices []Notice) FetchResponse {
+// place, its lines oldest first, its notices, never nil, and excluded, the exclusions
+// in effect.
+func (pq *pageQuery) answer(records []logline.Record, place Page, notices []Notice, excluded []Exclusion) FetchResponse {
 	if pq.cursor.dir == logline.Older {
 		slices.Reverse(records)
 	}
 	if notices == nil {
 		notices = []Notice{}
 	}
-	return FetchResponse{Request: pq.req, ResolvedAt: pq.cursor.window.resolvedAt, Page: place, Records: records, Notices: notices, Excluded: pq.cursor.excluded}
+	return FetchResponse{Request: pq.req, ResolvedAt: pq.cursor.window.resolvedAt, Page: place, Records: records, Notices: notices, Excluded: excluded}
 }

@@ -173,6 +173,38 @@ func exclusionsIn(excluded []Exclusion, streams []stream) []Exclusion {
 	return out
 }
 
+// exclusion is the exclusion rr's stop makes of its instance, false for none: a
+// Failed stop's is read-failed, an End the cluster denied is denied (G27). Its
+// message is the stop's cause, as Encode writes it, so a response lists what a
+// cursor carries.
+func (rr readerResult) exclusion() (Exclusion, bool) {
+	var reason refusal.Code
+	r, refused := refusal.As(rr.stop.cause)
+	switch {
+	case rr.stop.kind == stopFailed:
+		reason = refusal.CodeReadFailed
+	case rr.stop.kind == stopEnd && refused && r.Code == refusal.CodeDenied:
+		reason = refusal.CodeDenied
+	default:
+		return Exclusion{}, false
+	}
+	message := "its reads failed"
+	if rr.stop.cause != nil {
+		message = rr.stop.cause.Error()
+	}
+	return Exclusion{Stream: rr.st.lineKey(), Instance: rr.st.gen.instance, Reason: reason, Message: message}, true
+}
+
+// excludedNotice is the stream-excluded notice of e, an exclusion a page made.
+func excludedNotice(e Exclusion) Notice {
+	return Notice{
+		Code:      refusal.CodeStreamExcluded,
+		Message:   "this container is left out of this view: " + e.Message,
+		Stream:    new(e.Stream),
+		Exclusion: new(e),
+	}
+}
+
 // excludes is whether c holds the exclusion of the instance st reads.
 func (c pageCursor) excludes(st stream) bool {
 	return slices.ContainsFunc(c.excluded, func(e Exclusion) bool { return e.excludes(st) })

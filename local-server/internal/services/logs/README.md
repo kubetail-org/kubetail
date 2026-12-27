@@ -883,8 +883,8 @@ Example: a request with a cursor and a `Since` is `conflicting-parameters`.
 
 | What happened | The error |
 | --- | --- |
-| Every instance in the view is excluded, at least one not as `denied` | `read-failed`, listing them |
-| Every instance in the view is excluded as `denied` | `unauthorized` |
+| Every instance in the view is excluded, at least one not as `denied`, and the page has no line to show | `read-failed`, listing them |
+| Every instance in the view is excluded as `denied`, and the page has no line to show | `unauthorized` |
 | A 401 | `unauthorized` |
 | Kubetail no longer connects to the cluster | `revoked` |
 | The connection was replaced while the page was read | `replaced`. Send the same request again |
@@ -895,11 +895,22 @@ Example: a request with a cursor and a `Since` is `conflicting-parameters`.
 An error hands out no cursor and no exclusion. The same request sent again is tried from the
 start.
 
+A page that excludes every instance is still a page while it has a line to show. It lists each
+exclusion and names each instance in a `stream-excluded` notice (G26). A request that carries
+those exclusions then reads nothing, and is the error.
+
+The view is as the page resolves it after its reads. An instance that joined it during them is
+not excluded, so the page hands on a cursor that reads it. The error names each instance as
+that resolve does, `Previous` included.
+
 A view with no container in it is not an error. It answers an empty page, with `Follow` when
 the window is live.
 
 Example: `web-1` and `web-2` both answer 503 three times. The page is `read-failed`, listing
 both.
+
+Example: the view is `web-1` alone. Its read saves 300 lines, then the node answers 503 three
+times. The page shows the 300 lines and excludes `web-1`. It is not an error.
 
 ### Tail
 
