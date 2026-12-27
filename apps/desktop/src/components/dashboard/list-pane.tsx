@@ -15,7 +15,7 @@ import { useCallback, useRef } from 'react';
 import type { ReactNode } from 'react';
 
 import { ResizeHandle } from '@/components/primitives/resize-handle';
-import { usePersistedWidth } from '@/lib/persisted-width';
+import { usePersistedSize } from '@/lib/persisted-size';
 
 type ListPaneProps = {
   // The storage name its width is kept under.
@@ -36,7 +36,7 @@ const HALF_STRIP_PX = 8;
 // The list beside an open row's detail, in the row the two share: its controls over its
 // rows, at a width its right edge drags.
 export function ListPane({ widthKey, resizeLabel, children }: ListPaneProps) {
-  const [width, setWidth] = usePersistedWidth(widthKey, LIST_WIDTH);
+  const [width, setWidth] = usePersistedSize(widthKey, LIST_WIDTH);
   const ref = useRef<HTMLDivElement>(null);
   const bounds = useCallback(() => {
     const max = Math.max(0, ref.current!.parentElement!.clientWidth - DETAIL_MIN_PX - HALF_STRIP_PX);

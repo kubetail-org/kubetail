@@ -14,7 +14,7 @@
 
 // A pane's open state, remembered. Windows share one localStorage but never sync
 // live — toggling in one leaves the others untouched; a new window opens the way
-// the last one was left, the same bargain `usePersistedWidth` makes for widths.
+// the last one was left, the same bargain `usePersistedSize` makes for sizes.
 import { useCallback, useState } from 'react';
 
 import { storageKey } from '@/lib/storage-key';

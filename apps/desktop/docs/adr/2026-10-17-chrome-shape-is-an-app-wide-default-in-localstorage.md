@@ -20,7 +20,7 @@ has its own history stack. User settings already go to the host's `host.json`
 
 ## Decision
 
-`usePersistedWidth` (`src/lib/persisted-width.ts`) and `usePersistedFlag`
+`usePersistedSize` (`src/lib/persisted-size.ts`) and `usePersistedFlag`
 (`src/lib/persisted-flag.ts`) write the chrome's shape to `localStorage` on every drag and toggle,
 with no live sync between windows. Resizing one window leaves the others alone, and the next
 window opens the way the last one was left. The history ceiling (`history-nav.tsx`) lives in
