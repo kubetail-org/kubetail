@@ -44,6 +44,11 @@ func posAt(n int) logstore.Pos {
 // from is where a reader going newer from second n, included, stands.
 func from(n int) logstore.Pos { return logstore.Pos{TS: posAt(n).TS, Ord: -1} }
 
+// fromHalfPast is where a reader going newer from half a second past second n stands.
+func fromHalfPast(n int) logstore.Pos {
+	return logstore.Pos{TS: posAt(n).TS + int64(500*time.Millisecond), Ord: -1}
+}
+
 // upTo is a far bound that takes every line of second n.
 func upTo(n int) *logstore.Pos { return &logstore.Pos{TS: posAt(n).TS, Ord: math.MaxInt} }
 

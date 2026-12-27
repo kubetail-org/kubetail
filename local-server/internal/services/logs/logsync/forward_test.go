@@ -17,7 +17,10 @@ package logsync
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
+	"math/rand/v2"
+	"slices"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -26,6 +29,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/kubelet"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstest"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstore"
 )
@@ -211,7 +215,7 @@ func TestADemandFromTheBeginningOfAFinishedLogMarksBothEnds(t *testing.T) {
 	o, err := handleOn(t, reg, row, b).Cover(t.Context(), Demand{At: logstore.Oldest, Want: 100, Keep: keepAll})
 	require.NoError(t, err)
 
-	assert.Equal(t, Outcome{Ending: Covered, Proved: []Proved{{From: logstore.Oldest.Next(), To: posAt(0).Prev()}}}, o)
+	assert.Equal(t, Outcome{Ending: Covered, Proved: []Proved{{From: logstore.Oldest.Next(), To: posAt(0).Prev()}, {From: posAt(59).Next(), To: logstore.Newest}}}, o)
 	chunks, _ := saved(t, reg, row)
 	require.Len(t, chunks, 1)
 	assert.True(t, chunks[0].AtBeginning)
@@ -283,6 +287,407 @@ func TestADemandFailsWhenTheFileFailsAWrite(t *testing.T) {
 			require.ErrorIs(t, err, logstore.ErrClosed)
 		})
 	}
+}
+
+// savedRegistry is a registry over a fresh file kept to ret that holds fills, written
+// one at a time, which finds instances by locate, and web1's row. Each fill names no
+// stream: it is web1's.
+func savedRegistry(t *testing.T, ret logstore.Retention, locate Locate, fills ...logstore.Fill) (*Registry, int64) {
+	t.Helper()
+	reg, row := testRegistry(t, ret, locate)
+	for _, f := range fills {
+		f.Stream = row
+		_, err := reg.file.Write(t.Context(), []logstore.Fill{f}, false)
+		require.NoError(t, err)
+	}
+	return reg, row
+}
+
+// passed is l as a reader that passed it goes on from it.
+func passed(l logstore.Line) *PassedLine { return new(PassedLineOf(l)) }
+
+// stamped is a line of the kubelet's log at d past 10:00 saying msg.
+func stamped(d time.Duration, msg string) string {
+	return at(d).Format(logline.KubeletTimeFormat) + " " + msg
+}
+
+// between is the range between web-1's lines at seconds a and b, which holds no line.
+func between(a, b int) Proved { return Proved{From: posAt(a).Next(), To: posAt(b).Prev()} }
+
+// spansOf is the spans row's chunks make in reg's file.
+func spansOf(t *testing.T, reg *Registry, row int64) []logstore.Span {
+	t.Helper()
+	chunks, _ := saved(t, reg, row)
+	return logstore.CoverageOf(chunks, true, nil).Spans
+}
+
+// With 10:00:00 to 10:00:09 and 10:00:30 to 10:00:39 saved, a demand going newer from
+// 10:00:09 reads the gap in one request and leaves one span from 10:00:00 to 10:00:39:
+// its first batch links down to the line it went on from, its last up to the chunk
+// past the gap. The links record the ranges around its lines, so it proves none.
+func TestADemandBetweenTwoSpansLinksThemIntoOne(t *testing.T) {
+	t.Parallel()
+	for name, batch := range map[string]int{"one batch": 1000, "several batches": 3} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ret := noJanitor
+			ret.WriteBatch = batch
+			reg, row := savedRegistry(t, ret, servesWeb1, logstore.Fill{Lines: web1Lines(0, 9)}, logstore.Fill{Lines: web1Lines(30, 39)})
+			b := web1Backend()
+
+			o, err := handleOn(t, reg, row, b).Cover(t.Context(), Demand{At: posAt(9), From: passed(web1Line(9)), Want: 100, Keep: keepAll})
+			require.NoError(t, err)
+
+			assert.Equal(t, Outcome{Ending: Covered, Proved: []Proved{between(9, 10), between(29, 30)}}, o)
+			assert.Equal(t, []logstore.Span{{From: posAt(0), To: posAt(39)}}, spansOf(t, reg, row))
+			_, lines := saved(t, reg, row)
+			assert.Equal(t, web1Lines(0, 39), lines)
+			require.Len(t, b.Requests(), 1)
+			assert.Equal(t, "2026-10-18T10:00:09Z", b.Requests()[0].Get("sinceTime"))
+		})
+	}
+}
+
+// A demand that stops at the lines it wants links down and not up: the rest of the
+// gap stays a live gap.
+func TestADemandCutShortLinksDownAlone(t *testing.T) {
+	t.Parallel()
+	reg, row := savedRegistry(t, noJanitor, servesWeb1, logstore.Fill{Lines: web1Lines(0, 9)}, logstore.Fill{Lines: web1Lines(30, 39)})
+
+	o, err := handleOn(t, reg, row, web1Backend()).Cover(t.Context(), Demand{At: posAt(9), From: passed(web1Line(9)), Want: 5, Keep: keepAll})
+	require.NoError(t, err)
+
+	assert.Equal(t, Outcome{Ending: Covered, Proved: []Proved{between(9, 10)}}, o)
+	assert.Equal(t, []logstore.Span{{From: posAt(0), To: posAt(14)}, {From: posAt(30), To: posAt(39)}}, spansOf(t, reg, row))
+}
+
+// A demand from a moment between two spans, at no line, links up alone, and proves
+// the range before its first line.
+func TestADemandFromAMomentLinksUpAlone(t *testing.T) {
+	t.Parallel()
+	reg, row := savedRegistry(t, noJanitor, servesWeb1, logstore.Fill{Lines: web1Lines(0, 9)}, logstore.Fill{Lines: web1Lines(30, 39)})
+	start := fromHalfPast(19)
+
+	o, err := handleOn(t, reg, row, web1Backend()).Cover(t.Context(), Demand{At: start, Want: 100, Keep: keepAll})
+	require.NoError(t, err)
+
+	assert.Equal(t, Outcome{Ending: Covered, Proved: []Proved{{From: start.Next(), To: posAt(20).Prev()}, between(29, 30)}}, o)
+	assert.Equal(t, []logstore.Span{{From: posAt(0), To: posAt(9)}, {From: posAt(20), To: posAt(39)}}, spansOf(t, reg, row))
+}
+
+// Two spans with no line between them in the kubelet's log: the read returns the
+// line it went on from and then the chunk past the gap, and links the two.
+func TestADemandOverAGapWithNoLineLinksTheSpans(t *testing.T) {
+	t.Parallel()
+	reg, row := savedRegistry(t, noJanitor, servesWeb1, logstore.Fill{Lines: web1Lines(0, 9)}, logstore.Fill{Lines: web1Lines(10, 19)})
+	b := web1Backend()
+
+	o, err := handleOn(t, reg, row, b).Cover(t.Context(), Demand{At: posAt(9), From: passed(web1Line(9)), Want: 100, Keep: keepAll})
+	require.NoError(t, err)
+
+	assert.Equal(t, Outcome{Ending: Covered, Proved: []Proved{between(9, 10)}}, o)
+	assert.Equal(t, []logstore.Span{{From: posAt(0), To: posAt(19)}}, spansOf(t, reg, row))
+	assert.Len(t, b.Requests(), 1)
+}
+
+// A demand from a moment over a gap with no line proves the gap, since no line lies
+// below to link from.
+func TestADemandFromAMomentOverAGapWithNoLineProvesIt(t *testing.T) {
+	t.Parallel()
+	reg, row := savedRegistry(t, noJanitor, servesWeb1, logstore.Fill{Lines: web1Lines(20, 29)})
+	start := fromHalfPast(19)
+
+	o, err := handleOn(t, reg, row, web1Backend()).Cover(t.Context(), Demand{At: start, Want: 100, Keep: keepAll})
+	require.NoError(t, err)
+
+	assert.Equal(t, Outcome{Ending: Covered, Proved: []Proved{{From: start.Next(), To: posAt(20).Prev()}}}, o)
+	assert.Equal(t, []logstore.Span{{From: posAt(20), To: posAt(29)}}, spansOf(t, reg, row))
+}
+
+// The file no longer holds the line a demand goes on from: the read joins it by the
+// reader's sum, and with no sum by its position alone. Nothing is linked down, so
+// the read proves the range between that line and its first.
+func TestADemandJoinsALineTheFileNoLongerHolds(t *testing.T) {
+	t.Parallel()
+	for name, from := range map[string]*PassedLine{
+		"by its sum":      passed(web1Line(9)),
+		"by its position": {Pos: posAt(9)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			reg, row := savedRegistry(t, noJanitor, servesWeb1, logstore.Fill{Lines: web1Lines(30, 39)})
+
+			o, err := handleOn(t, reg, row, web1Backend()).Cover(t.Context(), Demand{At: posAt(9), From: from, Want: 100, Keep: keepAll})
+			require.NoError(t, err)
+
+			assert.Equal(t, Outcome{Ending: Covered, Proved: []Proved{between(9, 10), between(29, 30)}}, o)
+			assert.Equal(t, []logstore.Span{{From: posAt(10), To: posAt(39)}}, spansOf(t, reg, row))
+		})
+	}
+}
+
+// A demand that stands past the line it goes on from, across a range a demand
+// proved empty, reads from where it stands and links nothing down.
+func TestADemandPastItsLineLinksNothingDown(t *testing.T) {
+	t.Parallel()
+	reg, row := savedRegistry(t, noJanitor, servesWeb1, logstore.Fill{Lines: web1Lines(0, 9)})
+	start := fromHalfPast(14)
+
+	o, err := handleOn(t, reg, row, web1Backend()).Cover(t.Context(), Demand{At: start, From: passed(web1Line(9)), Want: 5, Keep: keepAll})
+	require.NoError(t, err)
+
+	assert.Equal(t, Outcome{Ending: Covered, Proved: []Proved{{From: start.Next(), To: posAt(15).Prev()}}}, o)
+	assert.Equal(t, []logstore.Span{{From: posAt(0), To: posAt(9)}, {From: posAt(15), To: posAt(19)}}, spansOf(t, reg, row))
+}
+
+// A demand from the log's first line that reaches the chunk past its gap with no line
+// before it marks that chunk at-beginning: the next such demand sends no request.
+func TestAFirstReadThatReachesASavedChunkMarksItAtBeginning(t *testing.T) {
+	t.Parallel()
+	reg, row := savedRegistry(t, noJanitor, servesWeb1, logstore.Fill{Lines: web1Lines(0, 9)})
+	b := web1Backend()
+	h := handleOn(t, reg, row, b)
+
+	for range 2 {
+		o, err := h.Cover(t.Context(), Demand{At: logstore.Oldest, Want: 100, Keep: keepAll})
+		require.NoError(t, err)
+		assert.Equal(t, Covered, o.Ending)
+		h.Walked()
+	}
+
+	chunks, lines := saved(t, reg, row)
+	require.Len(t, chunks, 1)
+	assert.True(t, chunks[0].AtBeginning)
+	assert.Equal(t, web1Lines(0, 9), lines)
+	assert.Len(t, b.Requests(), 1)
+}
+
+// The janitor evicts the chunk past the gap after the demand found its gap: the read
+// still stops where that chunk began, its link up writes nothing, and the rest stays a
+// live gap.
+func TestADemandWhoseNextChunkIsEvictedStopsWhereItBegan(t *testing.T) {
+	t.Parallel()
+	ret := noJanitor
+	ret.Bytes = 0
+	var reg *Registry
+	// A syncer locates after it has read the file, and before its GET.
+	locate := func(context.Context, Instance) (kubelet.Log, bool, error) {
+		assert.NoError(t, reg.file.Sweep(t.Context()))
+		return web1Log, true, nil
+	}
+	reg, row := savedRegistry(t, ret, locate, logstore.Fill{Lines: web1Lines(30, 39)})
+
+	o, err := handleOn(t, reg, row, web1Backend()).Cover(t.Context(), Demand{At: from(10), Want: 100, Keep: keepAll})
+	require.NoError(t, err)
+
+	assert.Equal(t, Outcome{Ending: Covered, Proved: []Proved{between(29, 30)}}, o)
+	assert.Equal(t, []logstore.Span{{From: posAt(10), To: posAt(29)}}, spansOf(t, reg, row))
+}
+
+// The janitor evicts the chunk of the line a demand goes on from after the demand
+// found its gap: the read's link down writes nothing, and the outcome proves the range
+// the link would have recorded, so the caller's walk crosses it. So does a read that
+// wrote no line and links the line to the chunk past the gap.
+func TestADemandWhoseLowerChunkIsEvictedProvesWhatItsLinkWouldHold(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		fills []logstore.Fill
+		want  []Proved
+		spans []logstore.Span
+	}{
+		{"with lines", []logstore.Fill{{Lines: web1Lines(0, 9)}}, []Proved{between(9, 10)}, []logstore.Span{{From: posAt(10), To: posAt(14)}}},
+		{"with no line", []logstore.Fill{{Lines: web1Lines(0, 9)}, {Lines: web1Lines(10, 19)}}, []Proved{between(9, 10)}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ret := noJanitor
+			ret.Bytes = 0
+			var reg *Registry
+			// A syncer locates after it has read the file, and before its GET.
+			locate := func(context.Context, Instance) (kubelet.Log, bool, error) {
+				assert.NoError(t, reg.file.Sweep(t.Context()))
+				return web1Log, true, nil
+			}
+			reg, row := savedRegistry(t, ret, locate, tc.fills...)
+
+			o, err := handleOn(t, reg, row, web1Backend()).Cover(t.Context(), Demand{At: posAt(9), From: passed(web1Line(9)), Want: 5, Keep: keepAll})
+			require.NoError(t, err)
+
+			assert.Equal(t, Outcome{Ending: Covered, Proved: tc.want}, o)
+			assert.Equal(t, tc.spans, spansOf(t, reg, row))
+		})
+	}
+}
+
+// A continuation from the last saved line of a finished instance whose chunk is not
+// yet at-end reads that line alone: it marks the line's chunk at-end, and proves the
+// range past it. With the line gone from the file, the proof alone is left.
+func TestADemandFromAFinishedInstancesLastLineMarksItsEnd(t *testing.T) {
+	t.Parallel()
+	finished := web1Log
+	finished.Finished = true
+	locate := func(context.Context, Instance) (kubelet.Log, bool, error) { return finished, true, nil }
+	for _, tc := range []struct {
+		name  string
+		fills []logstore.Fill
+		atEnd []bool
+	}{
+		{"its line saved", []logstore.Fill{{Lines: web1Lines(50, 59)}}, []bool{true}},
+		{"its line gone", nil, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			reg, row := savedRegistry(t, noJanitor, locate, tc.fills...)
+
+			o, err := handleOn(t, reg, row, web1Backend()).Cover(t.Context(), Demand{At: posAt(59), From: passed(web1Line(59)), Want: 100, Keep: keepAll})
+			require.NoError(t, err)
+
+			assert.Equal(t, Outcome{Ending: Covered, Proved: []Proved{{From: posAt(59).Next(), To: logstore.Newest}}}, o)
+			chunks, _ := saved(t, reg, row)
+			var atEnd []bool
+			for _, c := range chunks {
+				atEnd = append(atEnd, c.AtEnd)
+			}
+			assert.Equal(t, tc.atEnd, atEnd)
+		})
+	}
+}
+
+// The chunk past a demand's gap, inside its far bound, is evicted while the demand
+// waits: the read stops at the far bound, not at the log's end.
+func TestADemandWhoseNextChunkWentWhileItWaitedKeepsItsFarBound(t *testing.T) {
+	t.Parallel()
+	ret := noJanitor
+	ret.Bytes = 0
+	reg, row := savedRegistry(t, ret, servesWeb1, logstore.Fill{Lines: web1Lines(30, 39)})
+	require.NoError(t, reg.file.Sweep(t.Context()))
+
+	o, err := handleOn(t, reg, row, web1Backend()).Cover(t.Context(), Demand{At: from(10), Far: upTo(35), Want: 100, Keep: keepAll})
+	require.NoError(t, err)
+
+	assert.Equal(t, Outcome{Ending: Covered, Proved: []Proved{{From: posAt(35).Next(), To: *upTo(35)}}}, o)
+	_, lines := saved(t, reg, row)
+	assert.Equal(t, web1Lines(10, 35), lines)
+}
+
+// Over random saved spans, a caller that walks the file from the log's first line and
+// demands each gap it meets, a random count of lines at a time, ends with every line
+// of the log in one span that begins the log.
+func TestRandomDemandsOverSavedSpansLeaveOneSpan(t *testing.T) {
+	t.Parallel()
+	seeds := 40
+	if testing.Short() {
+		seeds = 8
+	}
+	for seed := range seeds {
+		t.Run(fmt.Sprint(seed), func(t *testing.T) {
+			t.Parallel()
+			rng := rand.New(rand.NewPCG(uint64(seed), 0))
+			ret := noJanitor
+			ret.WriteBatch = 1 + rng.IntN(8)
+			var fills []logstore.Fill
+			for n := rng.IntN(10); n < 60; {
+				last := min(n+rng.IntN(10), 59)
+				fills = append(fills, logstore.Fill{Lines: web1Lines(n, last)})
+				n = last + 1 + rng.IntN(15)
+			}
+			reg, row := savedRegistry(t, ret, servesWeb1, fills...)
+			h := handleOn(t, reg, row, web1Backend())
+
+			at, from := logstore.Oldest, (*PassedLine)(nil)
+			for range 200 {
+				if at.Compare(posAt(59)) >= 0 {
+					break
+				}
+				chunks, lines := saved(t, reg, row)
+				cov := logstore.CoverageOf(chunks, true, nil)
+				gap, ok := cov.GapAt(at.Next())
+				switch {
+				case !ok:
+					// A span holds the next place: the walk passes its lines.
+					i := slices.IndexFunc(cov.Spans, func(sp logstore.Span) bool { return sp.From.Compare(at.Next()) <= 0 && at.Compare(sp.To) < 0 })
+					j := slices.IndexFunc(lines, func(l logstore.Line) bool { return l.Pos == cov.Spans[i].To })
+					at, from = lines[j].Pos, passed(lines[j])
+				case gap.BeforeBeginning:
+					at = gap.Before.Prev()
+				default:
+					o, err := h.Cover(t.Context(), Demand{At: at, From: from, Far: upTo(59), Want: 1 + rng.IntN(15), Keep: keepAll})
+					require.NoError(t, err)
+					require.Equal(t, Covered, o.Ending)
+					for _, p := range o.Proved {
+						if p.From.Compare(at.Next()) <= 0 && at.Compare(p.To) < 0 {
+							at = p.To
+						}
+					}
+					h.Walked()
+				}
+			}
+
+			chunks, lines := saved(t, reg, row)
+			cov := logstore.CoverageOf(chunks, true, nil)
+			assert.Equal(t, web1Lines(0, 59), lines)
+			assert.Equal(t, []logstore.Span{{From: posAt(0), To: posAt(59)}}, cov.Spans)
+			assert.True(t, cov.Gaps[0].BeforeBeginning)
+		})
+	}
+}
+
+// Two identical lines at one time, a demand that saves the first, and a third
+// identical line written before the next demand: the next joins the first at the
+// line it saved and saves the other two, each once (G18, G19).
+func TestIdenticalLinesAtOneTimeJoinAcrossDemands(t *testing.T) {
+	t.Parallel()
+	reg, row := testRegistry(t, noJanitor, servesWeb1)
+	b := logstest.NewBackend()
+	b.Add(stamped(0, "first"), stamped(time.Second, "x"), stamped(time.Second, "x"))
+	h := handleOn(t, reg, row, b)
+	_, err := h.Cover(t.Context(), Demand{At: from(1), Want: 1, Keep: keepAll})
+	require.NoError(t, err)
+	x := logstore.Line{Pos: posAt(1), Message: "x"}
+
+	b.Add(stamped(time.Second, "x"))
+	o, err := h.Cover(t.Context(), Demand{At: x.Pos, From: passed(x), Want: 100, Keep: keepAll})
+	require.NoError(t, err)
+
+	assert.Equal(t, Outcome{Ending: Covered}, o)
+	_, lines := saved(t, reg, row)
+	assert.Equal(t, []logstore.Line{x, {TS: x.TS, Ord: 1, Message: "x"}, {TS: x.TS, Ord: 2, Message: "x"}}, lines)
+	assert.Equal(t, []logstore.Span{{From: x.Pos, To: logstore.Pos{TS: x.TS, Ord: 2}}}, spansOf(t, reg, row))
+}
+
+// Two identical lines that begin the log, and a file that no longer holds the first,
+// which a reader passed: the kubelet still serves both, numbered as the first read
+// numbered them, so the read joins by position alone and saves the second alone
+// (G18).
+func TestStableHistoryJoinsByPositionWithoutTheFile(t *testing.T) {
+	t.Parallel()
+	reg, row := testRegistry(t, noJanitor, servesWeb1)
+	b := logstest.NewBackend()
+	b.Add(stamped(time.Second, "x"), stamped(time.Second, "x"))
+
+	_, err := handleOn(t, reg, row, b).Cover(t.Context(), Demand{At: posAt(1), From: &PassedLine{Pos: posAt(1)}, Want: 100, Keep: keepAll})
+	require.NoError(t, err)
+
+	_, lines := saved(t, reg, row)
+	assert.Equal(t, []logstore.Line{{TS: posAt(1).TS, Ord: 1, Message: "x"}}, lines)
+}
+
+// The node rotates the log between two lines with one timestamp, and the file no
+// longer holds the one a reader passed. The kubelet serves the other at the passed
+// one's position, and the position alone joins, so it is never saved: G48's loss,
+// which a sum would have caught (G47).
+func TestARotationInsideATimestampLosesALineTheFileNoLongerHolds(t *testing.T) {
+	t.Parallel()
+	reg, row := testRegistry(t, noJanitor, servesWeb1)
+	b := logstest.NewBackend()
+	b.Add(stamped(time.Second, "y"), stamped(2*time.Second, "z"))
+
+	_, err := handleOn(t, reg, row, b).Cover(t.Context(), Demand{At: posAt(1), From: &PassedLine{Pos: posAt(1)}, Want: 100, Keep: keepAll})
+	require.NoError(t, err)
+
+	_, lines := saved(t, reg, row)
+	assert.Equal(t, []logstore.Line{{Pos: posAt(2), Message: "z"}}, lines)
 }
 
 // A context from outlive lives on for the grace once its parent ends, then ends with

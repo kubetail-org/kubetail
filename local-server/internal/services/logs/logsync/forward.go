@@ -24,8 +24,10 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstore"
 )
 
-// forward reads gap newer from d.At for h's caller: one GET from d.At's second, oldest line
-// first, written a batch at a time as it arrives and stopped at d.Far.
+// forward reads the gap d stands in newer from d.At for h's caller: one GET from d.At's
+// second, oldest line first, written a batch at a time as it arrives and stopped at
+// d.Far, or at the chunk past the gap where d's range reaches it. e is the saved lines
+// at the gap's edges.
 //
 //   - A chunk claims coverage only from the first line the read returned: sinceTime is
 //     whole seconds, and the lines before d.At are dropped. Proved holds the range from
@@ -34,36 +36,52 @@ import (
 //     position with the same message: the message the file holds of it, or where the
 //     file no longer holds the line, d.From's sum. An empty message is a message. With
 //     neither, the position alone joins. Joined, the first batch links down to that
-//     line where the file holds it.
-//   - Not joined, the read cannot tell which of its lines at that timestamp were
-//     delivered: it writes them all in a chunk linked to nothing and marked replaced,
-//     in place of every line the file holds at that timestamp. A reader that went on
-//     from one of those lines finds the mark, and gives the timestamp again (G47).
-//   - The last batch links up only when the read reached the chunk past the gap. A
-//     read cut short leaves the rest a live gap.
-//   - A read that served every line up to d.Far ends Covered, with Proved the range
-//     past its last line: the whole range it read when it returned none.
-//   - A read that went on from a saved line and began past that line's second proves
-//     the line rotated away: it writes an at-beginning chunk, linked to nothing.
-//   - A finished instance read to its last line marks its newest chunk at-end.
+//     line where the file holds it. A demand that stands past its line, across a
+//     range proved empty, reads from d.At and links nothing down.
+//   - Not joined (step 11), the read cannot tell which of its lines at that timestamp
+//     were delivered: it writes them all in a chunk linked to nothing and marked
+//     replaced, in place of every line the file holds at that timestamp. A reader that
+//     went on from one of those lines finds the mark, and gives the timestamp again
+//     (G47).
+//   - The last batch links up only when the read reached the chunk past the gap: it
+//     returned that chunk's first line, with the message the file holds. A read cut
+//     short leaves the rest a live gap. A read that wrote no line links the line it
+//     went on from to that chunk, or from the log's first line marks that chunk
+//     at-beginning.
+//   - Proved holds every range the read served no line in, a range a link records
+//     included, since the janitor may evict the link's chunk before the caller walks:
+//     before its first line, between its last and the chunk past the gap, and up to
+//     d.Far. A read that returned none proves the whole range it read.
+//   - A read that went on from a saved line and began past that line's second (step
+//     11) proves the line rotated away: it writes an at-beginning chunk, linked to
+//     nothing.
+//   - A finished instance read to its last line marks its newest chunk at-end, or
+//     with no line written, the chunk of the line it went on from, and proves the
+//     range past that line.
 //   - A demand whose ctx ends stops the read at the line it is on. What the read
 //     received is written, and the rest of the gap stays a live gap.
 //
 // The read also stops once it has written d.Want lines that d.Keep keeps: the rest of
 // the gap stays a live gap.
-func (s *syncer) forward(ctx context.Context, h *Handle, d Demand, gap logstore.Gap) (Outcome, error) {
-	if d.From != nil || gap.After != nil || gap.Before != nil {
-		panic("not implemented: step 6") // coverage:ignore step 6 builds a read beside saved lines
-	}
+//
+// The janitor may evict a chunk at either edge during the read. The link to it then
+// writes nothing, and the caller's walk crosses what Proved holds of the range.
+func (s *syncer) forward(ctx context.Context, h *Handle, d Demand, e edges) (Outcome, error) {
 	log, err := s.locateServed(ctx)
 	if err != nil {
 		return Outcome{}, err
 	}
 	o := kubelet.Options{Limits: h.caller.Limits}
-	if d.At != logstore.Oldest {
+	switch {
+	case e.down != nil:
+		o.Since = logline.Bound{At: cursorAt(log, e.down.Pos), Inclusive: true}
+	case d.At != logstore.Oldest:
 		o.Since = logline.Bound{At: cursorAt(log, d.At)}
 	}
-	if d.Far != nil {
+	switch {
+	case e.up != nil:
+		o.Until = logline.Bound{At: cursorAt(log, e.up.Pos), Inclusive: true}
+	case d.Far != nil:
 		o.Until = logline.Bound{At: cursorAt(log, *d.Far), Inclusive: true}
 	}
 	r := h.caller.Backend.Forward(ctx, log, o)
@@ -78,9 +96,32 @@ func (s *syncer) forward(ctx context.Context, h *Handle, d Demand, gap logstore.
 		// A read with no lower bound starts at the log's first line.
 		fill: logstore.Fill{Stream: s.row, AtBeginning: d.At == logstore.Oldest},
 	}
-	kept, filled := 0, false
-	for it := range r.Lines.Chan() {
-		l := logstore.Line{TS: it.Timestamp.UnixNano(), Ord: it.Ordinal, Message: it.Message}
+	if e.held != nil {
+		// The read went on from down's second, so it returned down's moment whole.
+		b.fill.Prev, b.fill.Merge = &e.down.Pos, true
+	}
+	lines := r.Lines.Chan()
+	// The lower bound makes down the read's first line.
+	joined := e.down == nil
+	if !joined {
+		if it, ok := <-lines; ok {
+			if l := lineOf(it); l.Pos != e.down.Pos || !e.joinsDown(l) {
+				panic("not implemented: step 11") // coverage:ignore step 11 builds a read that does not join
+			}
+			joined = true
+		}
+	}
+	kept, reached, filled := 0, false, false
+	for it := range lines {
+		l := lineOf(it)
+		// The upper bound makes up the read's last line.
+		if e.up != nil && l.Pos == e.up.Pos {
+			if l.Message != e.up.Message {
+				panic("not implemented: step 11") // coverage:ignore step 11 builds a read that does not join
+			}
+			reached = true
+			break
+		}
 		if err := b.add(wctx, l); err != nil {
 			return Outcome{}, err
 		}
@@ -115,8 +156,16 @@ func (s *syncer) forward(ctx context.Context, h *Handle, d Demand, gap logstore.
 		panic("not implemented: step 8") // coverage:ignore step 8 builds a failed read
 	case r.Short:
 		panic("not implemented: step 9") // coverage:ignore step 9 builds a read cut at a limit
+	case !joined:
+		panic("not implemented: step 11") // coverage:ignore step 11 builds a read whose line is gone
+	case e.up != nil && !reached:
+		panic("not implemented: step 11") // coverage:ignore step 11 builds a log that no longer serves the chunk past the gap
 	}
-	if err := b.flush(wctx, !filled && r.AtEnd); err != nil {
+	if reached {
+		b.fill.Next = &e.up.Pos
+	}
+	atEnd := !filled && r.AtEnd
+	if err := b.flush(wctx, atEnd); err != nil {
 		return Outcome{}, err
 	}
 	// A demand that ended during the write ends with its context's error, though the
@@ -124,30 +173,84 @@ func (s *syncer) forward(ctx context.Context, h *Handle, d Demand, gap logstore.
 	if err := ctx.Err(); err != nil {
 		return Outcome{}, err
 	}
+	// Proved holds every range the read served no line in, though a link records it
+	// too: the janitor may evict a link's chunk before the caller walks, and the walk
+	// would then stop at the gap it left. The range before the first line is one.
 	out := Outcome{Ending: Covered}
-	// The read served every line from d.At: the range before its first line holds none.
-	if b.first != nil && d.At.Next().Compare(b.first.Prev()) <= 0 {
-		out.Proved = append(out.Proved, Proved{From: d.At.Next(), To: b.first.Prev()})
+	if b.first != nil {
+		out.prove(d.At.Next(), b.first.Prev())
 	}
-	if filled {
-		return out, nil
-	}
-	if d.Far == nil {
-		if b.last == nil {
-			panic("not implemented: step 12") // coverage:ignore step 12 builds a read at the live end
-		}
-		return out, nil
-	}
-	// The read served every line up to the far bound: the range past its last line
-	// holds none.
-	from := d.At.Next()
+	// past is the first place past the last line the read served.
+	past := d.At.Next()
 	if b.last != nil {
-		from = b.last.Next()
+		past = b.last.Next()
 	}
-	if from.Compare(*d.Far) <= 0 {
-		out.Proved = append(out.Proved, Proved{From: from, To: *d.Far})
+	switch {
+	case filled:
+	case reached:
+		out.prove(past, e.up.Pos.Prev())
+	case d.Far != nil:
+		out.prove(past, *d.Far)
+	case atEnd:
+		// A finished instance gives no line past its last.
+		out.prove(past, logstore.Newest)
+	case b.last == nil:
+		panic("not implemented: step 12") // coverage:ignore step 12 builds a read at the live end
 	}
 	return out, nil
+}
+
+// lineOf is the kubelet's line it as the file stores it.
+func lineOf(it kubelet.Item) logstore.Line {
+	return logstore.Line{TS: it.Timestamp.UnixNano(), Ord: it.Ordinal, Message: it.Message}
+}
+
+// edges is the saved lines at the two edges of a gap that a read of it for a demand
+// joins.
+type edges struct {
+	// down is the line the demand goes on from, nil when it stands at no line. held
+	// is that line as the file holds it, nil when the file holds it no longer.
+	down *PassedLine
+	held *logstore.Line
+	// up is the first line of the chunk past the gap, nil when the demand's range ends
+	// before it or no chunk is there.
+	up *logstore.Line
+}
+
+// edgesOf is the edges of gap, which d stands in, as rd holds row.
+func edgesOf(rd logstore.Reader, row int64, d Demand, gap logstore.Gap) (edges, error) {
+	var e edges
+	var err error
+	if d.From != nil && d.From.Pos == d.At {
+		e.down = d.From
+		e.held, err = lineAt(rd, row, d.At)
+	}
+	if err == nil && !gap.Newest() && (d.Far == nil || gap.Before.Compare(*d.Far) <= 0) {
+		e.up, err = lineAt(rd, row, *gap.Before)
+	}
+	return e, err
+}
+
+// lineAt is row's line at p in rd, nil with none.
+func lineAt(rd logstore.Reader, row int64, p logstore.Pos) (*logstore.Line, error) {
+	var found *logstore.Line
+	err := rd.Lines(row, p.Prev(), p, func(l logstore.Line) bool {
+		found = &l
+		return false
+	})
+	return found, err
+}
+
+// joinsDown is whether l, a line at down's position, is down: it has the message the
+// file holds, else the reader's sum, else any message.
+func (e edges) joinsDown(l logstore.Line) bool {
+	switch {
+	case e.held != nil:
+		return l.Message == e.held.Message
+	case e.down.HasSum:
+		return sum(l.Message) == e.down.Sum
+	}
+	return true
 }
 
 // batcher writes one read's lines a batch at a time, each batch going on with the
@@ -178,18 +281,25 @@ func (b *batcher) add(ctx context.Context, l logstore.Line) error {
 	return nil
 }
 
-// flush writes the batch if it holds a line, marked at-end when atEnd.
+// flush writes the batch if it holds a line, marked at-end when atEnd. One with no
+// line is written for what it tells of the lines around the gap: the line below
+// linked to the chunk past it, the log beginning at that chunk, or the instance
+// ending at the line below.
 func (b *batcher) flush(ctx context.Context, atEnd bool) error {
-	n := len(b.fill.Lines)
-	if n == 0 {
+	b.fill.AtEnd = atEnd
+	f := b.fill
+	n := len(f.Lines)
+	if n == 0 && !(f.Next != nil && (f.Prev != nil || f.AtBeginning) || f.AtEnd && f.Prev != nil) {
 		return nil
 	}
-	b.fill.AtEnd = atEnd
 	if err := b.s.write(ctx, b.h, b.log, b.fill); err != nil {
 		if cause := context.Cause(ctx); errors.Is(cause, errWriteGraceSpent) {
 			return cause
 		}
 		return err
+	}
+	if n == 0 {
+		return nil
 	}
 	if b.first == nil {
 		b.first = new(b.fill.Lines[0].Pos)

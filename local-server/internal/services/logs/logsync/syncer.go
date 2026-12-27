@@ -147,40 +147,52 @@ func (s *syncer) cover(ctx context.Context, h *Handle, d Demand) (Outcome, error
 	}
 	held := false
 	for {
-		chunks, err := s.chunks(ctx)
+		var chunks []logstore.Chunk
+		var cov logstore.Coverage
+		var gap logstore.Gap
+		var inGap bool
+		var e edges
+		// One read of the file, so the gap and the lines at its edges are of one state.
+		err := s.reg.file.Read(ctx, func(rd logstore.Reader) error {
+			var err error
+			chunks, err = rd.Chunks(s.row)
+			cov = logstore.CoverageOf(chunks, true, nil)
+			gap, inGap = cov.GapAt(d.At.Next())
+			if err == nil && inGap && !gap.Lost {
+				e, err = edgesOf(rd, s.row, d, gap)
+			}
+			return err
+		})
 		if err != nil {
 			return Outcome{}, err
 		}
-		cov := logstore.CoverageOf(chunks, true, nil)
-		gap, ok := cov.GapAt(d.At.Next())
+		// reaches is where the caller's walk goes on in a span.
+		reaches := d.At.Next()
+		out := Outcome{Ending: Covered}
 		switch {
-		case ok && gap.Lost:
+		case inGap && gap.BeforeBeginning:
+			// Nothing to read: the walk crosses to the span past the gap. The proof
+			// carries it there though the janitor evicts the chunk marked at-beginning,
+			// which can be another span's.
+			reaches = *gap.Before
+			out.prove(d.At.Next(), gap.Before.Prev())
+		case inGap && gap.Lost:
 			panic("not implemented: step 11") // coverage:ignore step 11 builds lost gaps
-		case ok:
-			return s.forward(ctx, h, d, gap)
-		case held:
-			return Outcome{Ending: Covered}, nil
+		case inGap:
+			return s.forward(ctx, h, d, e)
 		}
-		// Another demand's read filled the gap while this one waited. That read's hold
-		// ends with its own caller's walk, so h holds the span until its caller walks.
-		// The janitor may evict a chunk before the hold: the file is read again under it.
+		if held {
+			return out, nil
+		}
+		// The span is another read's, whose hold ends with its own caller's walk, so h
+		// holds the span until its caller walks. The janitor may evict a chunk before
+		// the hold: the file is read again under it.
 		if s.reg.beforeHold != nil {
 			s.reg.beforeHold()
 		}
-		h.hold(s.reg.file.HoldChunks(spanChunks(chunks, cov, d.At.Next())...))
+		h.hold(s.reg.file.HoldChunks(spanChunks(chunks, cov, reaches)...))
 		held = true
 	}
-}
-
-// chunks is the syncer's row's chunks as the file holds them now.
-func (s *syncer) chunks(ctx context.Context) ([]logstore.Chunk, error) {
-	var chunks []logstore.Chunk
-	err := s.reg.file.Read(ctx, func(rd logstore.Reader) error {
-		var err error
-		chunks, err = rd.Chunks(s.row)
-		return err
-	})
-	return chunks, err
 }
 
 // spanChunks is the ids of the chunks that make the span of cov holding p. A place

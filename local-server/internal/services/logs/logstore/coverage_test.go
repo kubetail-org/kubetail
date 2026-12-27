@@ -134,6 +134,25 @@ func TestAGapOlderThanAnAtBeginningChunkIsLost(t *testing.T) {
 	assert.Equal(t, []bool{true, true, false, false}, lost)
 }
 
+// Only the lost gap older than every span lies before the log's beginning, and only
+// in a stream the kubelet serves. A tailer that starts inside it takes the part past
+// its start.
+func TestTheGapOlderThanEverySpanIsBeforeTheLogsBeginning(t *testing.T) {
+	t.Parallel()
+	chunks := []Chunk{chunk(at(0, 0), at(10, 0)), atBeginning(chunk(at(20, 0), at(30, 0)))}
+	before := func(cov Coverage) []bool {
+		var out []bool
+		for _, g := range cov.Gaps {
+			out = append(out, g.BeforeBeginning)
+		}
+		return out
+	}
+
+	assert.Equal(t, []bool{true, false, false}, before(CoverageOf(chunks, true, nil)))
+	assert.Equal(t, []bool{false, false, false}, before(CoverageOf(chunks, false, nil)))
+	assert.Equal(t, []bool{true, false, false, false}, before(CoverageOf(chunks, true, new(at(-5, 0)))))
+}
+
 // The range newer than an at_end chunk is lost, since a finished instance writes no
 // more, and every gap is lost in a stream the kubelet does not serve.
 func TestTheNewestGapIsLostPastAtEnd(t *testing.T) {

@@ -18,6 +18,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -704,7 +705,6 @@ func TestAPageMergesItsContainersByTime(t *testing.T) {
 // Next (G18).
 func TestNextGoesOnWhereThePageEnded(t *testing.T) {
 	t.Parallel()
-	pending(t, 6)
 	svc, _ := serviceOver(t, sharedMirror(t), webServer())
 
 	first, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, PageFrom: PageFromFirst, Until: timeAt(time.Minute), PageSize: 2})
@@ -722,11 +722,32 @@ func TestNextGoesOnWhereThePageEnded(t *testing.T) {
 	assert.Equal(t, webScope, second.Request.Scope)
 }
 
+// A page over lines a page before it read asks the kubelet for nothing, so it
+// answers the same while the kubelet is down (G18).
+func TestAPageOverSavedLinesAsksTheKubeletForNothing(t *testing.T) {
+	t.Parallel()
+	s := webServer()
+	svc, _ := serviceOver(t, sharedMirror(t), s)
+	req := FetchRequest{Scope: webScope, PageFrom: PageFromFirst, PageSize: 1}
+	first, err := svc.Fetch(t.Context(), "7", req)
+	require.NoError(t, err)
+	asked := len(s.Requests())
+
+	for _, key := range []string{"prod/web-1/app", "prod/web-2/app"} {
+		s.SetRefusal(key, &logstest.Denial{Code: http.StatusServiceUnavailable, Message: "the kubelet is down"})
+	}
+	again, err := svc.Fetch(t.Context(), "7", req)
+	require.NoError(t, err)
+
+	assert.Equal(t, []int{0}, secondsOf(again.Records))
+	assert.Equal(t, first.Records, again.Records)
+	assert.Len(t, s.Requests(), asked)
+}
+
 // Lines of several containers at one moment are paged through one at a time, each
 // once, in the order of their pods and not of the sources that name them (G11, G18).
 func TestLinesAtOneMomentArePagedOneAtATime(t *testing.T) {
 	t.Parallel()
-	pending(t, 6)
 	s := newLogServer()
 	var want []string
 	for _, pod := range []string{"web-1", "web-2"} {
@@ -771,7 +792,6 @@ func TestLinesAtOneMomentArePagedOneAtATime(t *testing.T) {
 // shows the same lines (G18).
 func TestANextAnswersTheSameAfterTheFileIsCleared(t *testing.T) {
 	t.Parallel()
-	pending(t, 6)
 	svc, f := serviceOver(t, sharedMirror(t), webServer())
 	first, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, PageFrom: PageFromFirst, Until: timeAt(time.Minute), PageSize: 2})
 	require.NoError(t, err)
