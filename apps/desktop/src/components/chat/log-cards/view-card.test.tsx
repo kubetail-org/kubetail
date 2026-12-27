@@ -102,7 +102,7 @@ const call = {
     logsWatch: null,
   },
   approval: null,
-  network: null,
+  sandbox: null,
   output: 'Viewing deployments/webapp in prod from 2026-10-08T14:02:00Z, pinned to the end.',
   background: null,
   agentCallID: null,

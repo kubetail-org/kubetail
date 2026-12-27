@@ -271,9 +271,11 @@ func (s *service) sessionFor(runID RunID, chatID ChatID, clusterID apimeta.Clust
 				return session.Sandbox{}, err
 			}
 			return session.Sandbox{
-				Enabled:     run.Sandbox.Enabled,
-				FullNetwork: run.Sandbox.Capabilities.FullNetwork,
-				Platforms:   run.Sandbox.Capabilities.platformsOn(),
+				Enabled: run.Sandbox.Enabled,
+				Capabilities: session.SandboxCapabilities{
+					FullNetwork: run.Sandbox.Capabilities.FullNetwork,
+					Platforms:   run.Sandbox.Capabilities.platformsOn(),
+				},
 			}, nil
 		},
 		Folders: func(ctx context.Context) ([]session.Folder, error) {

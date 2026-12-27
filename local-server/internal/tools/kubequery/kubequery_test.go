@@ -46,7 +46,7 @@ func TestTheDefinitionIsTheEmbeddedSchema(t *testing.T) {
 // inputErrorOf is the refusal Action answers raw with.
 func inputErrorOf(t *testing.T, raw string) *inputError {
 	t.Helper()
-	_, err := New(nil).Action(json.RawMessage(raw), "", false)
+	_, err := New(nil).Action(json.RawMessage(raw), "")
 	var ie *inputError
 	require.ErrorAs(t, err, &ie, raw)
 	return ie
@@ -55,7 +55,7 @@ func inputErrorOf(t *testing.T, raw string) *inputError {
 // kubeQueryOf is the action Action reads off raw.
 func kubeQueryOf(t *testing.T, raw string) tools.KubeQueryAction {
 	t.Helper()
-	a, err := New(nil).Action(json.RawMessage(raw), "", false)
+	a, err := New(nil).Action(json.RawMessage(raw), "")
 	require.NoError(t, err, raw)
 	require.NotNil(t, a.KubeQuery, raw)
 	return *a.KubeQuery
@@ -117,7 +117,7 @@ func TestAnUnknownKeyIsRefusedWithoutEcho(t *testing.T) {
 }
 
 func TestTheActionIsTheQuery(t *testing.T) {
-	a, err := New(nil).Action(json.RawMessage(`{"sql":"SELECT 1;","limit":5,"description":"Count the pods"}`), "", false)
+	a, err := New(nil).Action(json.RawMessage(`{"sql":"SELECT 1;","limit":5,"description":"Count the pods"}`), "")
 
 	require.NoError(t, err)
 	assert.Equal(t, tools.Action{Description: "Count the pods", KubeQuery: &tools.KubeQueryAction{SQL: "SELECT 1", Limit: 5}}, a)
@@ -446,7 +446,7 @@ func TestActionOfReadsOldRowsTheSame(t *testing.T) {
 			KubeQuery: &tools.KubeQueryAction{SQL: "SELECT count(*) FROM nodes", Limit: 5},
 		},
 	} {
-		got, err := (&Tool{}).Action(json.RawMessage(raw), "", false)
+		got, err := (&Tool{}).Action(json.RawMessage(raw), "")
 		require.NoError(t, err, raw)
 		assert.Equal(t, want, got, raw)
 	}

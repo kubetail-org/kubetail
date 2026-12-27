@@ -81,7 +81,7 @@ func (d scratchDir) removeLogged() {
 // can stall, so they share one bound: past timeout the error is cause. The
 // caller calls end when the run ends, which ends the run and removes the
 // directory.
-func (t *Tool) scratchRun(ctx context.Context, kind string, timeout time.Duration, cause error, rt tools.Runtime, network session.Network) (sandboxed *sandboxedRun, workspace string, end func(), err error) {
+func (t *Tool) scratchRun(ctx context.Context, kind string, timeout time.Duration, cause error, rt tools.Runtime, source session.CapabilitySource) (sandboxed *sandboxedRun, workspace string, end func(), err error) {
 	setup, cancel := withTimer(ctx, timer(t.setupAfter, timeout), cause)
 	// Deferred, so setupErr reads the cause before the cancel sets its own.
 	defer cancel()
@@ -91,7 +91,7 @@ func (t *Tool) scratchRun(ctx context.Context, kind string, timeout time.Duratio
 	}
 	rt.Dir = dir
 	workspace = tools.WorkspacePath(dir)
-	sandboxed, err = t.sandboxedRunFor(setup, t.sandboxer, rt, workspace, false, network, nil)
+	sandboxed, err = t.sandboxedRunFor(setup, t.sandboxer, rt, workspace, false, source, nil)
 	if err != nil {
 		dir.removeLogged()
 		return nil, "", nil, setupErr(setup, cause, err)

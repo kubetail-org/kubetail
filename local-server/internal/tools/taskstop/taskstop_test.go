@@ -105,7 +105,7 @@ func TestTaskStopNamesItsKind(t *testing.T) {
 	assert.Equal(t, Name, tool.Name())
 	assert.Equal(t, Name, tool.Definition().Name)
 	assert.Equal(t, tools.ActionStop, tool.ActionKind())
-	_, err := tool.Action(json.RawMessage(`{"task_id":"t1"}`), "", false)
+	_, err := tool.Action(json.RawMessage(`{"task_id":"t1"}`), "")
 	assert.Error(t, err)
 }
 

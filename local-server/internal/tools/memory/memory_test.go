@@ -302,7 +302,7 @@ func TestActionOfReadsOldRowsTheSame(t *testing.T) {
 		`{"op":"save","name":"oncall","body":"Page #sre.","scope":"everywhere"}`: {Op: "save", Name: "oncall", Body: "Page #sre.", Scope: "everywhere"},
 		`{"op":"forget","name":"ingress"}`:                                       {Op: "forget", Name: "ingress", Scope: "cluster"},
 	} {
-		got, err := (&Tool{}).Action(json.RawMessage(raw), "", false)
+		got, err := (&Tool{}).Action(json.RawMessage(raw), "")
 		require.NoError(t, err, raw)
 		require.NotNil(t, got.Memory, raw)
 		assert.Equal(t, want, *got.Memory, raw)

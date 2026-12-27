@@ -613,7 +613,7 @@ func TestOpenRefusesANewerFile(t *testing.T) {
 // line in the PR that writes it. Once a desktop release carries a migration, every
 // installed app.db has run it, so its line never changes again.
 var shippedMigrations = map[string]string{
-	"0001_init.sql": "a4861929cc8b40c341cfb961889b153b43bfefda69332a32ee96215caa3926fb",
+	"0001_init.sql": "5aa9cfb287a435101354a5188b1725e4ade37c37b619bc9860cb64ec06df7f19",
 }
 
 func TestAShippedMigrationIsNeverEdited(t *testing.T) {
@@ -632,6 +632,32 @@ func TestAChatsSandboxIsAnObject(t *testing.T) {
 		assert.Error(t, err, "%v", refused)
 	}
 	_, err = db.Write.Exec(insert, "c", "{}")
+	assert.NoError(t, err)
+}
+
+// A tool call's sandbox record is NULL or a JSON object.
+func TestAToolCallsSandboxIsNullOrAnObject(t *testing.T) {
+	db, _ := openTestDB(t)
+	for _, seed := range []string{
+		`INSERT INTO clusters (id, source, source_key, created_at, updated_at) VALUES ('k', 'kubeconfig', 'k', 0, 0)`,
+		`INSERT INTO chats (id, cluster_id, mode, sandbox_json, permission_mode, provider, model, created_at, updated_at) VALUES ('h', 'k', 'chat', '{}', 'manual', 'fake', 'fake', 0, 0)`,
+		`INSERT INTO messages (id, chat_id, seq, role, content_json, created_at) VALUES ('m', 'h', 0, 'user', '[]', 0)`,
+		`INSERT INTO agent_runs (sandbox_json, permission_mode, id, agent_type, app_version, trigger, chat_id, trigger_message_id, provider, model, dialect, created_at)
+		 VALUES ('{}', 'manual', 'r', 'chat', 'dev', 'chat', 'h', 'm', 'p', 'm', 'fake', 0)`,
+		`INSERT INTO llm_calls (id, run_id, seq, provider, model, started_at) VALUES ('l', 'r', 0, 'p', 'm', 0)`,
+	} {
+		_, err := db.Write.Exec(seed)
+		require.NoError(t, err, seed)
+	}
+	const insert = `INSERT INTO tool_calls (id, llm_call_id, position, tool_name, sandbox_json, created_at) VALUES (?, 'l', ?, 'Bash', ?, 0)`
+
+	for i, refused := range []any{"", "{", "[]", "true"} {
+		_, err := db.Write.Exec(insert, "refused", i, refused)
+		assert.Error(t, err, "%v", refused)
+	}
+	_, err := db.Write.Exec(insert, "none", 10, nil)
+	assert.NoError(t, err)
+	_, err = db.Write.Exec(insert, "object", 11, "{}")
 	assert.NoError(t, err)
 }
 

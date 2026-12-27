@@ -385,7 +385,7 @@ func (t *Tool) ContractName() tools.ContractName { return ContractName }
 
 func (t *Tool) ActionKind() tools.ActionKind { return tools.ActionWrite }
 
-func (t *Tool) Action(raw json.RawMessage, cwd string, _ bool) (tools.Action, error) {
+func (t *Tool) Action(raw json.RawMessage, cwd string) (tools.Action, error) {
 	return ActionOf(raw, cwd)
 }
 

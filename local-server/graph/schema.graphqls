@@ -1499,8 +1499,8 @@ type ToolCall {
   action: ToolAction
   "The user's decision on the call; null on a call no one is asked about. Decide it while the call is `AwaitingApproval`."
   approval: ToolCallApproval
-  "Why a sandboxed call had full network access. Null when it had none, and for a call outside the sandbox."
-  network: ToolCallNetwork
+  "The sandbox that confined the call, as it ran. Null for a call no sandbox confined."
+  sandbox: ToolCallSandbox
   "What the model read: the tool's text, or the refusal object. Empty until the call is over."
   output: String!
   isError: Boolean!
@@ -1837,10 +1837,8 @@ type CommandAction {
   cwd: String!
   "Whether it keeps running after its call answers, until it exits or is stopped."
   background: Boolean!
-  "Whether a sandbox confined the command."
-  sandboxed: Boolean!
   "Whether the call asked for full network access (its `full_network` argument). Outside the sandbox it changes nothing."
-  fullNetwork: Boolean!
+  fullNetworkRequested: Boolean!
   "The user's variables a command outside the sandbox is shown with and runs with, each `NAME=value`. Empty for a sandboxed command, which reads its own as it starts. User text: draw each through VisibleText."
   env: [String!]!
 }
@@ -1912,9 +1910,18 @@ enum ApprovalStatus {
   Withdrawn
 }
 
-"Why a sandboxed call had full network access: `Sandbox`, the capability of its run's sandbox record, which the chat's can differ from, or `Approved`, its own request the user approved."
-enum ToolCallNetwork {
-  Sandbox
+"The sandbox a tool call ran in, and the capabilities the call was authorized: why it was authorized each, null for one it was not. Fixed when the call was authorized, whatever its run is set to since, and every one null until the call runs, so a call that waits or was denied has none. A cloud platform is one its run's sandbox allowed whose switch in Settings was on then. It is what the call was granted, not what its command used: a switch turned off since can still have stopped a platform it names."
+type ToolCallSandbox {
+  fullNetwork: CapabilitySource
+  aws: CapabilitySource
+  github: CapabilitySource
+  gcp: CapabilitySource
+  azure: CapabilitySource
+}
+
+"Why a sandboxed call was authorized a capability: `Setting`, the capability of its run's sandbox record, which the chat's can differ from, or `Approved`, its own request the user approved."
+enum CapabilitySource {
+  Setting
   Approved
 }
 

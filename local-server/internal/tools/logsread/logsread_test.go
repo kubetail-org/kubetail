@@ -43,7 +43,7 @@ func TestTheToolIsAShownBoundedRead(t *testing.T) {
 	assert.JSONEq(t, string(inputSchema), string(def.InputSchema))
 	assert.Equal(t, tools.ActionLogsRead, tool.ActionKind())
 	assert.Equal(t, prompt, tool.Prompt(t.Context()))
-	_, err := tool.Action(json.RawMessage(`{"sources":[{"namespace":"prod","resource":"deployments/webapp"}]}`), "", false)
+	_, err := tool.Action(json.RawMessage(`{"sources":[{"namespace":"prod","resource":"deployments/webapp"}]}`), "")
 	assert.ErrorIs(t, err, errNotShown)
 	assert.Equal(t, callTimeout, tool.CallTimeout(nil))
 }

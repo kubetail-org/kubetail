@@ -71,7 +71,7 @@ func (t *Tool) ContractName() tools.ContractName { return ContractName }
 
 func (t *Tool) ActionKind() tools.ActionKind { return tools.ActionStop }
 
-func (t *Tool) Action(json.RawMessage, string, bool) (tools.Action, error) {
+func (t *Tool) Action(json.RawMessage, string) (tools.Action, error) {
 	return tools.Action{}, errNoAction
 }
 

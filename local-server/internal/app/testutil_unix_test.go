@@ -348,7 +348,7 @@ func (e *e2e) bashCallWithin(t *testing.T, within time.Duration, want ...string)
 	t.Helper()
 	var row bashRow
 	require.Eventually(t, func() bool {
-		err := e.db.QueryRow(`SELECT tc.status, tc.is_sandboxed, coalesce(tc.result, ''),
+		err := e.db.QueryRow(`SELECT tc.status, tc.sandbox_json IS NOT NULL, coalesce(tc.result, ''),
 			coalesce(a.id, ''), coalesce(a.status, '')
 			FROM tool_calls tc LEFT JOIN approvals a ON a.tool_call_id = tc.id AND a.kind = 'call'
 			WHERE tc.tool_name = 'Bash'`).Scan(&row.status, &row.sandboxed, &row.result, &row.approvalID, &row.approvalStatus)

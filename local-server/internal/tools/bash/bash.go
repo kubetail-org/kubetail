@@ -676,8 +676,8 @@ func (t *Tool) Prompt(ctx context.Context) string {
 
 // Approval decides the command's side of the sandbox, its network and its cloud
 // platforms off one read of the session's sandbox, and the run takes them from
-// here. A sandbox that cannot be read refuses the call, on a machine with none
-// too. A call outside the sandbox carries the user's variables, read here and
+// here. Its cloud platforms are those the sandbox allows whose switch is on now.
+// A sandbox that cannot be read refuses the call, on a machine with none too. A call outside the sandbox carries the user's variables, read here and
 // never again, so its request shows what it runs with.
 func (t *Tool) Approval(ctx context.Context, rt tools.Runtime, raw json.RawMessage) (tools.Approval, error) {
 	in, err := parse(raw)
@@ -706,22 +706,26 @@ func (t *Tool) Approval(ctx context.Context, rt tools.Runtime, raw json.RawMessa
 		a.Env = env
 		return a, nil
 	}
-	a.Platforms = sandbox.Platforms
+	for _, platform := range t.cloud.platformsFor(ctx, rt, sandbox.Capabilities.Platforms) {
+		a.Sandbox.Platforms = append(a.Sandbox.Platforms, platform.Target())
+	}
 	if !t.sandboxer.Confines() {
 		return a, nil
 	}
-	if a.Network, err = networkFor(t.sandboxer, rt.Session, sandbox.FullNetwork, in.FullNetwork); err != nil {
+	source, err := fullNetworkFor(t.sandboxer, rt.Session, sandbox.Capabilities.FullNetwork, in.FullNetwork)
+	if err != nil {
 		return tools.Approval{}, err
 	}
-	a.Sandboxed, a.Skip = true, a.Network != session.NetworkApproved
+	a.Sandbox.Confined, a.Sandbox.FullNetwork = true, source
+	a.Skip = source != session.CapabilityFromApproval
 	return a, nil
 }
 
-// networkFor is the network a sandboxed call runs with, decided in order: the
-// machine's network, read first, so an option left on where it is gone gives
-// none; a session that never has it; the sandbox's option; then a call that asks
-// for it alone asks the user.
-func networkFor(boxer sandboxer, s session.Session, enabled, asked bool) (session.Network, error) {
+// fullNetworkFor is why a sandboxed call has full network access, decided in
+// order: the machine's network, read first, so a capability left on where it is
+// gone gives none; a session that never has it; the sandbox's capability; then a
+// call that asks for it alone asks the user.
+func fullNetworkFor(boxer sandboxer, s session.Session, fromSandbox, requested bool) (session.CapabilitySource, error) {
 	refusal := ""
 	if available, reason := boxer.NetworkStatus(); !available {
 		refusal = "This machine cannot give a sandboxed command full network access: " + reason + "."
@@ -729,16 +733,16 @@ func networkFor(boxer sandboxer, s session.Session, enabled, asked bool) (sessio
 		refusal = "This session never has full network access."
 	}
 	switch {
-	case refusal != "" && asked:
-		return session.NoNetwork, &tools.Refusal{Result: refusal}
+	case refusal != "" && requested:
+		return session.NoCapability, &tools.Refusal{Result: refusal}
 	case refusal != "":
-		return session.NoNetwork, nil
-	case enabled:
-		return session.NetworkSandbox, nil
-	case asked:
-		return session.NetworkApproved, nil
+		return session.NoCapability, nil
+	case fromSandbox:
+		return session.CapabilityFromSetting, nil
+	case requested:
+		return session.CapabilityFromApproval, nil
 	}
-	return session.NoNetwork, nil
+	return session.NoCapability, nil
 }
 
 // startDir is the directory a call on side starts in. A call in the sandbox
@@ -817,14 +821,14 @@ func (Reader) ContractName() tools.ContractName { return ContractName }
 
 func (Reader) ActionKind() tools.ActionKind { return tools.ActionCommand }
 
-func (Reader) Action(raw json.RawMessage, cwd string, sandboxed bool) (tools.Action, error) {
-	return ActionOf(raw, cwd, sandboxed)
+func (Reader) Action(raw json.RawMessage, cwd string) (tools.Action, error) {
+	return ActionOf(raw, cwd)
 }
 
 // ActionOf is the command a call runs, checked as Run checks its input, so
 // every input Run refuses as bad input, ActionOf refuses, and what is shown is
-// what runs. cwd and sandboxed are the row's, never resolved again.
-func ActionOf(raw json.RawMessage, cwd string, sandboxed bool) (tools.Action, error) {
+// what runs. cwd is the row's, never resolved again.
+func ActionOf(raw json.RawMessage, cwd string) (tools.Action, error) {
 	in, err := parse(raw)
 	if err != nil {
 		return tools.Action{}, err
@@ -835,8 +839,7 @@ func ActionOf(raw json.RawMessage, cwd string, sandboxed bool) (tools.Action, er
 	return tools.Action{
 		Description: in.Description,
 		Command: &tools.CommandAction{
-			Text: in.Command, Cwd: cwd, Background: in.Background, FullNetwork: in.FullNetwork,
-			Sandboxed: sandboxed,
+			Text: in.Command, Cwd: cwd, Background: in.Background, FullNetworkRequested: in.FullNetwork,
 		},
 	}, nil
 }
@@ -898,7 +901,7 @@ func (t *Tool) runCall(ctx context.Context, in input, rt tools.Runtime, boxer sa
 		hooks: hooks{after: t.after},
 	}
 	if boxer != nil {
-		sandboxedRun, err := t.sandboxedRunFor(ctx, boxer, rt, cwd, false, a.Network, a.Platforms)
+		sandboxedRun, err := t.sandboxedRunFor(ctx, boxer, rt, cwd, false, a.Sandbox.FullNetwork, a.Sandbox.Platforms)
 		if err != nil {
 			return resultText(result{Error: err.Error()}, in.Timeout, nil, unconfined), true
 		}
@@ -908,7 +911,7 @@ func (t *Tool) runCall(ctx context.Context, in input, rt tools.Runtime, boxer sa
 	}
 	r := run(ctx, s)
 	r.Where = whereLine("Ran", rt, a)
-	return resultText(r, in.Timeout, tools.SaveTo(dir), confinementOf(boxer, a.Network)), r.failed()
+	return resultText(r, in.Timeout, tools.SaveTo(dir), confinementOf(boxer, a.Sandbox.FullNetwork)), r.failed()
 }
 
 // sandboxedRun is what a sandboxed run carries beyond an unconfined one: the
@@ -956,14 +959,14 @@ func (r *sandboxedRun) end() {
 // for a call of rt's chat starting in cwd: with the chat's cluster, its claim,
 // its grant, whose writes go as writesFor says, its kubeconfig and its kubectl
 // cache; with each of allowed whose switch is on (platformsFor), its mount;
-// with either, the door on the run's one relay; with the internet when network
-// is set, and the resolv.conf the sandbox needs for it. A cluster that is gone
+// with either, the door on the run's one relay; with the internet when source
+// names one, and the resolv.conf the sandbox needs for it. A cluster that is gone
 // fails it before anything is made, since a sandboxed kubectl aimed at nothing
 // would read as the cluster being down. A mount that fails, or routes or
 // variables that clash, fail it and end what was made. The caller calls end
 // when the run ends.
-func (t *Tool) sandboxedRunFor(ctx context.Context, boxer sandboxer, rt tools.Runtime, cwd string, background bool, network session.Network, allowed []permissions.Target) (*sandboxedRun, error) {
-	internet := network != session.NoNetwork
+func (t *Tool) sandboxedRunFor(ctx context.Context, boxer sandboxer, rt tools.Runtime, cwd string, background bool, source session.CapabilitySource, allowed []permissions.Target) (*sandboxedRun, error) {
+	internet := source != session.NoCapability
 	limits := sandbox.Limits{MemoryBytes: limitMemory, OpenFiles: limitOpenFiles}
 	// A background run has no clock, so a long one must not die of CPU, nor of
 	// the process count: where the kernel counts the user's whole machine, other
@@ -1412,11 +1415,11 @@ const (
 
 // confinementOf is a run's confinement through boxer, nil for none, with the
 // network it started with.
-func confinementOf(boxer sandboxer, network session.Network) confinement {
+func confinementOf(boxer sandboxer, source session.CapabilitySource) confinement {
 	switch {
 	case boxer == nil || !boxer.Confines():
 		return unconfined
-	case network != session.NoNetwork:
+	case source != session.NoCapability:
 		return confinedWithInternet
 	}
 	return confined
@@ -1444,16 +1447,17 @@ func whereLine(verb string, rt tools.Runtime, a tools.Approval) string {
 		return ""
 	}
 	inside := a.Side == tools.InSandbox
+	source := a.Sandbox.FullNetwork
 	sideMoved := inside != told.Enabled
 	// Full network access the command asked for itself is no change of the sandbox's.
-	networkMoved := inside && a.Network != session.NetworkApproved && (a.Network == session.NetworkSandbox) != told.FullNetwork
+	networkMoved := inside && source != session.CapabilityFromApproval && (source == session.CapabilityFromSetting) != told.Capabilities.FullNetwork
 	if !sideMoved && !networkMoved {
 		return ""
 	}
 	where := "outside the sandbox"
 	if inside {
 		where = "in the sandbox, without full network access"
-		if a.Network != session.NoNetwork {
+		if source != session.NoCapability {
 			where = "in the sandbox, with full network access"
 		}
 	}

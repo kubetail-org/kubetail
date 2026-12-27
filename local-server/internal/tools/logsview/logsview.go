@@ -80,7 +80,7 @@ func (t *Tool) ActionKind() tools.ActionKind { return tools.ActionLogsView }
 
 // Action is none: the view is what the run showed, which RunShown hands back and
 // the row keeps, so a call that did not open one shows its kind alone.
-func (t *Tool) Action(json.RawMessage, string, bool) (tools.Action, error) {
+func (t *Tool) Action(json.RawMessage, string) (tools.Action, error) {
 	return tools.Action{}, errNotShown
 }
 

@@ -102,7 +102,7 @@ const call = {
   actionKind: 'LogsWatch',
   action: { description: 'Panics in webapp', logsWatch: action },
   approval: null,
-  network: null,
+  sandbox: null,
   output: 'Watching',
   agentCallID: null,
   sandboxActions: [],

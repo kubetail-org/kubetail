@@ -57,10 +57,10 @@ type Reader interface {
 	ContractName() ContractName
 	// ActionKind is what the tool's calls do.
 	ActionKind() ActionKind
-	// Action is what a call does, read from its arguments and what its row
-	// keeps: the cwd, and whether a sandbox confined the call. An error is
-	// arguments the tool refuses, or a tool with nothing to show.
-	Action(input json.RawMessage, cwd string, sandboxed bool) (Action, error)
+	// Action is what a call does, read from its arguments and the cwd its row
+	// keeps. An error is arguments the tool refuses, or a tool with nothing to
+	// show.
+	Action(input json.RawMessage, cwd string) (Action, error)
 }
 
 // Tool is one thing the model can call. What else it is follows from the
@@ -143,23 +143,32 @@ type Approval struct {
 	// Side is where the call runs, which its run takes from here alone; zero for
 	// a tool that runs no command.
 	Side Side
-	// Sandboxed is whether a sandbox confines the call, recorded whether or not
-	// it asks. False in a sandbox that confines nothing.
-	Sandboxed bool
+	// Sandbox is the sandbox the call runs in: zero for a call outside it and
+	// for a tool that runs no command.
+	Sandbox CallSandbox
 	// Skip runs the call without asking. The zero value asks.
 	Skip bool
-	// Network is the network a sandboxed call runs with. NetworkApproved holds
-	// only once the user approves the call.
-	Network session.Network
-	// Platforms is the cloud platforms a sandboxed call may reach, fixed here
-	// whatever its run is set to later. Each one's switch still stops it.
-	Platforms []permissions.Target
 	// Folder is the granted folder a skip rests on, nil for any other skip and
 	// for a call that asks. A tool reaches the call's path through it alone.
 	Folder *session.Folder
 	// Env is the user's variables a command outside the sandbox is shown with
 	// and runs with, NAME=value. A sandboxed command reads its own at its start.
 	Env []string
+}
+
+// CallSandbox is the sandbox a call runs in, and the capabilities the gate
+// authorizes the call.
+type CallSandbox struct {
+	// Confined is whether the sandbox confines the call, recorded whether or
+	// not it asks. False in a sandbox that confines nothing.
+	Confined bool
+	// FullNetwork is why the call is authorized full network access,
+	// NoCapability for none. CapabilityFromApproval holds only once the user approves the call.
+	FullNetwork session.CapabilitySource
+	// Platforms is the cloud platforms the call is authorized: those its run's
+	// sandbox allows whose switch is on, fixed at the gate whatever either is set to
+	// later. A switch turned off since still stops it.
+	Platforms []permissions.Target
 }
 
 // Gated is a Runner whose call runs only once the user has approved it, unless
@@ -296,16 +305,14 @@ func (a Action) Kind() ActionKind {
 
 // CommandAction is a command: Text is what the shell receives, byte for byte;
 // Cwd is where it started, empty when the call never reached the gate;
-// Background is a command that keeps running after its call answers; FullNetwork
-// is a call that asked for full network access, which changes nothing outside the
-// sandbox.
+// Background is a command that keeps running after its call answers;
+// FullNetworkRequested is a call that asked for full network access, which
+// changes nothing outside the sandbox.
 type CommandAction struct {
-	Text        string `json:"text"`
-	Cwd         string `json:"cwd"`
-	Background  bool   `json:"background"`
-	FullNetwork bool   `json:"fullNetwork"`
-	// Sandboxed is whether a sandbox confined the command, off its row.
-	Sandboxed bool `json:"sandboxed"`
+	Text                 string `json:"text"`
+	Cwd                  string `json:"cwd"`
+	Background           bool   `json:"background"`
+	FullNetworkRequested bool   `json:"fullNetworkRequested"`
 	// Env is the user's variables a command outside the sandbox was shown
 	// with, NAME=value, off its row.
 	Env []string `json:"env,omitempty"`

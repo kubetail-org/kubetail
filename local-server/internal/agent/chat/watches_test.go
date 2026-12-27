@@ -87,7 +87,7 @@ func (e *watchTool) Prompt(context.Context) string    { return "## LogsWatch\n\n
 func (e *watchTool) Name() string                     { return "LogsWatch" }
 func (e *watchTool) ContractName() tools.ContractName { return logswatch.ContractName }
 func (e *watchTool) ActionKind() tools.ActionKind     { return tools.ActionLogsWatch }
-func (e *watchTool) Action(json.RawMessage, string, bool) (tools.Action, error) {
+func (e *watchTool) Action(json.RawMessage, string) (tools.Action, error) {
 	return tools.Action{LogsWatch: &tools.LogsWatchAction{}}, nil
 }
 

@@ -296,14 +296,19 @@ CREATE INDEX llm_calls_unfinished ON llm_calls (id) WHERE finished_at IS NULL;
 -- working_directory is the absolute directory a gated call starts in, as its tool resolved it
 -- at the gate, written with the call's first row and never changed; '' on a call
 -- that did not reach the gate and on a tool that runs nowhere. It is stored
--- because the home it was resolved against can change between runs. is_sandboxed
--- is whether a sandbox confined the call, written and kept the same way: whether
--- the machine had one is not in the arguments. network is the network a sandboxed
--- call ran with — 'chat' for the chat's switch, 'turn' for the turn's toggle,
--- 'approved' for its own request — NULL for none and NULL until it runs: it is written
--- on the row that marks the call running, so a call that asked and was denied keeps
--- NULL. shown_action_json is what the run showed, for a tool whose action cannot be
--- read off the arguments alone (a view of logs: the mirror named the default
+-- because the home it was resolved against can change between runs. sandbox_json
+-- is the sandbox that confined the call, NULL for a call no sandbox confined:
+-- {"schemaVersion", "fullNetwork", "aws", "github", "gcp", "azure"}, a key for
+-- each capability the call was authorized, fixed at the gate whatever its run is
+-- set to later. A key's value is why: 'setting' for the capability of the run's
+-- record, or 'approved' for the call's own request. A cloud platform is one the
+-- run's sandbox allowed whose switch was on. It is what the gate granted, not
+-- what the command used: a switch turned off after the gate still stops a
+-- platform the record names. The call's first row has no capability, and the row
+-- that marks the call running sets them, so a call that waited or was denied
+-- keeps none.
+-- shown_action_json is what the run showed, for a tool whose action cannot be read
+-- off the arguments alone (a view of logs: the mirror named the default
 -- container and the clock made a duration a moment); written with the result,
 -- NULL on every other call and on a refusal. Everything else a call does is read
 -- again from arguments by its own tool.
@@ -340,8 +345,7 @@ CREATE TABLE tool_calls (
   tool_use_id       TEXT,
   arguments_json    TEXT,
   working_directory TEXT    NOT NULL DEFAULT '',
-  is_sandboxed      INTEGER NOT NULL DEFAULT 0 CHECK (is_sandboxed IN (0, 1)),
-  network           TEXT    CHECK (network IN ('sandbox', 'approved')),
+  sandbox_json      TEXT    CHECK (sandbox_json IS NULL OR (json_valid(sandbox_json) AND json_type(sandbox_json) = 'object')),
   result            TEXT,
   error_json        TEXT,
   shown_action_json TEXT,

@@ -30,7 +30,6 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/rawjson"
 	"github.com/kubetail-org/kubetail/local-server/internal/llm"
 	"github.com/kubetail-org/kubetail/local-server/internal/run/permissions"
-	"github.com/kubetail-org/kubetail/local-server/internal/run/session"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/settings"
 	"github.com/kubetail-org/kubetail/local-server/internal/tools"
 )
@@ -378,13 +377,13 @@ type toolCallEntry struct {
 	Arguments string
 	// Cwd is where a gated call starts, set at the gate; '' on every other call.
 	Cwd string
-	// Sandboxed is whether a sandbox confined the call, set at the gate.
-	Sandboxed bool
+	// Sandbox is the sandbox that confined the call, set at the gate, with the
+	// capabilities the call is authorized once it runs; nil for a call no sandbox
+	// confined.
+	Sandbox *ToolCallSandbox
 	// Env is the user's variables a command outside the sandbox was shown with,
 	// a JSON array of NAME=value, set at the gate; "" (NULL) on every other call.
 	Env string
-	// Network is the network the call ran with, set when it starts running.
-	Network session.Network
 	// Shown is what the run showed, as stored, for a tools.Shown tool; "" where
 	// the action is read off Arguments. It is decoded through the box (actionOf).
 	Shown      string
@@ -659,8 +658,8 @@ func upsertToolCall(ctx context.Context, st stmts, c toolCallEntry) error {
 		runsOn = runsOnModelProvider
 	}
 	_, err := st.Exec(ctx, stmtUpsertToolCall,
-		string(c.ID), string(c.LLMCallID), c.Position, runsOn, c.Name, nullString(c.Contract), nullString(c.ToolUseID), nullString(c.Arguments), c.Cwd, c.Sandboxed, nullString(c.Env),
-		nullString(string(c.Network)), nullString(c.Result), nullString(c.Error), c.IsMutating, nullString(string(c.SpawnedRunID)), nullString(c.Status),
+		string(c.ID), string(c.LLMCallID), c.Position, runsOn, c.Name, nullString(c.Contract), nullString(c.ToolUseID), nullString(c.Arguments), c.Cwd, nullString(marshalCallSandbox(c.Sandbox)), nullString(c.Env),
+		nullString(c.Result), nullString(c.Error), c.IsMutating, nullString(string(c.SpawnedRunID)), nullString(c.Status),
 		millis(c.CreatedAt), c.StartedAt, c.FinishedAt, nullString(c.Shown))
 	if err != nil {
 		return fmt.Errorf("upsert tool call: %w", err)
@@ -719,14 +718,14 @@ func toolCallsByRun(ctx context.Context, st stmts, reads callReads, arg string) 
 			runsOn                       string
 			useID, args, result, errText sql.NullString
 			contract, status             sql.NullString
-			spawned, network             sql.NullString
+			spawned, sandbox             sql.NullString
 			approvalID, approvalStatus   sql.NullString
 			approvalDuration             string
 			taskStatus, report           sql.NullString
 			exitCode                     sql.NullInt64
 			shown, watched               sql.NullString
 		)
-		err := rows.Scan(&run, &c.ID, &runsOn, &useID, &c.Name, &contract, &args, &c.Cwd, &c.Sandboxed, &c.Env, &network, &result, &errText, &status, &c.StartedAt,
+		err := rows.Scan(&run, &c.ID, &runsOn, &useID, &c.Name, &contract, &args, &c.Cwd, &sandbox, &c.Env, &result, &errText, &status, &c.StartedAt,
 			&spawned, &approvalID, &approvalStatus, &approvalDuration, &taskStatus, &exitCode, &report, &shown, &watched)
 		if err != nil {
 			return nil, fmt.Errorf("tool calls: %w", err)
@@ -734,7 +733,7 @@ func toolCallsByRun(ctx context.Context, st stmts, reads callReads, arg string) 
 		c.Shown = shown.String
 		c.ByProvider, c.Contract, c.Status = runsOn == runsOnModelProvider, contract.String, status.String
 		c.ToolUseID, c.Arguments, c.Result, c.Error = useID.String, args.String, result.String, errText.String
-		c.SpawnedRunID, c.Network = RunID(spawned.String), session.Network(network.String)
+		c.SpawnedRunID, c.Sandbox = RunID(spawned.String), storedCallSandbox(sandbox)
 		if approvalID.Valid {
 			c.Approval = &approval{
 				ID: ApprovalID(approvalID.String), Status: ApprovalStatus(approvalStatus.String),
@@ -908,9 +907,9 @@ func waitingNotices(ctx context.Context, st stmts, chatID ChatID, box tools.Box)
 			agentName, agentContract, agentArgs sql.NullString
 			report, runError, shown, result     sql.NullString
 			exitCode                            sql.NullInt64
-			sandboxed, underSend                bool
+			underSend                           bool
 		)
-		err := rows.Scan(&w.id, &useID, &w.path, &w.status, &stoppedBy, &exitCode, &callID, &name, &contract, &args, &cwd, &sandboxed,
+		err := rows.Scan(&w.id, &useID, &w.path, &w.status, &stoppedBy, &exitCode, &callID, &name, &contract, &args, &cwd,
 			&agentName, &agentContract, &agentArgs, &w.agent, &report, &runError, &underSend, &shown, &result)
 		if err != nil {
 			return nil, fmt.Errorf("waiting notices: %w", err)
@@ -919,7 +918,7 @@ func waitingNotices(ctx context.Context, st stmts, chatID ChatID, box tools.Box)
 		w.report, w.runError, w.underSend = report.String, runError.String, underSend
 		kind, _ := box.ActionKind(name)
 		w.watch = kind == tools.ActionLogsWatch
-		call := toolCallEntry{ID: callID, Name: name, Contract: contract.String, Arguments: args.String, Cwd: cwd, Sandboxed: sandboxed}
+		call := toolCallEntry{ID: callID, Name: name, Contract: contract.String, Arguments: args.String, Cwd: cwd}
 		// A watch's description is its run's; every other call reads its own arguments.
 		if w.watch {
 			call.Shown = shown.String

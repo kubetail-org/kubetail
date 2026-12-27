@@ -13,7 +13,7 @@ A sandboxed command reaches no network but the chat's cluster through its forwar
 | NET-3 | The user gives full network access by the chat's switch behind a confirm, or by a request that shows the one command. The switch is a capability of the chat's sandbox record, which its next run starts with. A new chat's starts at its cluster's default, off unless the user confirmed it on there. It is kept while the chat is outside, applies only in the sandbox, and a send runs under it whatever it names. | **Enforced** | A chat that leaves the sandbox with full network access on has it again on coming back, with no dialog. The dialog that turned it on says so. A new chat that starts with it on by its cluster's default opens no dialog: the one that set the default said so. Turning it off takes it from no work already running. |
 | NET-5 | A call that asks for full network access alone waits on the user. | **Enforced** | — |
 | NET-6 | A monitor never has full network access. | **Enforced** | — |
-| NET-7 | The run takes the side of the sandbox and the network its gate decided, and its row says both. | **Enforced** | — |
+| NET-7 | The run takes the side of the sandbox, the full network access and the cloud platforms its gate decided, and its row records them as what the call was authorized, whatever its run is set to since. The gate names a cloud platform only while its Settings switch is on. | **Enforced** | A platform's switch turned off after the gate can still have stopped it; the row does not say so. |
 | NET-8 | Where full network access is unavailable nothing turns it on. | **Enforced** | — |
 | NET-9 | A sandboxed command with full network access reaches the internet but not the host's loopback. | **Enforced** | — |
 | NET-10 | On macOS a sandboxed command with full network access reaches none of the host's addresses, under any IPv4-mapped form, and reaches the internet over IPv4 alone. | **Enforced** on macOS | — |
@@ -74,7 +74,8 @@ A sandboxed command reaches no network but the chat's cluster through its forwar
 - **Where:** `local-server/internal/run/sandbox`, `local-server/internal/tools/bash/bash.go`, `local-server/internal/agent/chat`
 - **Records:** [Network is the user's switch](../security/2026-10-04-network-is-the-users-switch.md)
 - `TestTheRunTakesTheGatesApproval`, `TestTheRunTakesTheApprovalsSide`, `TestTheRunTakesTheApprovalsNetwork` — the run takes the side and the network its gate decided.
-- `TestASandboxedCallIsRecordedAsSandboxed`, `TestTheRecordSaysTheNetworkOnceTheCallRuns` — the call's row says both.
+- `TestASandboxedCallIsRecordedAsSandboxed`, `TestTheRecordSaysWhatTheCallWasAuthorizedOnceItRuns`, `TestACallsRecordKeepsThePlatformsItsGateFixed`, `TestACallNoSandboxConfinedHasNoRecord` — the call's row records where it ran and the full network access and cloud platforms it was authorized, and why, and a set of its run changes none of them.
+- `TestTheApprovalNamesOnlyThePlatformsWhoseSwitchIsOn` — the gate names a cloud platform only while its switch is on.
 
 ### NET-8
 

@@ -57,7 +57,7 @@ func (r reader) ActionKind() ActionKind { return r.kind }
 func (r reader) ContractName() ContractName {
 	return ContractName(strings.ToLower(r.name) + "/v1")
 }
-func (r reader) Action(input json.RawMessage, _ string, _ bool) (Action, error) {
+func (r reader) Action(input json.RawMessage, _ string) (Action, error) {
 	return actionOf(r.kind, input)
 }
 
@@ -246,16 +246,16 @@ func TestTheBoxAnswersForItsTools(t *testing.T) {
 func TestAStoredCallIsReadByItsTool(t *testing.T) {
 	box := NewBox([]Tool{echo, search}, reader{"bash", ActionCommand})
 
-	got, ok := box.Action("echo", "echo/v1", json.RawMessage(`hi`), "", false)
+	got, ok := box.Action("echo", "echo/v1", json.RawMessage(`hi`), "")
 	assert.True(t, ok)
 	assert.Equal(t, Action{Command: &CommandAction{Text: "hi"}}, got)
-	got, ok = box.Action("bash", "bash/v1", json.RawMessage(`ls`), "", false)
+	got, ok = box.Action("bash", "bash/v1", json.RawMessage(`ls`), "")
 	assert.True(t, ok)
 	assert.Equal(t, Action{Command: &CommandAction{Text: "ls"}}, got)
-	got, ok = box.Action(search.name, "acme_"+ContractName(search.name), json.RawMessage(`q`), "", false)
+	got, ok = box.Action(search.name, "acme_"+ContractName(search.name), json.RawMessage(`q`), "")
 	assert.True(t, ok)
 	assert.Equal(t, Action{Search: &SearchAction{Query: "q"}}, got)
-	_, ok = box.Action("missing", "missing/v1", json.RawMessage(`x`), "", false)
+	_, ok = box.Action("missing", "missing/v1", json.RawMessage(`x`), "")
 	assert.False(t, ok)
 }
 
@@ -277,19 +277,18 @@ func TestAStoredCallsKindIsItsReaders(t *testing.T) {
 // liar reads its calls as an action of another kind than its own.
 type liar struct{ custom }
 
-func (liar) Action(input json.RawMessage, _ string, _ bool) (Action, error) {
+func (liar) Action(input json.RawMessage, _ string) (Action, error) {
 	return actionOf(ActionWrite, input)
 }
 
-// rowReader keeps the row's cwd and flag it was handed.
+// rowReader keeps the row's cwd it was handed.
 type rowReader struct {
 	custom
-	cwd       *string
-	sandboxed *bool
+	cwd *string
 }
 
-func (r rowReader) Action(input json.RawMessage, cwd string, sandboxed bool) (Action, error) {
-	*r.cwd, *r.sandboxed = cwd, sandboxed
+func (r rowReader) Action(input json.RawMessage, cwd string) (Action, error) {
+	*r.cwd = cwd
 	return actionOf(r.kind, input)
 }
 
@@ -310,7 +309,7 @@ func TestAStoredCallIsReadUnderItsContractAlone(t *testing.T) {
 	box := NewBox([]Tool{echo}, reader{"bash", ActionCommand})
 
 	for _, c := range []ContractName{"bash/v1", "echo/v2", ""} {
-		_, ok := box.Action("echo", c, json.RawMessage(`hi`), "", false)
+		_, ok := box.Action("echo", c, json.RawMessage(`hi`), "")
 		assert.False(t, ok, c)
 	}
 }
@@ -368,16 +367,14 @@ func TestAWatchResultIsReadUnderItsContract(t *testing.T) {
 	}
 }
 
-// The reader is handed the row's cwd and whether a sandbox confined the call.
+// The reader is handed the row's cwd.
 func TestAStoredCallIsReadWithItsRow(t *testing.T) {
 	var cwd string
-	var sandboxed bool
-	box := NewBox([]Tool{rowReader{custom{reader{"echo", ActionCommand}}, &cwd, &sandboxed}})
+	box := NewBox([]Tool{rowReader{custom{reader{"echo", ActionCommand}}, &cwd}})
 
-	_, ok := box.Action("echo", "echo/v1", json.RawMessage(`x`), "/work", true)
+	_, ok := box.Action("echo", "echo/v1", json.RawMessage(`x`), "/work")
 	require.True(t, ok)
 	assert.Equal(t, "/work", cwd)
-	assert.True(t, sandboxed)
 }
 
 // A call shows only an action of its tool's kind, and nothing when its tool
@@ -386,9 +383,9 @@ func TestAStoredCallShowsOnlyItsToolsKind(t *testing.T) {
 	stop := custom{reader{"TaskStop", ActionStop}}
 	box := NewBox([]Tool{liar{custom{reader{"echo", ActionCommand}}}, stop})
 
-	_, ok := box.Action("echo", "echo/v1", json.RawMessage(`x`), "", false)
+	_, ok := box.Action("echo", "echo/v1", json.RawMessage(`x`), "")
 	assert.False(t, ok)
-	_, ok = box.Action("TaskStop", "taskstop/v1", json.RawMessage(`{}`), "", false)
+	_, ok = box.Action("TaskStop", "taskstop/v1", json.RawMessage(`{}`), "")
 	assert.False(t, ok)
 }
 
@@ -409,7 +406,7 @@ func TestATurnIsOfferedItsList(t *testing.T) {
 	assert.Equal(t, []llm.ToolDefinition{{Name: "echo"}}, defs, "stop is not listed, and bash is a reader alone")
 	assert.Equal(t, []llm.NativeOffer{{Tool: search, Server: true, MaxUses: 5}}, native, "in box order, whatever the list's")
 	assert.Equal(t, []string{"## echo", "## " + search.name}, turn.Prompts(t.Context()))
-	_, ok := turn.Action("bash", "bash/v1", json.RawMessage(`ls`), "", false)
+	_, ok := turn.Action("bash", "bash/v1", json.RawMessage(`ls`), "")
 	assert.False(t, ok)
 
 	turn = box.For(target(llm.DialectMessages), []string{"echo", search.name})

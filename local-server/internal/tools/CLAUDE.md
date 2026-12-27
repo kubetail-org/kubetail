@@ -208,7 +208,7 @@ turn](../../../apps/desktop/docs/security/2026-09-22-bash-offered-to-every-turn.
   `--version`, never `-c` (sources `BASH_ENV`), and never in `New`, which holds up the start: the
   first `Prompt` starts one read for every turn, each waiting only on its context.
 - **Sandboxed = the tool has a sandbox and `Session.Sandbox` is on**; the model has no say.
-  A sandboxed call on one that `Confines` runs unasked but for full network access (`networkFor`). **A run takes side, network and platforms from its approval, never the
+  A sandboxed call on one that `Confines` runs unasked but for full network access (`fullNetworkFor`). **A run takes side, network and platforms from its approval, never the
   session**; one naming no side starts nothing. →
   [ADR](../../../apps/desktop/docs/adr/2026-09-28-the-sandbox-is-the-gate-for-a-sandboxed-command.md),
   [network is the user's switch](../../../apps/desktop/docs/security/2026-10-04-network-is-the-users-switch.md).

@@ -177,5 +177,5 @@ func (b *briefing) told() (session.Sandbox, bool) {
 		return session.Sandbox{}, false
 	}
 	network := b.sandbox.Enabled && b.sandbox.Capabilities.FullNetwork && b.s.sandboxState.NetworkAvailable
-	return session.Sandbox{Enabled: b.sandbox.Enabled, FullNetwork: network}, true
+	return session.Sandbox{Enabled: b.sandbox.Enabled, Capabilities: session.SandboxCapabilities{FullNetwork: network}}, true
 }

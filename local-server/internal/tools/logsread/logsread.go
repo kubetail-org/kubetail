@@ -102,7 +102,7 @@ func (t *Tool) CallTimeout(json.RawMessage) time.Duration { return callTimeout }
 
 // Action is none: the sample is what the run read, which RunShown hands back and
 // the row keeps.
-func (t *Tool) Action(json.RawMessage, string, bool) (tools.Action, error) {
+func (t *Tool) Action(json.RawMessage, string) (tools.Action, error) {
 	return tools.Action{}, errNotShown
 }
 

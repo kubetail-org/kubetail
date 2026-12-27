@@ -48,7 +48,10 @@ func (j *runJournal) Approve(ctx context.Context, call llm.Block, shown tools.Ap
 	s := j.s
 	w := s.await(&waiter{id: newApprovalID(), chatID: j.chatID, runID: j.runID, side: shown.Side})
 	row := j.newToolCall(call)
-	row.Status, row.IsMutating, row.Cwd, row.Sandboxed = toolAwaitingApproval, true, shown.Cwd, shown.Sandboxed
+	row.Status, row.IsMutating, row.Cwd = toolAwaitingApproval, true, shown.Cwd
+	if shown.Sandbox.Confined {
+		row.Sandbox = &ToolCallSandbox{}
+	}
 	if len(shown.Env) > 0 {
 		env, _ := json.Marshal(shown.Env) // coverage:ignore a []string always marshals
 		row.Env = string(env)

@@ -731,32 +731,40 @@ func (a approvingTool) Approval(context.Context, tools.Runtime, json.RawMessage)
 	return a.approval, nil
 }
 
-// cwdAndSandboxed is the one tool_calls row's cwd and sandboxed.
-func cwdAndSandboxed(t *testing.T, s *service) (string, bool) {
+// cwdAndSandbox is the one tool_calls row's cwd and sandbox record.
+func cwdAndSandbox(t *testing.T, s *service) (string, *ToolCallSandbox) {
 	t.Helper()
 	var cwd string
-	var sandboxed bool
-	require.NoError(t, s.db.Read.QueryRow(`SELECT working_directory, is_sandboxed FROM tool_calls`).Scan(&cwd, &sandboxed))
-	return cwd, sandboxed
+	var sandbox sql.NullString
+	require.NoError(t, s.db.Read.QueryRow(`SELECT working_directory, sandbox_json FROM tool_calls`).Scan(&cwd, &sandbox))
+	return cwd, storedCallSandbox(sandbox)
 }
 
-// Whether a sandbox confined a call is on its row beside the cwd, from the first
-// write through the settle, whether the call asked or skipped the question.
+// sandboxRecordOf is the one tool_calls row's sandbox record.
+func sandboxRecordOf(t *testing.T, s *service) *ToolCallSandbox {
+	t.Helper()
+	_, sandbox := cwdAndSandbox(t, s)
+	return sandbox
+}
+
+// A call a sandbox confined has its record on its row beside the cwd, from the
+// first write through the settle, whether the call asked or skipped the question.
 func TestASandboxedCallIsRecordedAsSandboxed(t *testing.T) {
 	t.Parallel()
 
+	confined := &ToolCallSandbox{}
 	for _, skip := range []bool{false, true} {
 		var s *service
 		var whileRunning struct {
-			cwd       string
-			sandboxed bool
+			cwd     string
+			sandbox *ToolCallSandbox
 		}
 		tool := approvingTool{
 			name: "sbx", run: func(context.Context, json.RawMessage) (string, bool) {
-				whileRunning.cwd, whileRunning.sandboxed = cwdAndSandboxed(t, s)
+				whileRunning.cwd, whileRunning.sandbox = cwdAndSandbox(t, s)
 				return "ran", false
 			},
-			approval: tools.Approval{Cwd: "/work", Sandboxed: true, Skip: skip},
+			approval: tools.Approval{Cwd: "/work", Sandbox: tools.CallSandbox{Confined: true}, Skip: skip},
 		}
 		s = startServiceWithTool(t, tool)
 		fakeOf(s).SetToolCalls(llm.StagedCall("sbx", `{}`))
@@ -764,20 +772,77 @@ func TestASandboxedCallIsRecordedAsSandboxed(t *testing.T) {
 		msg := send(t, s, nil, "1", "hi")
 		if !skip {
 			_, id := awaitRequest(t, s, msg)
-			cwd, sandboxed := cwdAndSandboxed(t, s)
+			cwd, sandbox := cwdAndSandbox(t, s)
 			assert.Equal(t, "/work", cwd)
-			assert.True(t, sandboxed, "the request's row")
+			assert.Equal(t, confined, sandbox, "the request's row")
 			approve(t, s, id, true)
 		}
-		awaitSettled(t, s, msg.ChatID, msg.ID)
+		got := awaitSettled(t, s, msg.ChatID, msg.ID)
 		awaitTurnReleased(t, s, msg.ChatID)
 
 		assert.Equal(t, "/work", whileRunning.cwd, "skip=%v", skip)
-		assert.True(t, whileRunning.sandboxed, "the running row, skip=%v", skip)
-		cwd, sandboxed := cwdAndSandboxed(t, s)
+		assert.Equal(t, confined, whileRunning.sandbox, "the running row, skip=%v", skip)
+		cwd, sandbox := cwdAndSandbox(t, s)
 		assert.Equal(t, "/work", cwd, "skip=%v", skip)
-		assert.True(t, sandboxed, "the settle's rewrite keeps it, skip=%v", skip)
+		assert.Equal(t, confined, sandbox, "the settle's rewrite keeps it, skip=%v", skip)
+		assert.Equal(t, confined, toolCallsOf(t, got)[0].Sandbox, "the wire, skip=%v", skip)
 	}
+}
+
+// A call no sandbox confined stores no record and serves none: one outside the
+// sandbox, and one in a sandbox that confines nothing.
+func TestACallNoSandboxConfinedHasNoRecord(t *testing.T) {
+	t.Parallel()
+
+	for name, approval := range map[string]tools.Approval{
+		"outside":           {Cwd: "/work", Side: tools.OutsideSandbox, Skip: true},
+		"confining nothing": {Cwd: "/work", Side: tools.InSandbox, Sandbox: tools.CallSandbox{Platforms: buildPlatforms}, Skip: true},
+	} {
+		s := startServiceWithTool(t, approvingTool{name: "sbx", approval: approval})
+		fakeOf(s).SetToolCalls(llm.StagedCall("sbx", `{}`))
+
+		msg := send(t, s, nil, "1", "hi")
+		got := awaitSettled(t, s, msg.ChatID, msg.ID)
+		awaitTurnReleased(t, s, msg.ChatID)
+
+		var stored sql.NullString
+		require.NoError(t, s.db.Read.QueryRow(`SELECT sandbox_json FROM tool_calls`).Scan(&stored))
+		assert.False(t, stored.Valid, name)
+		assert.Nil(t, toolCallsOf(t, got)[0].Sandbox, name)
+	}
+}
+
+// A call's record names the cloud platforms its gate fixed once it runs, whatever
+// its run is set to while it waits.
+func TestACallsRecordKeepsThePlatformsItsGateFixed(t *testing.T) {
+	t.Parallel()
+
+	s := startServiceWithTool(t, approvingTool{
+		name:     "sbx",
+		approval: tools.Approval{Cwd: "/work", Side: tools.InSandbox, Sandbox: tools.CallSandbox{Confined: true, Platforms: []permissions.Target{permissions.AWS, permissions.GCP}}},
+	})
+	s.sandboxState = withNetwork
+	s.cloudTargets = buildPlatforms
+	fakeOf(s).SetToolCalls(llm.StagedCall("sbx", `{}`))
+
+	msg := send(t, s, nil, "1", "hi")
+	_, id := awaitRequest(t, s, msg)
+	assert.Equal(t, &ToolCallSandbox{}, sandboxRecordOf(t, s), "a call waiting on the user has reached none yet")
+
+	var run RunID
+	require.NoError(t, s.db.Read.QueryRow(`SELECT id FROM agent_runs`).Scan(&run))
+	_, err := s.SetRunSandbox(t.Context(), run, SandboxSettingsPatch{Capabilities: SandboxCapabilitiesPatch{
+		FullNetwork: new(true), AWS: new(false), GitHub: new(true), GCP: new(false), Azure: new(true),
+	}})
+	require.NoError(t, err)
+
+	approve(t, s, id, true)
+	got := awaitSettled(t, s, msg.ChatID, msg.ID)
+	awaitTurnReleased(t, s, msg.ChatID)
+	setting := new(session.CapabilityFromSetting)
+	want := &ToolCallSandbox{AWS: setting, GCP: setting}
+	assert.Equal(t, want, sandboxRecordOf(t, s), "the gate's, not the run's since")
+	assert.Equal(t, want, toolCallsOf(t, got)[0].Sandbox)
 }
 
 // A command that never ran reads back off its row once the turn has settled and
@@ -2032,33 +2097,24 @@ func TestAFailedRuleWriteAfterTheTurnStoppedLeavesNoWaiter(t *testing.T) {
 	assert.False(t, ok)
 }
 
-// networkOf is the one tool_calls row's network column.
-func networkOf(t *testing.T, s *service) sql.NullString {
-	t.Helper()
-	var n sql.NullString
-	require.NoError(t, s.db.Read.QueryRow(`SELECT network FROM tool_calls`).Scan(&n))
-	return n
-}
-
-// A call's network is written on the row that marks it running, so a call
-// waiting on the user, or one the user denied, never says it had any; the
-// settle's rewrite keeps it, and the wire serves it.
-func TestTheRecordSaysTheNetworkOnceTheCallRuns(t *testing.T) {
+// What a call is authorized is written on the row that marks it running, so a
+// call waiting on the user, or one the user denied, never says it was
+// authorized any; the settle's rewrite keeps it, and the wire serves it.
+func TestTheRecordSaysWhatTheCallWasAuthorizedOnceItRuns(t *testing.T) {
 	t.Parallel()
 
 	for _, c := range []struct {
 		approval tools.Approval
-		stored   string
-		wire     ToolCallNetwork
+		source   session.CapabilitySource
 	}{
-		{tools.Approval{Cwd: "/work", Sandboxed: true, Network: session.NetworkApproved}, "approved", ToolCallNetworkApproved},
-		{tools.Approval{Cwd: "/work", Sandboxed: true, Skip: true, Network: session.NetworkSandbox}, "sandbox", ToolCallNetworkSandbox},
+		{tools.Approval{Cwd: "/work", Sandbox: tools.CallSandbox{Confined: true, FullNetwork: session.CapabilityFromApproval, Platforms: []permissions.Target{permissions.GitHub}}}, session.CapabilityFromApproval},
+		{tools.Approval{Cwd: "/work", Sandbox: tools.CallSandbox{Confined: true, FullNetwork: session.CapabilityFromSetting, Platforms: []permissions.Target{permissions.GitHub}}, Skip: true}, session.CapabilityFromSetting},
 	} {
 		var s *service
-		var whileRunning sql.NullString
+		var whileRunning *ToolCallSandbox
 		tool := approvingTool{
 			name: "sbx", run: func(context.Context, json.RawMessage) (string, bool) {
-				whileRunning = networkOf(t, s)
+				whileRunning = sandboxRecordOf(t, s)
 				return "ran", false
 			},
 			approval: c.approval,
@@ -2069,22 +2125,24 @@ func TestTheRecordSaysTheNetworkOnceTheCallRuns(t *testing.T) {
 		msg := send(t, s, nil, "1", "hi")
 		if !c.approval.Skip {
 			_, id := awaitRequest(t, s, msg)
-			assert.False(t, networkOf(t, s).Valid, "a call waiting on the user has none yet")
+			assert.Equal(t, &ToolCallSandbox{}, sandboxRecordOf(t, s), "a call waiting on the user has reached none yet")
 			approve(t, s, id, true)
 		}
 		got := awaitSettled(t, s, msg.ChatID, msg.ID)
 		awaitTurnReleased(t, s, msg.ChatID)
 
-		assert.Equal(t, c.stored, whileRunning.String, "the running row")
-		assert.Equal(t, c.stored, networkOf(t, s).String, "the settle's rewrite keeps it")
-		calls := toolCallsOf(t, got)
-		require.NotNil(t, calls[0].Network)
-		assert.Equal(t, c.wire, *calls[0].Network)
+		want := &ToolCallSandbox{FullNetwork: &c.source, GitHub: new(session.CapabilityFromSetting)}
+		assert.Equal(t, want, whileRunning, "the running row")
+		assert.Equal(t, want, sandboxRecordOf(t, s), "the settle's rewrite keeps it")
+		var source string
+		require.NoError(t, s.db.Read.QueryRow(`SELECT sandbox_json ->> '$.fullNetwork' FROM tool_calls`).Scan(&source))
+		assert.Equal(t, string(c.source), source, "stored as the session spells it")
+		assert.Equal(t, want, toolCallsOf(t, got)[0].Sandbox)
 	}
 
 	s := startServiceWithTool(t, approvingTool{
 		name:     "sbx",
-		approval: tools.Approval{Cwd: "/work", Sandboxed: true, Network: session.NetworkApproved},
+		approval: tools.Approval{Cwd: "/work", Sandbox: tools.CallSandbox{Confined: true, FullNetwork: session.CapabilityFromApproval, Platforms: []permissions.Target{permissions.GitHub}}},
 	})
 	fakeOf(s).SetToolCalls(llm.StagedCall("sbx", `{}`))
 	msg := send(t, s, nil, "1", "hi")
@@ -2092,8 +2150,8 @@ func TestTheRecordSaysTheNetworkOnceTheCallRuns(t *testing.T) {
 	approve(t, s, id, false)
 	got := awaitSettled(t, s, msg.ChatID, msg.ID)
 	awaitTurnReleased(t, s, msg.ChatID)
-	assert.False(t, networkOf(t, s).Valid, "a denied call never had any")
-	assert.Nil(t, toolCallsOf(t, got)[0].Network)
+	assert.Equal(t, &ToolCallSandbox{}, sandboxRecordOf(t, s), "a denied call never reached any")
+	assert.Equal(t, &ToolCallSandbox{}, toolCallsOf(t, got)[0].Sandbox)
 }
 
 // readDB is a Secret read's request, as the proxy asks it.

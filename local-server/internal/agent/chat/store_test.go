@@ -1007,23 +1007,11 @@ func TestAToolRowNeedsItsModelCall(t *testing.T) {
 	assert.ErrorContains(t, err, "FOREIGN KEY")
 }
 
-// flagReader reads bash's rows and keeps the sandboxed flag each read was handed.
-type flagReader struct {
-	bash.Reader
-	seen *[]bool
-}
-
-func (r flagReader) Action(raw json.RawMessage, cwd string, sandboxed bool) (tools.Action, error) {
-	*r.seen = append(*r.seen, sandboxed)
-	return r.Reader.Action(raw, cwd, sandboxed)
-}
-
-// A stored call's action is read with its row's sandboxed flag, on the
-// transcript's read and on the task-notice read alike.
-func TestTheActionCarriesTheRowsFlag(t *testing.T) {
+// A background command's notice reads its command off the call's row, under the
+// row's contract.
+func TestANoticeReadsItsCommandOffTheRow(t *testing.T) {
 	t.Parallel()
 
-	ctx := t.Context()
 	now := time.UnixMilli(1_000).UTC()
 	db := openTestDB(t, t.TempDir())
 	set := prepareOn(t, db)
@@ -1032,8 +1020,8 @@ func TestTheActionCarriesTheRowsFlag(t *testing.T) {
 	settleSeededRun(t, db, turn.Run, RunSucceeded, now)
 	for _, q := range []string{
 		`INSERT INTO llm_calls (id, run_id, seq, provider, model, started_at, finished_at) VALUES ('l', '` + string(turn.Run) + `', 0, 'fake', 'fake', 0, 0)`,
-		`INSERT INTO tool_calls (id, llm_call_id, position, tool_name, contract_name, tool_use_id, arguments_json, working_directory, is_sandboxed, status, created_at, started_at, finished_at)
-		 VALUES ('t', 'l', 0, 'Bash', 'bash/v1', 'call-1', '{"command":"make serve","run_in_background":true}', '/work', 1, 'succeeded', 0, 0, 0)`,
+		`INSERT INTO tool_calls (id, llm_call_id, position, tool_name, contract_name, tool_use_id, arguments_json, working_directory, status, created_at, started_at, finished_at)
+		 VALUES ('t', 'l', 0, 'Bash', 'bash/v1', 'call-1', '{"command":"make serve","run_in_background":true}', '/work', 'succeeded', 0, 0, 0)`,
 		`INSERT INTO background_tasks (id, chat_id, tool_call_id, output_path, status, exit_code, started_at, finished_at)
 		 VALUES ('task-1', '` + string(c.ID) + `', 't', '/r/task-1.output', 'exited', 0, 0, 1)`,
 	} {
@@ -1041,21 +1029,10 @@ func TestTheActionCarriesTheRowsFlag(t *testing.T) {
 		require.NoError(t, err, q)
 	}
 
-	var seen []bool
-	box := tools.NewBox(nil, flagReader{seen: &seen})
-	msgs, err := listMessages(ctx, set.Stmts(), c.ID, box)
-	require.NoError(t, err)
-	var calls []ToolCall
-	require.NoError(t, json.Unmarshal([]byte(msgs[1].ToolCalls), &calls))
-	require.Len(t, calls, 1)
-	assert.True(t, calls[0].Action.Command.Sandboxed, "the transcript's read")
-
-	seen = nil
-	notices, err := waitingNotices(ctx, set.Stmts(), c.ID, box)
+	notices, err := waitingNotices(t.Context(), set.Stmts(), c.ID, testReaders)
 	require.NoError(t, err)
 	require.Len(t, notices, 1)
-	assert.Equal(t, []bool{true}, seen, "the task-notice read")
-	assert.Equal(t, "make serve", notices[0].command, "read under the row's contract")
+	assert.Equal(t, "make serve", notices[0].command)
 }
 
 // serverRow is a Local-Server call's running row under callID.

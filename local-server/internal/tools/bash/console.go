@@ -183,12 +183,12 @@ func (t *Tool) StartConsoleCommand(req ConsoleRequest) (int, error) {
 	if err := checkCommand(req.Command); err != nil {
 		return 0, err
 	}
-	network := session.NoNetwork
+	source := session.NoCapability
 	if req.FullNetwork {
 		if available, reason := t.sandboxer.NetworkStatus(); !available {
 			return 0, &ConsoleRefusal{"This machine cannot give a sandboxed command full network access: " + reason + "."}
 		}
-		network = session.NetworkConsole
+		source = session.CapabilityFromConsole
 	}
 	c := t.console
 	c.mu.Lock()
@@ -210,7 +210,7 @@ func (t *Tool) StartConsoleCommand(req ConsoleRequest) (int, error) {
 	c.publish()
 	c.wg.Go(func() {
 		defer cancel()
-		t.runConsoleCommand(ctx, req, network)
+		t.runConsoleCommand(ctx, req, source)
 	})
 	return number, nil
 }
@@ -239,16 +239,16 @@ func (c *console) close() {
 	c.hub.Close()
 }
 
-// runConsoleCommand runs req under ctx with network, publishing its output
+// runConsoleCommand runs req under ctx with source, publishing its output
 // every tick while it runs and the whole run once it ends.
-func (t *Tool) runConsoleCommand(ctx context.Context, req ConsoleRequest, network session.Network) {
+func (t *Tool) runConsoleCommand(ctx context.Context, req ConsoleRequest, source session.CapabilitySource) {
 	c := t.console
 	start := time.Now()
 	// The ticker is waited out, so the run's end is the last thing published.
 	ended := make(chan struct{})
 	var ticker sync.WaitGroup
 	ticker.Go(func() { c.publishEvery(c.tick, ended) })
-	res := t.consoleResult(ctx, req, network)
+	res := t.consoleResult(ctx, req, source)
 	close(ended)
 	ticker.Wait()
 
@@ -264,7 +264,7 @@ func (t *Tool) runConsoleCommand(ctx context.Context, req ConsoleRequest, networ
 		run.Notice = "could not start: " + safe.String(res.Error)
 	default:
 		if res.CodeUnknown || res.Stop != stopNone {
-			run.Notice = strings.TrimSuffix(headerOf(res, consoleTimeout, network != session.NoNetwork), "\n")
+			run.Notice = strings.TrimSuffix(headerOf(res, consoleTimeout, source != session.NoCapability), "\n")
 		}
 		if !res.CodeUnknown {
 			run.ExitCode = &res.ExitCode
@@ -293,14 +293,14 @@ func (c *console) publishEvery(tick time.Duration, ended <-chan struct{}) {
 
 // consoleResult runs req once in a throwaway chat directory, removed after
 // it, handing its output to the console as it comes.
-func (t *Tool) consoleResult(ctx context.Context, req ConsoleRequest, network session.Network) result {
+func (t *Tool) consoleResult(ctx context.Context, req ConsoleRequest, source session.CapabilitySource) result {
 	// No chat and nobody to ask: the cluster's folders and the ones granted
 	// always are all the session holds, and the run's grants refuse every change.
 	rt := tools.Runtime{
 		ClusterID: req.ClusterID,
 		Session:   session.Session{Kind: session.Console, Folders: t.foldersOn(req.ClusterID)},
 	}
-	sandboxed, workspace, end, err := t.scratchRun(ctx, "console", t.console.setup, errConsoleSetup, rt, network)
+	sandboxed, workspace, end, err := t.scratchRun(ctx, "console", t.console.setup, errConsoleSetup, rt, source)
 	if err != nil {
 		return result{Error: err.Error()}
 	}
