@@ -27,6 +27,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstest"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstore"
@@ -145,27 +146,91 @@ func TestAFirstPageEchoesItsDefaults(t *testing.T) {
 	assert.Equal(t, at(0), *resp.Request.Since)
 }
 
-// A request that cannot be served is refused before anything is read (G1, G34).
+// A request that cannot be served is refused with its code, before anything is read:
+// each code G34 lists, for a request that earns it. The refusals of Seen are step 10's.
+// (G1, G34)
 func TestARequestThatCannotBeServedIsRefused(t *testing.T) {
 	t.Parallel()
-	svc, _ := serviceOver(t, sharedMirror(t), newLogServer())
+	pageOf := func(req FetchRequest) FetchRequest {
+		req.PageFrom = PageFromFirst
+		return req
+	}
+	// Each is a mirror that refuses a scope the shared one reads.
+	tooMany := func(t *testing.T) *fakeService {
+		f := webMirror(t)
+		addPods(t, f, MaxStreams-1) // with web-1 and web-2, one container over
+		return f
+	}
+	noNodes := func(t *testing.T) *fakeService {
+		return newMirror(t, webObjects()...)
+	}
+	noPods := func(t *testing.T) *fakeService {
+		return newMirror(t, workload("apps/v1", "Deployment", "web", "dep-web", nil))
+	}
+	noCache := func(t *testing.T) *fakeService {
+		f := sharedMirror(t)
+		f.active.Cache = nil
+		return f
+	}
+	syncing := func(t *testing.T) *fakeService {
+		f := sharedMirror(t)
+		f.health = cluster.ClusterCacheHealth{Reason: "Connecting"}
+		return f
+	}
 	for _, tc := range []struct {
 		name string
 		req  FetchRequest
 		code refusal.Code
+		// mirror builds the cluster the request reads, sharedMirror's when nil.
+		mirror func(t *testing.T) *fakeService
 	}{
-		{"since after until", FetchRequest{Scope: web1Scope, PageFrom: PageFromFirst, Since: timeAt(5 * time.Second), Until: timeAt(3 * time.Second)}, refusal.CodeInvalidRange},
-		{"a cursor with a scope", FetchRequest{Scope: web1Scope, Cursor: new("token")}, refusal.CodeConflictingParameters},
-		{"a cursor no page wrote", FetchRequest{Cursor: new("token")}, refusal.CodeCursorInvalid},
-		{"a scope too large for a cursor", FetchRequest{Scope: scopeOfSize(maxScopeBytes + 1), PageFrom: PageFromFirst}, refusal.CodeBadScope},
-		{"a grep that does not compile", FetchRequest{Sources: web1Scope.Sources, Grep: "(", PageFrom: PageFromFirst}, refusal.CodeBadGrep},
-		{"an exclusion no page wrote", FetchRequest{Scope: web1Scope, PageFrom: PageFromFirst, Excluded: []string{"token"}}, refusal.CodeCursorInvalid},
+		{name: "neither a first page nor a cursor", req: FetchRequest{Scope: web1Scope}, code: refusal.CodeConflictingParameters},
+		{name: "a first page and a cursor", req: FetchRequest{PageFrom: PageFromFirst, Cursor: new("token")}, code: refusal.CodeConflictingParameters},
+		{name: "a first page from neither end", req: FetchRequest{Scope: web1Scope, PageFrom: "middle"}, code: refusal.CodeConflictingParameters},
+		{name: "a cursor with a scope", req: FetchRequest{Scope: web1Scope, Cursor: new("token")}, code: refusal.CodeConflictingParameters},
+		{name: "a cursor with a window", req: FetchRequest{Cursor: new("token"), Window: Window{Since: timeAt(0)}}, code: refusal.CodeConflictingParameters},
+		{name: "a cursor with a grep", req: FetchRequest{Cursor: new("token"), Scope: Scope{Grep: "a"}}, code: refusal.CodeConflictingParameters},
+		{name: "seen with padding", req: pageOf(FetchRequest{Scope: web1Scope, Seen: []string{"line"}, After: Padding{Lines: 1}}), code: refusal.CodeConflictingParameters},
+		{name: "padding of lines and a span", req: pageOf(FetchRequest{Scope: web1Scope, Before: Padding{Lines: 1, Span: time.Second}}), code: refusal.CodeConflictingParameters},
+		{name: "since after until", req: pageOf(FetchRequest{Scope: web1Scope, Since: timeAt(5 * time.Second), Until: timeAt(3 * time.Second)}), code: refusal.CodeInvalidRange},
+		{name: "padding of negative lines", req: pageOf(FetchRequest{Scope: web1Scope, Before: Padding{Lines: -1}}), code: refusal.CodeBadPadding},
+		{name: "padding of too many lines", req: pageOf(FetchRequest{Scope: web1Scope, After: Padding{Lines: MaxPageSize + 1}}), code: refusal.CodeBadPadding},
+		{name: "padding of a negative span", req: pageOf(FetchRequest{Scope: web1Scope, After: Padding{Span: -time.Second}}), code: refusal.CodeBadPadding},
+		{name: "padding of too long a span", req: pageOf(FetchRequest{Scope: web1Scope, Before: Padding{Span: MaxPaddingSpan + time.Nanosecond}}), code: refusal.CodeBadPadding},
+		{name: "a page too big", req: pageOf(FetchRequest{Scope: web1Scope, PageSize: MaxPageSize + 1}), code: refusal.CodeBadPage},
+		{name: "a negative page", req: pageOf(FetchRequest{Scope: web1Scope, PageSize: -1}), code: refusal.CodeBadPage},
+		{name: "a negative message cap", req: pageOf(FetchRequest{Scope: web1Scope, MaxMessageBytes: -1}), code: refusal.CodeBadPage},
+		{name: "a negative page cap", req: pageOf(FetchRequest{Scope: web1Scope, MaxPageBytes: -1}), code: refusal.CodeBadPage},
+		{name: "a grep that does not compile", req: pageOf(FetchRequest{Sources: web1Scope.Sources, Grep: "("}), code: refusal.CodeBadGrep},
+		{name: "a grep too long", req: pageOf(FetchRequest{Sources: web1Scope.Sources, Grep: strings.Repeat("a", logline.MaxGrep+1)}), code: refusal.CodeBadGrep},
+		{name: "a filter field Kubetail does not know", req: pageOf(FetchRequest{Sources: web1Scope.Sources, Filters: []ScopeFilter{{Field: "rack", Values: []string{"a"}}}}), code: refusal.CodeBadScope},
+		{name: "a source kind Kubetail does not know", req: pageOf(FetchRequest{Sources: []ScopeSource{{Namespace: "prod", Kind: "cronjobs", Name: "web"}}}), code: refusal.CodeBadScope},
+		{name: "a scope too large for a cursor", req: pageOf(FetchRequest{Scope: scopeOfSize(maxScopeBytes + 1)}), code: refusal.CodeBadScope},
+		{name: "a cursor no page wrote", req: FetchRequest{Cursor: new("token")}, code: refusal.CodeCursorInvalid},
+		{name: "a cursor of another version", req: FetchRequest{Cursor: new(deflated(t, `{"schemaVersion":2}`))}, code: refusal.CodeCursorInvalid},
+		{name: "an exclusion no page wrote", req: pageOf(FetchRequest{Scope: web1Scope, Excluded: []string{"token"}}), code: refusal.CodeCursorInvalid},
+		{name: "too many containers", req: pageOf(FetchRequest{Scope: webScope}), code: refusal.CodeTooMany, mirror: tooMany},
+		{name: "a node label with no nodes", req: pageOf(FetchRequest{Sources: web1Scope.Sources, Filters: []ScopeFilter{{Field: FilterZone, Values: []string{"eu-1a"}}}}), code: refusal.CodeNoNodes, mirror: noNodes},
+		{name: "a kind the cache does not mirror", req: pageOf(FetchRequest{Sources: []ScopeSource{{Namespace: "prod", Kind: SourceJob, Name: "nightly"}}}), code: refusal.CodeNotMirrored},
+		{name: "a cache with no pods", req: pageOf(FetchRequest{Scope: web1Scope}), code: refusal.CodeNotMirrored, mirror: noPods},
+		{name: "no cache", req: pageOf(FetchRequest{Scope: web1Scope}), code: refusal.CodeNoCache, mirror: noCache},
+		{name: "a cache still syncing", req: pageOf(FetchRequest{Scope: web1Scope}), code: refusal.CodeSyncing, mirror: syncing},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := svc.Fetch(t.Context(), "7", tc.req)
+			t.Parallel()
+			mirror := sharedMirror(t)
+			if tc.mirror != nil {
+				mirror = tc.mirror(t)
+			}
+			server := newLogServer()
+			svc, _ := serviceOver(t, mirror, server)
+
+			resp, err := svc.Fetch(t.Context(), "7", tc.req)
 			r, ok := refusal.As(err)
 			require.True(t, ok, "%v", err)
 			assert.Equal(t, tc.code, r.Code)
+			assert.Zero(t, resp)
+			assert.Empty(t, server.Requests())
 		})
 	}
 }
@@ -179,34 +244,6 @@ func TestARequestWithAnExclusionFails(t *testing.T) {
 	require.Error(t, err)
 	_, ok := refusal.As(err)
 	assert.False(t, ok)
-}
-
-// A request is a first page or a continuation, with caps it can run with.
-func TestARequestIsCheckedBeforeItRuns(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		name string
-		req  FetchRequest
-		code refusal.Code
-	}{
-		{"neither a first page nor a cursor", FetchRequest{}, refusal.CodeConflictingParameters},
-		{"both", FetchRequest{PageFrom: PageFromFirst, Cursor: new("token")}, refusal.CodeConflictingParameters},
-		{"neither end", FetchRequest{PageFrom: "middle"}, refusal.CodeConflictingParameters},
-		{"a cursor with a window", FetchRequest{Cursor: new("token"), Since: timeAt(0)}, refusal.CodeConflictingParameters},
-		{"a cursor with a grep", FetchRequest{Cursor: new("token"), Grep: "a"}, refusal.CodeConflictingParameters},
-		{"seen with padding", FetchRequest{PageFrom: PageFromFirst, Seen: []string{"line"}, After: Padding{Lines: 1}}, refusal.CodeConflictingParameters},
-		{"a page too big", FetchRequest{PageFrom: PageFromFirst, PageSize: MaxPageSize + 1}, refusal.CodeBadPage},
-		{"a negative page", FetchRequest{PageFrom: PageFromFirst, PageSize: -1}, refusal.CodeBadPage},
-		{"a negative message cap", FetchRequest{PageFrom: PageFromFirst, MaxMessageBytes: -1}, refusal.CodeBadPage},
-		{"a negative page cap", FetchRequest{PageFrom: PageFromFirst, MaxPageBytes: -1}, refusal.CodeBadPage},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			_, err := normalizeRequest(tc.req)
-			r, ok := refusal.As(err)
-			require.True(t, ok, "%v", err)
-			assert.Equal(t, tc.code, r.Code)
-		})
-	}
 }
 
 // A request runs with each default it left at 0, and each cap over its bound brought
@@ -371,20 +408,16 @@ func TestAPageWhoseContextEndedFailsWithItsError(t *testing.T) {
 	}
 }
 
-// A page whose label filter the mirror has no nodes to apply is refused, at its
-// first resolve and at the one after its reads.
-func TestAPageWithNoNodesToFilterByIsRefused(t *testing.T) {
+// The resolve after a page's reads refuses a label filter the mirror has no nodes to
+// apply, as the first does.
+func TestAPageWithNoNodesToFilterByIsRefusedAfterItsReads(t *testing.T) {
 	t.Parallel()
 	f := newMirror(t, webObjects()...)
 	svc, _ := serviceOver(t, f, newLogServer())
 	scope := Scope{Sources: web1Scope.Sources, Filters: []ScopeFilter{{Field: FilterZone, Values: []string{"eu-1a"}}}}
 
-	_, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: scope, PageFrom: PageFromFirst})
+	_, err := svc.viewMoved(t.Context(), "7", pageSpec{cursor: pageCursor{scope: scope}}, resolvedScope{})
 	_, ok := errors.AsType[refusal.NoNodes](err)
-	assert.True(t, ok, "%v", err)
-
-	_, err = svc.viewMoved(t.Context(), "7", pageSpec{cursor: pageCursor{scope: scope}}, resolvedScope{})
-	_, ok = errors.AsType[refusal.NoNodes](err)
 	assert.True(t, ok, "%v", err)
 }
 
