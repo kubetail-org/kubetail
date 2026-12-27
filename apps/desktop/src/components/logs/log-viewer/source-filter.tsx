@@ -38,7 +38,7 @@ import {
   type ViewFilter,
 } from '@/lib/log-source-filter';
 import type { LogsViewAction } from '@/lib/logs-view';
-import { usePersistedWidth } from '@/lib/persisted-width';
+import { usePersistedSize } from '@/lib/persisted-size';
 
 import { dotColor } from './columns';
 
@@ -101,7 +101,7 @@ const LINES_MIN_PX = 400;
 
 // The sidebar's frame: its stored width, and the handle on its right edge that drags it.
 function Sidebar({ children }: { children: ReactNode }) {
-  const [width, setWidth] = usePersistedWidth('log-viewer-filter-sidebar-width', SIDEBAR_WIDTH);
+  const [width, setWidth] = usePersistedSize('log-viewer-filter-sidebar-width', SIDEBAR_WIDTH);
   const ref = useRef<HTMLDivElement>(null);
   const bounds = useCallback(() => {
     const max = Math.min(SIDEBAR_WIDTH.max, ref.current!.parentElement!.clientWidth - LINES_MIN_PX);

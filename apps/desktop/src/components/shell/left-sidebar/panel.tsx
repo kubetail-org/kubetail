@@ -24,7 +24,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { ResizeHandle } from '@/components/primitives/resize-handle';
 import type { LeftSidebarRoom } from '@/components/shell/right-sidebar';
-import { usePersistedWidth } from '@/lib/persisted-width';
+import { usePersistedSize } from '@/lib/persisted-size';
 
 // Drag-resize bounds (px); `initial` matches the library's 16rem.
 const WIDTH = { min: 200, max: 480, initial: 256 };
@@ -66,7 +66,7 @@ type LeftSidebarPanelProps = {
 };
 
 export function LeftSidebarPanel({ open, room, nav }: LeftSidebarPanelProps) {
-  const [width, setWidth] = usePersistedWidth(WIDTH_KEY, WIDTH);
+  const [width, setWidth] = usePersistedSize(WIDTH_KEY, WIDTH);
   const maxWidth = room?.css;
   // A popup opened from the panel renders outside it, beyond `inert`'s reach: closing the
   // panel closes it too.

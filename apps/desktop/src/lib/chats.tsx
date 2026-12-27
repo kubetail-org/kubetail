@@ -94,6 +94,7 @@ const ChatMessageCollectionWatchDocument = graphql(`
         finishReason
         toolCalls {
           id
+          runID
           name
           actionKind
           status
@@ -709,8 +710,13 @@ export function isWaitingAction(call: ChatToolCall, action: ChatSandboxAction): 
   return action.approval.status === 'Pending' && call.status === 'Running';
 }
 
-/** The DOM id of the approval request for approval `id`: what the composer's Show scrolls to. */
+/** The DOM id of the approval request for approval `id`. */
 export const approvalAnchor = (id: string): string => `approval-${id}`;
+
+/** Scrolls the transcript to the request for approval `id`, as the composer's Show and a running card's chip do. */
+export function scrollToApproval(id: string) {
+  document.getElementById(approvalAnchor(id))?.scrollIntoView({ block: 'center' });
+}
 
 /**
  * The requests awaiting approval, in the order they were asked — approval ids

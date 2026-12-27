@@ -19,7 +19,7 @@ when a call asks are as they were.
   internet or the local network, but not services on this computer, and can send a server what they
   read. They named the internet alone (`full-network-switch.test.tsx`, `sandbox-new-chats.test.tsx`).
 - **Off says what is still reached**: the cluster and the cloud platforms the user allows
-  (`sandbox-popover.test.tsx`).
+  (`sandbox-popover/popover.test.tsx`).
 - **The model** asks with `full_network`, and reads `fullNetwork` in the `## Sandbox` section. No
   result changes what a call may do.
 

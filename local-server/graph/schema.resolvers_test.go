@@ -2527,16 +2527,17 @@ var enumOfKind = map[tools.ActionKind]string{
 }
 
 // A subagent's call is served in its parent's answer, naming the Agent call it ran
-// under; the answer's own calls name none.
+// under and its own run; the answer's own calls name none and the turn's run.
 func TestASubagentsCallIsServedUnderItsAgentCall(t *testing.T) {
 	srv, _, fake := newChatServerOver(t)
 	fake.SetToolCalls(llm.StagedCall(agent.Name, `{"description":"d","prompt":"p"}`))
 	fake.Route("p").SetToolCalls(llm.StagedCall(taskstop.Name, `{"task_id":"t"}`))
 	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { fullNetwork: false } }, permissionMode: Manual, sandboxDefaultsRevision: 0, providerID: "fake", modelID: "fake", effort: "high",
 		requestID: "`+appdb.NewID()+`", content: "hi") { chatID } }`)
+	chatID := sent["chatSend"].(map[string]any)["chatID"].(string)
 
-	resp, events := chatFrames(t, srv, `subscription { chatMessageCollectionWatch(chatID: "`+sent["chatSend"].(map[string]any)["chatID"].(string)+`") {
-		message { seq status toolCalls { id name agentCallID action { delegate { prompt agentType model } } } } } }`)
+	resp, events := chatFrames(t, srv, `subscription { chatMessageCollectionWatch(chatID: "`+chatID+`") {
+		message { seq status toolCalls { id runID name agentCallID action { delegate { prompt agentType model } } } } } }`)
 	defer resp.Body.Close()
 
 	// The subagent runs in the background, so its call can land after the answer settles.
@@ -2550,6 +2551,23 @@ func TestASubagentsCallIsServedUnderItsAgentCall(t *testing.T) {
 	assert.Equal(t, map[string]any{"delegate": map[string]any{"prompt": "p", "agentType": "general-purpose", "model": ""}}, agent["action"])
 	assert.Equal(t, taskstop.Name, sub["name"])
 	assert.Equal(t, agent["id"], sub["agentCallID"])
+
+	runsResp, runEvents := chatFrames(t, srv, `subscription { chatRunCollectionWatch(chatID: "`+chatID+`") { type run { id parentRunID parentToolCallID } } }`)
+	defer runsResp.Body.Close()
+	runs := map[any]map[string]any{}
+	for {
+		f := nextChatFrame(t, runEvents)
+		if f["type"] == "Bookmark" {
+			break
+		}
+		run := f["run"].(map[string]any)
+		runs[run["id"]] = run
+	}
+	require.Contains(t, runs, agent["runID"])
+	require.Contains(t, runs, sub["runID"])
+	assert.Nil(t, runs[agent["runID"]]["parentRunID"])
+	assert.Equal(t, agent["runID"], runs[sub["runID"]]["parentRunID"])
+	assert.Equal(t, agent["id"], runs[sub["runID"]]["parentToolCallID"])
 }
 
 // A call that started a background task carries the task off its row: its status,

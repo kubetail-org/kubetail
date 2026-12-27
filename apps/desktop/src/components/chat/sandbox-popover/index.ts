@@ -12,9 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// When a change made in the composer applies, in the words every control that
-// makes one shares.
-
-export const APPLIES_FROM = 'from your next message, or sooner if background work finishes and the agent replies.';
-
-export const RUNNING_WORK_KEEPS = 'Work already running keeps the settings it started with.';
+// A sandbox button and its popup: the composer's, for a chat's next run, and a running
+// task's card's, for that run. Its switches are its own.
+export { SandboxPopover } from './popover';
+export type { SandboxPopoverProps } from './popover';

@@ -41,6 +41,9 @@ type ChatRun struct {
 	ModelID    string
 	Effort     string
 	RunSettings
+	// Revision moves up with each set of the run's settings, so a watch frame at or
+	// past the revision a set returned holds that set or a later one.
+	Revision  int64
 	CreatedAt time.Time
 	// StartedAt and FinishedAt are zero until the run starts and finishes.
 	StartedAt  time.Time
@@ -73,7 +76,7 @@ func scanChatRun(s scanner) (ChatRun, error) {
 		startedAt, finishedAt sql.NullInt64
 	)
 	if err := s.Scan(&r.ID, &r.ChatID, &r.ParentID, &r.AgentCallID, &r.Status, &r.Active, &r.ProviderID, &r.ModelID, &r.Effort,
-		&sandbox, &mode, &createdAt, &startedAt, &finishedAt); err != nil {
+		&sandbox, &mode, &r.Revision, &createdAt, &startedAt, &finishedAt); err != nil {
 		return ChatRun{}, err
 	}
 	r.RunSettings = decodeRunSettings(sandbox, mode)

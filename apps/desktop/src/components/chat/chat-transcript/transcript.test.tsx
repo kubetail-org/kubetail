@@ -215,6 +215,7 @@ function msg(over: Partial<ChatMessage> = {}): ChatMessage {
 function call(over: Partial<ChatToolCall> = {}): ChatToolCall {
   return {
     id: 'tc1',
+    runID: 'run-1',
     name: 'bash',
     actionKind: 'Command',
     status: 'AwaitingApproval',

@@ -365,7 +365,10 @@ func (c llmCallEntry) inputTokens() sql.NullInt64 {
 type toolCallEntry struct {
 	ID        ToolCallID
 	LLMCallID LLMCallID
-	Position  int
+	// RunID is the run LLMCallID belongs to. Not a column: newToolCall and
+	// toolCallsByRun set it.
+	RunID    RunID
+	Position int
 	// ByProvider is a call the model's provider ran, stored runs_on 'model_provider';
 	// every other call is Local-Server's.
 	ByProvider bool
@@ -734,7 +737,7 @@ func toolCallsByRun(ctx context.Context, st stmts, reads callReads, arg string) 
 		if err != nil {
 			return nil, fmt.Errorf("tool calls: %w", err)
 		}
-		c.Shown = shown.String
+		c.RunID, c.Shown = run, shown.String
 		c.ByProvider, c.Contract, c.Status = runsOn == runsOnModelProvider, contract.String, status.String
 		c.ToolUseID, c.Arguments, c.Result, c.Error = useID.String, args.String, result.String, errText.String
 		c.SpawnedRunID, c.Sandbox = RunID(spawned.String), storedCallSandbox(sandbox)

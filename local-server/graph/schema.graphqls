@@ -1481,6 +1481,8 @@ scalar ToolCallID
 "One call of a tool in an answer's turn, off its `tool_calls` row."
 type ToolCall {
   id: ToolCallID!
+  "The run whose model asked for the call: the turn's, or a subagent's, as `chatRunCollectionWatch` serves it."
+  runID: ChatRunID!
   "The provider's id of the block it answers: a `tool_use`, or a provider call's `server_use`."
   toolUseID: String!
   "The tool's name in the box: a tool of ours by the name it is offered under, a vendor's by its own name."
@@ -1954,6 +1956,8 @@ type ChatRun {
   model: ChatModel!
   permissionMode: PermissionMode!
   sandbox: SandboxSettings!
+  "The run's revision. Each `chatRunSandboxSet` and `chatRunPermissionModeSet` moves it up and returns the revision it committed, so a `chatRunCollectionWatch` frame at or past it holds that set or a later one."
+  revision: Int!
   createdAt: Time!
   "Null until the run starts. A subagent's run starts as it is created, so one cancelled before it asked its model has a start too."
   startedAt: Time

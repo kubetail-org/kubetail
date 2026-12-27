@@ -56,6 +56,7 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 | SBX-48 | Settings' *Folders* draws what every sandboxed run reads, in its *System* and *Tools* groups: the run's Read rules less what its policy drops (Kubetail's directories, the denied-always list, a missing folder, a Read a same-folder Deny shuts). They are a watch of their own, which a read past the disk bound fails, never drawing none. A stalled mount never hides or blocks removing a grant. Each path and location name is drawn through `VisibleText`. | **Enforced** | — |
 | SBX-49 | A read grant of a wide folder draws a warning as it is typed, saying what it opens: the home, each folder over it but `/` (which is refused), the homes' folder among them, and `/Volumes` on macOS. A folder over the home opens other users' files that the user's account can read. Until the form knows the wide folders it takes no grant. | **Enforced** | — |
 | SBX-50 | A folder grant opens what it names, less the denied-always list, Kubetail's directories and Homebrew's `var` (Linuxbrew's on Linux), a folder inside which can be granted: the homes' folder, a folder above it but `/`, a folder inside another user's home, the home with `~/Documents`, `~/Desktop` and `~/Downloads`. Each opens its own subtree alone, within what the system lets the user read. | **By decision** | Under such a grant a command reads other users' world-readable files, and the denied-always list covers only the user's own home. On macOS a read of a documents folder can raise the privacy prompt for Kubetail. |
+| SBX-51 | A chat's folder grant is listed nowhere in the app and has no Remove. It opens its folder to the chat's commands until the chat is deleted, which deletes it. | **By decision** | The user cannot see a chat's folder grant, or revoke it but by deleting the chat. |
 
 ## Evidence
 
@@ -383,3 +384,10 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 - `TestAGrantOfTheHomesFolderKeepsTheUsersNeverPathsShut` — through the real sandbox a grant of the homes' folder keeps the user's denied-always paths shut.
 - `TestSystemClosesNoFolderOfTheHome` — no Files Deny of a run lies under the home, so `~/Documents`, `~/Desktop` and `~/Downloads` are granted whole.
 - `TestAGrantOfTheHomeReadsDocumentsButNotItsNeverPaths` — through the real sandbox a grant of the home reads `~/Documents`, `~/Desktop` and `~/Downloads`, and a denied-always path under it stays shut.
+
+### SBX-51
+
+- **Where:** `src/components/chat/chat-composer/composer.tsx`, `local-server/internal/appdb/migrations/0001_init.sql`
+- **Records:** [ADR: list a chat's own grants in no composer](../adr/2026-12-27-list-a-chats-own-grants-in-no-composer.md), [path grants](../security/2026-10-04-path-grants.md)
+- `composer.test.tsx` — the composer lists none of the chat's rules or grants.
+- Note: `folder_grants.chat_id` cascades from `chats`, so deleting a chat deletes its grants.

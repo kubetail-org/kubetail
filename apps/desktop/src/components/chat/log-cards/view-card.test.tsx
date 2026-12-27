@@ -79,6 +79,7 @@ const action: LogsViewAction = {
 
 const call = {
   id: 'call-1',
+  runID: 'run-1',
   toolUseID: 'tu-1',
   name: 'LogsView',
   contract: 'logsview/v1',

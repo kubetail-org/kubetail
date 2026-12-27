@@ -166,3 +166,5 @@ What differs here:
 | 2026-12-23 | [Refuse a create from sandbox defaults that have changed](2026-12-23-refuse-a-create-from-sandbox-defaults-that-have-changed.md) | cross-cutting | Accepted |
 | 2026-12-26 | [Keep what the user applies in a log window in its URL](2026-12-26-keep-what-the-user-applies-in-a-log-window-in-its-url.md) | cross-cutting | Accepted |
 | 2026-12-27 | [A tool call records the sandbox it ran in as one record](2026-12-27-a-tool-call-records-the-sandbox-it-ran-in-as-one-record.md) | cross-cutting | Accepted |
+| 2026-12-27 | [Set a running task's settings, and stop it, from its card in the context panel](2026-12-27-set-a-running-tasks-settings-and-stop-it-from-its-card-in-the-context-panel.md) | cross-cutting | Accepted |
+| 2026-12-27 | [List a chat's own grants in no composer](2026-12-27-list-a-chats-own-grants-in-no-composer.md) | frontend | Accepted |

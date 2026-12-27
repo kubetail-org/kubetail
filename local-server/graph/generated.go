@@ -197,6 +197,7 @@ type ComplexityRoot struct {
 		ParentRunID      func(childComplexity int) int
 		ParentToolCallID func(childComplexity int) int
 		PermissionMode   func(childComplexity int) int
+		Revision         func(childComplexity int) int
 		Sandbox          func(childComplexity int) int
 		StartedAt        func(childComplexity int) int
 		Status           func(childComplexity int) int
@@ -1410,6 +1411,7 @@ type ComplexityRoot struct {
 		IsError        func(childComplexity int) int
 		Name           func(childComplexity int) int
 		Output         func(childComplexity int) int
+		RunID          func(childComplexity int) int
 		RunsOn         func(childComplexity int) int
 		Sandbox        func(childComplexity int) int
 		SandboxActions func(childComplexity int) int
@@ -2206,6 +2208,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.ChatRun.PermissionMode(childComplexity), true
+	case "ChatRun.revision":
+		if e.ComplexityRoot.ChatRun.Revision == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ChatRun.Revision(childComplexity), true
 	case "ChatRun.sandbox":
 		if e.ComplexityRoot.ChatRun.Sandbox == nil {
 			break
@@ -7614,6 +7622,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.ToolCall.Output(childComplexity), true
+	case "ToolCall.runID":
+		if e.ComplexityRoot.ToolCall.RunID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ToolCall.RunID(childComplexity), true
 	case "ToolCall.runsOn":
 		if e.ComplexityRoot.ToolCall.RunsOn == nil {
 			break
@@ -8122,6 +8136,8 @@ func (ec *executionContext) childFields_ChatRun(ctx context.Context, field graph
 		return ec.fieldContext_ChatRun_permissionMode(ctx, field)
 	case "sandbox":
 		return ec.fieldContext_ChatRun_sandbox(ctx, field)
+	case "revision":
+		return ec.fieldContext_ChatRun_revision(ctx, field)
 	case "createdAt":
 		return ec.fieldContext_ChatRun_createdAt(ctx, field)
 	case "startedAt":
@@ -10172,6 +10188,8 @@ func (ec *executionContext) childFields_ToolCall(ctx context.Context, field grap
 	switch field.Name {
 	case "id":
 		return ec.fieldContext_ToolCall_id(ctx, field)
+	case "runID":
+		return ec.fieldContext_ToolCall_runID(ctx, field)
 	case "toolUseID":
 		return ec.fieldContext_ToolCall_toolUseID(ctx, field)
 	case "name":
@@ -14346,6 +14364,29 @@ func (ec *executionContext) fieldContext_ChatRun_sandbox(_ context.Context, fiel
 		},
 	}
 	return fc, nil
+}
+
+func (ec *executionContext) _ChatRun_revision(ctx context.Context, field graphql.CollectedField, obj *chat.ChatRun) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ChatRun_revision(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Revision, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int64) graphql.Marshaler {
+			return ec.marshalNInt2int64(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ChatRun_revision(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ChatRun", field, false, false, "Int")
 }
 
 func (ec *executionContext) _ChatRun_createdAt(ctx context.Context, field graphql.CollectedField, obj *chat.ChatRun) (ret graphql.Marshaler) {
@@ -35889,6 +35930,29 @@ func (ec *executionContext) fieldContext_ToolCall_id(_ context.Context, field gr
 	return graphql.NewScalarFieldContext("ToolCall", field, false, false, "ToolCallID")
 }
 
+func (ec *executionContext) _ToolCall_runID(ctx context.Context, field graphql.CollectedField, obj *chat.ToolCall) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ToolCall_runID(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.RunID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v chat.RunID) graphql.Marshaler {
+			return ec.marshalNChatRunID2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐRunID(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ToolCall_runID(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ToolCall", field, false, false, "ChatRunID")
+}
+
 func (ec *executionContext) _ToolCall_toolUseID(ctx context.Context, field graphql.CollectedField, obj *chat.ToolCall) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -39960,6 +40024,11 @@ func (ec *executionContext) _ChatRun(ctx context.Context, sel ast.SelectionSet, 
 			}
 		case "sandbox":
 			out.Values[i] = ec._ChatRun_sandbox(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "revision":
+			out.Values[i] = ec._ChatRun_revision(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				atomic.AddUint32(&out.Invalids, 1)
 			}
@@ -47879,6 +47948,11 @@ func (ec *executionContext) _ToolCall(ctx context.Context, sel ast.SelectionSet,
 			out.Values[i] = graphql.MarshalString("ToolCall")
 		case "id":
 			out.Values[i] = ec._ToolCall_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "runID":
+			out.Values[i] = ec._ToolCall_runID(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				atomic.AddUint32(&out.Invalids, 1)
 			}

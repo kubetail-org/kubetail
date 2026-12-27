@@ -27,7 +27,6 @@ import { Spinner } from '@kubetail/ui/elements/spinner';
 import { ChevronRight } from 'lucide-react';
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode, UIEvent } from 'react';
-import { useMutation } from 'urql';
 import type { CombinedError } from 'urql';
 
 import { ContextChips } from '@/components/chat/context-chips';
@@ -43,6 +42,7 @@ import { useActiveCluster } from '@/lib/active-cluster';
 import type { AppMode } from '@/lib/app-mode';
 import { chatGrantsContext } from '@/lib/chat-grants';
 import { AskAgainOfferedContext, NO_ATTACHMENTS, useChatOutbox } from '@/lib/chat-outbox';
+import { useBackgroundTaskStop } from '@/lib/chat-runs';
 import {
   actionKindLabel,
   approvalAnchor,
@@ -94,12 +94,6 @@ export const APPROVE_ARM_MS = 500;
 const ApprovalDecideMutation = graphql(`
   mutation ApprovalDecide($id: ApprovalID!, $decision: ApprovalDecision!) {
     approvalDecide(id: $id, decision: $decision)
-  }
-`);
-
-const BackgroundTaskStopMutation = graphql(`
-  mutation BackgroundTaskStop($id: ToolCallID!) {
-    backgroundTaskStop(id: $id)
   }
 `);
 
@@ -329,19 +323,11 @@ function backgroundTag(task: NonNullable<ChatToolCall['background']>): string {
   }
 }
 
-// The user's stop of a running background command or agent. Only an error hands
-// the button back: a false answer means nothing was running, and the watch
-// brings its end.
+// The user's stop of a running background command or agent.
 function StopTask({ id }: { id: string }) {
-  const [, backgroundTaskStop] = useMutation(BackgroundTaskStopMutation);
-  const [pressed, setPressed] = useState(false);
-  const press = async () => {
-    setPressed(true);
-    const result = await backgroundTaskStop({ id });
-    if (result.error) setPressed(false);
-  };
+  const { stopping, stop } = useBackgroundTaskStop(id);
   return (
-    <Button type="button" size="xs" variant="outline" className="mt-1" disabled={pressed} onClick={press}>
+    <Button type="button" size="xs" variant="outline" className="mt-1" disabled={stopping} onClick={stop}>
       Stop
     </Button>
   );

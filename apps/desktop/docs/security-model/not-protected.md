@@ -56,6 +56,7 @@ Every row of the model that no test enforces, and every residual an enforced row
 
 ## The cluster proxy and permissions
 
+- [KUBE-17](cluster-proxy.md#kube-17), residual. The dashboard's chat lists none of its rules.
 - [KUBE-20](cluster-proxy.md#kube-20), residual. `managedFields` is dropped from the diff.
 - [KUBE-25](cluster-proxy.md#kube-25), residual. Its body reaches the cluster's admission webhooks.
 - [KUBE-51](cluster-proxy.md#kube-51), By decision. Cluster reads leave the machine on the model's word. Everything the user's credentials can read, less Secret values the user has not allowed showing, can reach the provider with no per-call approval.
@@ -292,6 +293,7 @@ Every row of the model that no test enforces, and every residual an enforced row
 - [SBX-45](sandbox-files.md#sbx-45), residual. `NoWrite` is curated, so a file a startup file sources from elsewhere, a repository's `.git/config` hook or its `.envrc` is open to a read-write grant. What an administrator installed is trusted to load nothing the user writes: its loader, libraries and a registered binary format's interpreter are not judged. With no sandbox the bash tool's shell is not judged; the login shell always is.
 - [SBX-47](sandbox-files.md#sbx-47), residual. The kubectl discovery cache is shared, so one chat can plant a document a later chat's `kubectl` reads.
 - [SBX-50](sandbox-files.md#sbx-50), By decision. A folder grant opens what it names, less the denied-always list, Kubetail's directories and Homebrew's `var` (Linuxbrew's on Linux), a folder inside which can be granted: the homes' folder, a folder above it but `/`, a folder inside another user's home, the home with `~/Documents`, `~/Desktop` and `~/Downloads`. Each opens its own subtree alone, within what the system lets the user read. Residual: Under such a grant a command reads other users' world-readable files, and the denied-always list covers only the user's own home. On macOS a read of a documents folder can raise the privacy prompt for Kubetail.
+- [SBX-51](sandbox-files.md#sbx-51), By decision. A chat's folder grant is listed nowhere in the app and has no Remove. It opens its folder to the chat's commands until the chat is deleted, which deletes it. Residual: The user cannot see a chat's folder grant, or revoke it but by deleting the chat.
 
 ## The sandbox: network and the run's door
 

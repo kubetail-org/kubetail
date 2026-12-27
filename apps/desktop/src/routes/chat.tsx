@@ -14,7 +14,8 @@
 
 // A chat that has not started. Nothing is written until the first send, which
 // creates the chat and moves the window to its route — so a stray visit leaves no
-// empty row in the sidebar. Under the composer, as wide as it, a glance at what in
+// empty row in the sidebar. A user's first chat opens the right sidebar, unless they
+// have opened or closed it before, so it shows its context as the answer starts. Under the composer, as wide as it, a glance at what in
 // the cluster needs attention, whose Ask joins a question onto the draft, keeping what
 // was typed, and sends nothing.
 import { createRoute, useNavigate } from '@tanstack/react-router';
@@ -24,6 +25,7 @@ import { NewChatPane } from '@/components/chat/chat-pane';
 import { OverviewGlance } from '@/components/dashboard/overview';
 import { useActiveCluster } from '@/lib/active-cluster';
 import { useAppendChatDraft, useChatOutbox } from '@/lib/chat-outbox';
+import { useRightSidebar } from '@/lib/right-sidebar';
 import { Route as appRoute } from '@/routes/_app';
 
 export const Route = createRoute({
@@ -35,6 +37,7 @@ export const Route = createRoute({
 function Chat() {
   const navigate = useNavigate();
   const appendDraft = useAppendChatDraft();
+  const { showUnlessChosen } = useRightSidebar();
   const { clusterID, ready } = useActiveCluster();
   // A send in flight or held owns the draft. Text joined onto it then is all that stays
   // for the next new chat once the send lands, and Retry resends only what it held.
@@ -61,7 +64,10 @@ function Chat() {
             />
           }
           // Replace, so Back returns to whatever came before the empty page.
-          onCreated={(chatId) => navigate({ to: '/chat/$chatId', params: { chatId }, replace: true })}
+          onCreated={(chatId) => {
+            showUnlessChosen();
+            void navigate({ to: '/chat/$chatId', params: { chatId }, replace: true });
+          }}
         />
       </CenteredColumn>
     </div>

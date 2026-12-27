@@ -176,7 +176,7 @@ func selectChatRuns(chat, where string) string {
 	r.finished_at IS NULL OR r.id IN (SELECT c.run_id FROM background_tasks b
 		CROSS JOIN tool_calls t ON t.id = b.tool_call_id CROSS JOIN llm_calls c ON c.id = t.llm_call_id
 		WHERE b.chat_id = ` + chat + ` AND b.status = 'running'),
-	r.provider, r.model, COALESCE(r.effort, ''), r.sandbox_json, r.permission_mode, r.created_at, r.started_at, r.finished_at
+	r.provider, r.model, COALESCE(r.effort, ''), r.sandbox_json, r.permission_mode, r.revision, r.created_at, r.started_at, r.finished_at
 	FROM agent_runs r WHERE ` + where
 }
 
@@ -234,7 +234,7 @@ var statements = []sqlstmt.Statement{
 	stmtSelectChatRuns:    sqlstmt.OnReader(selectChatRuns(`?1`, `r.chat_id = ?1 ORDER BY r.created_at, r.id`)),
 	// OnBoth, since a set reads the run in its transaction.
 	stmtSelectChatRun:  sqlstmt.OnBoth(selectChatRuns(`r.chat_id`, `r.id = ?1 AND r.chat_id IS NOT NULL`)),
-	stmtSetRunSettings: sqlstmt.OnWriter(`UPDATE agent_runs SET sandbox_json = ?, permission_mode = ? WHERE id = ?`),
+	stmtSetRunSettings: sqlstmt.OnWriter(`UPDATE agent_runs SET sandbox_json = ?, permission_mode = ?, revision = revision + 1 WHERE id = ?`),
 	stmtDeleteRun:      sqlstmt.OnWriter(`DELETE FROM agent_runs WHERE id = ?`),
 	// Guarded on queued, so a run a cancel settled first is not restarted.
 	stmtClaimRun:     sqlstmt.OnWriter(`UPDATE agent_runs SET status = 'running', started_at = ? WHERE id = ? AND status = 'queued'`),

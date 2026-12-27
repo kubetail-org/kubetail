@@ -29,7 +29,7 @@ import { useAskAgainWhenLive } from '@/lib/ask-again-when-live';
 import { useChatModelSwitch } from '@/lib/chat-model-switch';
 import { useChatOutbox } from '@/lib/chat-outbox';
 import { useChatSandboxSwitch } from '@/lib/chat-sandbox-switch';
-import { approvalAnchor, chatModeOf, useChatMessages, useChats, waitingRequestsOf } from '@/lib/chats';
+import { chatModeOf, scrollToApproval, useChatMessages, useChats, waitingRequestsOf } from '@/lib/chats';
 import type { ChatMessage } from '@/lib/chats';
 import { useClusters } from '@/lib/clusters';
 import { snapshotState } from '@/lib/graphql/use-folded-subscription';
@@ -285,11 +285,7 @@ function OpenChat({ chatID, mode, onGone, onDeleted }: ChatPaneProps) {
           onSwitchSandbox={sandboxSwitch.setSandbox}
           onSwitchPermissionMode={modeSwitch.setPermissionMode}
           onSwitchModel={modelSwitch.setModel}
-          onShowWaiting={
-            waiting
-              ? () => document.getElementById(approvalAnchor(waiting))?.scrollIntoView({ block: 'center' })
-              : undefined
-          }
+          onShowWaiting={waiting ? () => scrollToApproval(waiting) : undefined}
         />
       }
     />

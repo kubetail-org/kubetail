@@ -1,6 +1,6 @@
 # src/components/chat — the chat
 
-The chat panes, composer, transcript and list. Also owns `src/lib/`'s `chats.tsx`, `chat-outbox.tsx`, `models.tsx`, `chat-switch.tsx`, `chat-model-switch.tsx`, `chat-sandbox-switch.tsx`, `sandbox-settings.ts`, `routed-chat.tsx`, `chat-grants.tsx`, `chat-permissions.tsx`, `sandbox.tsx`, `held-still.ts`, `transcript-scroll.ts`, `visible-text.ts` and `dashboard-chat-tabs.tsx`. Memory is in [`../cluster/CLAUDE.md`](../cluster/CLAUDE.md); where a log card's view goes is in [`../logs/CLAUDE.md`](../logs/CLAUDE.md).
+The chat panes, composer, transcript and list. Also owns `src/lib/`'s `chats.tsx`, `chat-outbox.tsx`, `models.tsx`, `chat-switch.tsx`, `chat-model-switch.tsx`, `chat-sandbox-switch.tsx`, `chat-runs.tsx`, `when-settings-apply.ts`, `sandbox-settings.ts`, `routed-chat.tsx`, `chat-grants.tsx`, `chat-permissions.tsx`, `sandbox.tsx`, `held-still.ts`, `transcript-scroll.ts`, `visible-text.ts` and `dashboard-chat-tabs.tsx`. Memory is in [`../cluster/CLAUDE.md`](../cluster/CLAUDE.md); where a log card's view goes is in [`../logs/CLAUDE.md`](../logs/CLAUDE.md).
 
 ## Panes
 
@@ -48,7 +48,7 @@ The chat panes, composer, transcript and list. Also owns `src/lib/`'s `chats.tsx
 - **`SandboxPopover`** is `SandboxSwitch`, `FullNetworkSwitch` and `CLOUD_CAPABILITIES`, and a link to Settings. **Moving outside and turning `fullNetwork` on confirm in a `Dialog`; going back is immediate.** Outside, a row shows its stored value, disabled. Where its limit refuses it (`useSandboxCloudAccess` for a platform), on is disabled and it says why. The trigger's badge says what the next run gets, and neither side while the stored record may differ (`sandboxPending`); the mode button keeps its last, disabled. → [a chat's sandbox is one live record](../../../docs/security/2026-12-22-a-chats-sandbox-is-one-live-record.md), [network is the user's switch](../../../docs/security/2026-10-04-network-is-the-users-switch.md).
 - **`useChatSandboxSwitch` is one chat switch over a patch**: a press made while a set is out merges into the next. A patch or a new chat's entry joins only through `patchSandbox` (`src/lib/sandbox-settings.ts`), which keeps the other `capabilities`. → [ADR](../../../docs/adr/2026-12-22-a-sandbox-is-one-stored-record-of-a-switch-and-its-capabilities.md).
 - **`ModePopover`** (in the sandbox; outside, `OutsideModePopover` draws Manual and the chat keeps its mode) names the chat's mode: an open chat's `Chat.permissionMode`, a new chat's pick, else its cluster's (`useClusterMode`), which the create names. Until known, a disabled placeholder stands in. **A mode is set by the user's click on its row alone**: an open chat's through `usePermissionModeSwitch`, a new chat's into its entry, kept to its cluster and gone with the creating send, which holds the menu while out. `Auto` is never offered; the modes' words are `src/lib/permission-modes.ts`, shared with Settings. → [a chat's settings are its session's](../../../docs/security/2026-12-21-a-chats-settings-are-its-sessions.md).
-- **`ChatGrants`** lists the chat's own rules, then its folder grants; a folder's Remove is `chatFolderRevoke`. `useChatGrants` (`src/lib/chat-grants.tsx`) re-asks after a removal, on focus, and after a `Chat`/`Always` decision. **Every query or mutation that can change the rule list carries `chatGrantsContext`** (`additionalTypenames: ['PermissionRule']`) — an empty list gives urql's cache nothing to key on.
+- **The composer lists none of the chat's own grants**: chat mode's context panel lists its rules, and its folder grants are listed nowhere and go with the chat → [ADR](../../../docs/adr/2026-12-27-list-a-chats-own-grants-in-no-composer.md). **Every mutation that can change a rule list carries `chatGrantsContext`** (`src/lib/chat-grants.tsx`, `additionalTypenames: ['PermissionRule']`) — an empty list gives urql's cache nothing to key on.
 
 ## Tool calls
 
@@ -89,6 +89,14 @@ The security records of the tools whose requests this draws: [bash offered to ev
 **An `Agent` call holds its subagent's calls** (those with its id as `agentCallID`), drawn inside its disclosure with the brief and, once complete, the report through `Markdown`. The call's `output` is not drawn. A subagent's request is drawn where requests go. → [background agents](../../../docs/security/2026-09-25-background-agents.md).
 
 **A failed sandboxed command offers a folder grant** (`grantOffered`; `GrantOffer` mounts `FolderGrantForm` under the call). The field starts empty — nothing reads the output to fill it — and a grant never re-runs the command. → [path grants](../../../docs/security/2026-10-04-path-grants.md).
+
+## The Running dock
+
+**Chat mode's context panel ends in a Running dock** (`running-dock.tsx`), below its scroller, drawn for every chat at the height its top edge is dragged to (`kubetail:chat-running-height`). Its cards scroll inside it, so a card coming or going moves nothing above it. `runningWorkOf` (`src/lib/chat-runs.tsx`) makes the cards from `useChatRuns` and the messages, in transcript order: the turn and each subagent while unfinished, each background command and log watch while its task runs. A call's run is `ToolCall.runID`. → [ADR](../../../docs/adr/2026-12-27-set-a-running-tasks-settings-and-stop-it-from-its-card-in-the-context-panel.md)
+
+- **A card's controls set its run** (a command's card names the run that started it) through the composer's popovers with `runScope`'s words; a watch has none. Every card of a run shares one set (`useChatRunSettings`), held until the watch shows the run at the `revision` the set committed; a lost answer hands it back, saying the change is unconfirmed. A run no longer active or gone draws no error. No chat switch waits on it.
+- **A command's line is where it runs, from its own call**: it keeps that sandbox whatever its run is set to after.
+- Stop is `chatRunCancel` or `backgroundTaskStop`, down from the press. Two `role="status"` lines name who waits, never a card's title; a new wait goes in the empty one. A failed read draws a line and keeps the other read's cards.
 
 ## The transcript
 

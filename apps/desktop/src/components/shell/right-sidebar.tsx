@@ -26,7 +26,7 @@ import { ContextPanel } from '@/components/chat/context-panel';
 import { DashboardChat } from '@/components/chat/dashboard-chat';
 import { ResizeHandle } from '@/components/primitives/resize-handle';
 import type { AppMode } from '@/lib/app-mode';
-import { type WidthBounds, usePersistedWidth } from '@/lib/persisted-width';
+import { type SizeBounds, usePersistedSize } from '@/lib/persisted-size';
 import { useRightSidebar } from '@/lib/right-sidebar';
 
 // Drag-resize bounds (px), per mode like the width itself: the two panels hold different
@@ -34,7 +34,7 @@ import { useRightSidebar } from '@/lib/right-sidebar';
 // width wider than the window has room for shrinks to fit. `initial` leaves the page most
 // of a first-open window: chat mode's context opens at its minimum, and the dashboard's
 // chat wide enough to draw the composer's settings row whole.
-const WIDTH: Record<AppMode, WidthBounds> = {
+const WIDTH: Record<AppMode, SizeBounds> = {
   chat: { min: 240, max: Infinity, initial: 240 },
   dashboard: { min: 240, max: Infinity, initial: 320 },
 };
@@ -69,7 +69,7 @@ const widthKey = (mode: AppMode) => `right-sidebar-width:${mode}`;
 
 export function RightSidebar({ page }: { page: RefObject<HTMLElement | null> }) {
   const { mode, open } = useRightSidebar();
-  const [width, setWidth] = usePersistedWidth(widthKey(mode), WIDTH[mode]);
+  const [width, setWidth] = usePersistedSize(widthKey(mode), WIDTH[mode]);
   const asideRef = useRef<HTMLElement>(null);
 
   // The widest a resize may make it: as wide as the page's floor allows.

@@ -20,7 +20,7 @@ refused ([new-chat defaults and a message's override](2026-11-27-new-chat-defaul
 - **A new chat's switch confirms as an open chat's does.** Turning it off opens the switch's
   dialog, and only the confirm moves it; turning it on is immediate. The switch rides the outbox
   entry and goes with the send that creates the chat, and a held create draws it as it left, fixed
-  until Retry or Discard (`composer.test.tsx`, `sandbox-popover.test.tsx`,
+  until Retry or Discard (`composer.test.tsx`, `sandbox-popover/popover.test.tsx`,
   `sandbox-switch.test.tsx`).
 - **No toggle for one message is drawn.** The override stays on the wire, refused as before
   (`TestAnOverrideIsRefusedWithoutASandboxOrWithNetwork`), and nothing in the webview sets it.

@@ -317,6 +317,43 @@ describe('ResizeHandle', () => {
     expect(onResize).not.toHaveBeenCalled();
   });
 
+  describe('on a top edge', () => {
+    const drawTall = (height: number) =>
+      vi.spyOn(handle().parentElement!, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 300, 240, height));
+
+    it('reports how far the pointer is above the pane’s bottom edge', () => {
+      const onResize = vi.fn();
+      render(<ResizeHandle edge="top" bounds={UNBOUNDED} onResize={onResize} label="Resize" />);
+      drawTall(200);
+
+      fireEvent.pointerDown(handle());
+      expect(document.body.style.cursor).toBe('row-resize');
+      fireEvent.pointerMove(window, { clientY: 380 });
+      expect(onResize).toHaveBeenCalledWith(120);
+    });
+
+    it('lies across the edge, straddling its border', () => {
+      render(<ResizeHandle edge="top" bounds={BOUNDS} onResize={vi.fn()} label="Resize" />);
+      expect(handle()).toHaveAttribute('aria-orientation', 'horizontal');
+      expect(handle()).toHaveClass('inset-x-0', '-top-1', 'h-2', 'cursor-row-resize');
+    });
+
+    it('grows by the up arrow and shrinks by the down, carrying its height', () => {
+      const onResize = vi.fn();
+      render(<ResizeHandle edge="top" bounds={BOUNDS} onResize={onResize} label="Resize" />);
+      drawTall(300);
+      fireEvent.focus(handle());
+      expect(handle()).toHaveAttribute('aria-valuenow', '300');
+
+      fireEvent.keyDown(handle(), { key: 'ArrowUp' });
+      expect(onResize).toHaveBeenLastCalledWith(316);
+      fireEvent.keyDown(handle(), { key: 'ArrowDown' });
+      expect(onResize).toHaveBeenLastCalledWith(284);
+      fireEvent.keyDown(handle(), { key: 'ArrowLeft' });
+      expect(onResize).toHaveBeenCalledTimes(2);
+    });
+  });
+
   it('leaves other keys alone', () => {
     const onResize = vi.fn();
     render(<ResizeHandle edge="right" bounds={BOUNDS} onResize={onResize} label="Resize" />);

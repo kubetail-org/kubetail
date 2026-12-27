@@ -837,7 +837,7 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
 
 - **One localStorage hook for JSON chrome.** `useTableColumns` (`src/lib/table-columns.ts`) and
   `useLogViewerColumns` (`components/logs/log-viewer/columns.ts`) each carry the same
-  read-with-fallback and save-in-try/catch code; `usePersistedFlag` and `usePersistedWidth` are two
+  read-with-fallback and save-in-try/catch code; `usePersistedFlag` and `usePersistedSize` are two
   more copies. They already differ: `usePersistedFlag` re-reads when its key changes,
   `useTableColumns` reads once per mount, so it shows the right kind's columns only because
   `dashboard.tsx` keys `ObjectsTable` on the kind. **Fix:** a `usePersistedJson(key, parse,

@@ -23,7 +23,9 @@ import type { ReactNode } from 'react';
 import { useMutation } from 'urql';
 
 import { ContextChips } from '@/components/chat/context-chips';
+import { ModePopover, OutsideModePopover, useClusterMode } from '@/components/chat/mode-popover';
 import { RefusalLine } from '@/components/chat/refusal-line';
+import { SandboxPopover } from '@/components/chat/sandbox-popover';
 import { ModelPicker } from '@/components/primitives/model-picker';
 import { PROSE_TEXT } from '@/components/primitives/text-entry';
 import { VisibleText } from '@/components/primitives/visible-text';
@@ -54,9 +56,6 @@ import type { SandboxSettings, SandboxSettingsPatch } from '@/lib/sandbox-settin
 
 import { AttachButton } from './attach-button';
 import { AttachmentNotes } from './attachment-notes';
-import { ChatGrants } from './grants';
-import { ModePopover, OutsideModePopover, useClusterMode } from './mode-popover';
-import { SandboxPopover } from './sandbox-popover';
 
 const ChatCancelMutation = graphql(`
   mutation ChatCancel($chatID: ChatID!) {
@@ -653,7 +652,6 @@ export function ChatComposer({
                 onOpenSettings={() => openDialog('settings', 'Sandbox')}
               />
             )}
-            {chatID !== null && <ChatGrants chatID={chatID} />}
           </div>
           {/* The model, its effort and the mode, 8px apart, each hover box padded evenly. */}
           <div className="ml-auto flex min-w-0 items-center">

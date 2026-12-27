@@ -109,6 +109,7 @@ func (s *service) setRunSettings(ctx context.Context, id RunID, change func(*Run
 		if _, err = st.Exec(ctx, stmtSetRunSettings, marshalSandbox(run.Sandbox), string(run.PermissionMode), string(id)); err != nil {
 			return fmt.Errorf("set run settings: %w", err)
 		}
+		run.Revision++
 		return nil
 	})
 	if err != nil {

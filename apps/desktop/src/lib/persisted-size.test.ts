@@ -17,16 +17,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { storageKey } from '@/lib/storage-key';
 
-import { usePersistedWidth } from './persisted-width';
+import { usePersistedSize } from './persisted-size';
 
 // Helpers -------------------------------------------------------------
 
 const BOUNDS = { min: 100, max: 400, initial: 200 };
 
-const renderWidth = (key = 'pane_width') => renderHook(() => usePersistedWidth(key, BOUNDS));
+const renderSize = (key = 'pane_width') => renderHook(() => usePersistedSize(key, BOUNDS));
 
 const renderSwitchable = (key: string) =>
-  renderHook(({ name }) => usePersistedWidth(name, BOUNDS), { initialProps: { name: key } });
+  renderHook(({ name }) => usePersistedSize(name, BOUNDS), { initialProps: { name: key } });
 
 beforeEach(() => {
   localStorage.clear();
@@ -35,33 +35,33 @@ afterEach(() => vi.restoreAllMocks());
 
 // Tests ---------------------------------------------------------------
 
-describe('usePersistedWidth', () => {
+describe('usePersistedSize', () => {
   it('opens at the initial width when nothing is stored', () => {
-    const { result } = renderWidth();
+    const { result } = renderSize();
     expect(result.current[0]).toBe(200);
   });
 
   it('prefixes the name it is given, so a call site cannot forget to', () => {
-    const { result } = renderWidth();
+    const { result } = renderSize();
     act(() => result.current[1](300));
     expect(localStorage.getItem('kubetail:pane_width')).toBe('300');
   });
 
   it('reads the stored width back', () => {
     localStorage.setItem(storageKey('pane_width'), '250');
-    const { result } = renderWidth();
+    const { result } = renderSize();
     expect(result.current[0]).toBe(250);
   });
 
   it('clamps what it reads, so a stored width outlives a change of bounds', () => {
     localStorage.setItem(storageKey('pane_width'), '9999');
-    const { result } = renderWidth();
+    const { result } = renderSize();
     expect(result.current[0]).toBe(400);
   });
 
   it('bounds only the minimum when the maximum is Infinity', () => {
     localStorage.setItem(storageKey('pane_width'), '9999');
-    const { result } = renderHook(() => usePersistedWidth('pane_width', { ...BOUNDS, max: Infinity }));
+    const { result } = renderHook(() => usePersistedSize('pane_width', { ...BOUNDS, max: Infinity }));
     expect(result.current[0]).toBe(9999);
 
     act(() => result.current[1](12000));
@@ -71,7 +71,7 @@ describe('usePersistedWidth', () => {
   });
 
   it('clamps and stores what it is given', () => {
-    const { result } = renderWidth();
+    const { result } = renderSize();
     act(() => result.current[1](300));
     expect(result.current[0]).toBe(300);
     expect(localStorage.getItem(storageKey('pane_width'))).toBe('300');
@@ -95,7 +95,7 @@ describe('usePersistedWidth', () => {
 
   it.each(['Infinity', '-5', 'wide'])('opens at the initial width for a stored %s', (stored) => {
     localStorage.setItem(storageKey('pane_width'), stored);
-    const { result } = renderHook(() => usePersistedWidth('pane_width', { ...BOUNDS, max: Infinity }));
+    const { result } = renderHook(() => usePersistedSize('pane_width', { ...BOUNDS, max: Infinity }));
     expect(result.current[0]).toBe(200);
   });
 
@@ -103,14 +103,14 @@ describe('usePersistedWidth', () => {
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
       throw new Error('denied');
     });
-    expect(renderWidth().result.current[0]).toBe(200);
+    expect(renderSize().result.current[0]).toBe(200);
   });
 
   it('keeps a width for the session when storage refuses it', () => {
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new Error('full');
     });
-    const { result } = renderWidth();
+    const { result } = renderSize();
     act(() => result.current[1](300));
     expect(result.current[0]).toBe(300);
   });
@@ -125,7 +125,7 @@ describe('usePersistedWidth', () => {
 
   it('keeps each pane under its own key', () => {
     localStorage.setItem(storageKey('other_width'), '150');
-    const { result } = renderWidth('other_width');
+    const { result } = renderSize('other_width');
     expect(result.current[0]).toBe(150);
 
     act(() => result.current[1](260));

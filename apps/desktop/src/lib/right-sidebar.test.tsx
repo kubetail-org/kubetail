@@ -24,7 +24,7 @@ import { RightSidebarProvider, useRightSidebar } from './right-sidebar';
 // The layout names the mode, so a test drives it the same way: by re-rendering the
 // provider under a different one.
 function Probe() {
-  const { mode, open, toggle, show } = useRightSidebar();
+  const { mode, open, toggle, show, showUnlessChosen } = useRightSidebar();
   return (
     <div>
       <span data-testid="state">{`${mode}:${open}`}</span>
@@ -33,6 +33,9 @@ function Probe() {
       </button>
       <button type="button" onClick={show}>
         show
+      </button>
+      <button type="button" onClick={showUnlessChosen}>
+        show unless chosen
       </button>
     </div>
   );
@@ -85,6 +88,18 @@ describe('useRightSidebar', () => {
 
     click('show');
     expect(state()).toBe('chat:true');
+  });
+
+  it('shows unless the user has opened or closed it in this mode', () => {
+    const { rerender } = render(harness('chat'));
+    click('show unless chosen');
+    expect(state()).toBe('chat:true');
+
+    rerender(harness('dashboard'));
+    click('toggle');
+    click('toggle');
+    click('show unless chosen');
+    expect(state()).toBe('dashboard:false');
   });
 
   it('keeps each mode’s state to itself', () => {

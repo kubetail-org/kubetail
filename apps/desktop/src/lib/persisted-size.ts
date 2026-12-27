@@ -12,20 +12,20 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// A pane's width, clamped and remembered. Windows share one localStorage but never
-// sync live — resizing one leaves the others untouched; a new window opens at the
-// last-saved width.
+// A pane's width or height, clamped and remembered. Windows share one localStorage but
+// never sync live — resizing one leaves the others untouched; a new window opens at the
+// last-saved size.
 import { useCallback, useState } from 'react';
 
 import { storageKey } from '@/lib/storage-key';
 
-export type WidthBounds = { min: number; max: number; initial: number };
+export type SizeBounds = { min: number; max: number; initial: number };
 
-export function usePersistedWidth(name: string, { min, max, initial }: WidthBounds): [number, (px: number) => void] {
+export function usePersistedSize(name: string, { min, max, initial }: SizeBounds): [number, (px: number) => void] {
   const key = storageKey(name);
   const clamp = useCallback((px: number) => Math.min(max, Math.max(min, px)), [min, max]);
 
-  // Storage can be unavailable or refuse a write; the pane then keeps its width for the
+  // Storage can be unavailable or refuse a write; the pane then keeps its size for the
   // session alone.
   const read = useCallback(() => {
     let stored = 0;
@@ -41,13 +41,13 @@ export function usePersistedWidth(name: string, { min, max, initial }: WidthBoun
   // The key travels with the state, so a caller that switches names (a pane whose
   // width is kept per mode) reads the new one's width instead of carrying the old
   // one's across.
-  const [state, setState] = useState(() => ({ key, width: read() }));
-  if (state.key !== key) setState({ key, width: read() });
+  const [state, setState] = useState(() => ({ key, size: read() }));
+  if (state.key !== key) setState({ key, size: read() });
 
   const set = useCallback(
     (px: number) => {
       const next = clamp(px);
-      setState({ key, width: next });
+      setState({ key, size: next });
       try {
         localStorage.setItem(key, String(next));
       } catch {
@@ -57,5 +57,5 @@ export function usePersistedWidth(name: string, { min, max, initial }: WidthBoun
     [clamp, key],
   );
 
-  return [state.width, set];
+  return [state.size, set];
 }

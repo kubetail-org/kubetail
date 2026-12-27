@@ -31,6 +31,7 @@ import { useRoutedChatCluster } from '@/lib/routed-chat';
 
 import { ContextPanelPermissions } from './context-panel-permissions';
 import { ContextPopover } from './context-popover';
+import { RunningDock } from './running-dock';
 
 // A line of the panel, pressable when it opens something.
 function Row({
@@ -90,27 +91,33 @@ export function ContextPanel() {
   const headingId = useId();
 
   return (
-    <section
-      aria-labelledby={headingId}
-      className="flex flex-1 flex-col overflow-y-auto border-l bg-background px-4 py-5"
-    >
-      <div className="mb-1 flex h-6 items-center justify-between">
-        <h2 id={headingId} className="text-[13px] font-medium text-muted-foreground">
-          Context
-        </h2>
-        <ContextPopover />
+    <section aria-labelledby={headingId} className="flex min-h-0 flex-1 flex-col border-l bg-background">
+      {/* Keeps its last rows in reach as the dock below it grows. */}
+      <div className="min-h-24 flex-1 overflow-y-auto px-4">
+        <div className="py-5">
+          <div className="mb-1 flex h-6 items-center justify-between">
+            <h2 id={headingId} className="text-[13px] font-medium text-muted-foreground">
+              Context
+            </h2>
+            <ContextPopover />
+          </div>
+          <ul className="-mx-2 flex flex-col gap-1">
+            <Row icon={StickyNote} label="Instructions" onClick={openMemory} />
+            <Row
+              icon={Brain}
+              label="Memory"
+              value={inScope && hasSnapshot(phase) ? memories.length : undefined}
+              onClick={openMemory}
+            />
+            <Row icon={FolderClosed} label="Workspace" value={workspace} />
+          </ul>
+          {inScope && chatId !== undefined && <ContextPanelPermissions chatID={chatId} clusterID={clusterID} />}
+        </div>
       </div>
-      <ul className="-mx-2 flex flex-col gap-1">
-        <Row icon={StickyNote} label="Instructions" onClick={openMemory} />
-        <Row
-          icon={Brain}
-          label="Memory"
-          value={inScope && hasSnapshot(phase) ? memories.length : undefined}
-          onClick={openMemory}
-        />
-        <Row icon={FolderClosed} label="Workspace" value={workspace} />
-      </ul>
-      {inScope && chatId !== undefined && <ContextPanelPermissions chatID={chatId} clusterID={clusterID} />}
+      {/* Below the scroller, at a height of its own, so a card coming or going moves nothing
+          in it: Revoke shows on hover, and a shift under the pointer would revoke another
+          permission. */}
+      <RunningDock chatID={inScope ? (chatId ?? null) : undefined} />
     </section>
   );
 }

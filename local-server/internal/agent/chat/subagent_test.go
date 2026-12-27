@@ -658,6 +658,9 @@ func TestAnInFlightAnswerServesItsAgentsCalls(t *testing.T) {
 	assert.Equal(t, ToolCallRunning, calls[2].Status)
 	require.NotNil(t, calls[2].AgentCallID)
 	assert.Equal(t, calls[0].ID, *calls[2].AgentCallID)
+	runs := subagentRuns(t, s.db, msg.RunID)
+	require.Len(t, runs, 1)
+	assert.Equal(t, []RunID{msg.RunID, msg.RunID, runs[0].id}, []RunID{calls[0].RunID, calls[1].RunID, calls[2].RunID})
 
 	close(release)
 	awaitSettled(t, s, msg.ChatID, msg.ID)
@@ -917,6 +920,9 @@ func TestASubagentsCallsAreReadUnderItsAgentCall(t *testing.T) {
 	require.NotNil(t, calls[2].AgentCallID)
 	assert.Equal(t, calls[0].ID, *calls[2].AgentCallID)
 	assert.Equal(t, `{"n":2}`, calls[2].Output)
+	runs := subagentRuns(t, s.db, msg.RunID)
+	require.Len(t, runs, 1)
+	assert.Equal(t, []RunID{msg.RunID, msg.RunID, runs[0].id}, []RunID{calls[0].RunID, calls[1].RunID, calls[2].RunID})
 }
 
 // A repeated send answers with what the transcript read serves, a subagent's

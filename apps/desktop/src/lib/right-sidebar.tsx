@@ -33,6 +33,8 @@ type RightSidebarContextValue = {
   open: boolean;
   toggle: () => void;
   show: () => void;
+  /** Opens the panel unless the user has opened or closed it before, in this mode. */
+  showUnlessChosen: () => void;
 };
 
 const RightSidebarContext = createContext<RightSidebarContextValue | null>(null);
@@ -40,15 +42,18 @@ const RightSidebarContext = createContext<RightSidebarContextValue | null>(null)
 const openKey = (mode: AppMode) => `right-sidebar-open:${mode}`;
 
 export function RightSidebarProvider({ mode, children }: { mode: AppMode; children: ReactNode }) {
-  const [open, setOpen] = usePersistedFlag(openKey(mode), false);
+  const [open, setOpen, chosen] = usePersistedFlag(openKey(mode), false);
   const value = useMemo<RightSidebarContextValue>(
     () => ({
       mode,
       open,
       toggle: () => setOpen(!open),
       show: () => setOpen(true),
+      showUnlessChosen: () => {
+        if (!chosen) setOpen(true);
+      },
     }),
-    [mode, open, setOpen],
+    [mode, open, setOpen, chosen],
   );
   return <RightSidebarContext.Provider value={value}>{children}</RightSidebarContext.Provider>;
 }

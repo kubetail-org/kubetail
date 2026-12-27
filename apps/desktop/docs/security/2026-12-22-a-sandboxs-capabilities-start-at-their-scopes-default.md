@@ -54,7 +54,7 @@ The two limits are live: the machine's network, and each platform's switch in Se
 
 - The popover lists each capability with its stored value, and says when Settings holds a platform
   off. It reads the switches from a watch it does not hold through a reconnect
-  (`sandbox-popover.test.tsx`, `sandbox-cloud-access.test.tsx`).
+  (`sandbox-popover/popover.test.tsx`, `sandbox-cloud-access.test.tsx`).
 - The `## Sandbox` section's `cloud` key names the platforms on in the run and in Settings
   (`TestTheModelIsToldBeforeItsNextCommand`). The enforcement does not rest on it.
 
