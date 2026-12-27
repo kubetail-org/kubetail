@@ -115,8 +115,8 @@ owns the log store and is the cluster service's `CacheFileOwner`.
 - **`ForModel` redacts each message before `capMessage` cuts it**, so a cut never leaves a fragment
   of a secret.
 - **A page cursor holds everything a continuation needs and nothing of the file**: deflated,
-  versioned JSON in base64url, never expiring. The service keeps nothing. Going newer, each stream
-  goes on from its own last line passed (`edges`); going older, one position is exact.
+  versioned JSON in base64url, never expiring. The service keeps nothing. Each instance goes on
+  from its last line passed within the cut; one read older past it, from the cut (`atCut`).
 - **A source reads each container's previous and current instances of the pods the mirror holds,
   and nothing else the file has**: an older instance or a deleted pod can have a hole nobody could
   see. A cursor's entries position streams and add none. **A previous log that cannot be read is always

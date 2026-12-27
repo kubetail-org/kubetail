@@ -82,7 +82,26 @@ With a grep that matches few lines, a page needs many windows to find its lines.
 Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 
 1. **`PageFromLast` and `Prev`.** The page and its positions, over a reader that panics going
-   older. Status: Planned.
+   older. Status: In review
+   ([#2889](https://github.com/kubetail-org/kubetail/pull/2889)).
+
+   - Going older, each instance goes on from the cut as the merge orders it (G11). A reader
+     meets its instance's lines in order, so one that read no line past the cut goes on
+     from its last line passed, which a later demand can join. One that read past the cut,
+     through lines the grep rejected, goes on from the cut itself: a position that names
+     no line (`atCut`, `cutPlace`), whose reader starts at no line. A page then never reads
+     those lines again from the window's end. An instance keeps the position it came with
+     where that is stricter (G33).
+   - A cursor's position carries `atCut`, which only a page read older writes, with no
+     sum. Its ordinal is `math.MaxInt` where the instance still reads every line of the
+     cut's timestamp. A golden fixture pins it.
+   - `cutAtStops` cuts at the newest edge going older (`compareMergePlacesIn`).
+   - A page hands on the cursor back the way it came (`cursorBack`) once it has a
+     position: a `Prev` read newer, a `Next` read older, each instance from strictly past
+     the first line its reader read. A first page read older has no `Next`.
+   - The newest page of a live window read older still panics (step 12's `Follow`).
+   - Cases 1 to 3, and G18's example from both ends, pass over readers a test scripts
+     (`sliceReader`). Through the service they wait for task 2.
 2. **The reader going older.** Tested over files a test writes. Status: Planned.
 3. **One window off the end.** The syncer's first backward window. Status: Planned.
 4. **Windows of time.** Links, islands, the empty window, the stop between windows.

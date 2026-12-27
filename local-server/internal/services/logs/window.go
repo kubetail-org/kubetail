@@ -100,6 +100,15 @@ func (w resolvedWindow) end() logline.Bound {
 	return logline.Bound{At: logline.MomentAt(*w.Until), Inclusive: true}
 }
 
+// edgeBehind is the edge a read going dir leaves behind it: the window's start going
+// newer, its end going older.
+func (w resolvedWindow) edgeBehind(dir logline.Direction) logline.Bound {
+	if dir == logline.Older {
+		return w.end()
+	}
+	return w.start()
+}
+
 // side is where a line stamped ts stands. With an open Until and After set, the range
 // ends the nanosecond before resolvedAt: a line at or past it is padding.
 func (w resolvedWindow) side(ts int64) side {
