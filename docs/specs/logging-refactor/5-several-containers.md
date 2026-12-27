@@ -142,7 +142,7 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
    - Encoding a cursor with an exclusion panics (step 8).
    - A first page cut by its size hands on a `Next`. A continuation still panics until task 3.
 3. **The merge and the caps.** Pure, with table tests. A continuation read newer hands out a
-   `Prev`, which the seeded tests require of every page past a line. Status: In review
+   `Prev`, which the seeded tests require of every page past a line. Status: Done
    ([#2869](https://github.com/kubetail-org/kubetail/pull/2869)).
 
    - The merge takes its runs in G11's order, which the resolve does not give: its streams

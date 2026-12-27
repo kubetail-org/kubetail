@@ -73,3 +73,33 @@ func TestAPageNoReaderCutIsNotCut(t *testing.T) {
 	assert.Equal(t, webLines(0, 1), records)
 	assert.Nil(t, at)
 }
+
+// cutAt is rr stopped Cut at the last line it read.
+func cutAt(rr readerResult) readerResult {
+	rr.stop = stop{kind: stopCut, edge: &rr.last.Pos}
+	return rr
+}
+
+// A reader stopped Cut cuts the page at its edge: no instance keeps a line past it,
+// and a line of a later instance at the edge's timestamp is past it (G11).
+func TestAPageIsCutAtAReadersStop(t *testing.T) {
+	t.Parallel()
+	results := []readerResult{cutAt(readerRead(webStream, stopCut, 0, 3)), readerRead(web2Stream, stopFull, 1, 3, 5)}
+	merged := mergeLines([][]logline.Record{results[0].records, results[1].records}, logline.Newer, 10)
+
+	records, at := cutAtStops(merged, results, logline.Newer)
+	assert.Equal(t, []int{0, 1, 3}, secondsOf(records))
+	assert.Equal(t, "web-1", records[2].Stream.PodName)
+	assert.Equal(t, &mergePlace{rank: 0, pos: passedAt(3).Pos}, at)
+}
+
+// Of two readers stopped Cut, the page is cut at the nearer edge.
+func TestAPageIsCutAtTheNearestStop(t *testing.T) {
+	t.Parallel()
+	results := []readerResult{cutAt(readerRead(webStream, stopCut, 0, 4)), cutAt(readerRead(web2Stream, stopCut, 1, 3))}
+	merged := mergeLines([][]logline.Record{results[0].records, results[1].records}, logline.Newer, 10)
+
+	records, at := cutAtStops(merged, results, logline.Newer)
+	assert.Equal(t, []int{0, 1, 3}, secondsOf(records))
+	assert.Equal(t, &mergePlace{rank: 1, pos: passedAt(3).Pos}, at)
+}

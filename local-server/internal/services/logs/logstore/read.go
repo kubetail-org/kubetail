@@ -16,6 +16,8 @@ package logstore
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"math"
 )
@@ -73,4 +75,18 @@ func (r Reader) Lines(id int64, from, to Pos, each func(Line) bool) error {
 		}
 	}
 	return rows.Err()
+}
+
+// HasLine is whether the stream id holds a line past from and up to to, from the
+// older. It reads no message.
+func (r Reader) HasLine(id int64, from, to Pos) (bool, error) {
+	var one int
+	err := r.st.QueryRow(r.ctx, stmtAnyLineForward, id, from.TS, from.Ord, to.TS, to.Ord).Scan(&one)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return false, nil
+	case err != nil:
+		return false, err
+	}
+	return true, nil
 }

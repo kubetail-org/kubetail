@@ -398,13 +398,29 @@ func TestAPageIsCutToItsSize(t *testing.T) {
 
 	records, at, notices := pq.cut()
 	assert.Equal(t, webLines(0, 1, 2), records)
-	assert.Equal(t, new(logline.CursorOf(webLines(2)[0])), at)
+	assert.Equal(t, &mergePlace{rank: 0, pos: passedAt(2).Pos}, at)
 	assert.Empty(t, notices)
 
 	pq.readerResults = []readerResult{{st: webStream, records: webLines(0, 1), stop: stop{kind: stopFar}}}
 	records, at, _ = pq.cut()
 	assert.Equal(t, webLines(0, 1), records)
 	assert.Nil(t, at)
+}
+
+// A page cut at a reader's stop and by its size ends at the nearer.
+func TestAPageCutAtAStopIsCutToItsSizeToo(t *testing.T) {
+	t.Parallel()
+	pq := &pageQuery{req: FetchRequest{PageSize: 2, MaxMessageBytes: MaxMessageBytesCap, MaxPageBytes: MaxPageBytesCap}, cursor: pageCursor{dir: logline.Newer}}
+	pq.readerResults = []readerResult{cutAt(readerRead(webStream, stopCut, 0, 4)), readerRead(web2Stream, stopFull, 1, 2, 3)}
+
+	records, at, _ := pq.cut()
+	assert.Equal(t, []int{0, 1}, secondsOf(records))
+	assert.Equal(t, &mergePlace{rank: 1, pos: passedAt(1).Pos}, at)
+
+	pq.readerResults = []readerResult{cutAt(readerRead(webStream, stopCut, 0)), readerRead(web2Stream, stopFull, 1, 2, 3)}
+	records, at, _ = pq.cut()
+	assert.Equal(t, []int{0}, secondsOf(records))
+	assert.Equal(t, &mergePlace{rank: 0, pos: passedAt(0).Pos}, at)
 }
 
 // A page cut by its byte cap ends at its last line that fit, and the line it dropped
@@ -420,7 +436,7 @@ func TestAPageCutByItsByteCapEndsAtItsLastLine(t *testing.T) {
 
 	records, at, notices := pq.cut()
 	assert.Equal(t, lines[:1], records)
-	assert.Equal(t, new(logline.CursorOf(lines[0])), at)
+	assert.Equal(t, &mergePlace{rank: 0, pos: passedAt(0).Pos}, at)
 	assert.Empty(t, notices)
 }
 
@@ -479,6 +495,44 @@ func TestAPageStampsTheChunksOfTheLinesItShows(t *testing.T) {
 	}))
 	assert.NotZero(t, chunks[0].ReadAt)
 	assert.Zero(t, chunks[1].ReadAt)
+}
+
+// A page cut at a reader's stop stamps no chunk another reader read past the cut.
+func TestAPageCutAtAStopStampsNoChunkPastItsCut(t *testing.T) {
+	t.Parallel()
+	f := sharedMirror(t)
+	svc, _ := serviceOver(t, f, newLogServer())
+	fill := func(s int) logstore.Fill {
+		return logstore.Fill{Lines: []logstore.Line{{Pos: passedAt(s).Pos, Message: fmt.Sprint(s)}}}
+	}
+	row1 := seedStamped(t, svc, f, rowOf("web-1", "app"), false, fill(1))
+	row2 := seedStamped(t, svc, f, rowOf("web-2", "app"), false, fill(0), fill(5))
+	reg, err := svc.registry("7", f.active.Cache.ID, "")
+	require.NoError(t, err)
+	chunksOf := func(row int64) []logstore.Chunk {
+		var chunks []logstore.Chunk
+		require.NoError(t, reg.File().Read(t.Context(), func(r logstore.Reader) error {
+			var err error
+			chunks, err = r.Chunks(row)
+			return err
+		}))
+		return chunks
+	}
+	web1, web2 := cutAt(readerRead(webStream, stopCut, 1)), readerRead(web2Stream, stopFar, 0, 5)
+	web1.chunks, web2.chunks = chunksOf(row1), chunksOf(row2)
+	require.Len(t, web2.chunks, 2)
+	pq := &pageQuery{
+		reg: reg, req: FetchRequest{PageSize: 10, MaxMessageBytes: MaxMessageBytesCap, MaxPageBytes: MaxPageBytesCap},
+		cursor: pageCursor{dir: logline.Newer}, readerResults: []readerResult{web1, web2},
+	}
+
+	records, _, _ := pq.cut()
+	require.Equal(t, []int{0, 1}, secondsOf(records))
+	pq.stamp(t.Context(), records)
+
+	assert.NotZero(t, chunksOf(row1)[0].ReadAt)
+	assert.NotZero(t, chunksOf(row2)[0].ReadAt)
+	assert.Zero(t, chunksOf(row2)[1].ReadAt)
 }
 
 // An answer holds its lines oldest first, the request as it ran and the first page's

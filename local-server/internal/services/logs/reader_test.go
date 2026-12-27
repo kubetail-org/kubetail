@@ -553,3 +553,363 @@ func TestAReaderPanicsWhereItsStepIsNotBuilt(t *testing.T) {
 		assert.PanicsWithValue(t, "not implemented: step 7", func() { _, _ = r.next(t.Context(), 1) })
 	})
 }
+
+// web1Fill is a fill of web-1's lines at seconds from to upTo, both included.
+func web1Fill(row int64, from, upTo int) logstore.Fill {
+	upToPos := posAt(time.Duration(upTo) * time.Second)
+	return logstore.Fill{Stream: row, Lines: web1Lines(posAt(time.Duration(from)*time.Second).Prev(), &upToPos)}
+}
+
+// web1Records is web1Record of each second from to upTo, both included.
+func web1Records(from, upTo int) []logline.Record {
+	var out []logline.Record
+	for n := from; n <= upTo; n++ {
+		out = append(out, web1Record(n))
+	}
+	return out
+}
+
+// Over 10:00:00 to 10:00:09 and 10:00:30 to 10:00:39 saved apart, a reader demands the
+// gap between them once, from its last line, and crosses to the second span through
+// the links the read wrote.
+func TestAReaderCrossesFromSpanToSpanThroughLinks(t *testing.T) {
+	t.Parallel()
+	file, row := readerFile(t)
+	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 9), web1Fill(row, 30, 39)}, false)
+	require.NoError(t, err)
+	s := &scriptedSyncer{cover: func(d logsync.Demand) (logsync.Outcome, error) {
+		f := web1Fill(row, 10, 29)
+		f.Prev, f.Next = &d.From.Pos, new(posAt(30*time.Second))
+		_, err := file.Write(t.Context(), []logstore.Fill{f}, false)
+		require.NoError(t, err)
+		return logsync.Outcome{Ending: logsync.Covered}, nil
+	}}
+
+	res, err := web1Reader(file, row, s, fromStart).next(t.Context(), 35)
+	require.NoError(t, err)
+
+	assert.Equal(t, web1Records(0, 34), res.records)
+	require.Len(t, s.demands, 1)
+	assert.Equal(t, posAt(9*time.Second), s.demands[0].At)
+	assert.Equal(t, posAt(9*time.Second), s.demands[0].From.Pos)
+}
+
+// A chunk evicted between two walks is a gap on the second, which the reader demands
+// again: no line is skipped (G18).
+func TestAReaderDemandsAChunkEvictedBetweenWalks(t *testing.T) {
+	t.Parallel()
+	file, row := readerFile(t)
+	written, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 9), web1Fill(row, 20, 29)}, false)
+	require.NoError(t, err)
+	s := &scriptedSyncer{}
+	s.cover = func(d logsync.Demand) (logsync.Outcome, error) {
+		if len(s.demands) == 1 {
+			f := web1Fill(row, 10, 19)
+			f.Prev, f.Next = &d.From.Pos, new(posAt(20*time.Second))
+			// The read links up to 10:00:20's chunk, which the janitor then evicts.
+			_, err := file.Write(t.Context(), []logstore.Fill{f}, false)
+			require.NoError(t, err)
+			require.NoError(t, file.Evict(t.Context(), written.Chunks[len(written.Chunks)-1], math.MaxInt64))
+			return logsync.Outcome{Ending: logsync.Covered}, nil
+		}
+		f := web1Fill(row, 20, 29)
+		f.Prev = &d.From.Pos
+		_, err := file.Write(t.Context(), []logstore.Fill{f}, false)
+		require.NoError(t, err)
+		return logsync.Outcome{Ending: logsync.Covered}, nil
+	}
+
+	res, err := web1Reader(file, row, s, fromStart).next(t.Context(), 25)
+	require.NoError(t, err)
+
+	assert.Equal(t, web1Records(0, 24), res.records)
+	require.Len(t, s.demands, 2)
+	assert.Equal(t, posAt(19*time.Second), s.demands[1].At)
+}
+
+// budgetOf is a page's budget with left bytes to spend.
+func budgetOf(left int64) *walkBudget {
+	b := &walkBudget{}
+	b.left.Store(left)
+	return b
+}
+
+// A walk that spends the page's byte budget stops Cut at its last line, with no
+// demand. One whose budget another reader spent reads one line first.
+func TestAReaderThatSpendsItsBudgetStopsCut(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		left  int64
+		lines int
+	}{
+		// "line n" is 6 bytes.
+		{"at a line's end", 18, 3},
+		{"inside a line", 13, 3},
+		{"spent by another reader", 0, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			file, row := readerFile(t)
+			_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 9)}, false)
+			require.NoError(t, err)
+			r := web1Reader(file, row, &scriptedSyncer{cover: noDemand(t)}, fromStart)
+			r.budget = budgetOf(tc.left)
+
+			res, err := r.next(t.Context(), 10)
+			require.NoError(t, err)
+
+			assert.Equal(t, web1Records(0, tc.lines-1), res.records)
+			edge := posAt(time.Duration(tc.lines-1) * time.Second)
+			assert.Equal(t, stop{kind: stopCut, edge: &edge}, res.stop)
+			assert.Equal(t, edge, r.at)
+		})
+	}
+}
+
+// A line the caller's test rejects spends the budget as a kept one does, and so does
+// the line that fills the page.
+func TestEveryLineReadSpendsTheBudget(t *testing.T) {
+	t.Parallel()
+	file, row := readerFile(t)
+	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 9)}, false)
+	require.NoError(t, err)
+	r := web1Reader(file, row, &scriptedSyncer{cover: noDemand(t)}, fromStart)
+	r.keep = func(int64, string) bool { return false }
+	r.budget = budgetOf(12)
+
+	res, err := r.next(t.Context(), 10)
+	require.NoError(t, err)
+	assert.Empty(t, res.records)
+	edge := posAt(time.Second)
+	assert.Equal(t, stop{kind: stopCut, edge: &edge}, res.stop)
+	assert.Equal(t, edge, res.last.Pos)
+
+	r = web1Reader(file, row, &scriptedSyncer{cover: noDemand(t)}, fromStart)
+	r.budget = budgetOf(100)
+	res, err = r.next(t.Context(), 2)
+	require.NoError(t, err)
+	assert.Equal(t, stop{kind: stopFull}, res.stop)
+	assert.Equal(t, int64(100-12), r.budget.left.Load())
+}
+
+// A walk that spends its budget on the last line before its far bound stops Far: the
+// page has nothing more to read.
+func TestAReaderThatSpendsItsBudgetAtItsFarBoundStopsFar(t *testing.T) {
+	t.Parallel()
+	file, row := readerFile(t)
+	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 9)}, false)
+	require.NoError(t, err)
+	r := web1Reader(file, row, &scriptedSyncer{cover: noDemand(t)}, fromStart)
+	r.far = new(posAt(2 * time.Second))
+	r.budget = budgetOf(18)
+
+	res, err := r.next(t.Context(), 10)
+	require.NoError(t, err)
+	assert.Equal(t, web1Records(0, 2), res.records)
+	assert.Equal(t, stop{kind: stopFar}, res.stop)
+}
+
+// A walk that spends its budget inside a span its far bound cuts stops Cut where a
+// saved line lies before the bound, and Far where none does.
+func TestAReaderThatSpendsItsBudgetBeforeItsFarBoundLooksForALine(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		far  time.Duration
+		want stopKind
+	}{
+		{"a line before the bound", 5 * time.Second, stopCut},
+		{"no line before the bound", 2*time.Second + time.Millisecond, stopFar},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			file, row := readerFile(t)
+			_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 9)}, false)
+			require.NoError(t, err)
+			r := web1Reader(file, row, &scriptedSyncer{cover: noDemand(t)}, fromStart)
+			r.far = new(posAt(tc.far))
+			r.budget = budgetOf(18)
+
+			res, err := r.next(t.Context(), 10)
+			require.NoError(t, err)
+			assert.Equal(t, web1Records(0, 2), res.records)
+			assert.Equal(t, tc.want, res.stop.kind)
+		})
+	}
+}
+
+// A walk that spends its budget on the last line a demand read crosses the range the
+// demand proved empty, and stops Far: the page has nothing more to read.
+func TestAReaderThatSpendsItsBudgetCrossesAProvedSuffix(t *testing.T) {
+	t.Parallel()
+	file, row := readerFile(t)
+	far := posAt(20 * time.Second)
+	s := &scriptedSyncer{cover: func(d logsync.Demand) (logsync.Outcome, error) {
+		_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 9)}, false)
+		require.NoError(t, err)
+		return logsync.Outcome{Ending: logsync.Covered, Proved: []logsync.Proved{
+			{From: d.At.Next(), To: posAt(0).Prev()},
+			{From: posAt(9 * time.Second).Next(), To: *d.Far},
+		}}, nil
+	}}
+	r := web1Reader(file, row, s, fromStart)
+	r.far = &far
+	r.budget = budgetOf(60)
+
+	res, err := r.next(t.Context(), 20)
+	require.NoError(t, err)
+	assert.Equal(t, web1Records(0, 9), res.records)
+	assert.Equal(t, stop{kind: stopFar}, res.stop)
+	assert.Len(t, s.demands, 1)
+}
+
+// A walk that spends its budget before a gap no demand proved stops Cut at its last
+// line, and demands nothing.
+func TestAReaderThatSpendsItsBudgetBeforeAGapStopsCut(t *testing.T) {
+	t.Parallel()
+	file, row := readerFile(t)
+	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 2)}, false)
+	require.NoError(t, err)
+	r := web1Reader(file, row, &scriptedSyncer{cover: noDemand(t)}, fromStart)
+	r.budget = budgetOf(18)
+
+	res, err := r.next(t.Context(), 10)
+	require.NoError(t, err)
+	assert.Equal(t, web1Records(0, 2), res.records)
+	edge := posAt(2 * time.Second)
+	assert.Equal(t, stop{kind: stopCut, edge: &edge}, res.stop)
+}
+
+// A walk whose look for a line fails fails with the file's error.
+func TestAReaderFailsWhenItsLookForALineFails(t *testing.T) {
+	t.Parallel()
+	file, row := readerFile(t)
+	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 9)}, false)
+	require.NoError(t, err)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	r := web1Reader(file, row, &scriptedSyncer{cover: noDemand(t)}, fromStart)
+	r.far = new(posAt(5 * time.Second))
+	r.budget = budgetOf(6)
+	// The read transaction ends with ctx, so the look after the first line fails.
+	r.keep = func(int64, string) bool { cancel(); return true }
+
+	_, err = r.next(ctx, 10)
+	assert.ErrorIs(t, err, context.Canceled)
+	assert.Equal(t, fromStart, r.at)
+	assert.Nil(t, r.from)
+	assert.Nil(t, r.proved)
+
+	// Called again, it hands the line out. The failed call spent the budget.
+	r.keep = func(int64, string) bool { return true }
+	res, err := r.next(t.Context(), 10)
+	require.NoError(t, err)
+	assert.Equal(t, web1Records(0, 0), res.records)
+	edge := posAt(0)
+	assert.Equal(t, stop{kind: stopCut, edge: &edge}, res.stop)
+}
+
+// A walk that spends its budget crosses what the last demand proved only up to a
+// span or a gap inside it, and stops Cut at its last line where one lies before the
+// far bound: the lines saved inside the proof are the next page's.
+func TestAReaderThatSpendsItsBudgetStopsAtWhatAProofHolds(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		// saved is the seconds another read saves inside the proof, none for none.
+		saved []int
+		// provedTo is the proof's last second.
+		provedTo int
+	}{
+		{"a span saved inside the proof", []int{15, 16, 17}, 20},
+		{"a gap past the proof", nil, 14},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			file, row := readerFile(t)
+			far := posAt(20 * time.Second)
+			s := &scriptedSyncer{cover: func(d logsync.Demand) (logsync.Outcome, error) {
+				fills := []logstore.Fill{web1Fill(row, 0, 9)}
+				if len(tc.saved) > 0 {
+					fills = append(fills, web1Fill(row, tc.saved[0], tc.saved[len(tc.saved)-1]))
+				}
+				_, err := file.Write(t.Context(), fills, false)
+				require.NoError(t, err)
+				return logsync.Outcome{Ending: logsync.Covered, Proved: []logsync.Proved{
+					{From: d.At.Next(), To: posAt(0).Prev()},
+					{From: posAt(9 * time.Second).Next(), To: posAt(time.Duration(tc.provedTo) * time.Second)},
+				}}, nil
+			}}
+			r := web1Reader(file, row, s, fromStart)
+			r.far = &far
+			r.budget = budgetOf(60)
+
+			res, err := r.next(t.Context(), 20)
+			require.NoError(t, err)
+			assert.Equal(t, web1Records(0, 9), res.records)
+			edge := posAt(9 * time.Second)
+			assert.Equal(t, stop{kind: stopCut, edge: &edge}, res.stop)
+			assert.Len(t, s.demands, 1)
+		})
+	}
+}
+
+// Readers share the page's budget: one whose demand returns after another spent it
+// charges the one line it reads, and stops Cut there.
+func TestAReaderChargesTheBudgetAnotherReaderSpent(t *testing.T) {
+	t.Parallel()
+	budget := budgetOf(6)
+	fileA, rowA := readerFile(t)
+	_, err := fileA.Write(t.Context(), []logstore.Fill{web1Fill(rowA, 0, 9)}, false)
+	require.NoError(t, err)
+	a := web1Reader(fileA, rowA, &scriptedSyncer{cover: noDemand(t)}, fromStart)
+	a.budget = budget
+	_, err = a.next(t.Context(), 10)
+	require.NoError(t, err)
+
+	fileB, rowB := readerFile(t)
+	sB := &scriptedSyncer{}
+	sB.cover = writes(t, fileB, rowB, func(d logsync.Demand) []logstore.Line { return web1Lines(d.At, d.Far) })
+	b := web1Reader(fileB, rowB, sB, fromStart)
+	b.far = new(posAt(9 * time.Second))
+	b.budget = budget
+
+	res, err := b.next(t.Context(), 10)
+	require.NoError(t, err)
+	assert.Equal(t, web1Records(0, 0), res.records)
+	edge := posAt(0)
+	assert.Equal(t, stop{kind: stopCut, edge: &edge}, res.stop)
+	assert.Equal(t, int64(-6), budget.left.Load())
+	assert.Len(t, sB.demands, 1)
+}
+
+// A finished instance read to its last line ends its reader, whether or not the walk
+// spent its budget there: the lost gap past it holds nothing to read.
+func TestAReaderEndsPastAFinishedInstancesLastLine(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		budget *walkBudget
+	}{
+		{"with budget left", nil},
+		{"with the budget spent on its last line", budgetOf(60)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			file, row := readerFile(t)
+			f := web1Fill(row, 0, 9)
+			f.AtEnd = true
+			_, err := file.Write(t.Context(), []logstore.Fill{f}, false)
+			require.NoError(t, err)
+			r := web1Reader(file, row, &scriptedSyncer{cover: noDemand(t)}, fromStart)
+			r.far = new(posAt(20 * time.Second))
+			r.budget = tc.budget
+
+			res, err := r.next(t.Context(), 20)
+			require.NoError(t, err)
+			assert.Equal(t, web1Records(0, 9), res.records)
+			assert.Equal(t, stop{kind: stopEnd}, res.stop)
+		})
+	}
+}

@@ -15,9 +15,11 @@
 package logs
 
 import (
+	"cmp"
 	"slices"
 
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstore"
 )
 
 // mergeLines is the first n lines of runs, one run per instance each in dir's order,
@@ -54,16 +56,67 @@ func mergeLines(runs [][]logline.Record, dir logline.Direction, n int) []logline
 	return out
 }
 
-// cutAtStops is records, merged in dir's order, cut at the nearest edge where a reader
-// stopped Cut or Replaced past where the page started, and that edge, nil when no reader was cut.
-// The page keeps no line of any instance past it: the cut instance is read on, and its
-// lines must not land behind ones already shown. A reader stopped Replaced with no edge
-// cuts the page at its own start. An exclusion does not cut the page.
-func cutAtStops(records []logline.Record, readerResults []readerResult, dir logline.Direction) ([]logline.Record, *logline.Cursor) {
-	if slices.ContainsFunc(readerResults, func(rr readerResult) bool {
-		return rr.stop.kind == stopCut || rr.stop.kind == stopReplaced
-	}) {
-		panic("not implemented: step 6") // coverage:ignore step 6 builds the cut at a stop
+// mergePlace is where a line stands in a page's merge: its reader's rank in the
+// readers' order, and its place in its stream.
+type mergePlace struct {
+	rank int
+	pos  logstore.Pos
+}
+
+// compareMergePlaces orders two places as the merge orders lines going newer: by
+// timestamp, then by reader, then by ordinal (G11). logline.CompareCursors ranks the
+// ordinal before the instance, so it would misplace two instances of one container at
+// one timestamp.
+func compareMergePlaces(a, b mergePlace) int {
+	return cmp.Or(cmp.Compare(a.pos.TS, b.pos.TS), cmp.Compare(a.rank, b.rank), cmp.Compare(a.pos.Ord, b.pos.Ord))
+}
+
+// ranksOf is each instance's rank in readerResults.
+func ranksOf(readerResults []readerResult) map[instanceKey]int {
+	out := make(map[instanceKey]int, len(readerResults))
+	for i, rr := range readerResults {
+		out[keyOf(rr.st)] = i
 	}
-	return records, nil
+	return out
+}
+
+// mergePlaceOf is where rec stands in the merge of the readers ranked by ranks.
+func mergePlaceOf(ranks map[instanceKey]int, rec logline.Record) mergePlace {
+	return mergePlace{rank: ranks[keyOfRecord(rec)], pos: logline.CursorOf(rec).Pos()}
+}
+
+// cutAtStops is records, merged in dir's order, cut at the nearest edge where a reader
+// stopped Cut, and that edge, nil when no reader was cut. The page keeps no line of
+// any instance past it: the cut instance is read on, and its lines must not land
+// behind ones already shown. An exclusion does not cut the page.
+func cutAtStops(records []logline.Record, readerResults []readerResult, dir logline.Direction) ([]logline.Record, *mergePlace) {
+	var cut *mergePlace
+	for rank, rr := range readerResults {
+		switch rr.stop.kind {
+		case stopReplaced:
+			panic("not implemented: step 11") // coverage:ignore step 11 builds a replaced instance
+		case stopCut:
+			if rr.stop.edge == nil {
+				panic("not implemented: step 9") // coverage:ignore step 9 builds a read cut before its first line
+			}
+			edge := mergePlace{rank: rank, pos: *rr.stop.edge}
+			if cut == nil || compareMergePlaces(edge, *cut) < 0 {
+				cut = &edge
+			}
+		}
+	}
+	if cut == nil {
+		return records, nil
+	}
+	if dir == logline.Older {
+		panic("not implemented: step 7") // coverage:ignore step 7 builds the cut going older
+	}
+	ranks := ranksOf(readerResults)
+	past := slices.IndexFunc(records, func(rec logline.Record) bool {
+		return compareMergePlaces(mergePlaceOf(ranks, rec), *cut) > 0
+	})
+	if past >= 0 {
+		records = records[:past]
+	}
+	return records, cut
 }
