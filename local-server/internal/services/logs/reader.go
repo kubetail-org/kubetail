@@ -169,22 +169,18 @@ func (r *reader) next(ctx context.Context, n int) (readerResult, error) {
 var errNoProgress = errors.New("logs: a covered demand left its reader in the gap")
 
 // walkToStop walks the file, demanding each gap a walk stops at, until a walk stops
-// for another reason.
+// for another reason or a demand ends the instance's lines for this call.
+//
+// A demand that Ended stops the reader at End, with its cause. One that Failed
+// stops it Failed, with its edge and cause. Either stops it once a last walk has read
+// the lines the read saved up to its edge (G26). Where that walk fills the reader, or
+// spends the page's budget, its own stop stands: the page has what it needs of the
+// instance, and the next page meets the ending again.
 func (r *reader) walkToStop(ctx context.Context, n int) (readerResult, error) {
 	res := readerResult{st: r.st}
 	var asked *logstore.Pos
 	for {
-		var chunks []logstore.Chunk
-		var d *logsync.Demand
-		err := r.file.Read(ctx, func(rd logstore.Reader) error {
-			var err error
-			if chunks, err = rd.Chunks(r.row); err != nil {
-				return err
-			}
-			d, err = r.walk(rd, logstore.CoverageOf(chunks, r.st.ask() != askNone, nil), n, &res)
-			return err
-		})
-		r.syncer.Walked()
+		chunks, d, err := r.walkFile(ctx, n, &res)
 		if err != nil {
 			return readerResult{}, err
 		}
@@ -202,17 +198,64 @@ func (r *reader) walkToStop(ctx context.Context, n int) (readerResult, error) {
 		}
 		switch o.Ending {
 		case logsync.Covered:
+		case logsync.Ended, logsync.Failed:
+			ended := stop{kind: stopEnd, cause: o.Cause}
+			if o.Ending == logsync.Failed {
+				ended = stop{kind: stopFailed, edge: o.Edge, cause: o.Cause}
+			}
+			// A walk that stops at a gap sets no stop, so the demand's ending stands.
+			res.stop = ended
+			if o.Edge != nil {
+				if chunks, err = r.walkToEdge(ctx, n, &res, o); err != nil {
+					return readerResult{}, err
+				}
+				if res.stop.kind != stopFull && res.stop.kind != stopCut {
+					res.stop = ended
+				}
+			}
+			res.chunks = chunksHolding(chunks, res.passed)
+			return res, nil
 		case logsync.Live:
 			panic("not implemented: step 12")
 		case logsync.Cut:
 			panic("not implemented: step 9")
-		case logsync.Replaced:
+		default: // Replaced
 			panic("not implemented: step 11")
-		default:
-			panic("not implemented: step 8")
 		}
 		r.proved = o.Proved
 	}
+}
+
+// walkFile is one walk of the file into res (walk), the chunks it read, and the
+// demand to send, nil with none. It tells the syncer it has walked.
+func (r *reader) walkFile(ctx context.Context, n int, res *readerResult) ([]logstore.Chunk, *logsync.Demand, error) {
+	var chunks []logstore.Chunk
+	var d *logsync.Demand
+	err := r.file.Read(ctx, func(rd logstore.Reader) error {
+		var err error
+		if chunks, err = rd.Chunks(r.row); err != nil {
+			return err
+		}
+		d, err = r.walk(rd, logstore.CoverageOf(chunks, r.st.ask() != askNone, nil), n, res)
+		return err
+	})
+	r.syncer.Walked()
+	return chunks, d, err
+}
+
+// walkToEdge is one walk of the file into res up to the edge of o, an Ended or a
+// Failed demand's, and the chunks it read. It crosses what o proved, and asks for no
+// gap it meets.
+func (r *reader) walkToEdge(ctx context.Context, n int, res *readerResult, o logsync.Outcome) ([]logstore.Chunk, error) {
+	far := r.far
+	defer func() { r.far = far }()
+	edge := *o.Edge
+	if far != nil {
+		edge = nearerIn(r.dir, edge, *far)
+	}
+	r.far, r.proved = &edge, o.Proved
+	chunks, _, err := r.walkFile(ctx, n, res)
+	return chunks, err
 }
 
 // walk reads one snapshot of the file, cov its coverage, from r.at into res, the way

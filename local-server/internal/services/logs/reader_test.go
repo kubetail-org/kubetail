@@ -32,6 +32,7 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstest"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstore"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logsync"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/refusal"
 )
 
 // scriptedSyncer answers each demand with its function and counts the walks it is
@@ -532,8 +533,6 @@ func TestAReaderPanicsWhereItsStepIsNotBuilt(t *testing.T) {
 		step   int
 	}{
 		{"cut", logsync.Cut, 9},
-		{"ended", logsync.Ended, 8},
-		{"failed", logsync.Failed, 8},
 		{"replaced", logsync.Replaced, 11},
 		{"live", logsync.Live, 12},
 	} {
@@ -545,6 +544,170 @@ func TestAReaderPanicsWhereItsStepIsNotBuilt(t *testing.T) {
 			}}
 			r := web1Reader(file, row, s, fromStart)
 			assert.PanicsWithValue(t, fmt.Sprintf("not implemented: step %d", tc.step), func() { _, _ = r.next(t.Context(), 1) })
+		})
+	}
+}
+
+// failsAfter writes web-1's lines up to second upTo to row of file, as a forward read
+// from d.At would before it fails, and ends Failed with its edge at upTo.
+func failsAfter(t *testing.T, file *logstore.Store, row int64, upTo int, cause error) func(logsync.Demand) (logsync.Outcome, error) {
+	return stopsAfter(t, file, row, upTo, logsync.Failed, cause)
+}
+
+// stopsAfter is failsAfter for a demand that ends ending.
+func stopsAfter(t *testing.T, file *logstore.Store, row int64, upTo int, ending logsync.Ending, cause error) func(logsync.Demand) (logsync.Outcome, error) {
+	return func(d logsync.Demand) (logsync.Outcome, error) {
+		edge := posAt(time.Duration(upTo) * time.Second)
+		f := logstore.Fill{Stream: row, Lines: web1Lines(d.At, &edge)}
+		_, err := file.Write(t.Context(), []logstore.Fill{f}, false)
+		require.NoError(t, err)
+		o := logsync.Outcome{Ending: ending, Edge: &edge, Cause: cause}
+		if first := f.Lines[0].Pos; d.At.Next().Compare(first) < 0 {
+			o.Proved = []logsync.Proved{{From: d.At.Next(), To: first.Prev()}}
+		}
+		return o, nil
+	}
+}
+
+// A demand that fails after its read saved 10:00:00 to 10:00:04 stops the reader
+// Failed, with the read's edge and cause, once it has handed out those lines. (G26)
+func TestAReaderWhoseDemandFailsHandsOutTheLinesUpToItsEdge(t *testing.T) {
+	t.Parallel()
+	file, row := readerFile(t)
+	cause := refusal.New(refusal.CodeReadFailed, "the node answered 503 three times")
+	s := &scriptedSyncer{cover: failsAfter(t, file, row, 4, cause)}
+
+	res, err := web1Reader(file, row, s, fromStart).next(t.Context(), 10)
+	require.NoError(t, err)
+
+	assert.Equal(t, web1Records(0, 4), res.records)
+	assert.Equal(t, stop{kind: stopFailed, edge: new(posAt(4 * time.Second)), cause: cause}, res.stop)
+	assert.Len(t, s.demands, 1)
+	require.Len(t, res.chunks, 1)
+	assert.Equal(t, posAt(0), res.chunks[0].From)
+}
+
+// A demand that fails with no edge stops the reader Failed with the lines it had.
+// (G26)
+func TestAReaderWhoseDemandFailsWithNoEdgeStopsWhereItStood(t *testing.T) {
+	t.Parallel()
+	file, row := readerFile(t)
+	upTo := posAt(2 * time.Second)
+	_, err := file.Write(t.Context(), []logstore.Fill{{Stream: row, Lines: web1Lines(fromStart, &upTo)}}, false)
+	require.NoError(t, err)
+	cause := refusal.New(refusal.CodeReadFailed, "the node sent nothing")
+	s := &scriptedSyncer{cover: func(logsync.Demand) (logsync.Outcome, error) {
+		return logsync.Outcome{Ending: logsync.Failed, Cause: cause}, nil
+	}}
+
+	res, err := web1Reader(file, row, s, fromStart).next(t.Context(), 10)
+	require.NoError(t, err)
+
+	assert.Equal(t, web1Records(0, 2), res.records)
+	assert.Equal(t, stop{kind: stopFailed, cause: cause}, res.stop)
+	assert.Len(t, res.chunks, 1)
+}
+
+// A reader that the lines a failed read saved fill stops Full, and so does one an
+// ended read's lines fill: the page has what it needs of the instance, and the next
+// page meets the failure or the ending. (G26)
+func TestAReaderThatAFailedReadFillsStopsFull(t *testing.T) {
+	t.Parallel()
+	for name, ending := range map[string]logsync.Ending{"failed": logsync.Failed, "ended": logsync.Ended} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			file, row := readerFile(t)
+			s := &scriptedSyncer{cover: stopsAfter(t, file, row, 4, ending, errors.New("the node sent nothing"))}
+
+			res, err := web1Reader(file, row, s, fromStart).next(t.Context(), 3)
+			require.NoError(t, err)
+
+			assert.Equal(t, web1Records(0, 2), res.records)
+			assert.Equal(t, stop{kind: stopFull}, res.stop)
+		})
+	}
+}
+
+// A reader whose walk to a failed read's edge fails returns the file's error.
+func TestAReaderFailsWhenItsWalkToAFailedEdgeFails(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	file, row := readerFileIn(t, dir)
+	edge := posAt(4 * time.Second)
+	s := &scriptedSyncer{cover: func(logsync.Demand) (logsync.Outcome, error) {
+		dropTable(t, dir, "chunks")
+		return logsync.Outcome{Ending: logsync.Failed, Edge: &edge}, nil
+	}}
+
+	_, err := web1Reader(file, row, s, fromStart).next(t.Context(), 10)
+
+	require.ErrorContains(t, err, "no such table")
+}
+
+// A reader with a far bound walks to a failed read's edge no farther than the bound.
+func TestAReaderWalksToAFailedEdgeNoFartherThanItsBound(t *testing.T) {
+	t.Parallel()
+	file, row := readerFile(t)
+	s := &scriptedSyncer{cover: failsAfter(t, file, row, 4, errors.New("the node sent nothing"))}
+	r := web1Reader(file, row, s, fromStart)
+	far := posAt(2 * time.Second)
+	r.far = &far
+
+	res, err := r.next(t.Context(), 10)
+	require.NoError(t, err)
+
+	assert.Equal(t, web1Records(0, 2), res.records)
+	assert.Equal(t, stopFailed, res.stop.kind)
+	assert.Equal(t, &far, r.far, "the reader keeps its own bound")
+}
+
+// A demand that Ended stops the reader at End, with its cause, after one demand: a
+// 403's denial, or a pod gone with none. (G27)
+func TestAReaderWhoseDemandEndedStopsAtEnd(t *testing.T) {
+	t.Parallel()
+	for name, cause := range map[string]error{
+		"denied": refusal.New(refusal.CodeDenied, `pods "web-1" is forbidden`),
+		"gone":   nil,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			file, row := readerFile(t)
+			s := &scriptedSyncer{cover: func(logsync.Demand) (logsync.Outcome, error) {
+				return logsync.Outcome{Ending: logsync.Ended, Cause: cause}, nil
+			}}
+
+			res, err := web1Reader(file, row, s, fromStart).next(t.Context(), 10)
+			require.NoError(t, err)
+
+			assert.Empty(t, res.records)
+			assert.Equal(t, stop{kind: stopEnd, cause: cause}, res.stop)
+			assert.Len(t, s.demands, 1)
+		})
+	}
+}
+
+// A demand that Ended after its read saved 10:00:00 to 10:00:04 stops the reader at
+// End, with its cause and no edge, once it has handed out those lines: a 403 after a
+// try that wrote lines, or a pod gone after one. (G26)
+func TestAReaderWhoseDemandEndedHandsOutTheLinesUpToItsEdge(t *testing.T) {
+	t.Parallel()
+	for name, cause := range map[string]error{
+		"denied": refusal.New(refusal.CodeDenied, `pods "web-1" is forbidden`),
+		"gone":   errors.New(`pods "web-1" not found`),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			file, row := readerFile(t)
+			s := &scriptedSyncer{cover: stopsAfter(t, file, row, 4, logsync.Ended, cause)}
+
+			res, err := web1Reader(file, row, s, fromStart).next(t.Context(), 10)
+			require.NoError(t, err)
+
+			assert.Equal(t, web1Records(0, 4), res.records)
+			assert.Equal(t, stop{kind: stopEnd, cause: cause}, res.stop)
+			assert.Len(t, s.demands, 1)
+			require.Len(t, res.chunks, 1)
+			assert.Equal(t, posAt(0), res.chunks[0].From)
 		})
 	}
 }

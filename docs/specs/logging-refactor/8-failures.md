@@ -182,6 +182,9 @@ exclusions a page hands on, each at its longest.
 
 - **An exclusion does not cut the page.** The other containers are read to the page's end. No
   line of the excluded instance can arrive later, so nothing can land out of order.
+- **A page that excludes every instance is still a page while it has a line to show.** Example:
+  the view is `web-1` alone. Its read saves 300 lines, then fails three times. The page shows
+  the 300 lines and excludes `web-1`.
 - **A Cut does cut the page.** The page keeps no line of any container past the nearest cut: the
   container that was cut will be read on, and its lines must not land behind ones already shown.
 - **A cursor is always handed out with a page**, so a caller's place moves on.
@@ -194,8 +197,8 @@ A page is an error only when it cannot be a useful answer:
 
 | What happened | The error |
 | --- | --- |
-| Every instance in the view is excluded, at least one not as `denied` | `read-failed`, listing them |
-| Every instance in the view is excluded as `denied` | `unauthorized` |
+| Every instance in the view is excluded, at least one not as `denied`, and the page has no line to show | `read-failed`, listing them |
+| Every instance in the view is excluded as `denied`, and the page has no line to show | `unauthorized` |
 | A 401, or a revoked claim | `unauthorized` or `revoked`. The other readers are cancelled |
 | The log file fails | The file's error |
 | The mirror cannot resolve the scope | `not-mirrored`, `no-cache`, `syncing` |
@@ -224,7 +227,8 @@ The request's own refusals, each with its code from `refusal.go`:
   loud second (step 9), a previous log the node removed (step 11).
 - **A page's notices name what is new on that page.** `Excluded` lists everything in effect.
 - **In Go**, `refusal.Stream` has four fields: namespace, pod, container, previous. `Notice`
-  gains `Stream`. `refusal.Refusal` gains `Streams`, set on a `read-failed` error.
+  gains `Stream`. A `read-failed` error is a `refusal.ReadFailed`: a `Refusal` with its
+  `Streams`.
 - **In GraphQL**, `LogsFetchInput` gains `excluded: [String!]`, `LogsFetchResult` gains
   `excluded: [LogExclusion!]!`, and `LogNotice` gains `stream` and `exclusion`. A `LogExclusion`
   is the container and its instance (`stream`, with its `instance`), a `reason`, a `message`, and
@@ -286,7 +290,7 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
    - Every code was already raised where G34 says. The task adds no code, and folds the
      earlier refusal tests into the table.
 3. **Exclusions in the cursor**, and the merge with a request's. Pure.
-   Status: In review ([#2898](https://github.com/kubetail-org/kubetail/pull/2898)).
+   Status: Done ([#2898](https://github.com/kubetail-org/kubetail/pull/2898)).
 
    - The cursor's `excluded` field holds each exclusion as its own JSON without the stamp, and
      the cursor's version stays 1. A cursor that excludes one instance twice, or holds an
@@ -296,15 +300,43 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
    - The set is kept in the order of instances, so one set has one cursor string.
      `mergeExclusions` keeps an instance's first exclusion, the cursor's before the request's.
    - A page drops the exclusions of instances its resolve does not read, then answers the rest
-     in `Excluded` and in every cursor. It takes no syncer for an excluded instance. A view whose
-     every instance is excluded still panics, until task 4 makes it an error.
+     in `Excluded` and in every cursor. It takes no syncer for an excluded instance.
    - A cursor's JSON escapes nothing for HTML, so no character takes more than twice its bytes.
      With that, `TestTheLargestCursorAPageWritesFits` gives every instance a position and an
      exclusion, in text JSON writes at its longest, and still fits with `maxScopeBytes` as it
      was.
    - Nothing caps how many exclusions a request sends: a long session's set may name instances
      that are gone, and the page drops those.
-4. **Stops become a page.** Sections 5 and 6, over readers a test makes stop. Status: Planned.
+4. **Stops become a page.** Sections 5 and 6, over readers a test makes stop.
+   Status: In review ([#2899](https://github.com/kubetail-org/kubetail/pull/2899)).
+
+   - A demand that Ended stops its reader at End with its cause. An End whose cause is a
+     `denied` refusal excludes the instance; any other End leaves it out with nothing said.
+   - A demand that Failed stops its reader Failed, once a last walk has read the lines its
+     read saved up to its edge, crossing what the outcome proved. So a Failed outcome
+     proves the range before its first line, as a Covered one does. Where that walk fills
+     the reader, or spends the page's budget, its Full or Cut stands: the page has what it
+     needs of the instance, and the next page meets the failure (G26).
+   - A page excludes an instance only when it shows every line the instance's reader
+     kept. Where the page's size, a byte cap or another container's cut left one out, the
+     instance is not excluded: the next page gives the line, reads the instance again and
+     meets the failure (G26). So a page that left out a line of its last readable
+     instance is a page, not an error.
+   - An exclusion's message is its stop's cause, cut as `Encode` cuts it, so `Excluded`
+     lists what a cursor carries. Its stream is the reader's, `previous` included.
+   - An excluded instance has nothing more to give: it gets no position in either cursor,
+     and a page whose other instances read to a closed window's end hands on no `Next`.
+   - `Streams` is on `refusal.ReadFailed`, which wraps a `Refusal` as `Unmirrored` and
+     `NoNodes` do, and `refusal.As` reads through it. A slice on `Refusal` itself would
+     leave the sentinels no `==`. The wire does not carry `Streams` yet.
+   - A page that excludes every instance of its view is that error only when it shows no
+     line. With a line it is a page, with every exclusion and a notice for each. On a closed
+     window it hands on no cursor the way it reads, and its cursor back carries the
+     exclusions and no position (G35).
+   - A view whose every instance the request or cursor excludes is the same error before
+     any read, and asks the cluster for nothing.
+   - The syncer's failed reads, `tries.go`, and the panic for a Cut with a cause (step 9)
+     stay.
 5. **The tries.** `tries.go`, `Retry-After`, and where a try starts, tested at the syncer under
    `testing/synctest`. Status: Planned.
 
@@ -377,6 +409,13 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
     rules for changing history ([step 3](3-test-ground.md)), and fails when its pager gives a line
     of an excluded instance, or drops a line with no exclusion, hole or notice. (G18, G21, G26,
     G29)
+
+**A view with every instance excluded**
+
+37. The view is `web-1` alone. It sends 10:00:00 and then fails three times. The page shows
+    10:00:00 and excludes `web-1`. It is not an error. (G26, G35)
+38. The view's next request, sent with that exclusion, is the error `read-failed` and asks the
+    cluster for nothing. (G29, G35)
 
 ## What comes later
 

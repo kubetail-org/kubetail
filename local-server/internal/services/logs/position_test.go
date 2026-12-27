@@ -15,6 +15,7 @@
 package logs
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"testing"
@@ -66,7 +67,7 @@ func TestAFirstPageReadToTheEndOfItsWindowHandsOutNoCursor(t *testing.T) {
 	require.NoError(t, err)
 	results := []readerResult{{st: webStream, records: webLines(0, 9), stop: stop{kind: stopFar}}}
 
-	assert.Equal(t, Page{}, c.nextCursors(results, webLines(0, 9), nil, false, at(time.Minute)))
+	assert.Equal(t, Page{}, c.nextCursors(results, webLines(0, 9), nil, false, c.excluded, at(time.Minute)))
 }
 
 // web2Stream is web-2's app as a page reads it.
@@ -310,7 +311,7 @@ func TestAContinuationHandsOutAPrev(t *testing.T) {
 	// A cursor decodes only with its clock.
 	c.window.resolvedAt = closed
 
-	page := c.nextCursors(results, results[0].records[:1], cutAfter(results, results[0].records[0]), false, closed)
+	page := c.nextCursors(results, results[0].records[:1], cutAfter(results, results[0].records[0]), false, c.excluded, closed)
 	require.NotNil(t, page.Prev)
 	require.NotNil(t, page.Next)
 	prev, err := decodeCursor(*page.Prev)
@@ -320,8 +321,9 @@ func TestAContinuationHandsOutAPrev(t *testing.T) {
 	assert.Equal(t, map[instanceKey]position{keyOf(webStream): positionAt(webStream, 4)}, prev.positions)
 }
 
-// Every cursor a page hands out carries the page's exclusions, its Prev and its Next
-// alike (G31).
+// Every cursor a page hands out carries the exclusions it is handed, its Prev and its
+// Next alike: those of the instances still in the view, not every one the page held.
+// (G31)
 func TestEveryCursorAPageHandsOutCarriesItsExclusions(t *testing.T) {
 	t.Parallel()
 	first := readerRead(web2Stream, stopFull, 5, 6)
@@ -329,14 +331,17 @@ func TestEveryCursorAPageHandsOutCarriesItsExclusions(t *testing.T) {
 	results := []readerResult{first}
 	c := newerFrom(map[instanceKey]position{keyOf(web2Stream): positionAt(web2Stream, 3)})
 	c.window.resolvedAt = closed
-	c.excluded = []Exclusion{exclusionOf(webStream)}
+	gone := webStream
+	gone.gen.instance = containerID("uid-web-1", "app", 1)
+	handedOn := []Exclusion{exclusionOf(webStream)}
+	c.excluded = mergeExclusions(handedOn, []Exclusion{exclusionOf(gone)})
 
-	page := c.nextCursors(results, results[0].records[:1], cutAfter(results, results[0].records[0]), false, closed)
+	page := c.nextCursors(results, results[0].records[:1], cutAfter(results, results[0].records[0]), false, handedOn, closed)
 	for name, s := range map[string]*string{"prev": page.Prev, "next": page.Next} {
 		require.NotNil(t, s, name)
 		got, err := decodeCursor(*s)
 		require.NoError(t, err)
-		assert.Equal(t, c.excluded, got.excluded, name)
+		assert.Equal(t, handedOn, got.excluded, name)
 	}
 }
 
@@ -345,7 +350,7 @@ func TestAFirstPageReadNewerHasNoPrev(t *testing.T) {
 	t.Parallel()
 	results := []readerResult{readerRead(webStream, stopFull, 5, 6)}
 
-	page := newerFrom(nil).nextCursors(results, results[0].records[:1], cutAfter(results, results[0].records[0]), false, closed)
+	page := newerFrom(nil).nextCursors(results, results[0].records[:1], cutAfter(results, results[0].records[0]), false, nil, closed)
 	assert.Nil(t, page.Prev)
 	assert.NotNil(t, page.Next)
 }
@@ -505,12 +510,12 @@ func TestAFirstPageReadOlderHandsOutAPrevUntilItReadsToTheStart(t *testing.T) {
 	c.window.resolvedAt = closed
 
 	more := []readerResult{readerRead(webStream, stopFull, 9, 8)}
-	page := c.nextCursors(more, more[0].records[:1], cutAfter(more, more[0].records[0]), false, closed)
+	page := c.nextCursors(more, more[0].records[:1], cutAfter(more, more[0].records[0]), false, c.excluded, closed)
 	assert.NotNil(t, page.Prev)
 	assert.Nil(t, page.Next)
 
 	done := []readerResult{readerRead(webStream, stopFar, 9, 8)}
-	assert.Equal(t, Page{}, c.nextCursors(done, done[0].records, nil, false, closed))
+	assert.Equal(t, Page{}, c.nextCursors(done, done[0].records, nil, false, c.excluded, closed))
 }
 
 // A continuation read older hands out a Next: read newer, each instance from strictly
@@ -524,7 +529,7 @@ func TestAContinuationReadOlderHandsOutANext(t *testing.T) {
 	c := olderFrom(map[instanceKey]position{keyOf(webStream): positionAt(webStream, 7), keyOf(web2Stream): positionAt(web2Stream, 8)})
 	c.window.resolvedAt = closed
 
-	page := c.nextCursors(results, results[0].records[:1], cutAfter(results, results[0].records[0]), false, closed)
+	page := c.nextCursors(results, results[0].records[:1], cutAfter(results, results[0].records[0]), false, c.excluded, closed)
 	require.NotNil(t, page.Prev)
 	require.NotNil(t, page.Next)
 	next, err := decodeCursor(*page.Next)
@@ -532,4 +537,43 @@ func TestAContinuationReadOlderHandsOutANext(t *testing.T) {
 	assert.Equal(t, logline.Newer, next.dir)
 	assert.Equal(t, c.window.start(), next.start)
 	assert.Equal(t, map[instanceKey]position{keyOf(webStream): positionAt(webStream, 6)}, next.positions)
+}
+
+// failedAt is rr stopped Failed at an edge past its last line, as a read that failed
+// after a stretch it proved empty.
+func failedAt(rr readerResult, s int) readerResult {
+	rr.stop = stop{kind: stopFailed, edge: new(passedAt(s).Pos), cause: errors.New("the node sent nothing")}
+	return rr
+}
+
+// An instance the cursor excludes gets no position either way, though its reader read
+// lines and came with one: it is read no more (G29).
+func TestAnExcludedInstanceGetsNoPosition(t *testing.T) {
+	t.Parallel()
+	c := newerFrom(map[instanceKey]position{keyOf(webStream): positionAt(webStream, 0), keyOf(web2Stream): positionAt(web2Stream, 1)})
+	c.excluded = []Exclusion{exclusionOf(webStream)}
+	results := []readerResult{failedAt(readerRead(webStream, stopFailed, 5), 7), readerRead(web2Stream, stopFull, 3, 12)}
+	results[0].first, results[1].first = new(passedAt(5)), new(passedAt(3))
+	page := []logline.Record{results[1].records[0], results[0].records[0]}
+
+	next, ok := c.cursorAhead(results, page, cutAfter(results, page[1]), false, closed)
+	require.True(t, ok)
+	assert.Equal(t, map[instanceKey]position{keyOf(web2Stream): positionAt(web2Stream, 3)}, next.positions)
+	assert.Equal(t, []Exclusion{exclusionOf(webStream)}, next.excluded)
+
+	back := c.cursorBack(results)
+	assert.Equal(t, map[instanceKey]position{keyOf(web2Stream): positionAt(web2Stream, 3)}, back.positions)
+}
+
+// A page whose other readers read to the end of a closed window hands on no Next for
+// an excluded instance: it has nothing more to give (G19, G29).
+func TestAnExcludedInstanceLeavesNothingAhead(t *testing.T) {
+	t.Parallel()
+	c, err := firstCursor(FetchRequest{Until: timeAt(time.Minute), PageFrom: PageFromFirst}, closed)
+	require.NoError(t, err)
+	c.excluded = []Exclusion{exclusionOf(webStream)}
+	results := []readerResult{failedAt(readerRead(webStream, stopFailed, 0), 2), readerRead(web2Stream, stopFar, 3, 12)}
+	page := []logline.Record{results[0].records[0], results[1].records[0], results[1].records[1]}
+
+	assert.Equal(t, Page{}, c.nextCursors(results, page, nil, false, c.excluded, closed))
 }

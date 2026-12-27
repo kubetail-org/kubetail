@@ -128,11 +128,12 @@ func (c pageCursor) far() *logstore.Pos {
 // on from the cut itself (position.atCut), or each page that other instances fill would
 // read those lines again.
 //
-// A reader that stopped Cut or Failed goes on from its stop's edge, though it passed no
-// line: a backward read can spend its budget on empty windows, and the next page must
-// start past them, not read them again (G19, G30). No reader goes on from past cut: a
+// A reader that stopped Cut goes on from its stop's edge, though it passed no line: a
+// backward read can spend its budget on empty windows, and the next page must start
+// past them, not read them again (G19, G30). No reader goes on from past cut: a
 // reader that read beyond it, to its own stop or a line the size or a cap left out,
-// goes on from cut, so the next page gives that line (G18).
+// goes on from cut, so the next page gives that line (G18). So does a Failed reader
+// the page did not exclude, whose edge lies past the line the page left out (G26).
 //
 // A position is never looser than the one it came with: a reader reads on from past
 // it, so a line it passed lies farther. An instance that passed no line keeps the
@@ -147,8 +148,10 @@ func (c pageCursor) far() *logstore.Pos {
 // The hole a position keeps is the reader's state at the cut: the hole of the
 // instance's first line the cut left out, else the result's own where it lies before
 // the cut. A hole past the cut is the next page's to find. A position of an instance
-// the view no longer reads, and an exclusion of one, is dropped.
-func (c pageCursor) nextCursors(readerResults []readerResult, records []logline.Record, cut *mergePlace, viewMoved bool, now time.Time) Page {
+// the view no longer reads is dropped. So is the position of an instance c excludes: it
+// is read no more, and has nothing more to give (G29). Both cursors carry handedOn, the
+// exclusions of the instances still in the view (G31).
+func (c pageCursor) nextCursors(readerResults []readerResult, records []logline.Record, cut *mergePlace, viewMoved bool, handedOn []Exclusion, now time.Time) Page {
 	// A page with no position reads every instance from the window's edge: nothing lies
 	// behind it. A position is a line the pages before passed, kept or not.
 	fromEdge := len(c.positions) == 0
@@ -158,9 +161,12 @@ func (c pageCursor) nextCursors(readerResults []readerResult, records []logline.
 	}
 	var back, ahead *string
 	if !fromEdge {
-		back = new(c.cursorBack(readerResults).encode())
+		before := c.cursorBack(readerResults)
+		before.excluded = handedOn
+		back = new(before.encode())
 	}
 	if after, ok := c.cursorAhead(readerResults, records, cut, viewMoved, now); ok {
+		after.excluded = handedOn
 		ahead = new(after.encode())
 	}
 	if c.dir == logline.Older {
@@ -181,8 +187,11 @@ func (c pageCursor) cursorBack(readerResults []readerResult) pageCursor {
 	out.start = c.window.edgeBehind(out.dir)
 	out.positions = map[instanceKey]position{}
 	for _, rr := range readerResults {
+		if c.excludes(rr.st) {
+			continue
+		}
 		if rr.first == nil {
-			if rr.stop.kind == stopCut || rr.stop.kind == stopFailed {
+			if rr.stop.kind == stopCut {
 				panic("not implemented: step 9") // coverage:ignore step 9 builds a read stopped before its first line
 			}
 			continue
@@ -196,7 +205,7 @@ func (c pageCursor) cursorBack(readerResults []readerResult) pageCursor {
 // its Prev read older, and whether it hands one on (nextCursors).
 func (c pageCursor) cursorAhead(readerResults []readerResult, records []logline.Record, cut *mergePlace, viewMoved bool, now time.Time) (pageCursor, bool) {
 	readToEnd := !slices.ContainsFunc(readerResults, func(rr readerResult) bool {
-		return rr.stop.kind != stopFar && rr.stop.kind != stopEnd
+		return rr.stop.kind != stopFar && rr.stop.kind != stopEnd && !c.excludes(rr.st)
 	})
 	// Only a window's newer end is live.
 	if readToEnd && cut == nil && !viewMoved && !(c.dir == logline.Newer && c.live(now)) {
@@ -218,9 +227,13 @@ func (c pageCursor) positionsAhead(readerResults []readerResult, records []logli
 	out := map[instanceKey]position{}
 	moved := false
 	for rank, rr := range readerResults {
-		// The one edge built is a walk's last line, where the walk's budget stopped it:
-		// the reader goes on from that line as from any other.
-		if rr.stop.edge != nil && (rr.last == nil || *rr.stop.edge != rr.last.Pos) {
+		if c.excludes(rr.st) {
+			continue
+		}
+		// The one edge built that a reader goes on from is a walk's last line, where the
+		// walk's budget stopped it: the reader goes on from that line as from any other.
+		// No reader goes on from a Failed stop's edge.
+		if rr.stop.kind != stopFailed && rr.stop.edge != nil && (rr.last == nil || *rr.stop.edge != rr.last.Pos) {
 			panic("not implemented: step 9") // coverage:ignore step 9 builds a stop whose edge is no line
 		}
 		if rr.hole != nil || rr.replaced {
