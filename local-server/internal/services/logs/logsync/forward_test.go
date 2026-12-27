@@ -19,6 +19,7 @@ import (
 	"errors"
 	"math"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -282,4 +283,37 @@ func TestADemandFailsWhenTheFileFailsAWrite(t *testing.T) {
 			require.ErrorIs(t, err, logstore.ErrClosed)
 		})
 	}
+}
+
+// A context from outlive lives on for the grace once its parent ends, then ends with
+// errWriteGraceSpent. Its stop ends it at once.
+func TestOutliveEndsTheGraceAfterItsParent(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		parent, cancel := context.WithCancel(t.Context())
+		out, stop := outlive(parent, time.Second)
+		defer stop()
+
+		cancel()
+		// In the bubble, a sleep moves the fake clock: it waits for nothing.
+		time.Sleep(time.Second - time.Nanosecond)
+		synctest.Wait()
+		require.NoError(t, out.Err(), "the grace is not over")
+
+		time.Sleep(time.Nanosecond)
+		synctest.Wait()
+		assert.ErrorIs(t, context.Cause(out), errWriteGraceSpent)
+	})
+}
+
+func TestOutliveEndsWithItsStop(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		out, stop := outlive(t.Context(), time.Second)
+
+		stop()
+
+		assert.ErrorIs(t, context.Cause(out), context.Canceled)
+		synctest.Wait()
+	})
 }

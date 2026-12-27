@@ -44,15 +44,19 @@ type Timing struct {
 	// Flush is the file's writer's flush interval (Retention.WriteTick), which bounds
 	// a wait for a commit.
 	Flush time.Duration
+	// WriteGrace is how long a read's writes go on once its demand has ended, so a
+	// stalled locate or write cannot hold up the registry's close.
+	WriteGrace time.Duration
 }
 
 // DefaultTiming is the production setting.
 var DefaultTiming = Timing{
-	Grace:    30 * time.Second,
-	Retry:    time.Second,
-	RetryCap: 30 * time.Second,
-	Steady:   10 * time.Second,
-	Flush:    50 * time.Millisecond,
+	Grace:      30 * time.Second,
+	Retry:      time.Second,
+	RetryCap:   30 * time.Second,
+	Steady:     10 * time.Second,
+	Flush:      50 * time.Millisecond,
+	WriteGrace: 2 * time.Second,
 }
 
 // OpenBackend claims the cluster a log file caches, for a follow: the follow reads over
