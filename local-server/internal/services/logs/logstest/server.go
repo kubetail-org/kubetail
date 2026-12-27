@@ -53,7 +53,8 @@ type Server struct {
 	Queries []url.Values
 	Keys    []string
 	// Opened and Closed count each container's follows that have opened and ended,
-	// by key.
+	// by key. A follow opens as its log is read, before its first line is written, so
+	// no follow can be serving while the two are equal.
 	Opened, Closed map[string]int
 	// OnRequest, when set, runs before each request is served, with its index, and
 	// OnOpen once each follow has opened, with its key. Set either before any request.
@@ -232,7 +233,7 @@ func keyOf(path string, q url.Values) string {
 // Get reads s in memory, as a claim's get reads the API server, so a read's
 // bytes arrive as the server wrote them. It never follows.
 func (s *Server) Get(_ context.Context, path string, q url.Values) (io.ReadCloser, error) {
-	text, _, broken, refused := s.serve(keyOf(path, q), q)
+	text, _, broken, refused := s.serve(keyOf(path, q), q, false)
 	if refused != nil && !refused.Late {
 		return nil, s.Refused(*refused)
 	}
@@ -250,7 +251,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	text, n, broken, refused := s.serve(key, r.URL.Query())
+	follows := r.URL.Query().Get("follow") == "true"
+	text, n, broken, refused := s.serve(key, r.URL.Query(), follows)
 	if refused != nil && !refused.Late {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(refused.Code)
@@ -262,26 +264,25 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	if follows && refused == nil {
+		defer func() {
+			s.Mu.Lock()
+			defer s.Mu.Unlock()
+			s.Closed[key]++
+		}()
+	}
 	_, _ = w.Write([]byte(text))
 	if broken {
 		w.(http.Flusher).Flush()
 		panic(http.ErrAbortHandler)
 	}
-	if refused != nil || r.URL.Query().Get("follow") != "true" {
+	if refused != nil || !follows {
 		return
 	}
 	w.(http.Flusher).Flush()
-	s.Mu.Lock()
-	s.Opened[key]++
-	s.Mu.Unlock()
 	if s.OnOpen != nil {
 		s.OnOpen(key)
 	}
-	defer func() {
-		s.Mu.Lock()
-		defer s.Mu.Unlock()
-		s.Closed[key]++
-	}()
 	for {
 		lines, ended, grew := s.Next(key, n)
 		for _, line := range lines {
@@ -304,8 +305,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // held, whether its body breaks after it, and the refusal set for key, after the
 // request is counted and the hook has run. As the kubelet's: sinceTime is whole
 // seconds and filters from the file's first line, and tailLines counts a long line's
-// parts.
-func (s *Server) serve(key string, q url.Values) (string, int, bool, *Denial) {
+// parts. A follow not refused opens under the same hold of Mu as its log is read, so
+// a Restart cannot fall between the two.
+func (s *Server) serve(key string, q url.Values, follows bool) (string, int, bool, *Denial) {
 	s.Mu.Lock()
 	n := len(s.Queries)
 	s.Queries = append(s.Queries, q)
@@ -327,6 +329,9 @@ func (s *Server) serve(key string, q url.Values) (string, int, bool, *Denial) {
 		broken, s.Broken = *s.Broken, nil
 	}
 	part := s.Part
+	if follows && !isRefused {
+		s.Opened[key]++
+	}
 	s.Mu.Unlock()
 	if isRefused && !refused.Late {
 		return "", 0, false, &refused
