@@ -288,6 +288,38 @@ func TestNextIsSetOnlyWhenALineLiesNewer(t *testing.T) {
 	assert.Equal(t, positionAt(webStream, 5), next.positions[keyOf(webStream)])
 }
 
+// A continuation read newer hands out a Prev: read older, each instance from strictly
+// before the first line its reader read, and one whose reader read none from the
+// window's end (G19).
+func TestAContinuationHandsOutAPrev(t *testing.T) {
+	t.Parallel()
+	first := readerRead(webStream, stopFull, 5, 6)
+	first.first = new(passedAt(4))
+	results := []readerResult{first, readerRead(web2Stream, stopFar)}
+	c := newerFrom(map[instanceKey]position{keyOf(webStream): positionAt(webStream, 3), keyOf(web2Stream): positionAt(web2Stream, 2)})
+	// A cursor decodes only with its clock.
+	c.window.resolvedAt = closed
+
+	page := c.nextCursors(results, results[0].records[:1], new(logline.CursorOf(results[0].records[0])), false, closed)
+	require.NotNil(t, page.Prev)
+	require.NotNil(t, page.Next)
+	prev, err := decodeCursor(*page.Prev)
+	require.NoError(t, err)
+	assert.Equal(t, logline.Older, prev.dir)
+	assert.Equal(t, c.window.end(), prev.start)
+	assert.Equal(t, map[instanceKey]position{keyOf(webStream): positionAt(webStream, 4)}, prev.positions)
+}
+
+// A first page read newer starts at the window's start, so it hands out no Prev (G19).
+func TestAFirstPageReadNewerHasNoPrev(t *testing.T) {
+	t.Parallel()
+	results := []readerResult{readerRead(webStream, stopFull, 5, 6)}
+
+	page := newerFrom(nil).nextCursors(results, results[0].records[:1], new(logline.CursorOf(results[0].records[0])), false, closed)
+	assert.Nil(t, page.Prev)
+	assert.NotNil(t, page.Next)
+}
+
 // A page the view moved under hands on a cursor at the window's end. Where it passed
 // no line, the cursor counts the page, so it is never the one the page was given
 // (G19).

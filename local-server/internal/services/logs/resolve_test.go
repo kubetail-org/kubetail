@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -942,4 +943,30 @@ func TestLocateOfAMirrorThatCannotAnswerIsAnError(t *testing.T) {
 
 	_, _, err := svc.locate("7", "another-server")(t.Context(), logsync.Instance{Namespace: "prod", PodName: "web-1", PodUID: "uid-web-1", ContainerName: "app"})
 	assert.Error(t, err)
+}
+
+// Streams order as G11 breaks a tie: by namespace, pod and container, then a
+// container's earlier instance first. One no request serves is older than both the
+// mirror names, and two of those go by their ids.
+func TestStreamsOrderAsG11BreaksATie(t *testing.T) {
+	t.Parallel()
+	of := func(namespace, pod, container, instance string) stream {
+		return stream{
+			key: logline.StreamKey{Namespace: namespace, PodName: pod, ContainerName: container},
+			gen: generation{instance: instance}, current: "c2", last: "c1",
+		}
+	}
+	want := []stream{
+		of("default", "web-2", "app", "c2"),
+		of("prod", "web-1", "app", "b9"),
+		of("prod", "web-1", "app", "c0"),
+		of("prod", "web-1", "app", "c1"),
+		of("prod", "web-1", "app", "c2"),
+		of("prod", "web-1", "sidecar", "c2"),
+		of("prod", "web-2", "app", "c2"),
+	}
+	got := slices.Clone(want)
+	slices.Reverse(got)
+	slices.SortFunc(got, compareStreams)
+	assert.Equal(t, want, got)
 }

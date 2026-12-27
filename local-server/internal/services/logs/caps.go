@@ -14,33 +14,62 @@
 
 package logs
 
-//lint:file-ignore U1000 the engine's skeleton: a body not built yet is what calls this
-
 import (
+	"fmt"
+	"unicode/utf8"
+
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/refusal"
 )
 
-// capMessage is rec with its message cut to max bytes at a character boundary, never
-// inside a color sequence, saying in TruncatedBytes how many were cut. With forModel,
-// the message goes through logline.ForModel before the cut, so a cut never leaves part
-// of a secret.
+// capMessage is rec with its message cut to at most max bytes at a character
+// boundary, saying in TruncatedBytes how many were cut (G8). With forModel, the message
+// goes through logline.ForModel before the cut, and TruncatedBytes counts from what
+// that left: a cut could leave part of a secret the redaction no longer knows.
 func capMessage(rec logline.Record, max int, forModel bool) logline.Record {
-	if !forModel && len(rec.Message) <= max {
+	if forModel {
+		rec.Message = logline.ForModel(rec.Message)
+	}
+	msg := rec.Message
+	if len(msg) <= max {
 		return rec
 	}
-	panic("not implemented: step 5") // coverage:ignore step 5 builds the cut of a message
+	end := 0
+	for end < len(msg) {
+		_, size := utf8.DecodeRuneInString(msg[end:])
+		next := end + size
+		// A stored line's only control is a kept SGR sequence, ESC [ to its final byte.
+		// It is never split: one that does not fit whole is cut off with what follows.
+		if msg[end] == 0x1b {
+			next = logline.SkipCSI(msg, end+2)
+		}
+		if next > max {
+			break
+		}
+		end = next
+	}
+	rec.Message, rec.TruncatedBytes = msg[:end], len(msg)-end
+	return rec
 }
 
-// capPage is records, from the page's starting edge, kept while their messages fit
-// maxBytes. The first line is always kept, with a page-byte-limit-exceeded notice when
-// it alone is over. A line the cap dropped is where the next page starts.
-func capPage(records []logline.Record, maxBytes int) ([]logline.Record, []Notice) {
+// capPage is records, from the page's starting edge, each with its message capped
+// (capMessage), kept while their messages fit maxPageBytes. A message is capped only
+// once the lines before it fit, so a page redacts no line past the one that overflows
+// it. The first line is
+// always kept, with a page-byte-limit-exceeded notice when it alone is over (G9). A
+// line the cap dropped is where the next page starts.
+func capPage(records []logline.Record, maxMessageBytes, maxPageBytes int, forModel bool) ([]logline.Record, []Notice) {
 	total := 0
-	for _, rec := range records {
-		total += len(rec.Message)
+	for i, rec := range records {
+		records[i] = capMessage(rec, maxMessageBytes, forModel)
+		total += len(records[i].Message)
+		if total <= maxPageBytes {
+			continue
+		}
+		if i == 0 {
+			return records[:1], []Notice{{Code: refusal.CodePageByteLimitExceeded, Message: fmt.Sprintf("the page's first line alone is over its %d bytes", maxPageBytes)}}
+		}
+		return records[:i], nil
 	}
-	if total <= maxBytes {
-		return records, nil
-	}
-	panic("not implemented: step 5") // coverage:ignore step 5 builds the cut of a page
+	return records, nil
 }

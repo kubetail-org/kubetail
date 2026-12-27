@@ -125,7 +125,7 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
      which panics until task 2. A continuation panics until task 3 builds its `Prev`.
    - Acceptance cases 9, 10, 11 and 13 are written and stay `pending` until the merge and the
      encoding are built. Case 12 needs a mirror a test can change, and is written with task 3.
-2. **The cursor's encoding**, with the fixtures from `main`. Status: In review
+2. **The cursor's encoding**, with the fixtures from `main`. Status: Done
    ([#2868](https://github.com/kubetail-org/kubetail/pull/2868)).
 
    - The JSON carries `schemaVersion` 1. Another version is `cursor-invalid`, as is a cursor
@@ -142,14 +142,32 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
    - Encoding a cursor with an exclusion panics (step 8).
    - A first page cut by its size hands on a `Next`. A continuation still panics until task 3.
 3. **The merge and the caps.** Pure, with table tests. A continuation read newer hands out a
-   `Prev`, which the seeded tests require of every page past a line. Status: Planned.
+   `Prev`, which the seeded tests require of every page past a line. Status: In review
+   ([#2869](https://github.com/kubetail-org/kubetail/pull/2869)).
 
    - The merge takes its runs in G11's order, which the resolve does not give: its streams
      come in the order the sources were asked, and a pod's containers in the order of its
-     spec. The page sorts its reader results by namespace, pod and container, an earlier
-     instance of a container before a later one, before it builds the runs. The merge and
-     `positionsAfter` read that one order, readers with no kept line included. The resolve
-     keeps its own order.
+     spec. The page sorts its streams by namespace, pod and container, an earlier instance
+     of a container before a later one, as it takes their syncers (`compareStreams`). The
+     readers, the merge and `positionsAfter` read that one order, readers with no kept line
+     included. The resolve keeps its own order.
+   - Two instances of a container that no request serves have no known order: their ids
+     order them, the same on every page.
+   - The merge takes each reader's lines as a slice: every reader has read the page's lines
+     plus one before the merge starts.
+   - A continuation with positions hands out a `Prev`: read older, each instance from
+     strictly before the first line its reader read, kept or not, and one whose reader read
+     none from the window's end. Each position is a line of its own instance, so no tie
+     between instances at one timestamp is placed by rank. Decoding it works; reading it
+     panics until step 7. Where the grep rejected every line the pages before passed, the
+     `Prev` leads to an empty page.
+   - The generator has a `live` feature: without it, every window is closed.
+   - **A continuation through the service is step 6's.** The second page's reader meets
+     the chunk the first page's read wrote, and a demand beside saved lines panics
+     (`logsync/forward.go`). Cases 10 to 15 move to step 6. Their tests are written:
+     `TestNextGoesOnWhereThePageEnded`, `TestLinesAtOneMomentArePagedOneAtATime` and
+     `TestANextAnswersTheSameAfterTheFileIsCleared` carry `pending(t, 6)`. The seeded
+     traversal against the real service is step 6's to write.
 
 ## Acceptance cases
 
@@ -172,6 +190,8 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 
 **The page**
 
+Cases 10 to 15 move to step 6, with the continuations they read (task 3).
+
 9. A first page shows 10:00:00, 10:00:03, 10:00:05, 10:00:12, and has no `Next`. (G7, G19)
 10. With a page size of 2, page 1 shows 10:00:00, 10:00:03. Its `Next` shows 10:00:05, 10:00:12.
     (G18)
@@ -185,7 +205,8 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 
 ## What still panics
 
-- A file that already holds some of the range (step 6).
+- A file that already holds some of the range (step 6), so any continuation through the
+  service.
 - `PageFromLast` and `Prev` (step 7).
 - Any failed read (step 8).
 - A cursor with padding or `Seen` (step 10).

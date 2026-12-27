@@ -15,34 +15,53 @@
 package logs
 
 import (
-	"iter"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
 )
 
-// The merge of one container's lines is its first n lines, and asks for no more.
+// The merge of one container's lines is its first n lines.
 func TestTheMergeOfOneContainerIsItsFirstLines(t *testing.T) {
 	t.Parallel()
-	asked := 0
-	run := func(yield func(logline.Record) bool) {
-		for _, rec := range webLines(0, 1, 2, 3) {
-			asked++
-			if !yield(rec) {
-				return
-			}
+	runs := [][]logline.Record{webLines(0, 1, 2, 3)}
+
+	assert.Equal(t, webLines(0, 1), mergeLines(runs, logline.Newer, 2))
+	assert.Empty(t, mergeLines(runs, logline.Newer, 0))
+	assert.Empty(t, mergeLines(nil, logline.Newer, 2))
+	assert.Equal(t, webLines(0, 1, 2, 3), mergeLines(runs, logline.Newer, 10))
+}
+
+// Several containers' lines merge by time. Lines stamped alike come out in the runs'
+// order, which the page makes G11's, each run's in its own order (G11).
+func TestTheMergeOfSeveralContainersIsByTimeThenRun(t *testing.T) {
+	t.Parallel()
+	runs := [][]logline.Record{
+		{line("web-1", "app", 0, "a"), nth("web-1", "app", 2*time.Second, 0, "b"), nth("web-1", "app", 2*time.Second, 1, "c")},
+		{line("web-1", "sidecar", time.Second, "d"), line("web-1", "sidecar", 2*time.Second, "e")},
+		{line("web-2", "app", 0, "f"), line("web-2", "app", 3*time.Second, "g")},
+	}
+	messages := func(records []logline.Record) string {
+		var out string
+		for _, rec := range records {
+			out += rec.Message
 		}
+		return out
 	}
 
-	assert.Equal(t, webLines(0, 1), mergeLines([]iter.Seq[logline.Record]{run}, logline.Newer, 2))
-	assert.Equal(t, 2, asked, "a merge that has its lines asks for no more")
-	assert.Empty(t, mergeLines([]iter.Seq[logline.Record]{run}, logline.Newer, 0))
-	assert.Equal(t, 2, asked, "a merge of no lines asks for none")
-	assert.Empty(t, mergeLines(nil, logline.Newer, 2))
-	assert.Equal(t, webLines(0, 1, 2, 3), mergeLines([]iter.Seq[logline.Record]{slices.Values(webLines(0, 1, 2, 3))}, logline.Newer, 10))
+	assert.Equal(t, "afdbceg", messages(mergeLines(runs, logline.Newer, 10)))
+	assert.Equal(t, "afdb", messages(mergeLines(runs, logline.Newer, 4)))
+
+	// Going older, each run comes newest first, and the merge is the reverse.
+	older := make([][]logline.Record, len(runs))
+	for i, run := range runs {
+		older[i] = slices.Clone(run)
+		slices.Reverse(older[i])
+	}
+	assert.Equal(t, "gecbdfa", messages(mergeLines(older, logline.Older, 10)))
 }
 
 // A page no reader stopped Cut or Replaced keeps every line.
