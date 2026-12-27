@@ -18,49 +18,84 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"time"
 
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/kubelet"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstore"
 )
 
-// backward reads one window of the gap d stands in, older from d.At, for h's caller:
-// one GET over a stretch of the log, its lines oldest first. e is the saved lines at
-// the gap's edges. Off the log's end, with no line above, the window reads with
-// tailLines; under a line or a bound, it is a window of time ending there. The read
-// is refused its next GET, and the rest of the gap below the window stays a live gap:
-// the reader's next demand reads on from the window's oldest line. It locates the
-// instance before every GET.
+// backward reads the gap d stands in older from d.At, for h's caller, in windows: each
+// one GET over a stretch of the log, newest window first, its lines oldest first. e is
+// the saved lines at the gap's edges. Off the log's end, with no line above, the first
+// window reads with tailLines; under a line or a bound, it is a window of time ending
+// there, sized from the rate of the saved lines above the gap (e.near). The read
+// locates the instance before every GET.
 //
-//   - The window ends at the line the demand goes on from, which it joins as forward
-//     does, by the message the file holds of it, else by d.From's sum. That line links
-//     up to the window's newest where the file holds it.
-//   - The window is written once the read ends.
+//   - A window is written when it completes, and links up to the window newer than it,
+//     or to the line the demand goes on from where the file holds it. An empty window
+//     writes nothing: the window older than it links up over it.
+//   - The first window ends at the line the demand goes on from, which it joins as
+//     forward does, by the message the file holds of it, else by d.From's sum.
+//   - A window cut part way is an island, linked to nothing: the lines between it and
+//     the point were never read.
+//   - The read goes on, window by window, until the file holds d.Want kept lines past
+//     d.At, plus one, which says more lie older, or until the gap ends. The rest of
+//     the gap below stays a live gap.
 //   - A whole read (kubelet.Read.Whole) ends at the chunk below the gap, whose last
-//     line links down to the window's oldest, at d.Far, or at the log's first line,
-//     which marks the oldest chunk at-beginning. Proved then holds the range below
-//     the window's oldest line.
-//   - A finished instance's window off the end marks its newest chunk at-end.
-//   - Proved holds the range between the window's newest line and d.At, which the read
-//     served no line in, though a link records it.
-//   - A demand whose ctx ends writes nothing: the gap stays a live gap.
+//     line links down to the oldest window, at d.Far, or at the log's first line,
+//     which marks the oldest chunk at-beginning. Proved then holds the range below the
+//     oldest line.
+//   - A finished instance's newest line, the first a window off the end writes, marks
+//     its chunk at-end.
+//   - Proved holds each range between two windows' lines, and between the newest
+//     line and d.At, which the read served no line in, though a link records it.
+//   - A demand whose ctx ends stops the read once the window it is in has ended, and
+//     that window is written: a window cut part way is written as an island, and the
+//     read sends no GET after. The read and its writes outlive the demand by
+//     WriteGrace.
 func (s *syncer) backward(ctx context.Context, h *Handle, d Demand, e edges) (Outcome, error) {
 	log, err := s.locateServed(ctx)
 	if err != nil {
 		return Outcome{}, err
 	}
+	rctx, stop := outlive(ctx, s.reg.timing.WriteGrace)
+	defer stop()
+	b := &backwardRead{s: s, h: h, log: log, d: d, e: e, top: d.At.Prev()}
+	if e.from != nil {
+		b.top = e.from.Pos.Prev()
+		if e.held != nil {
+			b.up = &e.from.Pos
+		}
+	}
+	// answers holds whether the read may send its next GET, given once a window is
+	// written. The read asks before any GET that follows a window, so the answer to
+	// the window before has always been taken, and the send never waits: one is left
+	// only after the last.
+	answers := make(chan bool, 1)
 	o := kubelet.Options{
 		Limits: h.caller.Limits,
 		// The file is to hold Want kept lines past d.At, plus one, which says more lie
 		// older.
 		Batch: int64(d.Want + 1),
 		Keep:  func(rec logline.Record) bool { return d.Keep(rec.Timestamp.UnixNano(), rec.Message) },
-		More:  func(context.Context) bool { return false },
-		Check: func(ctx context.Context) error {
-			if err := s.servesAsRead(ctx, log); err != nil {
+		Near:  e.near,
+		More: func(rctx context.Context) bool {
+			select {
+			case ok := <-answers:
+				return ok
+			case <-rctx.Done():
+				return false
+			}
+		},
+		Check: func(rctx context.Context) error {
+			if err := s.servesAsRead(rctx, log); err != nil {
 				return fmt.Errorf("%w: %w", errCheck, err)
 			}
-			return nil
+			// The read replaces a window cut part way without asking More. The demand is
+			// looked at after the locate, which may outlast it.
+			return ctx.Err()
 		},
 	}
 	switch {
@@ -75,21 +110,31 @@ func (s *syncer) backward(ctx context.Context, h *Handle, d Demand, e edges) (Ou
 	case d.Far != nil:
 		o.Since = logline.Bound{At: cursorAt(log, *d.Far), Inclusive: true}
 	}
-	r := h.caller.Backend.Backward(ctx, log, o)
+	b.atEnd = log.Finished && o.Until.At.IsZero()
+	r := h.caller.Backend.Backward(rctx, log, o)
 	defer drain(r)
 
 	var lines []logstore.Line
 	for it := range r.Lines.Chan() {
 		switch {
 		case it.WindowCut:
-			panic("not implemented: step 7") // coverage:ignore step 7 task 4 builds islands
+			if err := b.island(rctx, lines); err != nil {
+				return Outcome{}, err
+			}
+			lines = nil
 		case it.WindowEnd:
-			// The window is whole. More stops the read before the next.
+			if err := b.window(rctx, lines); err != nil {
+				return Outcome{}, err
+			}
+			lines = nil
+			answers <- ctx.Err() == nil && b.kept <= d.Want
 		default:
 			lines = append(lines, lineOf(it))
 		}
 	}
-	// The read's ending is set once its lines close.
+	// The read's ending is set once its lines close. A window the read ended inside is
+	// dropped: the read stops between windows on its own, so only the write grace
+	// running out or a failure ends one, and neither leaves a write to make.
 	drain(r)
 	switch {
 	case ctx.Err() != nil:
@@ -109,71 +154,138 @@ func (s *syncer) backward(ctx context.Context, h *Handle, d Demand, e edges) (Ou
 		panic("not implemented: step 9") // coverage:ignore step 9 builds a read cut at a limit
 	}
 
-	f := logstore.Fill{Stream: s.row, AtEnd: log.Finished && o.Until.At.IsZero()}
-	// top is the newest place the read proved, below the line it goes on from.
-	top := d.At.Prev()
-	if e.from != nil {
-		n := len(lines)
-		if n == 0 || lines[n-1].Pos != e.from.Pos || !e.joinsFrom(lines[n-1]) {
-			panic("not implemented: step 11") // coverage:ignore step 11 builds a read that does not join
-		}
-		lines = lines[:n-1]
-		top = e.from.Pos.Prev()
-		if e.held != nil {
-			f.Next = &e.from.Pos
-		}
-	}
 	// bottom is the oldest place the read proved, nil when it proved none below its
-	// window.
+	// oldest window.
 	var bottom *logstore.Pos
 	switch {
 	case !r.Whole:
 	case e.past != nil:
-		if len(lines) == 0 || lines[0].Pos != e.past.Pos || !e.joinsPast(lines[0]) {
+		if !b.linkedDown {
 			panic("not implemented: step 11") // coverage:ignore step 11 builds a read that does not join
 		}
-		lines = lines[1:]
-		f.Prev, f.Merge = &e.past.Pos, true
 		bottom = new(e.past.Pos.Next())
 	case d.Far != nil:
 		bottom = d.Far
 	case r.AtBeginning:
-		// With no lower bound, the read's first line is the log's.
-		f.AtBeginning = true
-		bottom = new(logstore.Oldest)
-	}
-	if !r.Whole && len(lines) == 0 {
-		panic("not implemented: step 7") // coverage:ignore step 7 task 4 builds the empty window
-	}
-	f.Lines = lines
-
-	if worthWriting(f) {
-		// The write, and the locate before it, outlives the demand by WriteGrace.
-		wctx, stop := outlive(ctx, s.reg.timing.WriteGrace)
-		defer stop()
-		if err := s.write(wctx, h, log, f); err != nil {
+		// With no lower bound, the oldest window's first line is the log's.
+		if err := b.write(rctx, logstore.Fill{Stream: s.row, Next: b.up, AtBeginning: true}); err != nil {
 			return Outcome{}, err
 		}
+		bottom = new(logstore.Oldest)
 	}
-	// A demand that ended during the write ends with its context's error, though the
+	// A demand that ended during a write ends with its context's error, though the
 	// write went through.
 	if err := ctx.Err(); err != nil {
 		return Outcome{}, err
 	}
-	out := Outcome{Ending: Covered}
-	n := len(lines)
-	// under is the newest place below the window's lines: top, with no line.
-	under := top
-	if n > 0 {
-		under = lines[0].Pos.Prev()
-	}
 	if bottom != nil {
-		out.prove(*bottom, under)
+		b.out.prove(*bottom, b.top)
 	}
-	if n > 0 {
-		out.prove(lines[n-1].Pos.Next(), top)
+	slices.Reverse(b.out.Proved)
+	b.out.Ending = Covered
+	return b.out, nil
+}
+
+// backwardRead is one backward read's windows as the syncer writes them.
+type backwardRead struct {
+	s   *syncer
+	h   *Handle
+	log kubelet.Log
+	d   Demand
+	e   edges
+	// atEnd is whether the read is off a finished instance's end, so its newest line is
+	// the instance's last.
+	atEnd bool
+	// windows counts the windows that completed.
+	windows int
+	// up is where the next window links up to: the oldest line written, or the line
+	// the demand goes on from while none is, nil with neither.
+	up *logstore.Pos
+	// top is the newest place below every line written, down to which the read has
+	// proved.
+	top logstore.Pos
+	// kept is the kept lines the completed windows wrote.
+	kept int
+	// linkedDown is whether a window reached the chunk below the gap and linked down to
+	// it.
+	linkedDown bool
+	// out holds what the read proved, newest first.
+	out Outcome
+}
+
+// window writes a completed window's lines, linked up, and counts its kept lines.
+func (b *backwardRead) window(ctx context.Context, lines []logstore.Line) error {
+	// A window off the end leaves out the moment it began in, so the first may hold
+	// no line, and the newest line is then the next window's.
+	f := logstore.Fill{Stream: b.s.row, Next: b.up, AtEnd: b.atEnd && b.up == nil}
+	if b.windows == 0 && b.e.from != nil {
+		n := len(lines)
+		if n == 0 || lines[n-1].Pos != b.e.from.Pos || !b.e.joinsFrom(lines[n-1]) {
+			panic("not implemented: step 11") // coverage:ignore step 11 builds a read that does not join
+		}
+		lines = lines[:n-1]
 	}
-	return out, nil
+	b.windows++
+	if b.e.past != nil && len(lines) > 0 && lines[0].Pos == b.e.past.Pos {
+		if !b.e.joinsPast(lines[0]) {
+			panic("not implemented: step 11") // coverage:ignore step 11 builds a read that does not join
+		}
+		lines = lines[1:]
+		f.Prev, f.Merge = &b.e.past.Pos, true
+		b.linkedDown = true
+	}
+	f.Lines = lines
+	if err := b.write(ctx, f); err != nil {
+		return err
+	}
+	n := len(lines)
+	if n == 0 {
+		return nil
+	}
+	b.out.prove(lines[n-1].Pos.Next(), b.top)
+	b.top = lines[0].Pos.Prev()
+	b.up = new(lines[0].Pos)
+	for _, l := range lines {
+		if b.d.Keep(l.TS, l.Message) {
+			b.kept++
+		}
+	}
+	return nil
+}
+
+// island writes the lines of a window cut part way, linked to nothing. A line at
+// either edge of the gap stays the chunk's that holds it.
+func (b *backwardRead) island(ctx context.Context, lines []logstore.Line) error {
+	lines = slices.DeleteFunc(lines, func(l logstore.Line) bool {
+		return b.e.past != nil && l.Pos.Compare(b.e.past.Pos) <= 0 || b.e.from != nil && l.Pos.Compare(b.e.from.Pos) >= 0
+	})
+	return b.write(ctx, logstore.Fill{Stream: b.s.row, Lines: lines})
+}
+
+// write files f, if it is worth a write (worthWriting).
+func (b *backwardRead) write(ctx context.Context, f logstore.Fill) error {
+	if !worthWriting(f) {
+		return nil
+	}
+	return b.s.write(ctx, b.h, b.log, f)
+}
+
+// rateAbove is the rate of row's saved lines above gap in rd, sampled oldest first from
+// the first line of the chunk the gap ends at, the test of a line d's: what a backward
+// read sizes its first window of time from. It is nil with too few lines to measure.
+func rateAbove(rd logstore.Reader, row int64, d Demand, gap logstore.Gap) (*kubelet.Rate, error) {
+	need := int64(d.Want + 1)
+	var sample kubelet.Sample
+	err := rd.Lines(row, gap.Before.Prev(), logstore.Newest, func(l logstore.Line) bool {
+		ts := time.Unix(0, l.TS)
+		sample.Add(ts, kubelet.WireBytes(ts, l.Message), d.Keep(l.TS, l.Message))
+		return sample.Short(need)
+	})
+	rate, ok := sample.Rate()
+	if err != nil || !ok {
+		return nil, err
+	}
+	return &rate, nil
 }
 
 // errCheck is a read the check before one of its GETs ended, which could not locate

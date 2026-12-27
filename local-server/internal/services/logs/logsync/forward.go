@@ -216,6 +216,9 @@ type edges struct {
 	// demand's direction: newer, that chunk's first line; older, its last. Nil when
 	// the demand's range ends before it or no chunk is there.
 	past *logstore.Line
+	// near is the rate of the saved lines above a gap a demand reads older, nil with
+	// none to measure (rateAbove).
+	near *kubelet.Rate
 }
 
 // edgesOf is the edges of gap, which d stands in, as rd holds row.
@@ -237,6 +240,9 @@ func edgesOf(rd logstore.Reader, row int64, d Demand, gap logstore.Gap) (edges, 
 	}
 	if err == nil && past != nil {
 		e.past, err = lineAt(rd, row, *past)
+	}
+	if err == nil && older && !gap.Newest() {
+		e.near, err = rateAbove(rd, row, d, gap)
 	}
 	return e, err
 }
@@ -304,9 +310,6 @@ func (b *batcher) flush(ctx context.Context, atEnd bool) error {
 		return nil
 	}
 	if err := b.s.write(ctx, b.h, b.log, b.fill); err != nil {
-		if cause := context.Cause(ctx); errors.Is(cause, errWriteGraceSpent) {
-			return cause
-		}
 		return err
 	}
 	if n == 0 {
@@ -380,8 +383,14 @@ func (s *syncer) servesAsRead(ctx context.Context, read kubelet.Log) error {
 }
 
 // write files f, held for h, once the mirror shows the instance's log where the read
-// asked for it.
-func (s *syncer) write(ctx context.Context, h *Handle, read kubelet.Log, f logstore.Fill) error {
+// asked for it. A write ctx ended for outliving its demand fails with
+// errWriteGraceSpent.
+func (s *syncer) write(ctx context.Context, h *Handle, read kubelet.Log, f logstore.Fill) (err error) {
+	defer func() {
+		if cause := context.Cause(ctx); err != nil && errors.Is(cause, errWriteGraceSpent) {
+			err = cause
+		}
+	}()
 	switch err := s.servesAsRead(ctx, read); {
 	case errors.Is(err, errMoved):
 		panic("not implemented: step 11") // coverage:ignore step 11 builds a read whose log moved
