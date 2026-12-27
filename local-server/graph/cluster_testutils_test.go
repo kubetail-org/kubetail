@@ -897,8 +897,11 @@ func clusterFixtures() []clusterFixture {
 			},
 			connStatus: cluster.ClusterStatus{
 				Source: cluster.ClusterStatusSource{Kubeconfig: &cluster.ClusterStatusSourceKubeconfig{
-					Cluster:   cluster.ClusterStatusSourceKubeconfigCluster{Name: "prod-cluster"},
-					User:      cluster.ClusterStatusSourceKubeconfigUser{Name: "prod-user"},
+					Cluster: cluster.ClusterStatusSourceKubeconfigCluster{
+						Name:  "prod-cluster",
+						Entry: &cluster.ClusterStatusSourceKubeconfigClusterEntry{Server: "prod.example:6443", HasCertificateAuthority: true},
+					},
+					User:      cluster.ClusterStatusSourceKubeconfigUser{Name: "prod-user", HasClientCertificate: true},
 					IsPresent: true, IsDefault: true,
 				}},
 				Server:    cluster.ClusterServer{UID: &uid1, Version: &ver},

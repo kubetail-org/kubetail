@@ -80,8 +80,11 @@ function cluster({
         kubeconfig: {
           ...kubeconfig,
           isPresent: present,
-          cluster: { name: context, entry: server === null ? null : { server, insecureSkipTLSVerify: false } },
-          user: { name: user },
+          cluster: {
+            name: context,
+            entry: server === null ? null : { server, insecureSkipTLSVerify: false, hasCertificateAuthority: true },
+          },
+          user: { name: user, hasClientCertificate: false },
         },
       },
     },

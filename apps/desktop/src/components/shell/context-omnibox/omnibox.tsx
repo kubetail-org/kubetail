@@ -148,8 +148,10 @@ function ClusterTrigger({ anchorRef }: { anchorRef: RefObject<HTMLElement | null
 
   let name: string;
   let label: ReactNode;
-  const entry = cluster?.status.source.kubeconfig?.cluster.entry ?? null;
-  const tls = tlsUnverifiedReason(entry) ? ', unverified TLS' : '';
+  const kubeconfig = cluster?.status.source.kubeconfig;
+  const entry = kubeconfig?.cluster.entry ?? null;
+  const hasClientCertificate = kubeconfig?.user.hasClientCertificate ?? false;
+  const tls = tlsUnverifiedReason(entry, hasClientCertificate) ? ', unverified TLS' : '';
   if (standing === 'ready' && cluster) {
     const clusterName = displayName(cluster);
     // The button's name stands in for everything inside it, the badge's words included.
@@ -157,7 +159,7 @@ function ClusterTrigger({ anchorRef }: { anchorRef: RefObject<HTMLElement | null
     label = (
       <>
         <TriggerName text={clusterName} />
-        <UnverifiedTLSBadge entry={entry} collapsible />
+        <UnverifiedTLSBadge entry={entry} hasClientCertificate={hasClientCertificate} collapsible />
       </>
     );
   } else if (waiting && cluster) {
@@ -167,7 +169,7 @@ function ClusterTrigger({ anchorRef }: { anchorRef: RefObject<HTMLElement | null
       <>
         <TriggerName text={clusterName} />
         <Words>{waiting.shown}</Words>
-        <UnverifiedTLSBadge entry={entry} collapsible />
+        <UnverifiedTLSBadge entry={entry} hasClientCertificate={hasClientCertificate} collapsible />
       </>
     );
   } else if (standing === 'connecting') {

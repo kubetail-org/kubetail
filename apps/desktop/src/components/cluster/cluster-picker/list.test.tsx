@@ -30,6 +30,7 @@ const context = (name: string, clusterEntry: KubeClusterEntry | null = null): Ku
   cluster: name,
   user: name,
   clusterEntry,
+  hasClientCertificate: false,
 });
 
 function renderList({
@@ -99,16 +100,23 @@ describe('ClusterList', () => {
     expect(screen.getAllByText('Not reached')).toHaveLength(3);
   });
 
-  it('shows the TLS badge on a row whose cluster entry skips verification, and not otherwise', () => {
+  it('shows the TLS badge on a row whose cluster is not verified, and not otherwise', () => {
     renderList({
       contexts: [
-        context('prod', { server: 'https://prod:6443', insecureSkipTLSVerify: false }),
-        context('dev', { server: 'https://dev:6443', insecureSkipTLSVerify: true }),
+        context('prod', { server: 'https://prod:6443', insecureSkipTLSVerify: false, hasCertificateAuthority: true }),
+        context('dev', { server: 'https://dev:6443', insecureSkipTLSVerify: true, hasCertificateAuthority: false }),
+        context('local', { server: 'localhost:8080', insecureSkipTLSVerify: false, hasCertificateAuthority: false }),
+        {
+          ...context('certs', { server: 'certs:6443', insecureSkipTLSVerify: false, hasCertificateAuthority: false }),
+          hasClientCertificate: true,
+        },
       ],
       current: 'id-prod',
     });
     expect(within(row('dev')).getByText('Unverified TLS')).toBeInTheDocument();
+    expect(within(row('local')).getByText('Unverified TLS')).toBeInTheDocument();
     expect(within(row('prod')).queryByText('Unverified TLS')).not.toBeInTheDocument();
+    expect(within(row('certs')).queryByText('Unverified TLS')).not.toBeInTheDocument();
   });
 
   it('calls onSelect with a row’s cluster ID on its click', async () => {

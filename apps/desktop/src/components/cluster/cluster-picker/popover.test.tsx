@@ -67,6 +67,7 @@ function serveContexts(names: string[], over: { current?: string; phase?: string
     cluster: name,
     user: name,
     clusterEntry: null,
+    hasClientCertificate: false,
   }));
 }
 

@@ -20,7 +20,7 @@ import { tlsUnverifiedReason } from '@/lib/kube-config';
 
 const UNVERIFIED_TLS_TITLE: Record<'skip-verify' | 'plain-http', string> = {
   'skip-verify': "The server's certificate is not checked: this context's cluster sets insecure-skip-tls-verify.",
-  'plain-http': "The server's certificate is not checked: this context's server URL is plain http.",
+  'plain-http': "The server's certificate is not checked: this context's server is reached over plain http.",
 };
 
 // Rides beside the cluster it is about: the one way the app says a connection
@@ -30,12 +30,14 @@ const UNVERIFIED_TLS_TITLE: Record<'skip-verify' | 'plain-http', string> = {
 // Narrower, the full badge and the omnibox's tabs leave the cluster's name no room.
 export function UnverifiedTLSBadge({
   entry,
+  hasClientCertificate,
   collapsible = false,
 }: {
   entry: KubeClusterEntry | null;
+  hasClientCertificate: boolean;
   collapsible?: boolean;
 }) {
-  const reason = tlsUnverifiedReason(entry);
+  const reason = tlsUnverifiedReason(entry, hasClientCertificate);
   if (!reason) return null;
   return (
     <span

@@ -16,6 +16,7 @@ import { render, screen, act } from '@testing-library/react';
 import { Provider as UrqlProvider } from 'urql';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { KubeClusterEntry } from '@/lib/kube-config';
 import { flushSubscriptionsSynchronously, mockTauriCore, pushClusters } from '@/test-utils';
 
 // Mocks ---------------------------------------------------------------
@@ -73,7 +74,7 @@ describe('useKubeConfig', () => {
 
     await act(async () => {
       pushClusters(channelFor, [
-        { id: 'a', name: 'prod', enabled: true, present: true, current: true },
+        { id: 'a', name: 'prod', enabled: true, present: true, current: true, hasClientCertificate: true },
         { id: 'b', name: 'staging', enabled: false, present: true },
         { id: 'c', name: 'gone', enabled: true, present: false },
       ]);
@@ -87,7 +88,12 @@ describe('useKubeConfig', () => {
         name: 'prod',
         cluster: 'prod-cluster',
         user: 'prod-user',
-        clusterEntry: { server: 'https://prod.example:6443', insecureSkipTLSVerify: false },
+        clusterEntry: {
+          server: 'https://prod.example:6443',
+          insecureSkipTLSVerify: false,
+          hasCertificateAuthority: true,
+        },
+        hasClientCertificate: true,
       },
     ]);
     expect(kubeConfig.currentContext).toBe('prod');
@@ -124,25 +130,51 @@ describe('useKubeConfig', () => {
 });
 
 describe('tlsUnverifiedReason', () => {
+  const entry = (server: string, over: Partial<KubeClusterEntry> = {}): KubeClusterEntry => ({
+    server,
+    insecureSkipTLSVerify: false,
+    hasCertificateAuthority: false,
+    ...over,
+  });
+
   it('names skip-verify, which the file states outright', () => {
-    expect(tlsUnverifiedReason({ server: 'https://prod.example:6443', insecureSkipTLSVerify: true })).toBe(
+    expect(tlsUnverifiedReason(entry('https://prod.example:6443', { insecureSkipTLSVerify: true }), false)).toBe(
       'skip-verify',
     );
   });
 
-  // No certificate is presented at all, so the entry's own flag says nothing.
-  it('names plain http, whatever the flag says', () => {
-    expect(tlsUnverifiedReason({ server: 'http://localhost:8080', insecureSkipTLSVerify: false })).toBe('plain-http');
+  // No certificate is presented at all, so nothing else the file states counts.
+  it('names plain http, whatever else is set', () => {
+    expect(tlsUnverifiedReason(entry('http://localhost:8080'), false)).toBe('plain-http');
+    expect(
+      tlsUnverifiedReason(
+        entry('http://localhost:8080', { insecureSkipTLSVerify: true, hasCertificateAuthority: true }),
+        true,
+      ),
+    ).toBe('plain-http');
   });
 
   it('reads the scheme case-insensitively, and does not match https', () => {
-    expect(tlsUnverifiedReason({ server: 'HTTP://localhost:8080', insecureSkipTLSVerify: false })).toBe('plain-http');
-    expect(tlsUnverifiedReason({ server: 'https://prod.example:6443', insecureSkipTLSVerify: false })).toBeNull();
+    expect(tlsUnverifiedReason(entry('HTTP://localhost:8080'), false)).toBe('plain-http');
+    expect(tlsUnverifiedReason(entry('HTTPS://prod.example:6443'), false)).toBeNull();
+    expect(tlsUnverifiedReason(entry('https://prod.example:6443'), false)).toBeNull();
   });
 
-  // An entry the kubeconfig never defined resolves to nothing, so there is no
-  // connection to call unverified; the record's own isPresent reports that.
-  it('says nothing about a missing entry', () => {
-    expect(tlsUnverifiedReason(null)).toBeNull();
+  // The cases of the Go rule's own test, TestCardReadsTheTLSPostureOffTheKubeconfigEntry.
+  it.each(['localhost:8080', '10.0.0.1:6443', 'prod.example'])(
+    'reads %s, with no scheme, as client-go dials it',
+    (server) => {
+      expect(tlsUnverifiedReason(entry(server), false)).toBe('plain-http');
+      expect(tlsUnverifiedReason(entry(server, { hasCertificateAuthority: true }), false)).toBeNull();
+      expect(tlsUnverifiedReason(entry(server), true)).toBeNull();
+      expect(tlsUnverifiedReason(entry(server, { insecureSkipTLSVerify: true }), false)).toBe('skip-verify');
+    },
+  );
+
+  // An entry the kubeconfig never defined, or one with no server, resolves to nothing,
+  // so there is no connection to call unverified; the record's own isPresent reports that.
+  it('says nothing about a missing entry or server', () => {
+    expect(tlsUnverifiedReason(null, false)).toBeNull();
+    expect(tlsUnverifiedReason(entry(''), false)).toBeNull();
   });
 });

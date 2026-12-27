@@ -30,21 +30,36 @@ export type KubeContextInfo = {
   // The cluster entry `cluster` names, as the file states it; null when the
   // kubeconfig defines no such entry.
   clusterEntry: KubeClusterEntry | null;
+  // Whether the entry `user` names holds a client certificate.
+  hasClientCertificate: boolean;
 };
 
 export type KubeClusterEntry = {
   server: string;
   insecureSkipTLSVerify: boolean;
+  hasCertificateAuthority: boolean;
 };
 
-// Why a connection through this entry checks no certificate, or null when it does.
+// Why a connection through this entry, as a user with or without a client certificate,
+// checks no certificate, or null when it does. A server with no scheme (`localhost:8080`,
+// `10.0.0.1:6443`) is dialled as client-go dials it: https when either half names a
+// certificate or verifying is skipped, else plain http. `clustercard.tlsPosture` answers
+// the model by the same rule; change the two together.
 // Local-Server mirrors the file and draws no verdict, so this is the one place the
 // question is answered — a second caller re-deriving it is how the http arm goes
 // missing.
-export function tlsUnverifiedReason(entry: KubeClusterEntry | null): 'skip-verify' | 'plain-http' | null {
-  if (!entry) return null;
-  if (entry.server.toLowerCase().startsWith('http://')) return 'plain-http';
-  return entry.insecureSkipTLSVerify ? 'skip-verify' : null;
+export function tlsUnverifiedReason(
+  entry: KubeClusterEntry | null,
+  hasClientCertificate: boolean,
+): 'skip-verify' | 'plain-http' | null {
+  // An entry with no server is never dialled.
+  if (!entry?.server) return null;
+  const { server, insecureSkipTLSVerify, hasCertificateAuthority } = entry;
+  const https = server.includes('://')
+    ? server.toLowerCase().startsWith('https://')
+    : hasCertificateAuthority || hasClientCertificate || insecureSkipTLSVerify;
+  if (!https) return 'plain-http';
+  return insecureSkipTLSVerify ? 'skip-verify' : null;
 }
 
 export type KubeConfig = {
@@ -76,6 +91,7 @@ export function KubeConfigProvider({ children }: { children: React.ReactNode }) 
       cluster: c.status.source.kubeconfig?.cluster.name ?? '',
       user: c.status.source.kubeconfig?.user.name ?? '',
       clusterEntry: c.status.source.kubeconfig?.cluster.entry ?? null,
+      hasClientCertificate: c.status.source.kubeconfig?.user.hasClientCertificate ?? false,
       /* v8 ignore stop */
     }));
     return { phase, kubeConfig: { currentContext, contexts } };

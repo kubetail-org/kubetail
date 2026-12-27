@@ -113,6 +113,7 @@ function serveContexts(
     cluster: name,
     user: name,
     clusterEntry: records.current.find((r) => r.id === `id-${name}`)!.status.source.kubeconfig!.cluster.entry,
+    hasClientCertificate: false,
   }));
   let standing = over.standing;
   if (!standing) {
@@ -372,6 +373,10 @@ describe('ContextOmnibox', () => {
   it.each([
     { reason: 'insecure-skip-tls-verify', entry: { server: 'https://prod:6443', insecureSkipTLSVerify: true } },
     { reason: 'a plain http server', entry: { server: 'http://localhost:8080', insecureSkipTLSVerify: false } },
+    {
+      reason: 'a server with no scheme or certificate',
+      entry: { server: 'localhost:8080', insecureSkipTLSVerify: false },
+    },
   ])('announces the warning with the cluster for $reason', ({ entry }) => {
     serveContexts(['prod'], { clusterEntry: entry });
     render(<ContextOmnibox />);
@@ -381,6 +386,15 @@ describe('ContextOmnibox', () => {
   it('announces a verified cluster by name alone', () => {
     serveContexts(['prod'], { clusterEntry: { server: 'https://prod:6443', insecureSkipTLSVerify: false } });
     render(<ContextOmnibox />);
+    expect(trigger()).toHaveAccessibleName('Cluster: prod');
+  });
+
+  // The certificate is the user's, so the entry alone would read as plain http.
+  it('stays quiet for a server with no scheme that a client certificate has dialled over https', () => {
+    serveContexts(['prod'], { clusterEntry: { server: 'prod:6443', insecureSkipTLSVerify: false } });
+    records.current[0].status.source.kubeconfig!.user.hasClientCertificate = true;
+    render(<ContextOmnibox />);
+    expect(screen.queryByText('Unverified TLS')).not.toBeInTheDocument();
     expect(trigger()).toHaveAccessibleName('Cluster: prod');
   });
 

@@ -94,6 +94,8 @@ export type ClusterRow = {
   // kubeconfig naming an undefined entry produces.
   server?: string;
   insecureSkipTLSVerify?: boolean;
+  hasCertificateAuthority?: boolean;
+  hasClientCertificate?: boolean;
   // Set to mark the record as being torn down; the boundary streams these through.
   deleting?: boolean;
 };
@@ -117,9 +119,10 @@ export function clusterOf(r: ClusterRow) {
             entry: {
               server: r.server ?? `https://${r.name}.example:6443`,
               insecureSkipTLSVerify: r.insecureSkipTLSVerify ?? false,
+              hasCertificateAuthority: r.hasCertificateAuthority ?? true,
             },
           },
-          user: { name: `${r.name}-user` },
+          user: { name: `${r.name}-user`, hasClientCertificate: r.hasClientCertificate ?? false },
           isPresent: r.present ?? true,
           isDefault: r.current ?? false,
         },
@@ -150,8 +153,11 @@ export function clusterRecord({
     status: {
       source: {
         kubeconfig: {
-          cluster: { name: context, entry: { server: 'https://example:6443', insecureSkipTLSVerify: false } },
-          user: { name: context },
+          cluster: {
+            name: context,
+            entry: { server: 'https://example:6443', insecureSkipTLSVerify: false, hasCertificateAuthority: true },
+          },
+          user: { name: context, hasClientCertificate: false },
           isPresent: true,
           isDefault: false,
         },

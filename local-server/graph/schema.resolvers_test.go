@@ -107,7 +107,7 @@ func TestClusterCollectionWatchMapsTheRecords(t *testing.T) {
 		updatedAt
 		spec { name syncEnabled enabled source { kubeconfig { context } } }
 		status {
-			source { kubeconfig { cluster { name entry { server insecureSkipTLSVerify } } user { name } isPresent isDefault } }
+			source { kubeconfig { cluster { name entry { server insecureSkipTLSVerify hasCertificateAuthority } } user { name hasClientCertificate } isPresent isDefault } }
 			server { uid version endpoint }
 			principal { username groups }
 		}`)
@@ -134,6 +134,11 @@ func TestClusterCollectionWatchMapsTheRecords(t *testing.T) {
 	}
 	if c := kc["cluster"].(map[string]any); c["name"] != "prod-cluster" {
 		t.Errorf("probed kubeconfig cluster: %v", c)
+	} else if e := c["entry"].(map[string]any); e["server"] != "prod.example:6443" || e["insecureSkipTLSVerify"] != false || e["hasCertificateAuthority"] != true {
+		t.Errorf("probed kubeconfig cluster entry: %v", e)
+	}
+	if u := kc["user"].(map[string]any); u["name"] != "prod-user" || u["hasClientCertificate"] != true {
+		t.Errorf("probed kubeconfig user: %v", u)
 	}
 
 	unprobed := clusters["2"]

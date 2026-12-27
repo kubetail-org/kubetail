@@ -76,7 +76,8 @@ This page covers what keeps hostile code and markup out of the webview, and what
 - **Where:** `src/lib/kube-config.tsx`, `local-server/internal/services/cluster/clusters.go`
 - `src/lib/kube-config.test.tsx` — `tlsUnverifiedReason`'s tests.
 - `src/components/cluster/cluster-picker/list.test.tsx` — the cluster picker list's badge test.
-- Note: the omnibox's two badge tests pin it too.
+- Note: the omnibox's badge tests pin it too.
+- Note: a server with no scheme counts as plain http unless the kubeconfig names a CA or a client certificate or skips verifying, as client-go dials it.
 - Note: `src/lib/kube-config.tsx` holds the verdict, and `services/cluster/clusters.go` the mirrored entry.
 
 ### WEB-8

@@ -79,10 +79,12 @@ const ClusterCollectionWatchDocument = graphql(`
                 entry {
                   server
                   insecureSkipTLSVerify
+                  hasCertificateAuthority
                 }
               }
               user {
                 name
+                hasClientCertificate
               }
               isPresent
               isDefault

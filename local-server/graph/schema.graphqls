@@ -368,26 +368,32 @@ type ClusterStatusSourceKubeconfigCluster {
 }
 
 """
-The user (authInfo) half of a context. It carries the entry name alone: an authInfo
-entry holds credentials, so anything served from it is a chosen projection, never a
-mirror of the file.
+The user (authInfo) half of a context: the entry name, and whether it names a client
+certificate. An authInfo entry holds credentials, so anything served from it is a chosen
+projection, never a mirror of the file.
 """
 type ClusterStatusSourceKubeconfigUser {
   "Name of the user entry the context references."
   name: String!
+  "Whether the entry names a client certificate, by path or inline."
+  hasClientCertificate: Boolean!
 }
 
 """
 A kubeconfig cluster entry. Fields are a subset of what the file holds, added as a
 consumer needs them, and each is what the file says — no verdict is drawn here: a
 client asking whether the connection is verified reads `insecureSkipTLSVerify` and
-`server`'s scheme, both stated before anything is dialled.
+`server`'s scheme, both stated before anything is dialled. A `server` with no scheme is
+dialled over https only when the entry names a CA or skips verifying, or the user half
+names a client certificate; else over plain http.
 """
 type ClusterStatusSourceKubeconfigClusterEntry {
   "The entry's `server` URL."
   server: String!
   "The entry's `insecure-skip-tls-verify`."
   insecureSkipTLSVerify: Boolean!
+  "Whether the entry names a certificate authority, by path or inline."
+  hasCertificateAuthority: Boolean!
 }
 
 "Last-known facts about the remote cluster, discovered by probing. Fields are null until a successful probe."

@@ -103,7 +103,7 @@ export function ClusterList({
                     </span>
                     <span className="truncate text-xs text-muted-foreground">{health.summary}</span>
                   </span>
-                  <UnverifiedTLSBadge entry={c.clusterEntry} />
+                  <UnverifiedTLSBadge entry={c.clusterEntry} hasClientCertificate={c.hasClientCertificate} />
                   {isCurrent && <Check aria-hidden className="size-4 shrink-0" />}
                 </button>
               </li>

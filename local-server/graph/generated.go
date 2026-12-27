@@ -542,12 +542,14 @@ type ComplexityRoot struct {
 	}
 
 	ClusterStatusSourceKubeconfigClusterEntry struct {
-		InsecureSkipTLSVerify func(childComplexity int) int
-		Server                func(childComplexity int) int
+		HasCertificateAuthority func(childComplexity int) int
+		InsecureSkipTLSVerify   func(childComplexity int) int
+		Server                  func(childComplexity int) int
 	}
 
 	ClusterStatusSourceKubeconfigUser struct {
-		Name func(childComplexity int) int
+		HasClientCertificate func(childComplexity int) int
+		Name                 func(childComplexity int) int
 	}
 
 	ClusterWrite struct {
@@ -3552,6 +3554,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.ClusterStatusSourceKubeconfigCluster.Name(childComplexity), true
 
+	case "ClusterStatusSourceKubeconfigClusterEntry.hasCertificateAuthority":
+		if e.ComplexityRoot.ClusterStatusSourceKubeconfigClusterEntry.HasCertificateAuthority == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClusterStatusSourceKubeconfigClusterEntry.HasCertificateAuthority(childComplexity), true
 	case "ClusterStatusSourceKubeconfigClusterEntry.insecureSkipTLSVerify":
 		if e.ComplexityRoot.ClusterStatusSourceKubeconfigClusterEntry.InsecureSkipTLSVerify == nil {
 			break
@@ -3565,6 +3573,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.ClusterStatusSourceKubeconfigClusterEntry.Server(childComplexity), true
 
+	case "ClusterStatusSourceKubeconfigUser.hasClientCertificate":
+		if e.ComplexityRoot.ClusterStatusSourceKubeconfigUser.HasClientCertificate == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClusterStatusSourceKubeconfigUser.HasClientCertificate(childComplexity), true
 	case "ClusterStatusSourceKubeconfigUser.name":
 		if e.ComplexityRoot.ClusterStatusSourceKubeconfigUser.Name == nil {
 			break
@@ -8688,6 +8702,8 @@ func (ec *executionContext) childFields_ClusterStatusSourceKubeconfigClusterEntr
 		return ec.fieldContext_ClusterStatusSourceKubeconfigClusterEntry_server(ctx, field)
 	case "insecureSkipTLSVerify":
 		return ec.fieldContext_ClusterStatusSourceKubeconfigClusterEntry_insecureSkipTLSVerify(ctx, field)
+	case "hasCertificateAuthority":
+		return ec.fieldContext_ClusterStatusSourceKubeconfigClusterEntry_hasCertificateAuthority(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type ClusterStatusSourceKubeconfigClusterEntry", field.Name)
 }
@@ -8696,6 +8712,8 @@ func (ec *executionContext) childFields_ClusterStatusSourceKubeconfigUser(ctx co
 	switch field.Name {
 	case "name":
 		return ec.fieldContext_ClusterStatusSourceKubeconfigUser_name(ctx, field)
+	case "hasClientCertificate":
+		return ec.fieldContext_ClusterStatusSourceKubeconfigUser_hasClientCertificate(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type ClusterStatusSourceKubeconfigUser", field.Name)
 }
@@ -19685,6 +19703,29 @@ func (ec *executionContext) fieldContext_ClusterStatusSourceKubeconfigClusterEnt
 	return graphql.NewScalarFieldContext("ClusterStatusSourceKubeconfigClusterEntry", field, false, false, "Boolean")
 }
 
+func (ec *executionContext) _ClusterStatusSourceKubeconfigClusterEntry_hasCertificateAuthority(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterStatusSourceKubeconfigClusterEntry) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ClusterStatusSourceKubeconfigClusterEntry_hasCertificateAuthority(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.HasCertificateAuthority, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ClusterStatusSourceKubeconfigClusterEntry_hasCertificateAuthority(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ClusterStatusSourceKubeconfigClusterEntry", field, false, false, "Boolean")
+}
+
 func (ec *executionContext) _ClusterStatusSourceKubeconfigUser_name(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterStatusSourceKubeconfigUser) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -19706,6 +19747,29 @@ func (ec *executionContext) _ClusterStatusSourceKubeconfigUser_name(ctx context.
 }
 func (ec *executionContext) fieldContext_ClusterStatusSourceKubeconfigUser_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("ClusterStatusSourceKubeconfigUser", field, false, false, "String")
+}
+
+func (ec *executionContext) _ClusterStatusSourceKubeconfigUser_hasClientCertificate(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterStatusSourceKubeconfigUser) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ClusterStatusSourceKubeconfigUser_hasClientCertificate(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.HasClientCertificate, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ClusterStatusSourceKubeconfigUser_hasClientCertificate(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ClusterStatusSourceKubeconfigUser", field, false, false, "Boolean")
 }
 
 func (ec *executionContext) _ClusterWrite_diff(ctx context.Context, field graphql.CollectedField, obj *chat.ClusterWrite) (ret graphql.Marshaler) {
@@ -41750,6 +41814,11 @@ func (ec *executionContext) _ClusterStatusSourceKubeconfigClusterEntry(ctx conte
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "hasCertificateAuthority":
+			out.Values[i] = ec._ClusterStatusSourceKubeconfigClusterEntry_hasCertificateAuthority(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -41780,6 +41849,11 @@ func (ec *executionContext) _ClusterStatusSourceKubeconfigUser(ctx context.Conte
 			out.Values[i] = graphql.MarshalString("ClusterStatusSourceKubeconfigUser")
 		case "name":
 			out.Values[i] = ec._ClusterStatusSourceKubeconfigUser_name(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "hasClientCertificate":
+			out.Values[i] = ec._ClusterStatusSourceKubeconfigUser_hasClientCertificate(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
