@@ -235,7 +235,14 @@ describe('InlineLines', () => {
 
   it('keeps the newest eight in time order across streams', async () => {
     const stream = (pod: string) => ({
-      stream: { namespace: 'prod', podName: pod, containerName: 'app', previous: false, uid: '' },
+      stream: {
+        namespace: 'prod',
+        podName: pod,
+        containerName: 'app',
+        previous: false,
+        instance: `${pod}-app`,
+        uid: '',
+      },
       place: { nodeName: 'n', region: '', zone: '', os: 'linux', arch: 'amd64' },
     });
     const fake = new FakeClient({ lines: 100, spacingMs: 1000, delayMs: 10, streams: [stream('a'), stream('b')] });

@@ -136,7 +136,14 @@ function line(i: number, over: Partial<LogLine['stream']> = {}): LogLine {
     cursor: `c${i}`,
     message: `line ${i}`,
     truncatedBytes: 0,
-    stream: { namespace: 'prod', podName: 'webapp', containerName: 'app', previous: false, ...over },
+    stream: {
+      namespace: 'prod',
+      podName: 'webapp',
+      containerName: 'app',
+      previous: false,
+      instance: 'containerd://1',
+      ...over,
+    },
     place: { nodeName: '', region: '', zone: '', os: '', arch: '' },
     gap: null,
   };
@@ -144,7 +151,12 @@ function line(i: number, over: Partial<LogLine['stream']> = {}): LogLine {
 
 const lines = (from: number, to: number) => Array.from({ length: to - from }, (_, k) => line(from + k));
 
-type PageOver = { edges?: Partial<Page['edges']>; anchor?: number | null; notices?: Page['notices'] };
+type PageOver = {
+  edges?: Partial<Page['edges']>;
+  anchor?: number | null;
+  notices?: Page['notices'];
+  excluded?: Page['excluded'];
+};
 
 function page(from: number, to: number, over: PageOver = {}): Page {
   return {
@@ -152,6 +164,7 @@ function page(from: number, to: number, over: PageOver = {}): Page {
     edges: { prev: `before-${from}`, next: `after-${to}`, follow: null, ...over.edges },
     anchor: over.anchor ?? null,
     notices: over.notices ?? [],
+    excluded: over.excluded ?? [],
   };
 }
 
@@ -581,6 +594,98 @@ describe('LogViewer', { timeout: 30_000 }, () => {
     const notices = [{ code: 'stream-skipped', message: 'prod/db-0/app: forbidden' }];
     await answer(s.fetches[0], page(0, 20, { edges: { ...START, ...END }, notices }));
     expect(screen.getByText('prod/db-0/app: forbidden').closest('[title]')).toHaveAttribute('title', 'stream-skipped');
+  });
+
+  describe('exclusions', () => {
+    const sidecar = {
+      stream: {
+        namespace: 'prod',
+        podName: 'webapp',
+        containerName: 'sidecar',
+        previous: false,
+        instance: 'containerd://2',
+      },
+      reason: 'read-failed',
+      message: 'the node answered 503',
+      token: 'x-sidecar',
+    };
+
+    it('warns while the view has one, sends it with every page, and Reload lands where the user is with none (G32)', async () => {
+      const s = scripted();
+      const notices = [{ code: 'stream-excluded', message: 'prod/webapp/sidecar left out' }];
+      const { viewport } = mount(action({ pinToEnd: false }));
+      await answer(s.fetches[0], page(100, 120, { edges: END, notices, excluded: [sidecar] }));
+
+      expect(screen.getByTestId('log-excluded')).toHaveTextContent(
+        'prod/webapp/sidecar: could not be read (the node answered 503)',
+      );
+      expect(screen.queryByText('prod/webapp/sidecar left out')).not.toBeInTheDocument();
+      const before = s.fetches.find((f) => f.query.kind === 'Continue' && f.query.seen === null)!;
+      expect(before.query).toMatchObject({ excluded: ['x-sidecar'] });
+
+      // A later page that names it no more leaves the warning up.
+      await answer(before, page(90, 100));
+      expect(screen.getByTestId('log-excluded')).toBeInTheDocument();
+
+      const { from } = viewport.get().range!;
+      fireEvent.click(screen.getByRole('button', { name: 'Reload' }));
+      await frame();
+      expect(s.last().query).toEqual({ kind: 'At', at: from, limit: 300 });
+      await answer(s.last(), page(100, 120, { edges: END }));
+      expect(screen.queryByTestId('log-excluded')).not.toBeInTheDocument();
+    });
+
+    it('reloads at the first row on screen, not the earliest stamp on screen', async () => {
+      const s = scripted();
+      const { viewport } = mount(action({ pinToEnd: false }));
+      // A follow keeps arrival order, so a row may be stamped after the rows below it: here every
+      // row is, and the first on screen carries the latest stamp on screen.
+      const descending = lines(100, 120).map((l, k) => ({ ...l, timestamp: line(119 - k).timestamp }));
+      await answer(s.fetches[0], { ...page(100, 120, { edges: END, excluded: [sidecar] }), lines: descending });
+      const { from, to } = viewport.get().range!;
+      expect(from).not.toBe(to);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Reload' }));
+      await frame();
+      expect(s.last().query).toEqual({ kind: 'At', at: to, limit: 300 });
+    });
+
+    it('reloads at the end while pinned there', async () => {
+      const s = scripted();
+      mount();
+      await answer(s.fetches[0], page(0, 20, { edges: { ...START, ...END }, excluded: [sidecar] }));
+      fireEvent.click(screen.getByRole('button', { name: 'Reload' }));
+      await frame();
+      expect(s.last().query).toEqual({ kind: 'Last', limit: 300 });
+    });
+
+    it('reloads as it mounted while it shows no line', async () => {
+      const s = scripted();
+      mount(action({ pinToEnd: false }));
+      await answer(s.fetches[0], page(0, 0, { edges: { ...START, ...END }, excluded: [sidecar] }));
+      const asked = s.fetches.length;
+      fireEvent.click(screen.getByRole('button', { name: 'Reload' }));
+      await frame();
+      expect(s.fetches).toHaveLength(asked + 1);
+      expect(s.last().query).toEqual({ kind: 'Last', limit: 300 });
+    });
+
+    it('draws a stream-excluded notice that comes with no exclusion', async () => {
+      const s = scripted();
+      const notices = [{ code: 'stream-excluded', message: 'prod/webapp/sidecar left out' }];
+      mount(action({ pinToEnd: false }));
+      await answer(s.fetches[0], page(100, 120, { edges: END, notices }));
+      expect(screen.getByText('prod/webapp/sidecar left out')).toBeInTheDocument();
+      expect(screen.queryByTestId('log-excluded')).not.toBeInTheDocument();
+    });
+
+    it('counts the warning’s containers among what it draws over its lines', async () => {
+      const s = scripted();
+      const onFeed = vi.fn();
+      mount(action({ pinToEnd: false }), { onFeed });
+      await answer(s.fetches[0], page(100, 120, { edges: END, excluded: [sidecar] }));
+      expect(onFeed).toHaveBeenLastCalledWith(expect.objectContaining({ notices: 1 }));
+    });
   });
 
   it('caps its notices, so the lines keep their room, an error above them all', async () => {

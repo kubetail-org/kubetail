@@ -24,6 +24,7 @@ import (
 
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/refusal"
 	"github.com/kubetail-org/kubetail/local-server/internal/tools"
 )
 
@@ -135,4 +136,31 @@ func TestNoticesStopAtTheirBudget(t *testing.T) {
 	kept := len(lines) - 1
 	assert.LessOrEqual(t, len(strings.Join(lines[:kept], "\n")), NoticesBudget)
 	assert.Equal(t, fmt.Sprintf("notice: %d more notices left out", 100-kept), lines[kept])
+}
+
+// An instance the read left out is a line of its own, naming its container, its
+// reason and its message stripped, if it has one, and it shares the notices' budget.
+func TestAnExclusionIsALineOfItsOwn(t *testing.T) {
+	t.Parallel()
+	e := logs.Exclusion{
+		Stream:   refusal.Stream{Namespace: "prod", PodName: "web-1", ContainerName: "app", Previous: true},
+		Instance: "containerd://a", Reason: refusal.CodeReadFailed, Message: "the node \x1b[1manswered\x1b[0m 503",
+	}
+	var ns Notices
+	ns.Add(logs.Notice{Code: "stream-excluded", Message: "web-1 left out"})
+	ns.AddExcluded(e)
+	e.Message = ""
+	ns.AddExcluded(e)
+	assert.Equal(t, []string{
+		"notice: stream-excluded: web-1 left out",
+		"excluded: prod/web-1/app (previous): read-failed: the node answered 503",
+		"excluded: prod/web-1/app (previous): read-failed",
+	}, ns.Lines())
+
+	ns = Notices{}
+	e.Message = strings.Repeat("n", NoticesBudget)
+	ns.AddExcluded(e)
+	ns.Add(logs.Notice{Code: "stream-skipped", Message: "after"})
+	ns.AddExcluded(e)
+	assert.Equal(t, []string{"notice: 3 more notices left out"}, ns.Lines())
 }

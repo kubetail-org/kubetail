@@ -159,6 +159,7 @@ func TestARequestThatCannotBeServedIsRefused(t *testing.T) {
 		{"a cursor no page wrote", FetchRequest{Cursor: new("token")}, refusal.CodeCursorInvalid},
 		{"a scope too large for a cursor", FetchRequest{Scope: scopeOfSize(maxScopeBytes + 1), PageFrom: PageFromFirst}, refusal.CodeBadScope},
 		{"a grep that does not compile", FetchRequest{Sources: web1Scope.Sources, Grep: "(", PageFrom: PageFromFirst}, refusal.CodeBadGrep},
+		{"an exclusion no page wrote", FetchRequest{Scope: web1Scope, PageFrom: PageFromFirst, Excluded: []string{"token"}}, refusal.CodeCursorInvalid},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := svc.Fetch(t.Context(), "7", tc.req)
@@ -167,6 +168,17 @@ func TestARequestThatCannotBeServedIsRefused(t *testing.T) {
 			assert.Equal(t, tc.code, r.Code)
 		})
 	}
+}
+
+// Until step 8 merges them, a request with an exclusion a page wrote fails, and is
+// no refusal.
+func TestARequestWithAnExclusionFails(t *testing.T) {
+	t.Parallel()
+	svc, _ := serviceOver(t, sharedMirror(t), newLogServer())
+	_, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: web1Scope, PageFrom: PageFromFirst, Excluded: []string{web1Excluded.Encode()}})
+	require.Error(t, err)
+	_, ok := refusal.As(err)
+	assert.False(t, ok)
 }
 
 // A request is a first page or a continuation, with caps it can run with.

@@ -14,8 +14,9 @@ here draws a row.
   before a moment, each container in `seen` strictly before its line, and `Since` the `limit`
   oldest at or after it, each container in `seen` strictly past its line; a container with no
   line reads from the moment, inclusive. A page is its lines oldest first, its
-  `edges` (`prev`, `next` and `follow`, each a cursor or null), and its `notices`, each a `code`
-  and a `message`.
+  `edges` (`prev`, `next` and `follow`, each a cursor or null), its `notices`, each a `code`
+  and a `message`, and `excluded`, every exclusion in effect. A query's `excluded` is the
+  exclusions it sends, each an `Exclusion`'s opaque `token`; absent sends none.
 - `tail(cursor, seen, onFrame)` sends a view's lines as they are written, from a page's `next`
   or `follow`: `Line`, `Notice`, and `Ended`, the last frame.
 
@@ -23,8 +24,15 @@ here draws a row.
 back as it came. A line's cursor names it, and a line whose cursor is held is a repeat, dropped.
 A page cursor names where the page that way goes on. A line's cursor travels only in `seen`.
 
-The types mirror the wire's `LogRecord`, `LogsFetchResult`, `LogNotice` and `LogsTailFrame`
-field for field. `LogLine.truncatedBytes` is what the server cut off the message, 0 when whole.
+The types mirror the wire's `LogRecord`, `LogsFetchResult`, `LogNotice`, `LogExclusion` and
+`LogsTailFrame` field for field. `LogLine.truncatedBytes` is what the server cut off the message, 0
+when whole. `stream.instance` is opaque and names one start of a container: a restart changes it.
+It is null where a line names no instance. An instance is its container and `instance` together
+(`instanceKey`), since two containers' runtimes may report one id.
+
+**An exclusion is a container instance the view stopped reading.** A page that excludes one keeps
+its lines up to where its read stopped, names it in `excluded`, and says so in a `stream-excluded`
+notice. A page sent with an exclusion reads nothing of its instance, even once it works.
 
 **A line may carry a hole.** `LogLine.gap` is the stamps of the last known line before a range of
 its stream that neither the cluster nor the log cache holds, and of the first known line past it;
@@ -102,6 +110,10 @@ Its rules, one each:
   a follow goes on from the page that pinned it, past every line the follow brought.
 - **A notice is held once per code and message**, a page's and a `Notice` frame's alike. A
   landing starts the list over.
+- **The exclusions last one browsing session, which a landing starts.** The window holds the union
+  of every page's `excluded`, one per instance, the first seen, and sends it with every page; a
+  landing sends none, so every instance is tried again. A line of an excluded instance that
+  arrives after the window held its exclusion, in a page or a follow, is dropped. → [The contract, G31 and G32](../../../../../local-server/internal/services/logs/README.md#g31-exclusions-travel-with-the-view)
 - **One page per edge is in flight**, named by a ticket. A stale ticket's page changes nothing.
   Each edge in the state reads `loading` while it has more and a page that way holds a ticket.
 - **A refused follow unpins**, whether `follow` throws or calls `onFailed` later, so the next

@@ -2047,6 +2047,20 @@ type LogStream {
   containerName: String!
   "Whether a plain log request would serve another instance than the line's, as of when the line was sent: true once another instance follows, or the pod is gone. Lines of one instance can differ across a restart."
   previous: Boolean!
+  "The container's instance, one start of it: opaque, and changed by a restart. A client keys an instance on it. Null on a notice's stream, which names the container alone."
+  instance: String
+}
+
+"A container instance the view has stopped reading, and why. No later page of the view that sends it reads the instance, even once it works; a restart of the container is another instance, and is read."
+type LogExclusion {
+  "The instance excluded, its `instance` never null. Cluster text. Its `previous` is false where the exclusion came back from a request or a cursor."
+  stream: LogStream!
+  "`read-failed` or `denied`."
+  reason: String!
+  "Why, for people. Cluster text. Empty where the exclusion came back from a request or a cursor: a `token` carries no message, so a client keeps the one the excluding page gave."
+  message: String!
+  "Opaque: send it back in `excluded`."
+  token: String!
 }
 
 "One container a scope's sources lead to, named as a `Stream` filter's value names it."
@@ -2107,6 +2121,8 @@ input LogsFetchInput {
   seen: [String!]
   "A page's `prev`, `next` or `follow` as it came. It holds the scope and the window, so sending either beside it is refused."
   cursor: String
+  "The view's exclusions, each a `LogExclusion`'s `token`, with a cursor or without: an instance here or in the cursor is not read. One the server did not write is refused as `cursor-invalid`."
+  excluded: [String!]
   "1 to 500; null or 0 is the server's default."
   pageSize: Int
   "Cuts each message; 0 is the server's cap."
@@ -2155,6 +2171,10 @@ type LogRecordsPlace {
 type LogNotice {
   code: String!
   message: String!
+  "The container the notice names. Null for none."
+  stream: LogStream
+  "On a page's `stream-excluded` notice, the instance the page excluded. Null on every other."
+  exclusion: LogExclusion
 }
 
 type LogsFetchResult {
@@ -2165,6 +2185,8 @@ type LogsFetchResult {
   records: [LogRecord!]!
   "Never null: empty with nothing to say."
   notices: [LogNotice!]!
+  "Every exclusion in effect: the request's, its cursor's and the page's own. A caller keeps the union of every page's, and sends it with each request of the view."
+  excluded: [LogExclusion!]!
 }
 
 "What a read covers: the `LogsViewAction` fields the backend takes, as an input."

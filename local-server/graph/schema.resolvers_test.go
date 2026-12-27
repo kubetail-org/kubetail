@@ -4228,6 +4228,56 @@ func TestLogsFetchPassesAContinuationThrough(t *testing.T) {
 	assert.Equal(t, []any{}, page["notices"])
 }
 
+// A request's exclusions reach the service as they came. The page's come back each
+// with its instance, its reason and the string a caller sends back, and the notice
+// that excluded one names its container and carries it. A line names its instance.
+// (G26, G31)
+func TestLogsFetchCarriesExclusionsBothWays(t *testing.T) {
+	stamp := time.Date(2026, 10, 8, 10, 0, 0, 0, time.UTC)
+	web1 := logsrefusal.Stream{Namespace: "prod", PodName: "web-1", ContainerName: "app"}
+	excluded := logs.Exclusion{Stream: web1, Instance: "containerd://a", Reason: logsrefusal.CodeReadFailed, Message: "503 three times"}
+	line := logsLine(stamp)
+	line.Stream.PodName, line.ContainerID = "web-2", "containerd://b"
+	fake := &fakeLogs{page: logs.FetchResponse{
+		Records:  []logline.Record{*line},
+		Notices:  []logs.Notice{{Code: logsrefusal.CodeStreamExcluded, Message: "web-1 excluded", Stream: &web1, Exclusion: &excluded}},
+		Excluded: []logs.Exclusion{excluded},
+	}}
+	srv := httptest.NewServer(graph.NewServer(context.Background(), &graph.Resolver{Logs: fake}))
+	defer srv.Close()
+
+	data, errs := mutation(t, srv.URL, `{ logsFetch(id: "7", request: {cursor: "opaque", excluded: ["held"]}) {
+		records { stream { podName instance } }
+		notices { code stream { podName previous instance } exclusion { token } }
+		excluded { stream { namespace podName containerName previous instance } reason message token } } }`)
+
+	require.Empty(t, errs)
+	assert.Equal(t, []string{"held"}, fake.fetched.Excluded)
+	page := data["logsFetch"].(map[string]any)
+	assert.Equal(t, []any{map[string]any{"stream": map[string]any{"podName": "web-2", "instance": "containerd://b"}}}, page["records"])
+	assert.Equal(t, []any{map[string]any{
+		"code":      "stream-excluded",
+		"stream":    map[string]any{"podName": "web-1", "previous": false, "instance": nil},
+		"exclusion": map[string]any{"token": excluded.Encode()},
+	}}, page["notices"])
+	assert.Equal(t, []any{map[string]any{
+		"stream": map[string]any{"namespace": "prod", "podName": "web-1", "containerName": "app", "previous": false, "instance": "containerd://a"},
+		"reason": "read-failed", "message": "503 three times", "token": excluded.Encode(),
+	}}, page["excluded"])
+}
+
+// A page with no exclusion answers an empty list.
+func TestLogsFetchAnswersNoExclusionAsEmpty(t *testing.T) {
+	fake := &fakeLogs{page: logs.FetchResponse{Notices: []logs.Notice{}}}
+	srv := httptest.NewServer(graph.NewServer(context.Background(), &graph.Resolver{Logs: fake}))
+	defer srv.Close()
+
+	data, errs := mutation(t, srv.URL, `{ logsFetch(id: "7", request: {cursor: "opaque"}) { excluded { reason } } }`)
+
+	require.Empty(t, errs)
+	assert.Equal(t, map[string]any{"excluded": []any{}}, data["logsFetch"])
+}
+
 // A refusal arrives as a validation error whose rule is its code, and a span the
 // wire cannot read is refused before the service is asked.
 func TestLogsFetchRefusesWithTheCode(t *testing.T) {

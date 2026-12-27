@@ -274,6 +274,7 @@ func TestPageOfAFirstPage(t *testing.T) {
 		Page:       &model.LogRecordsPlace{Prev: &prev, Follow: &follow},
 		Records:    []*logline.Record{&rec},
 		Notices:    []*tools.LogsNotice{{Code: "empty-padding", Message: "none before"}},
+		Excluded:   []*tools.LogsExclusion{},
 	}, got)
 }
 

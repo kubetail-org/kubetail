@@ -18,6 +18,7 @@ package logs
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"regexp"
@@ -199,6 +200,14 @@ func pageSpecOf(req FetchRequest, now time.Time) (pageSpec, error) {
 		if c, err = c.withSeen(req.Seen); err != nil { // coverage:ignore step 10 builds Seen
 			return pageSpec{}, err
 		}
+	}
+	for _, s := range req.Excluded {
+		if _, err := decodeExclusion(s); err != nil {
+			return pageSpec{}, err
+		}
+	}
+	if len(req.Excluded) > 0 {
+		return pageSpec{}, errors.New("not implemented: step 8")
 	}
 	grep, err := logline.CompileGrep(c.scope.Grep)
 	if err != nil {

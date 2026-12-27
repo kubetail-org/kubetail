@@ -132,7 +132,14 @@ vi.mock('@/components/logs/log-viewer', async () => {
       const select = (messages: string[]) => {
         const selection = messages.map((message) => ({
           timestamp: '2026-10-08T14:04:00Z',
-          stream: { namespace: 'prod', podName: 'web-0', containerName: 'app', previous: false, uid: '' },
+          stream: {
+            namespace: 'prod',
+            podName: 'web-0',
+            containerName: 'app',
+            previous: false,
+            instance: 'containerd://1',
+            uid: '',
+          },
           message,
         }));
         viewport.set({ ...viewport.get(), selection, selectedCount: selection.length });

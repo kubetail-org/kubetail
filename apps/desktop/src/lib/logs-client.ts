@@ -29,7 +29,7 @@ import type {
 } from '@/gql/graphql';
 import { refusalOf } from '@/lib/graphql/refusal';
 import { containerKey, previousNanosecond } from '@/lib/log-viewer';
-import type { Client, Cursor, LogLine, Page } from '@/lib/log-viewer';
+import type { Client, Cursor, LogLine, Page, Stream } from '@/lib/log-viewer';
 import { scopeInput } from '@/lib/logs-view';
 import type { LogsViewAction } from '@/lib/logs-view';
 
@@ -47,6 +47,7 @@ const LogsFetchQuery = graphql(`
           podName
           containerName
           previous
+          instance
         }
         place {
           nodeName
@@ -69,6 +70,18 @@ const LogsFetchQuery = graphql(`
         code
         message
       }
+      excluded {
+        stream {
+          namespace
+          podName
+          containerName
+          previous
+          instance
+        }
+        reason
+        message
+        token
+      }
     }
   }
 `);
@@ -87,6 +100,7 @@ const LogsTailDocument = graphql(`
           podName
           containerName
           previous
+          instance
         }
         place {
           nodeName
@@ -115,18 +129,17 @@ const LogsTailDocument = graphql(`
 // Field by field for the same reason: the library's types are the wire's without `__typename`.
 type LogRecord = NonNullable<LogsTailResult['logsTail']['record']>;
 
+function streamOf({ namespace, podName, containerName, previous, instance }: LogRecord['stream']): Stream {
+  return { namespace, podName, containerName, previous, instance };
+}
+
 function lineOf({ timestamp, message, truncatedBytes, cursor, stream, place, gap }: LogRecord): LogLine {
   return {
     timestamp,
     message,
     truncatedBytes,
     cursor,
-    stream: {
-      namespace: stream.namespace,
-      podName: stream.podName,
-      containerName: stream.containerName,
-      previous: stream.previous,
-    },
+    stream: streamOf(stream),
     place: { nodeName: place.nodeName, region: place.region, zone: place.zone, os: place.os, arch: place.arch },
     gap: gap ? { after: gap.after, before: gap.before } : null,
   };
@@ -134,12 +147,18 @@ function lineOf({ timestamp, message, truncatedBytes, cursor, stream, place, gap
 
 type LogsPage = LogsFetchResult['logsFetch'];
 
-function pageOf({ records, page, notices }: LogsPage): Page {
+function pageOf({ records, page, notices, excluded }: LogsPage): Page {
   return {
     lines: records.map(lineOf),
     edges: { prev: page.prev, next: page.next, follow: page.follow },
     anchor: null,
     notices: notices.map(({ code, message }) => ({ code, message })),
+    excluded: excluded.map(({ stream, reason, message, token }) => ({
+      stream: streamOf(stream),
+      reason,
+      message,
+      token,
+    })),
   };
 }
 
@@ -164,22 +183,25 @@ export function createLogsClient(urql: UrqlClient, clusterId: string, action: Lo
   return {
     fetch: async (query) => {
       const { limit: pageSize } = query;
-      if (query.kind === 'Continue') return read({ cursor: query.cursor, seen: query.seen, pageSize });
-      if (query.kind === 'Until') return read({ scope, until: query.at, seen: query.seen, pageFrom: 'Last', pageSize });
+      const { excluded } = query;
+      if (query.kind === 'Continue') return read({ cursor: query.cursor, seen: query.seen, pageSize, excluded });
+      if (query.kind === 'Until')
+        return read({ scope, until: query.at, seen: query.seen, pageFrom: 'Last', pageSize, excluded });
       if (query.kind === 'Since')
-        return read({ scope, since: query.at, seen: query.seen, pageFrom: 'First', pageSize });
-      if (query.kind !== 'At') return read({ scope, pageFrom: query.kind, pageSize });
+        return read({ scope, since: query.at, seen: query.seen, pageFrom: 'First', pageSize, excluded });
+      if (query.kind !== 'At') return read({ scope, pageFrom: query.kind, pageSize, excluded });
       // Two disjoint halves: the older ends the nanosecond before the moment, so every line at
       // it is the newer's, and a limit cutting each at its own end leaves no hole between.
       const [older, newer] = await Promise.all([
-        read({ scope, until: previousNanosecond(query.at), pageFrom: 'Last', pageSize }),
-        read({ scope, since: query.at, pageFrom: 'First', pageSize }),
+        read({ scope, until: previousNanosecond(query.at), pageFrom: 'Last', pageSize, excluded }),
+        read({ scope, since: query.at, pageFrom: 'First', pageSize, excluded }),
       ]);
       return {
         lines: [...older.lines, ...newer.lines],
         edges: { prev: older.edges.prev, next: newer.edges.next, follow: newer.edges.follow },
         anchor: older.lines.length,
         notices: [...older.notices, ...newer.notices],
+        excluded: [...older.excluded, ...newer.excluded],
       };
     },
 

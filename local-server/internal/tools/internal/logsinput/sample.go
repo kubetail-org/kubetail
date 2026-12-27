@@ -36,8 +36,9 @@ const (
 // follow raises one each time a stream restarts.
 const NoticesBudget = 2 << 10
 
-// Notices is a header's notices: one line each, its message through
-// logline.ForModel, while they fit NoticesBudget, and the rest counted.
+// Notices is a header's notices and the instances its read left out: one line each,
+// its message through logline.ForModel, while they fit NoticesBudget, and the rest
+// counted.
 type Notices struct {
 	lines         []string
 	size, leftOut int
@@ -45,11 +46,37 @@ type Notices struct {
 
 // Add keeps n's line, or counts it once the budget is spent.
 func (ns *Notices) Add(n logs.Notice) {
-	if ns.leftOut > 0 {
-		ns.leftOut++
+	if ns.spent() {
 		return
 	}
-	line := "notice: " + string(n.Code) + ": " + logline.ForModel(n.Message)
+	ns.add("notice: " + string(n.Code) + ": " + logline.ForModel(n.Message))
+}
+
+// AddExcluded keeps the line of an instance the read left out, or counts it once
+// the budget is spent: its container, then why. An exclusion a request or cursor
+// carried has no message.
+func (ns *Notices) AddExcluded(e logs.Exclusion) {
+	if ns.spent() {
+		return
+	}
+	line := "excluded: " + streamOf(e.Stream) + ": " + string(e.Reason)
+	if e.Message != "" {
+		line += ": " + logline.ForModel(e.Message)
+	}
+	ns.add(line)
+}
+
+// spent counts one more line left out once the budget is spent, so a day-long follow's
+// notices past it cost no formatting.
+func (ns *Notices) spent() bool {
+	if ns.leftOut > 0 {
+		ns.leftOut++
+		return true
+	}
+	return false
+}
+
+func (ns *Notices) add(line string) {
 	if ns.size+len(line)+1 > NoticesBudget {
 		ns.leftOut++
 		return

@@ -396,6 +396,7 @@ func fetchRequestOf(in model.LogsFetchInput) (logs.FetchRequest, error) {
 		Seen:            in.Seen,
 		PageFrom:        valueOf(in.PageFrom),
 		Cursor:          in.Cursor,
+		Excluded:        in.Excluded,
 		PageSize:        valueOf(in.PageSize),
 		MaxMessageBytes: valueOf(in.MaxMessageBytes),
 		MaxPageBytes:    valueOf(in.MaxPageBytes),
@@ -434,7 +435,17 @@ func pageOf(resp logs.FetchResponse) *model.LogsFetchResult {
 		Page:       &model.LogRecordsPlace{Prev: resp.Page.Prev, Next: resp.Page.Next, Follow: resp.Page.Follow},
 		Records:    ptrSlice(resp.Records),
 		Notices:    noticesOf(resp.Notices),
+		Excluded:   exclusionsOf(resp.Excluded),
 	}
+}
+
+// exclusionsOf is a page's exclusions on the wire, empty for none.
+func exclusionsOf(excluded []logs.Exclusion) []*tools.LogsExclusion {
+	out := make([]*tools.LogsExclusion, len(excluded))
+	for i, e := range excluded {
+		out[i] = new(tools.LogsExclusionOf(e))
+	}
+	return out
 }
 
 // fetchRequestOut is the request as it ran, as the page echoes it: each span
@@ -469,7 +480,7 @@ func noticesOf(notices []logs.Notice) []*tools.LogsNotice {
 
 // noticeOf is one notice on the wire.
 func noticeOf(n logs.Notice) *tools.LogsNotice {
-	return &tools.LogsNotice{Code: string(n.Code), Message: n.Message}
+	return new(tools.LogsNoticeOf(n))
 }
 
 // tailRequestOf is the wire's tail request as the service takes it, the

@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { Lines, compareTimestamps, containerKey } from './lines';
-import type { Anchor, Cursor, FetchQuery, TailFrame, LogLine, Notice, Page } from './types';
+import { Lines, compareTimestamps, containerKey, instanceKey } from './lines';
+import type { Anchor, Cursor, Exclusion, FetchQuery, TailFrame, LogLine, Notice, Page } from './types';
 
 // A window of a log, with no React in it. It holds the lines, both edges, the pin, the pause,
 // where the after edge resumes and the newest line of each container; it takes every event —
@@ -55,6 +55,8 @@ export type CoreState = {
   atEnd: boolean;
   /** The earliest and latest timestamps among the visible lines; null before any is on screen. */
   range: { from: string; to: string } | null;
+  /** The timestamp of the first visible row, where a landing keeps the user's place; null before any is on screen. */
+  firstVisible: string | null;
   /** How many lines are on screen. */
   visible: number;
   /** How many lines the window holds. With `firstKey` it moves whenever the lines held change, so a render reading the snapshot sees every change. */
@@ -66,6 +68,8 @@ export type CoreState = {
   after: EdgeState;
   /** What this landing's pages and follow could not do, once per code and message, first seen first. */
   notices: Notice[];
+  /** The instances this landing's pages excluded, first seen first: every page of the landing sends them. */
+  excluded: Exclusion[];
 };
 
 export type LogWindowOptions = {
@@ -91,12 +95,14 @@ export const CORE_INITIAL_STATE: CoreState = {
   ended: null,
   atEnd: false,
   range: null,
+  firstVisible: null,
   visible: 0,
   length: 0,
   firstKey: 0,
   before: NO_MORE,
   after: NO_MORE,
   notices: [],
+  excluded: [],
 };
 
 const NONE: Effect = { kind: 'none' };
@@ -159,10 +165,22 @@ export class LogWindow {
 
   private nextTicket = 0;
 
+  /** The last ticket handed out before the landing: a later one is this landing's. */
+  private landingTicket = 0;
+
   /** The keys of the first and last line on screen, as the adapter last told it: keys stay put across a prepend and a drop. */
   private visibleKeys: { start: number; end: number } | null = null;
 
   private notices: Notice[] = [];
+
+  /**
+   * The view's exclusions: the union of every page's since the landing, one browsing session, one
+   * per instance. Each page sends them all, and a line of one of their instances that arrives
+   * after is dropped.
+   */
+  private excluded: Exclusion[] = [];
+
+  private excludedInstances = new Set<string>();
 
   private snapshot: CoreState = CORE_INITIAL_STATE;
 
@@ -209,17 +227,22 @@ export class LogWindow {
 
   // `seen` goes on every page after, followed or not: the server keeps the newer of a container's
   // line and the cursor's own, so one it already passed is harmless. An edge with a seam reads
-  // from it, each container from its line held nearest that edge.
+  // from it, each container from its line held nearest that edge. Every page sends the view's
+  // exclusions, so a cursor made before one, or a read back from a seam, leaves its instance out.
   query(edge: Edge): FetchQuery | null {
     if (!this.edges()[edge].more) return null;
     const { pageSize: limit } = this.options;
+    const excluded = this.excluded.length > 0 ? { excluded: this.excluded.map(({ token }) => token) } : {};
     const seam = this.seam[edge];
     if (edge === 'before') {
-      if (seam !== null) return { kind: 'Until', at: seam, seen: [...this.nearest('before').values()], limit };
-      return this.beforeCursor === null ? null : { kind: 'Continue', cursor: this.beforeCursor, seen: null, limit };
+      if (seam !== null)
+        return { kind: 'Until', at: seam, seen: [...this.nearest('before').values()], limit, ...excluded };
+      // A drop that clears the cursor leaves a seam, so with more before there is one or the other.
+      return { kind: 'Continue', cursor: this.beforeCursor as Cursor, seen: null, limit, ...excluded };
     }
-    if (seam !== null) return { kind: 'Since', at: seam, seen: this.seen(), limit };
-    return this.resume === null ? null : { kind: 'Continue', cursor: this.resume, seen: this.seen(), limit };
+    if (seam !== null) return { kind: 'Since', at: seam, seen: this.seen(), limit, ...excluded };
+    if (this.resume === null) return null;
+    return { kind: 'Continue', cursor: this.resume, seen: this.seen(), limit, ...excluded };
   }
 
   /** Only called while following, when `resume` is never null. */
@@ -227,6 +250,7 @@ export class LogWindow {
     return { cursor: this.resume as Cursor, seen: this.seen() };
   }
 
+  /** A landing starts a browsing session, so it sends no exclusion and tries every instance again. */
   landing(anchor: Anchor): FetchQuery {
     const limit = this.options.firstPageSize;
     if (anchor.kind === 'At') return { kind: 'At', at: anchor.at as string, limit };
@@ -247,8 +271,12 @@ export class LogWindow {
     this.noteNewest(page.lines);
     this.notices = [];
     this.joinNotices(page.notices);
+    this.excluded = [];
+    this.excludedInstances = new Set();
+    this.joinExcluded(page.excluded);
     this.repeats = { before: false, after: false };
     this.ticket = { before: null, after: null };
+    this.landingTicket = this.nextTicket;
     this.isLanded = true;
     this.ended = null;
     this.wantsPin = false;
@@ -276,15 +304,25 @@ export class LogWindow {
 
   paged(ticket: number, page: Page): Effect {
     const edge = this.edgeOfTicket(ticket);
-    if (edge === null) return NONE;
+    if (edge === null) {
+      // A page of this landing that a pause or a drop let go still excluded its instances, and
+      // no later page names them again (G32). Its lines are not taken.
+      if (ticket > this.landingTicket && page.excluded.length > 0) {
+        this.joinExcluded(page.excluded);
+        this.emit();
+      }
+      return NONE;
+    }
     this.ticket[edge] = null;
     // A drop that way clears its ticket, so this page read from the seam when one was set.
     this.seam[edge] = null;
     // Only the edge paged toward reads the page's edges; the other side is ignored.
     this.edge[edge] = edgeOf(page, edge);
-    const added = edge === 'before' ? this.lines.prepend(page.lines) : this.lines.append(page.lines);
+    const lines = this.notExcluded(page.lines);
+    const added = edge === 'before' ? this.lines.prepend(lines) : this.lines.append(lines);
     this.repeats[edge] = page.lines.length > 0 && added === 0 && onward(page, edge) !== null;
     this.joinNotices(page.notices);
+    this.joinExcluded(page.excluded);
     let effect: Effect = NONE;
     if (edge === 'before') {
       this.beforeCursor = page.edges.prev;
@@ -294,7 +332,7 @@ export class LogWindow {
       // the drop takes the edge the page did not add to.
       this.drop(this.following() ? 'before' : 'after');
     } else {
-      this.noteNewest(page.lines);
+      this.noteNewest(lines);
       this.resume = resumeOf(page);
       if (this.wantsPin && page.edges.next === null) {
         // The newest lines: a follow would have brought them the same way.
@@ -346,8 +384,9 @@ export class LogWindow {
       else if (frame.kind === 'Notice') this.joinNotices([frame.notice]);
       else this.ended = frame.reason;
     });
-    this.lines.append(lines);
-    this.noteNewest(lines);
+    const kept = this.notExcluded(lines);
+    this.lines.append(kept);
+    this.noteNewest(kept);
     this.drop('before');
     this.emit();
     return { kind: 'toEnd' };
@@ -483,6 +522,25 @@ export class LogWindow {
     if (fresh.length > 0) this.notices = [...this.notices, ...fresh];
   }
 
+  // Held once per instance, the first seen: a page answers those the window sent, and two reads
+  // in flight may each exclude one instance, in words of their own.
+  private joinExcluded(excluded: readonly Exclusion[]): void {
+    const fresh = excluded.filter(({ stream }) => {
+      const key = instanceKey(stream);
+      if (this.excludedInstances.has(key)) return false;
+      this.excludedInstances.add(key);
+      return true;
+    });
+    if (fresh.length > 0) this.excluded = [...this.excluded, ...fresh];
+  }
+
+  // A line of an instance excluded before it arrived could land among lines already shown. The
+  // page that excludes an instance keeps its lines, since they arrived with the exclusion.
+  private notExcluded(lines: LogLine[]): LogLine[] {
+    if (this.excluded.length === 0) return lines;
+    return lines.filter(({ stream }) => !this.excludedInstances.has(instanceKey(stream)));
+  }
+
   // Lines on the after side come in each container's log order, so the last of one is its newest.
   private noteNewest(lines: readonly LogLine[]): void {
     lines.forEach((line) => this.newest.set(containerKey(line.stream), line.cursor));
@@ -504,13 +562,14 @@ export class LogWindow {
   }
 
   // A follow's lines keep their arrival order, so the first and last visible need not be the bounds.
-  private onScreen(): Pick<CoreState, 'visible' | 'range' | 'atEnd'> {
+  private onScreen(): Pick<CoreState, 'visible' | 'range' | 'firstVisible' | 'atEnd'> {
     const last = this.lines.length - 1;
     const visibleRange = this.visibleRange();
-    if (visibleRange === null) return { visible: 0, range: null, atEnd: false };
+    const none = { visible: 0, range: null, firstVisible: null, atEnd: false };
+    if (visibleRange === null) return none;
     const start = Math.max(visibleRange.start, 0);
     const end = Math.min(visibleRange.end, last);
-    if (end < start) return { visible: 0, range: null, atEnd: false };
+    if (end < start) return none;
     let from = this.lines.at(start).timestamp;
     let to = from;
     for (let i = start + 1; i <= end; i += 1) {
@@ -518,7 +577,12 @@ export class LogWindow {
       if (compareTimestamps(timestamp, from) < 0) from = timestamp;
       if (compareTimestamps(timestamp, to) > 0) to = timestamp;
     }
-    return { visible: end - start + 1, range: { from, to }, atEnd: this.following() && visibleRange.end === last };
+    return {
+      visible: end - start + 1,
+      range: { from, to },
+      firstVisible: this.lines.at(start).timestamp,
+      atEnd: this.following() && visibleRange.end === last,
+    };
   }
 
   // Publishes a new snapshot when a field changed. An unchanged object keeps its identity, so
@@ -526,7 +590,7 @@ export class LogWindow {
   private emit(): void {
     const prev = this.snapshot;
     const { before, after } = this.edges();
-    const { visible, range, atEnd } = this.onScreen();
+    const { visible, range, firstVisible, atEnd } = this.onScreen();
     const next: CoreState = {
       loading: this.loading,
       failed: this.failed,
@@ -535,12 +599,14 @@ export class LogWindow {
       ended: this.ended,
       atEnd,
       range: same(prev.range, range) ? prev.range : range,
+      firstVisible,
       visible,
       length: this.lines.length,
       firstKey: this.lines.keyAt(0),
       before: same(prev.before, before) ? prev.before : before,
       after: same(prev.after, after) ? prev.after : after,
       notices: this.notices,
+      excluded: this.excluded,
     };
     if (same(prev, next)) return;
     this.snapshot = next;

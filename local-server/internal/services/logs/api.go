@@ -63,10 +63,13 @@ type Window struct {
 
 // Notice is something this page wants the caller to know: a Code, and a Message
 // for people. It is about this page alone; a continuation carries none forward,
-// and raises its own.
+// and raises its own. Stream is the container it names, nil for none. Exclusion
+// is set on a stream-excluded notice alone: the instance the page excluded.
 type Notice struct {
-	Code    refusal.Code
-	Message string
+	Code      refusal.Code
+	Message   string
+	Stream    *refusal.Stream
+	Exclusion *Exclusion
 }
 
 // FetchRequest is one page. A first page sets Scope, what is read, Window, when, and
@@ -83,12 +86,16 @@ type Notice struct {
 // before the cut, so the cut falls on the redacted text. ServerUID, read on every
 // page, is the one server the page may read, "" for whichever the cluster reaches:
 // a page resolved against another's cache is cluster.ErrIdentityMismatch.
+// Excluded, with a cursor or without, is the exclusions the caller holds for the
+// view, each an Exclusion's Encode: merged with the cursor's, an instance in either
+// is read no more.
 type FetchRequest struct {
 	Scope
 	Window
 	Seen     []string
 	PageFrom PageFrom
 	Cursor   *string
+	Excluded []string
 
 	PageSize        int
 	MaxMessageBytes int
@@ -109,13 +116,15 @@ type Page struct {
 // FetchResponse is one page of the window, oldest first. Request is the request as it
 // ran: defaults filled, caps applied, and for a continuation the Scope and Window
 // the page cursor holds. ResolvedAt is the first page's clock. Notices is never
-// nil: empty with nothing to say.
+// nil: empty with nothing to say. Excluded is every exclusion in effect, the
+// request's, its cursor's and the page's own, nil with none.
 type FetchResponse struct {
 	Request    FetchRequest
 	ResolvedAt time.Time
 	Page       Page
 	Records    []logline.Record
 	Notices    []Notice
+	Excluded   []Exclusion
 }
 
 // TailRequest is one tail. It starts from now, or from Since, that moment's

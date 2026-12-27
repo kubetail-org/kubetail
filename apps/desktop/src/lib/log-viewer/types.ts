@@ -13,7 +13,7 @@
 // limitations under the License.
 
 // The contract between the window and whatever feeds it. Each type mirrors the wire's
-// (`LogRecord`, `LogsFetchResult`, `LogNotice`, `LogsTailFrame`) field for field.
+// (`LogRecord`, `LogsFetchResult`, `LogNotice`, `LogExclusion`, `LogsTailFrame`) field for field.
 
 /** Opaque. The library hands a cursor back to the client that issued it and reads nothing from it. */
 export type Cursor = string;
@@ -27,8 +27,12 @@ export type LogLine = {
   message: string;
   /** The bytes the server cut off `message` at the request's cap, 0 when whole. */
   truncatedBytes: number;
-  /** The container the line came from. `previous` describes its instance when it was sent, and names nothing. */
-  stream: { namespace: string; podName: string; containerName: string; previous: boolean };
+  /**
+   * The container the line came from. `previous` describes its instance when it was sent, and
+   * names nothing. `instance` is opaque and names one start of the container: a restart changes
+   * it. It is null where a line names no instance.
+   */
+  stream: Stream;
   /** Where the stream's pod runs. Empty where unknown, and no part of the stream's name. */
   place: { nodeName: string; region: string; zone: string; os: string; arch: string };
   /**
@@ -38,6 +42,22 @@ export type LogLine = {
   gap: { after: string; before: string } | null;
 };
 
+export type Stream = {
+  namespace: string;
+  podName: string;
+  containerName: string;
+  previous: boolean;
+  instance: string | null;
+};
+
+/**
+ * A container instance the view stopped reading, and why: `reason` is `read-failed` or `denied`.
+ * `token` is opaque: the window sends it back with every page of the view. A token carries no
+ * `message`, so it is empty on an exclusion a later page echoes: the window keeps each instance's
+ * first, the excluding page's.
+ */
+export type Exclusion = { stream: Stream; reason: string; message: string; token: string };
+
 /** Where the window is told to be. `at` is the moment, RFC 3339, set for `At` alone. */
 export type Anchor = { kind: 'Head' | 'Tail' | 'At'; at: string | null };
 
@@ -46,14 +66,17 @@ export type Anchor = { kind: 'Head' | 'Tail' | 'At'; at: string | null };
  * moment, and `Continue` reads on from a page's edge, past each line in `seen` for its container.
  * `Until` reads the `limit` newest lines at or before a moment, each container in `seen` strictly
  * before its line, and `Since` the `limit` oldest at or after it, each strictly past its line.
+ * `excluded` is the view's exclusions, each an `Exclusion`'s `token`: no instance in it is read.
+ * Absent sends none.
  */
-export type FetchQuery =
+export type FetchQuery = (
   | { kind: 'First'; limit: number }
   | { kind: 'Last'; limit: number }
   | { kind: 'At'; at: string; limit: number }
   | { kind: 'Until'; at: string; seen: Cursor[]; limit: number }
   | { kind: 'Since'; at: string; seen: Cursor[]; limit: number }
-  | { kind: 'Continue'; cursor: Cursor; seen: Cursor[] | null; limit: number };
+  | { kind: 'Continue'; cursor: Cursor; seen: Cursor[] | null; limit: number }
+) & { excluded?: string[] };
 
 export type Notice = { code: string; message: string };
 
@@ -70,6 +93,8 @@ export type Page = {
   anchor: number | null;
   /** What the page could not do, one per notice, for the viewer to show. */
   notices: Notice[];
+  /** Every exclusion in effect: the query's and the page's own. Two may name one instance. */
+  excluded: Exclusion[];
 };
 
 /** `Ended` is the last frame: the tail is over, and tailing again would end the same way. */

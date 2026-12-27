@@ -790,6 +790,8 @@ and does not show 10:00:12.
   or in the cursor's is excluded.
 - A malformed exclusion is refused as `cursor-invalid`.
 - An exclusion of an instance the view no longer reads is left out of the next cursor.
+- An exclusion's token, and a cursor, carry no message and no `Previous`: only the page that
+  excludes an instance gives them. One that came back from a request or a cursor has neither.
 
 A caller that holds more than one cursor of a view keeps the union of every `Excluded` it was
 given, and sends it with every request.

@@ -57,6 +57,7 @@ import { usePersistedFlag } from '@/lib/persisted-flag';
 import { type TimestampChoices, TimestampStyleProvider, useTimestampChoices } from '@/lib/timestamp-settings';
 
 import { type Column, useLogViewerColumns, visibleColumns } from './columns';
+import { ExcludedWarning } from './excluded-warning';
 import { LogViewerHeader } from './header';
 import { LinesCover } from './lines-cover';
 import { useMessageWidth } from './message-width';
@@ -381,7 +382,7 @@ function StillRows({
 }
 
 /** What the viewer draws from the core's state; the visible range is the viewport's alone. */
-const VIEWER_FIELDS = ['loading', 'failed', 'ended', 'notices', 'following'] as const;
+const VIEWER_FIELDS = ['loading', 'failed', 'ended', 'notices', 'excluded', 'following'] as const;
 
 // A new timestamp style draws this column anew, narrower or wider.
 const TIMESTAMP_COLUMN: WidthKey[] = ['Timestamp'];
@@ -530,9 +531,16 @@ export function LogViewer({
   // landing did; this jumps to where the user is now instead.
   const landHere = () => {
     selection.current = [];
-    const { range, pinnedToEnd } = store.getSnapshot();
+    const { firstVisible, pinnedToEnd } = store.getSnapshot();
     if (pinnedToEnd) core.current?.jumpTo({ kind: 'Tail', at: null });
-    else if (range !== null) core.current?.jumpTo({ kind: 'At', at: range.from });
+    else if (firstVisible !== null) core.current?.jumpTo({ kind: 'At', at: firstVisible });
+  };
+
+  // Reload keeps the user's place, or lands as the mount did while no line shows.
+  const reload = () => {
+    const { firstVisible, pinnedToEnd } = store.getSnapshot();
+    if (pinnedToEnd || firstVisible !== null) landHere();
+    else core.current?.retry();
   };
 
   // What the scope reads, for the filter: only what the action's own filters keep is offered.
@@ -671,11 +679,16 @@ export function LogViewer({
 
   // A failed landing says so over the rows, and the landing Try again starts shows the overlay alone.
   const pageError = state.loading || state.failed ? null : error;
-  const noticeCount = [grepError, pageError, state.ended].filter((n) => n !== null).length + state.notices.length;
+  // The warning names each excluded instance, so while it shows, the notice that excluded one is
+  // not drawn too.
+  const warned = state.excluded.length > 0;
+  const notices = warned ? state.notices.filter(({ code }) => code !== 'stream-excluded') : state.notices;
+  const noticeCount = [grepError, pageError, state.ended].filter((n) => n !== null).length + notices.length;
   const hasNotices = noticeCount > 0;
-  // The feed, for a caller that draws it.
+  // The feed, for a caller that draws it: the warning's containers count among what is drawn.
   const feed = feedState(state);
-  useEffect(() => onFeed?.({ state: feed, notices: noticeCount }), [onFeed, feed, noticeCount]);
+  const feedNotices = noticeCount + state.excluded.length;
+  useEffect(() => onFeed?.({ state: feed, notices: feedNotices }), [onFeed, feed, feedNotices]);
   const muted = 'border-b px-3 py-1 text-xs text-muted-foreground';
   return (
     <TimestampStyleProvider style={timestampStyle}>
@@ -683,6 +696,7 @@ export function LogViewer({
       <div ref={measureFrame} data-testid="log-viewer-frame" className="flex min-h-0 flex-1">
         {wide && sidebarOpen && filterPanel('sidebar')}
         <div className="flex min-w-0 flex-1 flex-col">
+          {warned && <ExcludedWarning excluded={state.excluded} onReload={reload} />}
           {/* Capped, so however many notices a read brings, the lines keep their room. An error comes
           first, above the notices that would hide it. */}
           {hasNotices && (
@@ -712,7 +726,7 @@ export function LogViewer({
                   No new lines: <VisibleText text={state.ended} />
                 </p>
               )}
-              {state.notices.map(({ code, message }) => (
+              {notices.map(({ code, message }) => (
                 <p key={`${code}:${message}`} className={muted} title={code}>
                   <VisibleText text={message} />
                 </p>

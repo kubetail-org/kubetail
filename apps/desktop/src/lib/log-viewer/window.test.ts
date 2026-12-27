@@ -29,7 +29,7 @@ function line(i: number, second = i, container = 'app'): LogLine {
     cursor: `c${i}`,
     message: `line ${i}`,
     truncatedBytes: 0,
-    stream: { namespace: 'ns', podName: 'p', containerName: container, previous: false },
+    stream: { namespace: 'ns', podName: 'p', containerName: container, previous: false, instance: `p-${container}` },
     place: { nodeName: '', region: '', zone: '', os: '', arch: '' },
     gap: null,
   };
@@ -37,7 +37,12 @@ function line(i: number, second = i, container = 'app'): LogLine {
 
 const range = (from: number, to: number) => Array.from({ length: to - from }, (_, k) => line(from + k));
 
-type PageOver = { edges?: Partial<Page['edges']>; anchor?: number | null; notices?: Page['notices'] };
+type PageOver = {
+  edges?: Partial<Page['edges']>;
+  anchor?: number | null;
+  notices?: Page['notices'];
+  excluded?: Page['excluded'];
+};
 
 function page(from: number, to: number, over: PageOver = {}): Page {
   return {
@@ -45,6 +50,7 @@ function page(from: number, to: number, over: PageOver = {}): Page {
     edges: { prev: `before-${from}`, next: `after-${to}`, follow: null, ...over.edges },
     anchor: over.anchor ?? null,
     notices: over.notices ?? [],
+    excluded: over.excluded ?? [],
   };
 }
 
@@ -92,12 +98,14 @@ describe('before any event', () => {
       ended: null,
       atEnd: false,
       range: null,
+      firstVisible: null,
       visible: 0,
       length: 0,
       firstKey: 0,
       before: { more: false, empty: false, loading: false },
       after: { more: false, empty: false, loading: false },
       notices: [],
+      excluded: [],
     });
   });
 });
@@ -207,6 +215,12 @@ describe('tickets', () => {
     expect(ticket).not.toBeNull();
     expect(w.startPage('after')).toBeNull();
     expect(w.query('after')).toEqual({ kind: 'Continue', cursor: 'after-20', seen: ['c19'], limit: 20 });
+  });
+
+  it('asks for no page past an edge with nothing more that way', () => {
+    const w = landed(HEAD, page(0, 10, { edges: { prev: null, next: null, follow: null } }), { pinToEnd: false });
+    expect(w.query('before')).toBeNull();
+    expect(w.query('after')).toBeNull();
   });
 
   it('continues from the before edge’s `prev` with no `seen`', () => {
@@ -478,6 +492,112 @@ describe('notices', () => {
   });
 });
 
+describe('exclusions', () => {
+  const excluded = (container: string) => ({
+    stream: line(0, 0, container).stream,
+    reason: 'read-failed',
+    message: 'could not be read',
+    token: `x-${container}`,
+  });
+  const mixedPage = (from: number, to: number, over: PageOver = {}) => ({
+    ...page(from, to, over),
+    lines: Array.from({ length: to - from }, (_, k) => line(from + k, from + k, (from + k) % 2 === 0 ? 'a' : 'b')),
+  });
+
+  it('lands with none sent, and sends the union of every page’s with every page after, either way (G31, G32)', () => {
+    const w = make({ pinToEnd: false });
+    expect(w.landing(HEAD)).not.toHaveProperty('excluded');
+    expect(w.landing(AT)).not.toHaveProperty('excluded');
+    w.landed(mixedPage(0, 10, { excluded: [excluded('a')] }), HEAD);
+    expect(w.query('after')).toMatchObject({ excluded: ['x-a'] });
+
+    w.paged(w.startPage('after') as number, mixedPage(10, 12, { excluded: [excluded('a'), excluded('b')] }));
+    expect(w.getSnapshot().excluded).toEqual([excluded('a'), excluded('b')]);
+    expect(w.query('after')).toMatchObject({ excluded: ['x-a', 'x-b'] });
+    expect(w.query('before')).toMatchObject({ excluded: ['x-a', 'x-b'] });
+  });
+
+  it('keeps the lines of the page that excluded an instance, and drops its lines on every page after (G29, G32)', () => {
+    const w = landed(HEAD, mixedPage(0, 4, { excluded: [excluded('a')] }), { pinToEnd: false });
+    expect(cursors(w)).toEqual(['c0', 'c1', 'c2', 'c3']);
+
+    w.paged(w.startPage('after') as number, mixedPage(4, 8));
+    expect(cursors(w)).toEqual(['c0', 'c1', 'c2', 'c3', 'c5', 'c7']);
+    expect(w.query('after')).toMatchObject({ seen: ['c2', 'c7'] });
+
+    w.paged(w.startPage('before') as number, mixedPage(-4, 0));
+    expect(cursors(w)).toEqual(['c-3', 'c-1', 'c0', 'c1', 'c2', 'c3', 'c5', 'c7']);
+  });
+
+  it('reads on at once past a page whose every line was excluded', () => {
+    const w = landed(HEAD, mixedPage(0, 2, { excluded: [excluded('a'), excluded('b')] }), { pinToEnd: false });
+    w.paged(w.startPage('after') as number, mixedPage(2, 4));
+    expect(w.readOn('after')).toBe(true);
+  });
+
+  it('drops a follow’s line of an excluded instance (G32)', () => {
+    const w = landed(TAIL, page(0, 10, { edges: END, excluded: [excluded('b')] }));
+    w.followed([lineFrame(10), { kind: 'Line', line: line(11, 11, 'b') }, lineFrame(12)]);
+    expect(cursors(w).slice(-3)).toEqual(['c9', 'c10', 'c12']);
+  });
+
+  it('keeps what a page let go by a pause excluded, but not its lines (G32)', () => {
+    const w = landed(HEAD, mixedPage(0, 2), { pinToEnd: false });
+    const ticket = w.startPage('after') as number;
+    w.setPaused(true);
+    w.paged(ticket, mixedPage(2, 4, { excluded: [excluded('b')] }));
+    expect(cursors(w)).toEqual(['c0', 'c1']);
+    expect(w.getSnapshot().excluded).toEqual([excluded('b')]);
+    w.setPaused(false);
+    expect(w.query('after')).toMatchObject({ excluded: ['x-b'] });
+  });
+
+  it('takes nothing from a page an earlier landing asked for', () => {
+    const w = landed(HEAD, mixedPage(0, 2), { pinToEnd: false });
+    const ticket = w.startPage('after') as number;
+    w.landed(mixedPage(0, 2), HEAD);
+    w.paged(ticket, mixedPage(2, 4, { excluded: [excluded('b')] }));
+    expect(w.getSnapshot().excluded).toEqual([]);
+  });
+
+  it('starts a new set at each landing (G32)', () => {
+    const w = landed(HEAD, mixedPage(0, 2, { excluded: [excluded('a')] }), { pinToEnd: false });
+    w.landed(mixedPage(0, 2), HEAD);
+    expect(w.getSnapshot().excluded).toEqual([]);
+    expect(w.query('after')).not.toHaveProperty('excluded');
+  });
+
+  it('holds an instance two reads excluded once, the first seen, and sends one token for it', () => {
+    const again = { ...excluded('a'), message: 'timed out', token: 'x-a-again' };
+    const w = landed(HEAD, mixedPage(0, 2, { excluded: [excluded('a'), again] }), { pinToEnd: false });
+    w.paged(w.startPage('after') as number, mixedPage(2, 4, { excluded: [again] }));
+    expect(w.getSnapshot().excluded).toEqual([excluded('a')]);
+    expect(w.query('after')).toMatchObject({ excluded: ['x-a'] });
+  });
+
+  it('keys an instance by its container too, since a runtime id may repeat across containers', () => {
+    // Container b's instance has the runtime id of container a's.
+    const twin = (i: number) => {
+      const l = line(i, i, 'b');
+      return { ...l, stream: { ...l.stream, instance: 'p-app' } };
+    };
+    const excludedTwin = { ...excluded('b'), stream: twin(0).stream, token: 'x-twin' };
+    const w = landed(HEAD, page(0, 2, { excluded: [excluded('app')] }), { pinToEnd: false });
+    w.paged(w.startPage('after') as number, { ...page(2, 4), lines: [line(2), twin(3)] });
+    expect(cursors(w)).toEqual(['c0', 'c1', 'c3']);
+
+    w.paged(w.startPage('after') as number, page(4, 4, { excluded: [excludedTwin] }));
+    expect(w.getSnapshot().excluded).toEqual([excluded('app'), excludedTwin]);
+  });
+
+  it('keeps the set it publishes while no page brings a new one', () => {
+    const w = landed(HEAD, mixedPage(0, 2, { excluded: [excluded('a')] }), { pinToEnd: false });
+    const before = w.getSnapshot().excluded;
+    w.paged(w.startPage('after') as number, mixedPage(2, 4, { excluded: [excluded('a')] }));
+    expect(w.getSnapshot().excluded).toBe(before);
+  });
+});
+
 describe('seen', () => {
   it('sends the newest line held of each container on every page after, and none before', () => {
     const w = landed(
@@ -514,7 +634,7 @@ describe('seen', () => {
   it('reads on after a follow from the page that pinned it, holding no line twice', async () => {
     vi.useFakeTimers();
     const streams = ['a', 'b'].map((container) => ({
-      stream: { namespace: 'ns', podName: 'p', containerName: container, previous: false },
+      stream: { namespace: 'ns', podName: 'p', containerName: container, previous: false, instance: `p-${container}` },
       place: { nodeName: '', region: '', zone: '', os: '', arch: '' },
     }));
     const fake = new FakeClient({ lines: 40, streams, repeat: 6 });
@@ -702,6 +822,19 @@ describe('setVisibleRange', () => {
     expect(w.getSnapshot().range).toEqual({ from: '2026-10-15T00:00:09Z', to: '2026-10-15T00:00:50Z' });
   });
 
+  it('names the first visible row’s timestamp, not the earliest, when a follow’s lines arrived out of order', () => {
+    const w = landed(TAIL, page(0, 10, { edges: END }));
+    w.followed([
+      { kind: 'Line', line: line(10, 50) },
+      { kind: 'Line', line: line(11, 12) },
+    ]);
+    w.setVisibleRange(10, 11);
+    expect(w.getSnapshot()).toMatchObject({
+      range: { from: '2026-10-15T00:00:12Z', to: '2026-10-15T00:00:50Z' },
+      firstVisible: '2026-10-15T00:00:50Z',
+    });
+  });
+
   it('notifies when atEnd changes though the range moved its end alone', () => {
     const w = make();
     w.landed({ ...page(0, 0, { edges: END }), lines: [line(0, 1), line(1, 1), line(2, 1)] }, TAIL);
@@ -717,9 +850,9 @@ describe('setVisibleRange', () => {
 
   it('publishes nothing on screen before any range, or past what it holds', () => {
     const w = landed(HEAD, page(0, 3), { pinToEnd: false });
-    expect(w.getSnapshot()).toMatchObject({ visible: 0, range: null });
+    expect(w.getSnapshot()).toMatchObject({ visible: 0, range: null, firstVisible: null });
     w.setVisibleRange(5, 9);
-    expect(w.getSnapshot()).toMatchObject({ visible: 0, range: null });
+    expect(w.getSnapshot()).toMatchObject({ visible: 0, range: null, firstVisible: null });
   });
 });
 
@@ -755,7 +888,7 @@ const PAGE = 8;
 const FIRST_PAGE = 12;
 
 const pod = (name: string, weight: number): FakeStream => ({
-  stream: { namespace: 'walk', podName: name, containerName: 'app', previous: false },
+  stream: { namespace: 'walk', podName: name, containerName: 'app', previous: false, instance: `${name}-app` },
   place: { nodeName: `node-${name}`, region: '', zone: '', os: 'linux', arch: 'amd64' },
   weight,
 });
@@ -1297,6 +1430,7 @@ const pageOf = (lines: LogLine[], edges: Partial<Page['edges']> = {}): Page => (
   edges: { prev: 'before-p', next: 'after-p', follow: null, ...edges },
   anchor: null,
   notices: [],
+  excluded: [],
 });
 const at = (i: number) => line(i).timestamp;
 

@@ -17,7 +17,11 @@
 // the model.
 package logline
 
-import "time"
+import (
+	"time"
+
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/refusal"
+)
 
 // KubeletTimeFormat is how the kubelet writes a line's time: always nine
 // fractional digits.
@@ -51,16 +55,9 @@ type Gap struct {
 	Before time.Time `json:"before"`
 }
 
-// StreamKey is the pod's container a line came from. Previous is whether a plain log
-// request would serve another instance than the line's, when the line was read. It
-// turns true at a restart, so it names nothing: a record's ContainerID names the
-// instance.
-type StreamKey struct {
-	Namespace     string
-	PodName       string
-	ContainerName string
-	Previous      bool
-}
+// StreamKey is the pod's container a line came from. Previous is as of when the line
+// was read.
+type StreamKey = refusal.Stream
 
 // Place is where a pod runs: its node and the node's region, zone, OS and
 // architecture, empty where the mirror does not know. It describes a stream and

@@ -36,6 +36,7 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/iso8601"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/refusal"
 )
 
 const (
@@ -433,10 +434,61 @@ func LogsPaddingOf(p logs.Padding) LogsPadding {
 	return LogsPadding{Lines: p.Lines, Span: iso8601.Format(p.Span)}
 }
 
-// LogsNotice is something a page or a follow said, by code.
+// LogsNotice is something a page or a follow said, by code. Stream is the
+// container it names, nil for none; Exclusion is set on a stream-excluded notice of
+// a page alone, and a row never keeps one.
 type LogsNotice struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
+	Code      string         `json:"code"`
+	Message   string         `json:"message"`
+	Stream    *LogsStream    `json:"stream,omitempty"`
+	Exclusion *LogsExclusion `json:"-"`
+}
+
+// LogsStream is a container on the wire: its names, Previous as refusal.Stream
+// has it, and Instance, the runtime's opaque id of the instance, nil where what
+// names it is the container alone.
+type LogsStream struct {
+	Namespace     string  `json:"namespace"`
+	PodName       string  `json:"podName"`
+	ContainerName string  `json:"containerName"`
+	Previous      bool    `json:"previous"`
+	Instance      *string `json:"instance,omitempty"`
+}
+
+// LogsExclusion is a container instance a view has stopped reading on the wire:
+// the instance, why, and Token, the opaque string a caller sends back.
+type LogsExclusion struct {
+	Stream  LogsStream
+	Reason  string
+	Message string
+	Token   string
+}
+
+// LogsNoticeOf is n on the wire, its message plain text with no credential (G10): it
+// can carry text from the cluster.
+func LogsNoticeOf(n logs.Notice) LogsNotice {
+	out := LogsNotice{Code: string(n.Code), Message: logline.ForModel(n.Message)}
+	if n.Stream != nil {
+		out.Stream = new(LogsStreamOf(*n.Stream, ""))
+	}
+	if n.Exclusion != nil {
+		out.Exclusion = new(LogsExclusionOf(*n.Exclusion))
+	}
+	return out
+}
+
+// LogsStreamOf is the container s names, with the instance's id, "" for none.
+func LogsStreamOf(s refusal.Stream, instance string) LogsStream {
+	out := LogsStream{Namespace: s.Namespace, PodName: s.PodName, ContainerName: s.ContainerName, Previous: s.Previous}
+	if instance != "" {
+		out.Instance = &instance
+	}
+	return out
+}
+
+// LogsExclusionOf is e on the wire, its message plain text with no credential (G10).
+func LogsExclusionOf(e logs.Exclusion) LogsExclusion {
+	return LogsExclusion{Stream: LogsStreamOf(e.Stream, e.Instance), Reason: string(e.Reason), Message: logline.ForModel(e.Message), Token: e.Encode()}
 }
 
 // LogsWatchAction is what a watch follows: the scope it watches, and its bounds,

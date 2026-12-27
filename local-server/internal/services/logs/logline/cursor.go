@@ -227,7 +227,7 @@ func validName(name string) bool {
 // maxContainerID is the longest runtime id a line cursor takes.
 const maxContainerID = 256
 
-// validContainerID is whether id is one a line cursor takes: what the resolve
+// ValidContainerID is whether id is one a line cursor takes: what the resolve
 // guarantees of every id it hands out, and nothing more, since a runtime spells
 // its ids as it likes.
 func ValidContainerID(id string) bool {
