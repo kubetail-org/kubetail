@@ -136,7 +136,7 @@
       "figma": {
         "node": "7:264",
         "name": "ContextOmnibox",
-        "hash": "e0b9bf8e5912f729"
+        "hash": "0196924a488de628"
       },
       "code": [
         {
@@ -164,7 +164,7 @@
       "figma": {
         "node": "22:203",
         "name": "AppBar",
-        "hash": "66009214f317f2ac"
+        "hash": "61e344082240a868"
       },
       "code": [
         {
@@ -206,7 +206,7 @@
       "figma": {
         "node": "9:148",
         "name": "StatusPill",
-        "hash": "51791aa414fff07c"
+        "hash": "5233b13111ff6d96"
       },
       "code": [
         {
@@ -234,7 +234,7 @@
       "figma": {
         "node": "9:129",
         "name": "NavGroup",
-        "hash": "59abe21896f9272d"
+        "hash": "89de7ca8648b6ccd"
       },
       "code": [
         {
@@ -248,7 +248,7 @@
       "figma": {
         "node": "9:113",
         "name": "NavItem",
-        "hash": "0994d7f2b3be435c"
+        "hash": "1a70c5d6b30bc35c"
       },
       "code": [
         {
@@ -281,7 +281,7 @@
       "figma": {
         "node": "10:128",
         "name": "ObjectsTable/PodRow",
-        "hash": "c9a53f854528bdae"
+        "hash": "f79a07624ac8e9e8"
       },
       "code": [
         {
@@ -317,7 +317,7 @@
       "figma": {
         "node": "3296:2261",
         "name": "DetailRow",
-        "hash": "faf5683d88d7c9d0"
+        "hash": "1e3294d496b0afe3"
       },
       "code": [
         {
@@ -345,7 +345,7 @@
       "figma": {
         "node": "3296:2267",
         "name": "DetailPane/Header",
-        "hash": "b113187e25cde6bf"
+        "hash": "8a09338838a333db"
       },
       "code": [
         {
@@ -369,7 +369,7 @@
       "figma": {
         "node": "3296:2306",
         "name": "ObjectsList/Row",
-        "hash": "571f9d9a9ab97d5f"
+        "hash": "ff51e7b2cbde431f"
       },
       "code": [
         {
@@ -399,7 +399,7 @@
       "figma": {
         "node": "3296:2323",
         "name": "EventsList/Row",
-        "hash": "66140076c4a4dd56"
+        "hash": "83535a91d5cce156"
       },
       "code": [
         {
@@ -429,7 +429,7 @@
       "figma": {
         "node": "3297:2255",
         "name": "PodDetailsCard",
-        "hash": "c5bcc5b88cee3862"
+        "hash": "d20ea9eb7e9f3c82"
       },
       "code": [
         {
@@ -444,7 +444,7 @@
       "figma": {
         "node": "3297:2304",
         "name": "ContainersCard",
-        "hash": "4dfa776d02fe1dcf"
+        "hash": "9bdbc8ddd623762f"
       },
       "code": [
         {
@@ -501,7 +501,7 @@
       "figma": {
         "node": "3297:2431",
         "name": "EventsCard",
-        "hash": "70da2871a05f6a75"
+        "hash": "eeb5946127c832f1"
       },
       "code": [
         {
@@ -579,7 +579,7 @@
       "figma": {
         "node": "3297:2570",
         "name": "EventDetail/Details",
-        "hash": "ec9066b4c03043de"
+        "hash": "b2a002a495bd95a5"
       },
       "code": [
         {
@@ -632,7 +632,7 @@
       "figma": {
         "node": "3298:2607",
         "name": "ObjectsTable/NodeRow",
-        "hash": "6118be46e56c9b84"
+        "hash": "caf9732d387f2936"
       },
       "code": [
         {
@@ -673,7 +673,7 @@
       "figma": {
         "node": "3298:2703",
         "name": "EventsTable/Row",
-        "hash": "c7a7227113b235ee"
+        "hash": "e92554ff4eb4e482"
       },
       "code": [
         {
@@ -705,7 +705,7 @@
       "figma": {
         "node": "3978:4159",
         "name": "Overview/NeedsAttention",
-        "hash": "64563bd1c7c3c9a1"
+        "hash": "62439f40846502d5"
       },
       "code": [
         {
@@ -741,7 +741,7 @@
       "figma": {
         "node": "3300:2581",
         "name": "Overview/RecentWarnings",
-        "hash": "19e7518b0c28513f"
+        "hash": "5318676034bda517"
       },
       "code": [
         {
@@ -759,7 +759,7 @@
       "figma": {
         "node": "3979:2911",
         "name": "OverviewGlance",
-        "hash": "714422f907827bf5"
+        "hash": "c7f7c166b439c28c"
       },
       "code": [
         {
@@ -776,7 +776,7 @@
       "figma": {
         "node": "29:238",
         "name": "ClusterDot",
-        "hash": "314e288b7091e3f1"
+        "hash": "06193d6e2344ef6a"
       },
       "code": [
         {
@@ -808,7 +808,7 @@
       "figma": {
         "node": "36:1324",
         "name": "UnverifiedTLSBadge",
-        "hash": "0533df91c1fd5439"
+        "hash": "2f0ca084b86c838d"
       },
       "code": [
         {
@@ -822,7 +822,7 @@
       "figma": {
         "node": "29:259",
         "name": "ClusterStatus/Pill",
-        "hash": "f7c50a048ffef94d"
+        "hash": "8da410058ecf3b79"
       },
       "code": [
         {
@@ -837,7 +837,7 @@
       "figma": {
         "node": "29:276",
         "name": "ClusterStatus/Verdict",
-        "hash": "3ccc89c0811242af"
+        "hash": "562cf3de7d5fbaa5"
       },
       "code": [
         {
@@ -867,7 +867,7 @@
       "figma": {
         "node": "31:985",
         "name": "ClusterStatus",
-        "hash": "1935d5e038cdd3c2"
+        "hash": "ceb1876a74d1b83a"
       },
       "code": [
         {
@@ -887,7 +887,7 @@
       "figma": {
         "node": "36:1326",
         "name": "ClusterPicker/Row",
-        "hash": "a3b253e1837d4e2c"
+        "hash": "4762ac76923cddd7"
       },
       "code": [
         {
@@ -904,7 +904,7 @@
       "figma": {
         "node": "36:1666",
         "name": "ClusterPicker",
-        "hash": "da3fec5aa08214a8"
+        "hash": "de72eaa4cd6dab02"
       },
       "code": [
         {
@@ -977,7 +977,7 @@
       "figma": {
         "node": "3079:12448",
         "name": "ChatHeader",
-        "hash": "ef7cbff8da462e53"
+        "hash": "9660a865d8e973a7"
       },
       "code": [
         {
@@ -996,7 +996,7 @@
       "code": [
         {
           "path": "src/components/chat/chat-transcript/transcript.tsx",
-          "blob": "4b95bb9481b20ec6f4e4a9346f8131e1a8d9ccdf"
+          "blob": "88ef677da81a145aef767dc9a8aa4300c14de170"
         }
       ]
     },
@@ -1005,13 +1005,13 @@
       "figma": {
         "node": "2161:546",
         "name": "Chat/CallRow",
-        "hash": "4730bc86d747fa10"
+        "hash": "b0e814a7f6784da4"
       },
       "code": [
         {
           "path": "src/components/chat/chat-transcript/transcript.tsx",
           "symbol": "ToolCalls",
-          "blob": "4b95bb9481b20ec6f4e4a9346f8131e1a8d9ccdf"
+          "blob": "88ef677da81a145aef767dc9a8aa4300c14de170"
         },
         {
           "path": "src/components/chat/chat-transcript/kube-query.tsx",
@@ -1034,7 +1034,7 @@
         {
           "path": "src/components/chat/chat-transcript/transcript.tsx",
           "symbol": "Message",
-          "blob": "4b95bb9481b20ec6f4e4a9346f8131e1a8d9ccdf"
+          "blob": "88ef677da81a145aef767dc9a8aa4300c14de170"
         },
         {
           "path": "src/components/chat/chat-transcript/turn-actions.tsx",
@@ -1054,7 +1054,7 @@
         {
           "path": "src/components/chat/chat-transcript/transcript.tsx",
           "symbol": "Message",
-          "blob": "4b95bb9481b20ec6f4e4a9346f8131e1a8d9ccdf"
+          "blob": "88ef677da81a145aef767dc9a8aa4300c14de170"
         },
         {
           "path": "src/components/chat/chat-transcript/turn-actions.tsx",
@@ -1083,13 +1083,13 @@
       "figma": {
         "node": "2150:420",
         "name": "Chat/Work",
-        "hash": "4fc9f4be828791d6"
+        "hash": "79fff5c30b92301e"
       },
       "code": [
         {
           "path": "src/components/chat/chat-transcript/transcript.tsx",
           "symbol": "Work",
-          "blob": "4b95bb9481b20ec6f4e4a9346f8131e1a8d9ccdf"
+          "blob": "88ef677da81a145aef767dc9a8aa4300c14de170"
         }
       ]
     },
@@ -1098,13 +1098,13 @@
       "figma": {
         "node": "20:232",
         "name": "Chat/ApprovalRequest",
-        "hash": "0a94d4e056c2b9dd"
+        "hash": "04492b84ec7f479d"
       },
       "code": [
         {
           "path": "src/components/chat/chat-transcript/transcript.tsx",
           "symbol": "ApprovalRequest",
-          "blob": "4b95bb9481b20ec6f4e4a9346f8131e1a8d9ccdf"
+          "blob": "88ef677da81a145aef767dc9a8aa4300c14de170"
         }
       ],
       "security": true
@@ -1133,12 +1133,12 @@
       "figma": {
         "node": "20:224",
         "name": "ChatComposer",
-        "hash": "e7ee192d9251637d"
+        "hash": "5bcb51290507750b"
       },
       "code": [
         {
           "path": "src/components/chat/chat-composer/composer.tsx",
-          "blob": "3116ff7aecd0d7b1603aa472a8911265c20684cb"
+          "blob": "1aefdd3e0227ad0e07f620fa836ac21ac99f64f7"
         },
         {
           "path": "src/components/chat/context-popover.tsx",
@@ -1187,7 +1187,7 @@
       "figma": {
         "node": "2034:2328",
         "name": "ModelPicker/Menu",
-        "hash": "60a0a06111c14635"
+        "hash": "7ac2e1a0a18eec2f"
       },
       "code": [
         {
@@ -1206,12 +1206,12 @@
       "figma": {
         "node": "3073:5543",
         "name": "SandboxPopover/Menu",
-        "hash": "3cc83f97a0170338"
+        "hash": "94d30d6a708deae0"
       },
       "code": [
         {
           "path": "src/components/chat/sandbox-popover/popover.tsx",
-          "blob": "c642059bb813660f5e14be13e3ed78930c3fa45c"
+          "blob": "7017f7bcbc14e4e8dc059598b1ecbdca3e39a8ff"
         }
       ],
       "notes": [
@@ -1241,16 +1241,24 @@
       "figma": {
         "node": "4177:34396",
         "name": "ContextPanel",
-        "hash": "d6518fa14084fed2"
+        "hash": "53d1fee3437a12fa"
       },
       "code": [
         {
           "path": "src/components/chat/context-panel.tsx",
-          "blob": "26488414b72c7fe18d44070d254af212055100db"
+          "blob": "f8d742a4c30019107aa1dc5fdd2769840933c4d3"
+        },
+        {
+          "path": "src/components/chat/context-panel-permissions.tsx",
+          "blob": "fa066f4ba446a65a5f2781fffde01e79aa35f654"
+        },
+        {
+          "path": "src/components/chat/running-dock.tsx",
+          "blob": "e570058241550ec562d72bb2fb1e700d57d628da"
         }
       ],
       "notes": [
-        "Chat mode's right sidebar at its 240px default. The rows' hover fill is not drawn."
+        "Chat mode's right sidebar at its 240px default, with the Running dock at its 200px default. The rows' hover fill and Revoke's hover reveal are not drawn."
       ]
     },
     {
@@ -1258,12 +1266,12 @@
       "figma": {
         "node": "3973:2841",
         "name": "ModePopover",
-        "hash": "9cd41b5a859692d0"
+        "hash": "43231f817e2b34e6"
       },
       "code": [
         {
           "path": "src/components/chat/mode-popover.tsx",
-          "blob": "b90350fdc80c256b401dae6062ef81d03e71a9b5"
+          "blob": "e1c58fe0f1f4590af064808c9b9d9884d1f2fe4a"
         }
       ],
       "notes": [
@@ -1376,7 +1384,7 @@
         {
           "path": "src/components/logs/log-viewer/source-filter.tsx",
           "symbol": "SourceFilter",
-          "blob": "46551e675c1461a83180e1837a2a0225c6023410"
+          "blob": "52522e5b6724db6b49d91c39026e92978ebd45f8"
         }
       ],
       "notes": [
@@ -1394,7 +1402,7 @@
         {
           "path": "src/components/logs/log-viewer/source-filter.tsx",
           "symbol": "SourceFilterToggle",
-          "blob": "46551e675c1461a83180e1837a2a0225c6023410"
+          "blob": "52522e5b6724db6b49d91c39026e92978ebd45f8"
         }
       ]
     },
@@ -1403,7 +1411,7 @@
       "figma": {
         "node": "4201:3563",
         "name": "LogFeedStatus",
-        "hash": "2ad41a6c5e12c7b1"
+        "hash": "1f1052559d0fed4b"
       },
       "code": [
         {
@@ -1477,7 +1485,7 @@
       "figma": {
         "node": "2235:2287",
         "name": "FolderGrantForm",
-        "hash": "8722acc0cc7a634c"
+        "hash": "078e4247324c99fe"
       },
       "code": [
         {
@@ -1494,7 +1502,7 @@
       "figma": {
         "node": "3048:2973",
         "name": "SettingsDialog",
-        "hash": "e5da91a46a4bac76"
+        "hash": "cfb82fb774df22ab"
       },
       "code": [
         {
@@ -1511,7 +1519,7 @@
         },
         {
           "path": "src/components/settings/settings-dialog/permissions.tsx",
-          "blob": "47c8e44550d3c47ae403d96402e1a57ef305963e"
+          "blob": "76a83ac64e408cc593873d3f8a4ab99b1f9c6f88"
         },
         {
           "path": "src/components/settings/settings-dialog/memory.tsx",
@@ -1577,7 +1585,7 @@
       "figma": {
         "node": "3447:2732",
         "name": "Notifications/Row",
-        "hash": "83183a9f6532abc1"
+        "hash": "610b57e4c13078b3"
       },
       "code": [
         {
@@ -1594,7 +1602,7 @@
       "figma": {
         "node": "3447:2757",
         "name": "Notifications/Details",
-        "hash": "cdc9eeab34daa9bd"
+        "hash": "51b9fa0986cfceb9"
       },
       "code": [
         {
@@ -1611,7 +1619,7 @@
       "figma": {
         "node": "3447:2812",
         "name": "Notifications/List",
-        "hash": "917bee709f5abfdb"
+        "hash": "1355d7d66e3da5e5"
       },
       "code": [
         {
@@ -1625,7 +1633,7 @@
       "figma": {
         "node": "3448:2784",
         "name": "Notifications/Dialog",
-        "hash": "c012aad3d08b0126"
+        "hash": "afbe316e82a2cf08"
       },
       "code": [
         {
@@ -1639,7 +1647,7 @@
       "figma": {
         "node": "3449:2744",
         "name": "AppBar/NotificationButton",
-        "hash": "7b6cb09d350e7086"
+        "hash": "2f3991814fc1a663"
       },
       "code": [
         {
@@ -1656,7 +1664,7 @@
       "figma": {
         "node": "3449:2861",
         "name": "AppBar/NotificationPopover",
-        "hash": "ad4e6ff6e6e54d98"
+        "hash": "076551efc82e1623"
       },
       "code": [
         {
@@ -1670,7 +1678,7 @@
       "figma": {
         "node": "3452:17490",
         "name": "IncidentMarker",
-        "hash": "5b260b34e33178d6"
+        "hash": "b3b95fb33416b1b1"
       },
       "code": [
         {
@@ -1746,7 +1754,7 @@
       "figma": {
         "node": "3992:3004",
         "name": "Onboarding/ProviderTile",
-        "hash": "2685cd76729ca194"
+        "hash": "8d5873631108daa6"
       },
       "code": [
         {
@@ -1761,7 +1769,7 @@
       "figma": {
         "node": "3992:3026",
         "name": "Onboarding/ClustersPill",
-        "hash": "7822502da695848f"
+        "hash": "54e933132c33fec5"
       },
       "code": [
         {
@@ -1776,7 +1784,7 @@
       "figma": {
         "node": "3992:3027",
         "name": "Onboarding/ColorSchemeMenu",
-        "hash": "8525a7a69deb5792"
+        "hash": "3cdd674fcd0a38a2"
       },
       "code": [
         {
@@ -1790,7 +1798,7 @@
       "figma": {
         "node": "3999:2979",
         "name": "ChatTabs",
-        "hash": "2efc9e6fe5dc6c5c"
+        "hash": "770b5fbf65ef7982"
       },
       "code": [
         {
@@ -1804,7 +1812,7 @@
       "figma": {
         "node": "3999:2995",
         "name": "DashboardChat",
-        "hash": "f80442e1aea0b265"
+        "hash": "27b315d5b2a9c2c0"
       },
       "code": [
         {
@@ -1814,7 +1822,7 @@
         {
           "path": "src/components/chat/chat-pane.tsx",
           "symbol": "NewChatPane",
-          "blob": "0623c8313879dfff51419c3d619881fa7e34bc51"
+          "blob": "7c7750c25a9dad9f65ad4f35147eeda870a1b068"
         }
       ]
     }
@@ -1860,7 +1868,7 @@
       "figma": {
         "node": "42:10239",
         "name": "ClusterStatus",
-        "hash": "c0bad38f2a3bc44e"
+        "hash": "300543c1b5b66e80"
       },
       "code": [
         {
@@ -1874,7 +1882,7 @@
       "figma": {
         "node": "42:10240",
         "name": "ClusterPicker",
-        "hash": "e9321a38b8e25bd2"
+        "hash": "cd24662d85864542"
       },
       "code": [
         {
@@ -1888,7 +1896,7 @@
       "figma": {
         "node": "43:9226",
         "name": "AppMenu",
-        "hash": "94481c40582a22d3"
+        "hash": "95a1c8cdf6c65f2f"
       },
       "code": [
         {
@@ -1902,7 +1910,7 @@
       "figma": {
         "node": "3300:13069",
         "name": "Dashboard / Overview",
-        "hash": "eb4cf70874278e5b"
+        "hash": "aefc0c6c4fff396c"
       },
       "code": [
         {
@@ -1924,7 +1932,7 @@
       "figma": {
         "node": "3300:13070",
         "name": "Dashboard / Events",
-        "hash": "7d407d402751d91e"
+        "hash": "9305990c5057013a"
       },
       "code": [
         {
@@ -1941,7 +1949,7 @@
         },
         {
           "path": "src/components/dashboard/list-pane.tsx",
-          "blob": "8ee4111c5a1b1d2986da57c164f0e59b1da1980e"
+          "blob": "30ab3ce64ef600e88f76c846aa59b07708ec8e80"
         }
       ]
     },
@@ -1950,7 +1958,7 @@
       "figma": {
         "node": "3300:13071",
         "name": "Dashboard / Nodes",
-        "hash": "d87148999636150b"
+        "hash": "feb5e8b0ae995b3a"
       },
       "code": [
         {
@@ -1967,7 +1975,7 @@
         },
         {
           "path": "src/components/dashboard/list-pane.tsx",
-          "blob": "8ee4111c5a1b1d2986da57c164f0e59b1da1980e"
+          "blob": "30ab3ce64ef600e88f76c846aa59b07708ec8e80"
         }
       ]
     },
@@ -1976,7 +1984,7 @@
       "figma": {
         "node": "42:10242",
         "name": "Dashboard / Pods",
-        "hash": "f2b0bd6a1d2d39e6"
+        "hash": "b76e181057c8fc8f"
       },
       "code": [
         {
@@ -1993,7 +2001,7 @@
         },
         {
           "path": "src/components/dashboard/list-pane.tsx",
-          "blob": "8ee4111c5a1b1d2986da57c164f0e59b1da1980e"
+          "blob": "30ab3ce64ef600e88f76c846aa59b07708ec8e80"
         }
       ]
     },
@@ -2002,7 +2010,7 @@
       "figma": {
         "node": "42:10243",
         "name": "Chat / New",
-        "hash": "17163dfc85d19b3c"
+        "hash": "46291abe537561d4"
       },
       "code": [
         {
@@ -2011,11 +2019,11 @@
         },
         {
           "path": "src/routes/chat.tsx",
-          "blob": "5570b09ceb98af0d6dde986a155b693c662cfd53"
+          "blob": "c8c50e2fc8c3819606098147ccde7a6af291e5ee"
         },
         {
           "path": "src/components/chat/chat-pane.tsx",
-          "blob": "0623c8313879dfff51419c3d619881fa7e34bc51"
+          "blob": "7c7750c25a9dad9f65ad4f35147eeda870a1b068"
         }
       ]
     },
@@ -2024,7 +2032,7 @@
       "figma": {
         "node": "42:10244",
         "name": "Chat / Open",
-        "hash": "228589f37ae5fec1"
+        "hash": "cc5a6289ed03f6e5"
       },
       "code": [
         {
@@ -2037,7 +2045,7 @@
         },
         {
           "path": "src/components/chat/chat-pane.tsx",
-          "blob": "0623c8313879dfff51419c3d619881fa7e34bc51"
+          "blob": "7c7750c25a9dad9f65ad4f35147eeda870a1b068"
         }
       ]
     },
@@ -2046,7 +2054,7 @@
       "figma": {
         "node": "2031:6729",
         "name": "Chat / Model picker open",
-        "hash": "e583954617b12bcd"
+        "hash": "7e9a8fa3ea26ec8d"
       },
       "code": [
         {
@@ -2060,12 +2068,12 @@
       "figma": {
         "node": "2050:7406",
         "name": "Chat / Sandbox open",
-        "hash": "d410fa28eb1d03ba"
+        "hash": "90603bdef6b0a2be"
       },
       "code": [
         {
           "path": "src/components/chat/sandbox-popover/popover.tsx",
-          "blob": "c642059bb813660f5e14be13e3ed78930c3fa45c"
+          "blob": "7017f7bcbc14e4e8dc059598b1ecbdca3e39a8ff"
         }
       ]
     },
@@ -2074,12 +2082,12 @@
       "figma": {
         "node": "4179:19725",
         "name": "Chat / Context panel",
-        "hash": "ccb0e6c943b2aa48"
+        "hash": "0cce02803a3790e0"
       },
       "code": [
         {
           "path": "src/components/shell/right-sidebar.tsx",
-          "blob": "f84e530fb2346e5a286fff4b6e9ec97b72be919d"
+          "blob": "8838eb7e8ccefce816eaab5a4f1ebedbdd38bbfc"
         },
         {
           "path": "src/layouts/app-layout.tsx",
@@ -2092,7 +2100,7 @@
       "figma": {
         "node": "2087:8438",
         "name": "Chat / Context open",
-        "hash": "6acbae4758f1928d"
+        "hash": "51a1184f13a071e1"
       },
       "code": [
         {
@@ -2165,7 +2173,7 @@
       "code": [
         {
           "path": "src/components/logs/log-viewer/source-filter.tsx",
-          "blob": "46551e675c1461a83180e1837a2a0225c6023410"
+          "blob": "52522e5b6724db6b49d91c39026e92978ebd45f8"
         }
       ]
     },
@@ -2174,7 +2182,7 @@
       "figma": {
         "node": "2178:6011",
         "name": "Chat / Working",
-        "hash": "0c8156f5f35d1271"
+        "hash": "2feb04247e79a7f1"
       },
       "code": [
         {
@@ -2187,7 +2195,7 @@
         },
         {
           "path": "src/components/chat/chat-pane.tsx",
-          "blob": "0623c8313879dfff51419c3d619881fa7e34bc51"
+          "blob": "7c7750c25a9dad9f65ad4f35147eeda870a1b068"
         }
       ]
     },
@@ -2209,7 +2217,7 @@
         },
         {
           "path": "src/components/chat/chat-pane.tsx",
-          "blob": "0623c8313879dfff51419c3d619881fa7e34bc51"
+          "blob": "7c7750c25a9dad9f65ad4f35147eeda870a1b068"
         }
       ]
     },
@@ -2218,7 +2226,7 @@
       "figma": {
         "node": "2178:5891",
         "name": "Chat / Waiting",
-        "hash": "aead03408e423a3e"
+        "hash": "b169fd73c7fe14e2"
       },
       "code": [
         {
@@ -2231,7 +2239,7 @@
         },
         {
           "path": "src/components/chat/chat-pane.tsx",
-          "blob": "0623c8313879dfff51419c3d619881fa7e34bc51"
+          "blob": "7c7750c25a9dad9f65ad4f35147eeda870a1b068"
         }
       ]
     },
@@ -2327,7 +2335,7 @@
       "figma": {
         "node": "3995:18174",
         "name": "Onboarding",
-        "hash": "6b82887113022780"
+        "hash": "e162e82d36266b5c"
       },
       "code": [
         {
@@ -2348,12 +2356,12 @@
       "figma": {
         "node": "3999:19985",
         "name": "Dashboard / Chat open",
-        "hash": "e0e7b73f5f73a385"
+        "hash": "b3cfb5013321cb02"
       },
       "code": [
         {
           "path": "src/components/shell/right-sidebar.tsx",
-          "blob": "f84e530fb2346e5a286fff4b6e9ec97b72be919d"
+          "blob": "8838eb7e8ccefce816eaab5a4f1ebedbdd38bbfc"
         },
         {
           "path": "src/layouts/app-layout.tsx",
