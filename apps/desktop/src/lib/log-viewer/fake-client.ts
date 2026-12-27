@@ -12,12 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { compareTimestamps, containerKey } from './lines';
-import type { Client, Cursor, FetchQuery, TailFrame, LogLine, Notice, Page } from './types';
+import { compareTimestamps, containerKey, instanceKey } from './lines';
+import type { Client, Cursor, Exclusion, FetchQuery, TailFrame, LogLine, Notice, Page } from './types';
 
 // A `Client` over a log it invents, for the tests. It models what that wire does to a viewer — edges and repeats, a follow whose
-// streams interleave, `seen`, latency, failures, a stream it could not read — so a viewer that
-// holds against it holds against Local-Server.
+// streams interleave, `seen`, latency, failures, a stream it could not read, an instance it
+// excluded — so a viewer that holds against it holds against Local-Server.
 
 export type FakeStream = {
   stream: LogLine['stream'];
@@ -71,7 +71,7 @@ class LogTailer {
 }
 
 const DEFAULT_STREAM: FakeStream = {
-  stream: { namespace: 'default', podName: 'fake-0', containerName: 'main', previous: false },
+  stream: { namespace: 'default', podName: 'fake-0', containerName: 'main', previous: false, instance: 'fake-0-main' },
   place: { nodeName: 'fake-node', region: '', zone: '', os: 'linux', arch: 'amd64' },
 };
 
@@ -107,6 +107,12 @@ export class FakeClient implements Client {
   private readonly followers = new Set<LogTailer>();
 
   private readonly skipped = new Map<string, Notice>();
+
+  /** Every exclusion it wrote, by its token. */
+  private readonly written = new Map<string, Exclusion>();
+
+  /** The instances no read serves now, each by its `instanceKey` with its exclusion. */
+  private readonly failing = new Map<string, Exclusion>();
 
   private readonly passed: { from: number; to: number }[] = [];
 
@@ -196,13 +202,30 @@ export class FakeClient implements Client {
 
   /** Keeps a stream's lines out of every page and follow, and names it in each page's notices. */
   skip(stream: LogLine['stream']): void {
-    const { namespace, podName, containerName, previous } = stream;
-    const name = `${namespace}/${podName}/${containerName}${previous ? ' (previous)' : ''}`;
-    this.skipped.set(streamKey(stream), { code: 'stream-skipped', message: `${name}: the fake skipped it` });
+    this.skipped.set(streamKey(stream), { code: 'stream-skipped', message: `${nameOf(stream)}: the fake skipped it` });
   }
 
   unskip(stream: LogLine['stream']): void {
     this.skipped.delete(streamKey(stream));
+  }
+
+  /**
+   * Fails a stream's instance from now on, as one whose tries are spent: a page leaves its lines
+   * out, lists it in `excluded` and names it in a `stream-excluded` notice, unless the query sent
+   * its exclusion. A follow, which carries no exclusion, sends none of its lines. Each call
+   * writes a token of its own, as two reads that exclude one instance do.
+   */
+  exclude(stream: LogLine['stream'], reason = 'read-failed'): Exclusion {
+    const message = reason === 'denied' ? 'the fake may not read it' : 'the fake could not read it';
+    const exclusion = { stream, reason, message, token: `fake:exclusion:${this.written.size}` };
+    this.written.set(exclusion.token, exclusion);
+    this.failing.set(instanceKey(stream), exclusion);
+    return exclusion;
+  }
+
+  /** Serves a stream's instance again: a read that does not send its exclusion reads it, a follow included. */
+  recover(stream: LogLine['stream']): void {
+    this.failing.delete(instanceKey(stream));
   }
 
   /** Sends `Ended` to every open follow, and nothing after it. */
@@ -230,6 +253,8 @@ export class FakeClient implements Client {
   // The window must send only what it was given, so the fake refuses anything else.
   private refuse(query: FetchQuery): string | null {
     if (query.limit < 1) return `fake: a limit of ${query.limit}`;
+    const unwritten = (query.excluded ?? []).find((token) => !this.written.has(token));
+    if (unwritten !== undefined) return `fake: an exclusion it did not write: ${unwritten}`;
     if (query.kind === 'Until' || query.kind === 'Since') return this.refuseSeen(query.seen);
     if (query.kind !== 'Continue') return null;
     const parsed = this.writtenPage(query.cursor);
@@ -281,6 +306,19 @@ export class FakeClient implements Client {
     const empty = this.emptyPending;
     this.emptyPending = false;
     const n = this.log.length;
+    // The query's exclusions, echoed with no message and not `previous`, as the server's token
+    // carries neither, then each failing instance the query did not send: news. No read takes a
+    // line of either, and the limit counts only the lines a read takes.
+    const sent = (query.excluded ?? []).map((token) => {
+      const exclusion = this.written.get(token) as Exclusion;
+      return { ...exclusion, stream: { ...exclusion.stream, previous: false }, message: '' };
+    });
+    const sentInstances = new Set(sent.map(({ stream }) => instanceKey(stream)));
+    const news = [...this.failing.entries()]
+      .filter(([key]) => !sentInstances.has(key))
+      .map(([, exclusion]) => exclusion);
+    const unread = new Set([...sentInstances, ...this.failing.keys()]);
+    const readable = (index: number) => !unread.has(instanceKey(this.log[index].stream));
     // The read starts at `start` and covers the lines it takes, `low` up to `high`: First, Since
     // and a `next` or `follow` read on from the start, Last, Until and a `prev` back from it, and
     // At both ways. A read back keeps its entries, each container before its own, in its `prev`.
@@ -299,21 +337,26 @@ export class FakeClient implements Client {
         start = continued === null ? n : continued.index;
         entries = continued?.entries ?? [];
       }
-      const behind = indexRange(0, start).filter(this.backReader(entries));
+      const wants = this.backReader(entries);
+      const behind = indexRange(0, start).filter((i) => readable(i) && wants(i));
       taken = behind.slice(-limit);
       low = behind.length > limit ? taken[0] : 0;
       high = start;
     } else if (query.kind === 'At') {
       start = this.firstAtOrAfter(query.at);
-      low = Math.max(start - limit, 0);
-      high = Math.min(start + limit, n);
-      taken = indexRange(low, high);
+      const behind = indexRange(0, start).filter(readable);
+      const ahead = indexRange(start, n).filter(readable);
+      const before = behind.slice(-limit);
+      const after = ahead.slice(0, limit);
+      low = behind.length > limit ? before[0] : 0;
+      high = ahead.length > limit ? after[limit - 1] + 1 : n;
+      taken = [...before, ...after];
     } else {
       if (query.kind === 'Since') start = this.firstAtOrAfter(query.at);
       else start = continued === null ? 0 : continued.index;
       const seen = query.kind === 'Continue' || query.kind === 'Since' ? (query.seen ?? []) : [];
       const wants = this.reader(start, seen);
-      const ahead = indexRange(start, n).filter(wants);
+      const ahead = indexRange(start, n).filter((i) => readable(i) && wants(i));
       taken = ahead.slice(0, limit);
       low = start;
       high = ahead.length > limit ? taken[limit - 1] + 1 : n;
@@ -337,8 +380,12 @@ export class FakeClient implements Client {
         next: cut ? pageCursor('next', high) : null,
         follow: cut ? null : pageCursor('follow', liveAt),
       },
-      anchor: query.kind === 'At' ? kept(indexRange(low, start)).length : null,
-      notices: [...this.skipped.values()],
+      anchor: query.kind === 'At' ? kept(taken.filter((i) => i < start)).length : null,
+      notices: [
+        ...this.skipped.values(),
+        ...news.map(({ stream, message }) => ({ code: 'stream-excluded', message: `${nameOf(stream)}: ${message}` })),
+      ],
+      excluded: [...sent, ...news],
     };
   }
 
@@ -372,7 +419,7 @@ export class FakeClient implements Client {
     const lines = indexRange(from, to)
       .filter(follower.wants)
       .map((i) => this.log[i])
-      .filter((line) => !this.isSkipped(line));
+      .filter((line) => !this.isSkipped(line) && !this.failing.has(instanceKey(line.stream)));
     this.streams.forEach(({ stream }) => {
       lines.filter((line) => line.stream === stream).forEach((line) => follower.send({ kind: 'Line', line }));
     });
@@ -429,3 +476,6 @@ function delay(ms: number): Promise<void> {
 
 const streamKey = ({ namespace, podName, containerName, previous }: LogLine['stream']) =>
   `${namespace}/${podName}/${containerName}/${previous}`;
+
+const nameOf = ({ namespace, podName, containerName, previous }: LogLine['stream']) =>
+  `${namespace}/${podName}/${containerName}${previous ? ' (previous)' : ''}`;

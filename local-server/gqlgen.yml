@@ -569,12 +569,18 @@ models:
 
   LogRecord:
     model: github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline.Record
+    fields:
+      stream:
+        resolver: true
 
   LogGap:
     model: github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline.Gap
 
   LogStream:
-    model: github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline.StreamKey
+    model: github.com/kubetail-org/kubetail/local-server/internal/tools.LogsStream
+
+  LogExclusion:
+    model: github.com/kubetail-org/kubetail/local-server/internal/tools.LogsExclusion
 
   LogPlace:
     model: github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline.Place

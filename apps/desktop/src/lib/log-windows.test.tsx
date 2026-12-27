@@ -84,7 +84,14 @@ const objectWindowOn = (label: string, clusterId: string, { focusSeq = 1 } = {})
 const pushOf = (count: number, { generation = 1, revision = 1, visible = 1 } = {}): ViewportPush => {
   const selection = Array.from({ length: count }, (_, i) => ({
     timestamp: '2026-10-08T14:04:00Z',
-    stream: { namespace: 'prod', podName: 'web-0', containerName: 'app', previous: false, uid: '' },
+    stream: {
+      namespace: 'prod',
+      podName: 'web-0',
+      containerName: 'app',
+      previous: false,
+      instance: 'containerd://1',
+      uid: '',
+    },
     message: `line ${i}`,
   }));
   return {

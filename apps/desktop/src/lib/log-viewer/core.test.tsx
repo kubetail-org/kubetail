@@ -163,7 +163,7 @@ function line(i: number): LogLine {
     cursor: `c${i}`,
     message: `line ${i}`,
     truncatedBytes: 0,
-    stream: { namespace: 'ns', podName: 'p', containerName: 'app', previous: false },
+    stream: { namespace: 'ns', podName: 'p', containerName: 'app', previous: false, instance: 'p-app' },
     place: { nodeName: '', region: '', zone: '', os: '', arch: '' },
     gap: null,
   };
@@ -171,7 +171,12 @@ function line(i: number): LogLine {
 
 const lines = (from: number, to: number) => Array.from({ length: to - from }, (_, k) => line(from + k));
 
-type PageOver = { edges?: Partial<Page['edges']>; anchor?: number | null; notices?: Page['notices'] };
+type PageOver = {
+  edges?: Partial<Page['edges']>;
+  anchor?: number | null;
+  notices?: Page['notices'];
+  excluded?: Page['excluded'];
+};
 
 function page(from: number, to: number, over: PageOver = {}): Page {
   return {
@@ -179,6 +184,7 @@ function page(from: number, to: number, over: PageOver = {}): Page {
     edges: { prev: `before-${from}`, next: `after-${to}`, follow: null, ...over.edges },
     anchor: over.anchor ?? null,
     notices: over.notices ?? [],
+    excluded: over.excluded ?? [],
   };
 }
 
@@ -1383,7 +1389,12 @@ describe('the bound', () => {
     await frame(2);
     await input(m.scroller(), () => fireEvent.keyDown(m.scroller(), { key: 'End' }), 200 * 20 - VIEW);
     await flush();
-    expect(s.last().query).toEqual({ kind: 'Since', at: line(200).timestamp, seen: ['c199'], limit: 100 });
+    expect(s.last().query).toEqual({
+      kind: 'Since',
+      at: line(200).timestamp,
+      seen: ['c199'],
+      limit: 100,
+    });
     await answer(s.last(), page(200, 250, { edges: END }));
     await frame(3);
     expect(m.state()).toMatchObject({ length: 200, following: true, firstKey: -99 });

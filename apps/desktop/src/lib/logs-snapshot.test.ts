@@ -23,7 +23,13 @@ const line = (i: number): LogLine => ({
   cursor: `c${i}`,
   message: `line ${i}`,
   truncatedBytes: 0,
-  stream: { namespace: 'payments', podName: 'webapp-x', containerName: 'app', previous: i === 1 },
+  stream: {
+    namespace: 'payments',
+    podName: 'webapp-x',
+    containerName: 'app',
+    previous: i === 1,
+    instance: `containerd://${i === 1 ? 0 : 1}`,
+  },
   place: { nodeName: 'n1', region: '', zone: '', os: 'linux', arch: 'arm64' },
   gap: null,
 });

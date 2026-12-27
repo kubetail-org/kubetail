@@ -163,7 +163,13 @@ const selectedLine = (i: number): LogLine => ({
   cursor: `c${i}`,
   message: `line ${i}`,
   truncatedBytes: 0,
-  stream: { namespace: 'payments', podName: 'webapp-x', containerName: 'app', previous: false },
+  stream: {
+    namespace: 'payments',
+    podName: 'webapp-x',
+    containerName: 'app',
+    previous: false,
+    instance: 'containerd://1',
+  },
   place: { nodeName: '', region: '', zone: '', os: '', arch: '' },
   gap: null,
 });

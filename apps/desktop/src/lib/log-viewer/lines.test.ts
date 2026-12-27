@@ -13,7 +13,7 @@
 // limitations under the License.
 import { describe, expect, it } from 'vitest';
 
-import { Lines, compareTimestamps, previousNanosecond } from './lines';
+import { Lines, compareTimestamps, instanceKey, previousNanosecond } from './lines';
 import type { LogLine } from './types';
 
 function line(cursor: string, timestamp = '2026-10-15T00:00:00Z', container = 'app'): LogLine {
@@ -22,7 +22,7 @@ function line(cursor: string, timestamp = '2026-10-15T00:00:00Z', container = 'a
     cursor,
     message: `m-${cursor}`,
     truncatedBytes: 0,
-    stream: { namespace: 'ns', podName: 'p', containerName: container, previous: false },
+    stream: { namespace: 'ns', podName: 'p', containerName: container, previous: false, instance: `p-${container}` },
     place: { nodeName: '', region: '', zone: '', os: '', arch: '' },
     gap: null,
   };
@@ -156,6 +156,20 @@ describe('compareTimestamps', () => {
     expect(compareTimestamps('2026-10-15T02:00:00+02:00', '2026-10-15T00:00:00Z')).toBe(0);
     expect(compareTimestamps('2026-10-15T01:59:59.999999999+02:00', '2026-10-15T00:00:00Z')).toBeLessThan(0);
     expect(compareTimestamps('2026-10-14T23:00:00.000000001-01:00', '2026-10-15T00:00:00Z')).toBeGreaterThan(0);
+  });
+});
+
+describe('instanceKey', () => {
+  const stream = { namespace: 'ns', podName: 'p', containerName: 'app', previous: false, instance: 'containerd://1' };
+
+  it('names the container with its instance, whether or not the instance is previous', () => {
+    expect(instanceKey(stream)).toBe('ns/p/app/containerd://1');
+    expect(instanceKey({ ...stream, previous: true })).toBe(instanceKey(stream));
+    expect(instanceKey({ ...stream, containerName: 'sidecar' })).not.toBe(instanceKey(stream));
+  });
+
+  it('names a container with no instance by the container alone', () => {
+    expect(instanceKey({ ...stream, instance: null })).toBe('ns/p/app/');
   });
 });
 

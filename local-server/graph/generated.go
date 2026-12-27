@@ -70,6 +70,7 @@ type ResolverRoot interface {
 	Incident() IncidentResolver
 	IncidentOccurrence() IncidentOccurrenceResolver
 	IncidentTriage() IncidentTriageResolver
+	LogRecord() LogRecordResolver
 	ModelProviderCredentialState() ModelProviderCredentialStateResolver
 	MonitorSignal() MonitorSignalResolver
 	MonitorTarget() MonitorTargetResolver
@@ -738,14 +739,23 @@ type ComplexityRoot struct {
 		SQL   func(childComplexity int) int
 	}
 
+	LogExclusion struct {
+		Message func(childComplexity int) int
+		Reason  func(childComplexity int) int
+		Stream  func(childComplexity int) int
+		Token   func(childComplexity int) int
+	}
+
 	LogGap struct {
 		After  func(childComplexity int) int
 		Before func(childComplexity int) int
 	}
 
 	LogNotice struct {
-		Code    func(childComplexity int) int
-		Message func(childComplexity int) int
+		Code      func(childComplexity int) int
+		Exclusion func(childComplexity int) int
+		Message   func(childComplexity int) int
+		Stream    func(childComplexity int) int
 	}
 
 	LogPlace struct {
@@ -774,6 +784,7 @@ type ComplexityRoot struct {
 
 	LogStream struct {
 		ContainerName func(childComplexity int) int
+		Instance      func(childComplexity int) int
 		Namespace     func(childComplexity int) int
 		PodName       func(childComplexity int) int
 		Previous      func(childComplexity int) int
@@ -794,6 +805,7 @@ type ComplexityRoot struct {
 	}
 
 	LogsFetchResult struct {
+		Excluded   func(childComplexity int) int
 		Notices    func(childComplexity int) int
 		Page       func(childComplexity int) int
 		Records    func(childComplexity int) int
@@ -1540,6 +1552,9 @@ type IncidentTriageResolver interface {
 	ProviderID(ctx context.Context, obj *monitor.IncidentTriage) (*string, error)
 	ModelID(ctx context.Context, obj *monitor.IncidentTriage) (*string, error)
 	Effort(ctx context.Context, obj *monitor.IncidentTriage) (*string, error)
+}
+type LogRecordResolver interface {
+	Stream(ctx context.Context, obj *logline.Record) (*tools.LogsStream, error)
 }
 type ModelProviderCredentialStateResolver interface {
 	KeyVariable(ctx context.Context, obj *providercredentials.State) (*string, error)
@@ -4312,6 +4327,31 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.KubeQueryAction.SQL(childComplexity), true
 
+	case "LogExclusion.message":
+		if e.ComplexityRoot.LogExclusion.Message == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LogExclusion.Message(childComplexity), true
+	case "LogExclusion.reason":
+		if e.ComplexityRoot.LogExclusion.Reason == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LogExclusion.Reason(childComplexity), true
+	case "LogExclusion.stream":
+		if e.ComplexityRoot.LogExclusion.Stream == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LogExclusion.Stream(childComplexity), true
+	case "LogExclusion.token":
+		if e.ComplexityRoot.LogExclusion.Token == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LogExclusion.Token(childComplexity), true
+
 	case "LogGap.after":
 		if e.ComplexityRoot.LogGap.After == nil {
 			break
@@ -4331,12 +4371,24 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.LogNotice.Code(childComplexity), true
+	case "LogNotice.exclusion":
+		if e.ComplexityRoot.LogNotice.Exclusion == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LogNotice.Exclusion(childComplexity), true
 	case "LogNotice.message":
 		if e.ComplexityRoot.LogNotice.Message == nil {
 			break
 		}
 
 		return e.ComplexityRoot.LogNotice.Message(childComplexity), true
+	case "LogNotice.stream":
+		if e.ComplexityRoot.LogNotice.Stream == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LogNotice.Stream(childComplexity), true
 
 	case "LogPlace.arch":
 		if e.ComplexityRoot.LogPlace.Arch == nil {
@@ -4437,6 +4489,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.LogStream.ContainerName(childComplexity), true
+	case "LogStream.instance":
+		if e.ComplexityRoot.LogStream.Instance == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LogStream.Instance(childComplexity), true
 	case "LogStream.namespace":
 		if e.ComplexityRoot.LogStream.Namespace == nil {
 			break
@@ -4523,6 +4581,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.LogsFetchRequest.Until(childComplexity), true
 
+	case "LogsFetchResult.excluded":
+		if e.ComplexityRoot.LogsFetchResult.Excluded == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LogsFetchResult.Excluded(childComplexity), true
 	case "LogsFetchResult.notices":
 		if e.ComplexityRoot.LogsFetchResult.Notices == nil {
 			break
@@ -9174,6 +9238,20 @@ func (ec *executionContext) childFields_KubeQueryAction(ctx context.Context, fie
 	return nil, fmt.Errorf("no field named %q was found under type KubeQueryAction", field.Name)
 }
 
+func (ec *executionContext) childFields_LogExclusion(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "stream":
+		return ec.fieldContext_LogExclusion_stream(ctx, field)
+	case "reason":
+		return ec.fieldContext_LogExclusion_reason(ctx, field)
+	case "message":
+		return ec.fieldContext_LogExclusion_message(ctx, field)
+	case "token":
+		return ec.fieldContext_LogExclusion_token(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type LogExclusion", field.Name)
+}
+
 func (ec *executionContext) childFields_LogGap(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
 	case "after":
@@ -9190,6 +9268,10 @@ func (ec *executionContext) childFields_LogNotice(ctx context.Context, field gra
 		return ec.fieldContext_LogNotice_code(ctx, field)
 	case "message":
 		return ec.fieldContext_LogNotice_message(ctx, field)
+	case "stream":
+		return ec.fieldContext_LogNotice_stream(ctx, field)
+	case "exclusion":
+		return ec.fieldContext_LogNotice_exclusion(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type LogNotice", field.Name)
 }
@@ -9252,6 +9334,8 @@ func (ec *executionContext) childFields_LogStream(ctx context.Context, field gra
 		return ec.fieldContext_LogStream_containerName(ctx, field)
 	case "previous":
 		return ec.fieldContext_LogStream_previous(ctx, field)
+	case "instance":
+		return ec.fieldContext_LogStream_instance(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type LogStream", field.Name)
 }
@@ -9296,6 +9380,8 @@ func (ec *executionContext) childFields_LogsFetchResult(ctx context.Context, fie
 		return ec.fieldContext_LogsFetchResult_records(ctx, field)
 	case "notices":
 		return ec.fieldContext_LogsFetchResult_notices(ctx, field)
+	case "excluded":
+		return ec.fieldContext_LogsFetchResult_excluded(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type LogsFetchResult", field.Name)
 }
@@ -22644,6 +22730,107 @@ func (ec *executionContext) fieldContext_KubeQueryAction_limit(_ context.Context
 	return graphql.NewScalarFieldContext("KubeQueryAction", field, false, false, "Int")
 }
 
+func (ec *executionContext) _LogExclusion_stream(ctx context.Context, field graphql.CollectedField, obj *tools.LogsExclusion) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_LogExclusion_stream(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Stream, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v tools.LogsStream) graphql.Marshaler {
+			return ec.marshalNLogStream2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋtoolsᚐLogsStream(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_LogExclusion_stream(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LogExclusion",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_LogStream(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LogExclusion_reason(ctx context.Context, field graphql.CollectedField, obj *tools.LogsExclusion) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_LogExclusion_reason(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Reason, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_LogExclusion_reason(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("LogExclusion", field, false, false, "String")
+}
+
+func (ec *executionContext) _LogExclusion_message(ctx context.Context, field graphql.CollectedField, obj *tools.LogsExclusion) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_LogExclusion_message(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Message, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_LogExclusion_message(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("LogExclusion", field, false, false, "String")
+}
+
+func (ec *executionContext) _LogExclusion_token(ctx context.Context, field graphql.CollectedField, obj *tools.LogsExclusion) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_LogExclusion_token(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Token, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_LogExclusion_token(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("LogExclusion", field, false, false, "String")
+}
+
 func (ec *executionContext) _LogGap_after(ctx context.Context, field graphql.CollectedField, obj *logline.Gap) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -22734,6 +22921,70 @@ func (ec *executionContext) _LogNotice_message(ctx context.Context, field graphq
 }
 func (ec *executionContext) fieldContext_LogNotice_message(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("LogNotice", field, false, false, "String")
+}
+
+func (ec *executionContext) _LogNotice_stream(ctx context.Context, field graphql.CollectedField, obj *tools.LogsNotice) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_LogNotice_stream(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Stream, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *tools.LogsStream) graphql.Marshaler {
+			return ec.marshalOLogStream2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋtoolsᚐLogsStream(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_LogNotice_stream(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LogNotice",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_LogStream(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LogNotice_exclusion(ctx context.Context, field graphql.CollectedField, obj *tools.LogsNotice) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_LogNotice_exclusion(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Exclusion, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *tools.LogsExclusion) graphql.Marshaler {
+			return ec.marshalOLogExclusion2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋtoolsᚐLogsExclusion(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_LogNotice_exclusion(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LogNotice",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_LogExclusion(ctx, field)
+		},
+	}
+	return fc, nil
 }
 
 func (ec *executionContext) _LogPlace_nodeName(ctx context.Context, field graphql.CollectedField, obj *logline.Place) (ret graphql.Marshaler) {
@@ -22929,11 +23180,11 @@ func (ec *executionContext) _LogRecord_stream(ctx context.Context, field graphql
 			return ec.fieldContext_LogRecord_stream(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
-			return obj.Stream, nil
+			return ec.Resolvers.LogRecord().Stream(ctx, obj)
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v logline.StreamKey) graphql.Marshaler {
-			return ec.marshalNLogStream2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋlogsᚋloglineᚐStreamKey(ctx, selections, v)
+		func(ctx context.Context, selections ast.SelectionSet, v *tools.LogsStream) graphql.Marshaler {
+			return ec.marshalNLogStream2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋtoolsᚐLogsStream(ctx, selections, v)
 		},
 		true,
 		true,
@@ -22943,8 +23194,8 @@ func (ec *executionContext) fieldContext_LogRecord_stream(_ context.Context, fie
 	fc = &graphql.FieldContext{
 		Object:     "LogRecord",
 		Field:      field,
-		IsMethod:   false,
-		IsResolver: false,
+		IsMethod:   true,
+		IsResolver: true,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return ec.childFields_LogStream(ctx, field)
 		},
@@ -23108,7 +23359,7 @@ func (ec *executionContext) fieldContext_LogRecordsPlace_follow(_ context.Contex
 	return graphql.NewScalarFieldContext("LogRecordsPlace", field, false, false, "String")
 }
 
-func (ec *executionContext) _LogStream_namespace(ctx context.Context, field graphql.CollectedField, obj *logline.StreamKey) (ret graphql.Marshaler) {
+func (ec *executionContext) _LogStream_namespace(ctx context.Context, field graphql.CollectedField, obj *tools.LogsStream) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
 		ec.OperationContext,
@@ -23131,7 +23382,7 @@ func (ec *executionContext) fieldContext_LogStream_namespace(_ context.Context, 
 	return graphql.NewScalarFieldContext("LogStream", field, false, false, "String")
 }
 
-func (ec *executionContext) _LogStream_podName(ctx context.Context, field graphql.CollectedField, obj *logline.StreamKey) (ret graphql.Marshaler) {
+func (ec *executionContext) _LogStream_podName(ctx context.Context, field graphql.CollectedField, obj *tools.LogsStream) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
 		ec.OperationContext,
@@ -23154,7 +23405,7 @@ func (ec *executionContext) fieldContext_LogStream_podName(_ context.Context, fi
 	return graphql.NewScalarFieldContext("LogStream", field, false, false, "String")
 }
 
-func (ec *executionContext) _LogStream_containerName(ctx context.Context, field graphql.CollectedField, obj *logline.StreamKey) (ret graphql.Marshaler) {
+func (ec *executionContext) _LogStream_containerName(ctx context.Context, field graphql.CollectedField, obj *tools.LogsStream) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
 		ec.OperationContext,
@@ -23177,7 +23428,7 @@ func (ec *executionContext) fieldContext_LogStream_containerName(_ context.Conte
 	return graphql.NewScalarFieldContext("LogStream", field, false, false, "String")
 }
 
-func (ec *executionContext) _LogStream_previous(ctx context.Context, field graphql.CollectedField, obj *logline.StreamKey) (ret graphql.Marshaler) {
+func (ec *executionContext) _LogStream_previous(ctx context.Context, field graphql.CollectedField, obj *tools.LogsStream) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
 		ec.OperationContext,
@@ -23198,6 +23449,29 @@ func (ec *executionContext) _LogStream_previous(ctx context.Context, field graph
 }
 func (ec *executionContext) fieldContext_LogStream_previous(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("LogStream", field, false, false, "Boolean")
+}
+
+func (ec *executionContext) _LogStream_instance(ctx context.Context, field graphql.CollectedField, obj *tools.LogsStream) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_LogStream_instance(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Instance, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_LogStream_instance(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("LogStream", field, false, false, "String")
 }
 
 func (ec *executionContext) _LogsFetchRequest_sources(ctx context.Context, field graphql.CollectedField, obj *model.LogsFetchRequest) (ret graphql.Marshaler) {
@@ -23635,6 +23909,38 @@ func (ec *executionContext) fieldContext_LogsFetchResult_notices(_ context.Conte
 		IsResolver: false,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return ec.childFields_LogNotice(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LogsFetchResult_excluded(ctx context.Context, field graphql.CollectedField, obj *model.LogsFetchResult) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_LogsFetchResult_excluded(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Excluded, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*tools.LogsExclusion) graphql.Marshaler {
+			return ec.marshalNLogExclusion2ᚕᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋtoolsᚐLogsExclusionᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_LogsFetchResult_excluded(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LogsFetchResult",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_LogExclusion(ctx, field)
 		},
 	}
 	return fc, nil
@@ -38095,7 +38401,7 @@ func (ec *executionContext) unmarshalInputLogsFetchInput(ctx context.Context, ob
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"scope", "since", "until", "before", "after", "pageFrom", "seen", "cursor", "pageSize", "maxMessageBytes", "maxPageBytes"}
+	fieldsInOrder := [...]string{"scope", "since", "until", "before", "after", "pageFrom", "seen", "cursor", "excluded", "pageSize", "maxMessageBytes", "maxPageBytes"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -38158,6 +38464,13 @@ func (ec *executionContext) unmarshalInputLogsFetchInput(ctx context.Context, ob
 				return it, err
 			}
 			it.Cursor = data
+		case "excluded":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("excluded"))
+			data, err := ec.unmarshalOString2ᚕstringᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Excluded = data
 		case "pageSize":
 			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("pageSize"))
 			data, err := ec.unmarshalOInt2ᚖint(ctx, v)
@@ -43652,6 +43965,54 @@ func (ec *executionContext) _KubeQueryAction(ctx context.Context, sel ast.Select
 	return out
 }
 
+var logExclusionImplementors = []string{"LogExclusion"}
+
+func (ec *executionContext) _LogExclusion(ctx context.Context, sel ast.SelectionSet, obj *tools.LogsExclusion) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, logExclusionImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("LogExclusion")
+		case "stream":
+			out.Values[i] = ec._LogExclusion_stream(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "reason":
+			out.Values[i] = ec._LogExclusion_reason(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "message":
+			out.Values[i] = ec._LogExclusion_message(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "token":
+			out.Values[i] = ec._LogExclusion_token(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
 var logGapImplementors = []string{"LogGap"}
 
 func (ec *executionContext) _LogGap(ctx context.Context, sel ast.SelectionSet, obj *logline.Gap) graphql.Marshaler {
@@ -43709,6 +44070,16 @@ func (ec *executionContext) _LogNotice(ctx context.Context, sel ast.SelectionSet
 		case "message":
 			out.Values[i] = ec._LogNotice_message(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "stream":
+			out.Values[i] = ec._LogNotice_stream(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "exclusion":
+			out.Values[i] = ec._LogNotice_exclusion(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
 				out.Invalids++
 			}
 		default:
@@ -43795,37 +44166,38 @@ func (ec *executionContext) _LogRecord(ctx context.Context, sel ast.SelectionSet
 		case "timestamp":
 			out.Values[i] = ec._LogRecord_timestamp(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "message":
 			out.Values[i] = ec._LogRecord_message(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "truncatedBytes":
 			out.Values[i] = ec._LogRecord_truncatedBytes(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "stream":
-			out.Values[i] = ec._LogRecord_stream(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
+			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
+				true, true,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._LogRecord_stream(ctx, field, obj)
+				})
 		case "place":
 			out.Values[i] = ec._LogRecord_place(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "cursor":
 			out.Values[i] = ec._LogRecord_cursor(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "gap":
 			out.Values[i] = ec._LogRecord_gap(ctx, field, obj)
 			if out.Values[i] == graphql.RequiredNull {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
@@ -43889,7 +44261,7 @@ func (ec *executionContext) _LogRecordsPlace(ctx context.Context, sel ast.Select
 
 var logStreamImplementors = []string{"LogStream"}
 
-func (ec *executionContext) _LogStream(ctx context.Context, sel ast.SelectionSet, obj *logline.StreamKey) graphql.Marshaler {
+func (ec *executionContext) _LogStream(ctx context.Context, sel ast.SelectionSet, obj *tools.LogsStream) graphql.Marshaler {
 	fields := graphql.CollectFields(ec.OperationContext, sel, logStreamImplementors)
 
 	out := graphql.NewFieldSet(fields)
@@ -43916,6 +44288,11 @@ func (ec *executionContext) _LogStream(ctx context.Context, sel ast.SelectionSet
 		case "previous":
 			out.Values[i] = ec._LogStream_previous(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "instance":
+			out.Values[i] = ec._LogStream_instance(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
 				out.Invalids++
 			}
 		default:
@@ -44051,6 +44428,11 @@ func (ec *executionContext) _LogsFetchResult(ctx context.Context, sel ast.Select
 			}
 		case "notices":
 			out.Values[i] = ec._LogsFetchResult_notices(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "excluded":
+			out.Values[i] = ec._LogsFetchResult_excluded(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -49945,6 +50327,30 @@ func (ec *executionContext) marshalNJSON2githubᚗcomᚋkubetailᚑorgᚋkubetai
 	return v
 }
 
+func (ec *executionContext) marshalNLogExclusion2ᚕᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋtoolsᚐLogsExclusionᚄ(ctx context.Context, sel ast.SelectionSet, v []*tools.LogsExclusion) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNLogExclusion2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋtoolsᚐLogsExclusion(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNLogExclusion2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋtoolsᚐLogsExclusion(ctx context.Context, sel ast.SelectionSet, v *tools.LogsExclusion) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "LogExclusion!")
+		return graphql.Null
+	}
+	return ec._LogExclusion(ctx, sel, v)
+}
+
 func (ec *executionContext) marshalNLogNotice2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋtoolsᚐLogsNotice(ctx context.Context, sel ast.SelectionSet, v tools.LogsNotice) graphql.Marshaler {
 	return ec._LogNotice(ctx, sel, &v)
 }
@@ -50025,8 +50431,16 @@ func (ec *executionContext) marshalNLogRecordsPlace2ᚖgithubᚗcomᚋkubetail�
 	return ec._LogRecordsPlace(ctx, sel, v)
 }
 
-func (ec *executionContext) marshalNLogStream2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋlogsᚋloglineᚐStreamKey(ctx context.Context, sel ast.SelectionSet, v logline.StreamKey) graphql.Marshaler {
+func (ec *executionContext) marshalNLogStream2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋtoolsᚐLogsStream(ctx context.Context, sel ast.SelectionSet, v tools.LogsStream) graphql.Marshaler {
 	return ec._LogStream(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNLogStream2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋtoolsᚐLogsStream(ctx context.Context, sel ast.SelectionSet, v *tools.LogsStream) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "LogStream!")
+		return graphql.Null
+	}
+	return ec._LogStream(ctx, sel, v)
 }
 
 func (ec *executionContext) unmarshalNLogsFetchInput2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋgraphᚋmodelᚐLogsFetchInput(ctx context.Context, v any) (model.LogsFetchInput, error) {
@@ -52607,6 +53021,13 @@ var (
 	}
 )
 
+func (ec *executionContext) marshalOLogExclusion2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋtoolsᚐLogsExclusion(ctx context.Context, sel ast.SelectionSet, v *tools.LogsExclusion) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._LogExclusion(ctx, sel, v)
+}
+
 func (ec *executionContext) marshalOLogGap2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋlogsᚋloglineᚐGap(ctx context.Context, sel ast.SelectionSet, v *logline.Gap) graphql.Marshaler {
 	if v == nil {
 		return graphql.Null
@@ -52626,6 +53047,13 @@ func (ec *executionContext) marshalOLogRecord2ᚖgithubᚗcomᚋkubetailᚑorg�
 		return graphql.Null
 	}
 	return ec._LogRecord(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalOLogStream2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋtoolsᚐLogsStream(ctx context.Context, sel ast.SelectionSet, v *tools.LogsStream) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._LogStream(ctx, sel, v)
 }
 
 func (ec *executionContext) unmarshalOLogsPaddingInput2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋgraphᚋmodelᚐLogsPaddingInput(ctx context.Context, v any) (*model.LogsPaddingInput, error) {

@@ -57,7 +57,13 @@ const line = (over: Partial<LogLine> = {}): LogLine => ({
   cursor: 'c1',
   message: 'GET /healthz 200',
   truncatedBytes: 0,
-  stream: { namespace: 'prod', podName: 'webapp-7f9c', containerName: 'istio-proxy', previous: false },
+  stream: {
+    namespace: 'prod',
+    podName: 'webapp-7f9c',
+    containerName: 'istio-proxy',
+    previous: false,
+    instance: 'containerd://1',
+  },
   place: { nodeName: 'node-a', region: 'eu-west-1', zone: 'eu-west-1b', os: 'linux', arch: 'arm64' },
   gap: null,
   ...over,
@@ -246,7 +252,13 @@ describe('LogViewerRow', () => {
 
   it("names a previous instance's hole as the previous instance's", () => {
     const gap = { after: utc(2026, 9, 15, 9, 0, 0, 0), before: utc(2026, 9, 15, 9, 5, 3, 123) };
-    const stream = { namespace: 'prod', podName: 'webapp-7f9c', containerName: 'istio-proxy', previous: true };
+    const stream = {
+      namespace: 'prod',
+      podName: 'webapp-7f9c',
+      containerName: 'istio-proxy',
+      previous: true,
+      instance: 'containerd://0',
+    };
     render(<Row of={line({ gap, stream })} />);
     expect(screen.getByTestId('log-gap')).toHaveTextContent(
       'Lines may be missing from prod/webapp-7f9c/istio-proxy (previous) between',

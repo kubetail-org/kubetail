@@ -157,6 +157,8 @@ type LogsFetchInput struct {
 	Seen []string `json:"seen,omitempty"`
 	// A page's `prev`, `next` or `follow` as it came. It holds the scope and the window, so sending either beside it is refused.
 	Cursor *string `json:"cursor,omitempty"`
+	// The view's exclusions, each a `LogExclusion`'s `token`, with a cursor or without: an instance here or in the cursor is not read. One the server did not write is refused as `cursor-invalid`.
+	Excluded []string `json:"excluded,omitempty"`
 	// 1 to 500; null or 0 is the server's default.
 	PageSize *int `json:"pageSize,omitempty"`
 	// Cuts each message; 0 is the server's cap.
@@ -190,6 +192,8 @@ type LogsFetchResult struct {
 	Records    []*logline.Record `json:"records"`
 	// Never null: empty with nothing to say.
 	Notices []*tools.LogsNotice `json:"notices"`
+	// Every exclusion in effect: the request's, its cursor's and the page's own. A caller keeps the union of every page's, and sends it with each request of the view.
+	Excluded []*tools.LogsExclusion `json:"excluded"`
 }
 
 // How far the window extends past one end of the range, to show the lines around it: a number of lines, or a span as an ISO 8601 duration such as `PT5M`, at most seven days. Give one.

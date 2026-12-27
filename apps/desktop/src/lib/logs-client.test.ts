@@ -78,6 +78,7 @@ const record = (i: number, container = 'app', timestamp = `2026-10-17T12:00:0${i
     podName: 'webapp-1',
     containerName: container,
     previous: false,
+    instance: `containerd://${container}`,
   },
   place: { __typename: 'LogPlace', nodeName: 'node-a', region: 'r', zone: 'z', os: 'linux', arch: 'amd64' },
   gap: i === 2 ? { __typename: 'LogGap', ...hole } : null,
@@ -88,9 +89,44 @@ const line = (i: number) => ({
   message: `line ${i}`,
   truncatedBytes: i === 3 ? 2048 : 0,
   cursor: `c${i}`,
-  stream: { namespace: 'prod', podName: 'webapp-1', containerName: 'app', previous: false },
+  stream: {
+    namespace: 'prod',
+    podName: 'webapp-1',
+    containerName: 'app',
+    previous: false,
+    instance: 'containerd://app',
+  },
   place: { nodeName: 'node-a', region: 'r', zone: 'z', os: 'linux', arch: 'amd64' },
   gap: i === 2 ? hole : null,
+});
+
+// The sidecar's instance, excluded as the wire names it, and as the library holds it.
+const exclusionRecord = (token = 'x-sidecar') => ({
+  __typename: 'LogExclusion',
+  stream: {
+    __typename: 'LogStream',
+    namespace: 'prod',
+    podName: 'webapp-1',
+    containerName: 'sidecar',
+    previous: false,
+    instance: 'containerd://sidecar',
+  },
+  reason: 'read-failed',
+  message: 'the node answered 503',
+  token,
+});
+
+const exclusion = (token = 'x-sidecar') => ({
+  stream: {
+    namespace: 'prod',
+    podName: 'webapp-1',
+    containerName: 'sidecar',
+    previous: false,
+    instance: 'containerd://sidecar',
+  },
+  reason: 'read-failed',
+  message: 'the node answered 503',
+  token,
 });
 
 type Request = Record<string, unknown>;
@@ -98,12 +134,14 @@ type Answer = {
   records: unknown[];
   page: { prev: string | null; next: string | null; follow: string | null };
   notices: unknown[];
+  excluded: unknown[];
 };
 
 const answerOf = (records: unknown[], over: Partial<Answer> = {}): Answer => ({
   records,
   page: { prev: null, next: null, follow: null },
   notices: [],
+  excluded: [],
   ...over,
 });
 
@@ -173,7 +211,25 @@ describe('fetch', () => {
       edges: { prev: null, next: 'n1', follow: null },
       anchor: null,
       notices: [{ code: 'stream-skipped', message: 'prod/db-0/app: forbidden' }],
+      excluded: [],
     });
+  });
+
+  it('sends the view’s exclusions with every kind of page, and none for a query with none', async () => {
+    const excluded = ['x-sidecar'];
+    await client().fetch({ kind: 'Last', limit: 5, excluded });
+    await client().fetch({ kind: 'Continue', cursor: 'p1', seen: null, limit: 5, excluded });
+    await client().fetch({ kind: 'Until', at: '2026-10-17T12:00:05Z', seen: [], limit: 5, excluded });
+    await client().fetch({ kind: 'Since', at: '2026-10-17T12:00:05Z', seen: [], limit: 5, excluded });
+    await client().fetch({ kind: 'Last', limit: 5 });
+    expect(asked().map((request) => request.excluded)).toEqual([excluded, excluded, excluded, excluded, undefined]);
+  });
+
+  it('passes a page’s exclusions through, each with its instance', async () => {
+    respond = () => answerOf([record(1)], { excluded: [exclusionRecord()] });
+    const page = await client().fetch({ kind: 'First', limit: 10 });
+    expect(page.excluded).toEqual([exclusion()]);
+    expect(page.lines[0].stream.instance).toBe('containerd://app');
   });
 
   it("sends a source's UID, binding it to its object, and none for a source bound to none", async () => {
@@ -272,6 +328,16 @@ describe('fetch At', () => {
       { code: 'a', message: 'older' },
       { code: 'b', message: 'newer' },
     ]);
+  });
+
+  it('sends the exclusions with both halves, and answers those of both', async () => {
+    respond = (request) =>
+      request.pageFrom === 'Last'
+        ? answerOf([], { excluded: [exclusionRecord()] })
+        : answerOf([], { excluded: [exclusionRecord(), exclusionRecord('x-new')] });
+    const page = await client().fetch({ kind: 'At', at: AT, limit: 4, excluded: ['x-sidecar'] });
+    expect(asked().map((request) => request.excluded)).toEqual([['x-sidecar'], ['x-sidecar']]);
+    expect(page.excluded).toEqual([exclusion(), exclusion(), exclusion('x-new')]);
   });
 
   it('anchors at the first line with no line before the moment', async () => {

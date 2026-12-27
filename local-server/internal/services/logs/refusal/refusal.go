@@ -63,8 +63,12 @@ const (
 	// CodeFinished is a scope whose every container stopped, or whose Pod sources
 	// are all gone.
 	CodeFinished Code = "finished"
-	// CodeReadFailed is a scope no container of which could be read.
+	// CodeReadFailed is a scope no container of which could be read, or the reason
+	// an instance was excluded after its tries.
 	CodeReadFailed Code = "read-failed"
+	// CodeDenied is the reason an instance was excluded when the cluster refused to
+	// show its log.
+	CodeDenied Code = "denied"
 	// CodeTooLoud is a second of more than a mebibyte of log. It never refuses a
 	// page: it reaches a caller inside a stream-skipped notice.
 	CodeTooLoud Code = "too-loud"
@@ -77,7 +81,20 @@ const (
 	CodePageByteLimitExceeded Code = "page-byte-limit-exceeded"
 	// CodeStreamSkipped is a stream of the scope the page could not read.
 	CodeStreamSkipped Code = "stream-skipped"
+	// CodeStreamExcluded is an instance the view has stopped reading for good.
+	CodeStreamExcluded Code = "stream-excluded"
 )
+
+// Stream is a pod's container: the one a line came from, or the one a notice or a
+// refusal names. Previous is whether a plain log request would serve another
+// instance than the one meant. It turns true at a restart, so it names nothing: the
+// runtime's id names an instance.
+type Stream struct {
+	Namespace     string
+	PodName       string
+	ContainerName string
+	Previous      bool
+}
 
 // Refusal is a read the service declines: its Code, which the wire and the tools
 // pass through unchanged, and its Reason, in words the user can act on. It is a

@@ -20,7 +20,7 @@ const NOW = Date.parse('2026-10-15T12:00:00.000Z');
 
 function stream(pod: string, weight?: number): FakeStream {
   return {
-    stream: { namespace: 'default', podName: pod, containerName: 'app', previous: false },
+    stream: { namespace: 'default', podName: pod, containerName: 'app', previous: false, instance: `${pod}-app` },
     place: { nodeName: `node-${pod}`, region: 'r', zone: 'z', os: 'linux', arch: 'arm64' },
     weight,
   };
@@ -491,6 +491,87 @@ describe('the knobs', () => {
     expect((await fetchNow(fake, first(20))).notices).toEqual([]);
     fake.append(2);
     expect(follow.lines()).toEqual([10, 12, 13]);
+  });
+
+  it('excludes a failing instance as Local-Server does, and leaves out one a query sends until it is sent no more', async () => {
+    const a = stream('a');
+    const b = stream('b');
+    const fake = new FakeClient({ lines: 10, streams: [a, b], repeat: 0 });
+    const excluded = fake.exclude(b.stream, 'denied');
+    expect(excluded).toMatchObject({ stream: b.stream, reason: 'denied' });
+
+    const page = await fetchNow(fake, first(10));
+    expect(page.lines.map((l) => l.stream.podName)).toEqual(['a', 'a', 'a', 'a', 'a']);
+    expect(page.excluded).toEqual([excluded]);
+    expect(page.notices).toEqual([{ code: 'stream-excluded', message: 'default/b/app: the fake may not read it' }]);
+
+    const follow = record(fake, await liveEnd(fake));
+    await vi.advanceTimersByTimeAsync(0);
+    fake.append(2);
+    expect(follow.lines()).toEqual([10]);
+
+    // Working again, it is read by a query that does not send its exclusion, a follow too.
+    fake.recover(b.stream);
+    const sent = await fetchNow(fake, { ...first(12), excluded: [excluded.token] });
+    expect(sent.lines.map((l) => l.stream.podName)).toEqual(['a', 'a', 'a', 'a', 'a', 'a']);
+    // Sent back, it comes with no message, as the server's does.
+    expect(sent.excluded).toEqual([{ ...excluded, message: '' }]);
+    expect(sent.notices).toEqual([]);
+    expect((await fetchNow(fake, first(20))).lines).toHaveLength(12);
+    fake.append(2);
+    expect(follow.lines()).toEqual([10, 12, 13]);
+  });
+
+  it('excludes as read-failed by default, and names a previous instance as such', async () => {
+    const a = stream('a');
+    const previous = { ...stream('b'), stream: { ...stream('b').stream, previous: true } };
+    const fake = new FakeClient({ lines: 4, streams: [a, previous], repeat: 0 });
+    expect(fake.exclude(previous.stream)).toMatchObject({
+      reason: 'read-failed',
+      message: 'the fake could not read it',
+    });
+    const page = await fetchNow(fake, first(4));
+    expect(page.notices).toEqual([
+      { code: 'stream-excluded', message: 'default/b/app (previous): the fake could not read it' },
+    ]);
+  });
+
+  it('counts only the lines it reads toward the limit, either way and at a moment', async () => {
+    const fake = new FakeClient({ lines: 20, streams: [stream('a'), stream('b')], repeat: 0 });
+    fake.exclude(stream('b').stream);
+
+    const ahead = await fetchNow(fake, first(4));
+    expect(indexes(fake, ahead.lines)).toEqual([0, 2, 4, 6]);
+    expect(indexes(fake, (await fetchNow(fake, on(ahead.edges.next as Cursor, 2))).lines)).toEqual([8, 10]);
+
+    expect(indexes(fake, (await fetchNow(fake, last(4))).lines)).toEqual([12, 14, 16, 18]);
+
+    const around = await fetchNow(fake, at(fake.lineAt(10).timestamp, 2));
+    expect(indexes(fake, around.lines)).toEqual([6, 8, 10, 12]);
+    expect(around.anchor).toBe(2);
+  });
+
+  it('echoes an exclusion of a previous instance as not previous, as the server’s token carries neither', async () => {
+    const previous = { ...stream('b'), stream: { ...stream('b').stream, previous: true } };
+    const fake = new FakeClient({ lines: 4, streams: [stream('a'), previous], repeat: 0 });
+    const excluded = fake.exclude(previous.stream);
+    const sent = await fetchNow(fake, { ...first(4), excluded: [excluded.token] });
+    expect(sent.excluded).toEqual([{ ...excluded, stream: { ...previous.stream, previous: false }, message: '' }]);
+  });
+
+  it('keys an instance by its container too, since a runtime id may repeat across containers', async () => {
+    const a = stream('a');
+    const twin = { ...stream('b'), stream: { ...stream('b').stream, instance: a.stream.instance } };
+    const fake = new FakeClient({ lines: 4, streams: [a, twin], repeat: 0 });
+    fake.exclude(a.stream);
+    expect((await fetchNow(fake, first(4))).lines.map((l) => l.stream.podName)).toEqual(['b', 'b']);
+    fake.recover(twin.stream);
+    expect((await fetchNow(fake, first(4))).lines.map((l) => l.stream.podName)).toEqual(['b', 'b']);
+  });
+
+  it('rejects an exclusion it did not write', async () => {
+    const fake = new FakeClient({ lines: 10 });
+    await expect(fake.fetch({ ...first(), excluded: ['elsewhere'] })).rejects.toThrow('an exclusion it did not write');
   });
 
   it('answers the next fetch with no line, its edges where the read would have left them', async () => {

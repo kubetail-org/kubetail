@@ -59,7 +59,8 @@ func (s sample) output(in input, notes []logsinput.Note) string {
 }
 
 // header is the lines before the records: the read in words, the request as it
-// ran, the page's tokens, and its notices. The words and the notices are cluster
+// ran, the page's tokens, its notices and the instances the read left out, which a
+// continuation's token carries on. The words and the notices are cluster
 // text, redacted as a receipt is; the tokens go after the redaction, which could
 // change them.
 func (s sample) header(in input, notes []logsinput.Note) string {
@@ -87,6 +88,9 @@ func (s sample) header(in input, notes []logsinput.Note) string {
 	var notices logsinput.Notices
 	for _, n := range s.resp.Notices {
 		notices.Add(n)
+	}
+	for _, e := range s.resp.Excluded {
+		notices.AddExcluded(e)
 	}
 	return strings.Join(append(lines, notices.Lines()...), "\n")
 }
@@ -167,7 +171,8 @@ func (s sample) action() tools.LogsReadAction {
 		read.Lines = append(read.Lines, logsinput.ReadLine(rec))
 	}
 	for _, n := range s.resp.Notices {
-		read.Notices = append(read.Notices, tools.LogsNotice{Code: string(n.Code), Message: logline.ForModel(n.Message)})
+		row := logs.Notice{Code: n.Code, Message: logline.ForModel(n.Message), Stream: n.Stream}
+		read.Notices = append(read.Notices, tools.LogsNoticeOf(row))
 	}
 	if len(s.records) > 0 {
 		read.ViewAround = logsinput.ViewAround(req.Scope, s.records[0].Timestamp, s.resp.ResolvedAt)

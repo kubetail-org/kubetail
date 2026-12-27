@@ -227,16 +227,17 @@ The request's own refusals, each with its code from `refusal.go`:
   gains `Stream`. `refusal.Refusal` gains `Streams`, set on a `read-failed` error.
 - **In GraphQL**, `LogsFetchInput` gains `excluded: [String!]`, `LogsFetchResult` gains
   `excluded: [LogExclusion!]!`, and `LogNotice` gains `stream` and `exclusion`. A `LogExclusion`
-  is the container and its instance (`stream`, with its `instance`), a `code`, a `message`, and
-  `exclusion`: the opaque string a
-  caller sends back.
+  is the container and its instance (`stream`, with its `instance`), a `reason`, a `message`, and
+  `token`: the opaque string a caller sends back. A stream's `instance` is null where it names the
+  container alone, as a notice's does.
 - **`LogsRead`** tells the model which containers a page left out and why, through
   `logline.ForModel`.
 
 ### 8. The viewer
 
 - **A warning stays on screen while the view has any exclusion.** It lists each excluded
-  container, its reason, and a **Reload** button.
+  container instance, its reason, and a **Reload** button. It counts instances, not containers:
+  a container that restarts is read again, and its lines show under the warning.
 - **Reload reads the view again from a fresh first page**, with no exclusions. Every container is
   tried again. So does every action the table of section 4 marks as cleared.
 - **Each name and message is text from the cluster.** It is rendered as text, never as HTML.
@@ -249,7 +250,32 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 1. **Exclusions on the wire, from the viewer down.** The warning, the reload, the viewer's set,
    `LogsRead`, the GraphQL fields, `make generate-desktop`, `Exclusion` and `refusal.Stream`.
    Built against the wire, with the resolver's fake service returning exclusions.
-   Status: Planned.
+   Status: In review ([#2896](https://github.com/kubetail-org/kubetail/pull/2896)).
+
+   - A record's `stream` gains `instance`, its `ContainerID`, so the viewer drops a line of an
+     instance it holds an exclusion for. A notice's stream names no instance: it is null there.
+   - `logline.StreamKey` is `refusal.Stream`, one type.
+   - `Exclusion.Encode` writes the opaque string: versioned JSON in base64url, the instance and
+     the reason. It carries no message, so a token holds no cluster text: only the page that
+     excludes an instance has its message, and the viewer keeps that one. It carries no
+     `previous` either, which a restart turns on for the same instance, so one instance has one
+     token. The decoder takes every string `Encode` writes and refuses any other: a name
+     Kubernetes could not hold, a bad id or reason, a field missing, null or out of place, an
+     unknown key.
+   - A page the window let go by a pause or a drop still joins its exclusions, but not its
+     lines.
+   - The wire sends each notice's and exclusion's message through `logline.ForModel` (G10).
+   - `Fetch` refuses a malformed exclusion as `cursor-invalid`, and fails on any other until
+     task 3 merges them.
+   - `FetchQuery.excluded` is optional: the inline preview and the grep check send none, and so
+     does the window while its set is empty. The window holds one exclusion per instance, the
+     first seen, since two reads may each exclude one instance in words of their own. It sends
+     its set with every page and none with a landing, and drops a later line of an excluded
+     instance, a follow's too: a tail carries no exclusion yet.
+   - The warning draws each exclusion and Reload, which lands again where the user is. While it
+     shows, the `stream-excluded` notice is not drawn beside it.
+   - `LogsRead` writes an `excluded:` line per exclusion under the notices, and its action's
+     notices keep their stream.
 2. **The refusals.** One table test for the request's codes. Status: Planned.
 3. **Exclusions in the cursor**, and the merge with a request's. Pure. Status: Planned.
 4. **Stops become a page.** Sections 5 and 6, over readers a test makes stop. Status: Planned.

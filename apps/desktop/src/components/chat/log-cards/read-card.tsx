@@ -42,7 +42,7 @@ type Line = LogsReadAction['lines'][number];
 const NO_PLACE = { nodeName: '', region: '', zone: '', os: '', arch: '' };
 
 // A sample's line as the viewer's rows draw one, a watch's too. Lines are keyed by
-// index: a sample holds no cursor.
+// index: a sample holds no cursor, and names no instance.
 export function logLine(line: Line, i: number): LogLine {
   const { timestamp, namespace, podName, containerName, previous, message, truncatedBytes, gap } = line;
   return {
@@ -50,7 +50,7 @@ export function logLine(line: Line, i: number): LogLine {
     cursor: String(i),
     message,
     truncatedBytes,
-    stream: { namespace, podName, containerName, previous },
+    stream: { namespace, podName, containerName, previous, instance: null },
     place: NO_PLACE,
     gap,
   };

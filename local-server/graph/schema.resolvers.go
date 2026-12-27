@@ -32,11 +32,13 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/services/envvars"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/foldergrants"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/memory"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/notifications"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/providercredentials"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/settings"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/toolsettings"
+	"github.com/kubetail-org/kubetail/local-server/internal/tools"
 	"github.com/kubetail-org/kubetail/local-server/internal/tools/bash"
 )
 
@@ -345,6 +347,11 @@ func (r *incidentTriageResolver) ModelID(ctx context.Context, obj *monitor.Incid
 // Effort is the resolver for the effort field.
 func (r *incidentTriageResolver) Effort(ctx context.Context, obj *monitor.IncidentTriage) (*string, error) {
 	return nonZero(obj.Effort), nil
+}
+
+// Stream is the resolver for the stream field.
+func (r *logRecordResolver) Stream(ctx context.Context, obj *logline.Record) (*tools.LogsStream, error) {
+	return new(tools.LogsStreamOf(obj.Stream, obj.ContainerID)), nil
 }
 
 // KeyVariable is the resolver for the keyVariable field.
@@ -2128,6 +2135,9 @@ func (r *Resolver) IncidentOccurrence() IncidentOccurrenceResolver {
 // IncidentTriage returns IncidentTriageResolver implementation.
 func (r *Resolver) IncidentTriage() IncidentTriageResolver { return &incidentTriageResolver{r} }
 
+// LogRecord returns LogRecordResolver implementation.
+func (r *Resolver) LogRecord() LogRecordResolver { return &logRecordResolver{r} }
+
 // ModelProviderCredentialState returns ModelProviderCredentialStateResolver implementation.
 func (r *Resolver) ModelProviderCredentialState() ModelProviderCredentialStateResolver {
 	return &modelProviderCredentialStateResolver{r}
@@ -2194,6 +2204,7 @@ type (
 	incidentResolver                     struct{ *Resolver }
 	incidentOccurrenceResolver           struct{ *Resolver }
 	incidentTriageResolver               struct{ *Resolver }
+	logRecordResolver                    struct{ *Resolver }
 	modelProviderCredentialStateResolver struct{ *Resolver }
 	monitorSignalResolver                struct{ *Resolver }
 	monitorTargetResolver                struct{ *Resolver }

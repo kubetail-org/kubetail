@@ -47,6 +47,11 @@ export function containerKey({ namespace, podName, containerName }: LogLine['str
   return `${namespace}/${podName}/${containerName}`;
 }
 
+/** A line's container instance as the server keys an exclusion: the runtime's id alone may repeat across containers. */
+export function instanceKey(stream: LogLine['stream']): string {
+  return `${containerKey(stream)}/${stream.instance ?? ''}`;
+}
+
 // What the window holds: the lines in the order the client answered them, and every
 // held line's cursor. A line whose cursor is held is a repeat — what a page or a reopened
 // follow sends again at the edge it went on from — and is dropped.

@@ -24,6 +24,7 @@ import (
 
 	"github.com/kubetail-org/kubetail/local-server/internal/run/permissions"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/refusal"
 )
 
 // An action's kind is the field it sets, and none for an action that sets none.
@@ -158,4 +159,29 @@ func TestServerMovedTellsTheRun(t *testing.T) {
 	moved := 0
 	Runtime{ServerUID: "uid-1", OnServerMoved: func() { moved++ }}.ServerMoved()
 	assert.Equal(t, 1, moved)
+}
+
+// An exclusion's message reaches the wire as plain text with no credential, whatever
+// the exclusion held. (G10)
+func TestAnExclusionsMessageIsCleanOnTheWire(t *testing.T) {
+	t.Parallel()
+	e := logs.Exclusion{
+		Stream:   refusal.Stream{Namespace: "prod", PodName: "web-1", ContainerName: "app"},
+		Instance: "containerd://a", Reason: refusal.CodeReadFailed,
+		Message: "dial https://user:hunter2@node-1:10250/\x1b[1mlogs\x1b[0m\nrefused",
+	}
+	got := LogsExclusionOf(e)
+	assert.Equal(t, "dial https://[redacted]@node-1:10250/logsrefused", got.Message)
+}
+
+// A notice's own message reaches the wire with no credential, as its exclusion's does. (G10)
+func TestANoticesMessageIsCleanOnTheWire(t *testing.T) {
+	t.Parallel()
+	e := logs.Exclusion{
+		Stream:   refusal.Stream{Namespace: "prod", PodName: "web-1", ContainerName: "app"},
+		Instance: "containerd://a", Reason: refusal.CodeReadFailed, Message: "dial https://user:hunter2@node/logs",
+	}
+	got := LogsNoticeOf(logs.Notice{Code: refusal.CodeStreamExcluded, Message: e.Message, Exclusion: &e})
+	assert.Equal(t, "dial https://[redacted]@node/logs", got.Message)
+	assert.Equal(t, "dial https://[redacted]@node/logs", got.Exclusion.Message)
 }

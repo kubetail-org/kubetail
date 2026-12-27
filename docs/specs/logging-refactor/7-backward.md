@@ -161,7 +161,7 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
      the log's end, where a window holds no line.
    - `graph/logs_fetch_test.go` passes, and loses its `pending` tag.
 4. **Windows of time.** Links, islands, the empty window, the stop between windows.
-   Status: In review ([#2893](https://github.com/kubetail-org/kubetail/pull/2893)).
+   Status: Done ([#2893](https://github.com/kubetail-org/kubetail/pull/2893)).
 
    - A demand going older reads window by window. Each window is written when it
      completes, linked up to the window newer than it, or to the line the demand goes
