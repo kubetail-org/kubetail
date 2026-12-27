@@ -204,7 +204,7 @@ func TestARunReadThatBreaksOffEndsTheWatch(t *testing.T) {
 	t.Parallel()
 
 	s := startServiceOn(t, swapped(map[stmtID]string{stmtSelectChatRuns: selectChatRuns(`?1`, `r.chat_id = ?1`) + `
-		UNION ALL SELECT r.id, '', '', '', '', json(r.id), '', '', '', '', '', 0, 0, 0 FROM agent_runs r WHERE r.chat_id = ?1`}))
+		UNION ALL SELECT r.id, '', '', '', '', json(r.id), '', '', '', '', '', 0, 0, 0, 0 FROM agent_runs r WHERE r.chat_id = ?1`}))
 	c := chatOfRun(t, s, seedRun(t, s))
 
 	st := watchRuns(t, s, c)

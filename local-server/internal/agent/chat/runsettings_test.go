@@ -211,12 +211,14 @@ func TestASetReturnsTheRunItCommitted(t *testing.T) {
 	want := runSnapshot(t, st)[run]
 
 	want.PermissionMode = permissions.ModeReadOnly
+	want.Revision = 1
 	set, err := s.SetRunPermissionMode(t.Context(), run, permissions.ModeReadOnly)
 	require.NoError(t, err)
 	assert.Equal(t, want, set)
 	assert.Equal(t, want, awaitRun(t, st, CollectionWatchFrameModified, run, anyRun))
 
 	want.Sandbox.Capabilities.FullNetwork = true
+	want.Revision = 2
 	s.beforeWithdraw = func() {
 		_, err := s.SetRunPermissionMode(context.Background(), run, permissions.ModeManual)
 		assert.NoError(t, err)
@@ -225,6 +227,22 @@ func TestASetReturnsTheRunItCommitted(t *testing.T) {
 	set, err = s.SetRunSandbox(t.Context(), run, networkPatch(true))
 	require.NoError(t, err)
 	assert.Equal(t, want, set)
+}
+
+// A set moves the run's revision even when it changes nothing, so the watch
+// still brings a frame at or past the revision it returned.
+func TestASetThatChangesNothingStillMovesTheRevision(t *testing.T) {
+	t.Parallel()
+
+	s := newTestService(t)
+	run := seedRun(t, s)
+	st := watchRuns(t, s, chatOfRun(t, s, run))
+	before := runSnapshot(t, st)[run]
+
+	set, err := s.SetRunPermissionMode(t.Context(), run, before.PermissionMode)
+	require.NoError(t, err)
+	assert.Equal(t, before.Revision+1, set.Revision)
+	assert.Equal(t, set, awaitRun(t, st, CollectionWatchFrameModified, run, anyRun))
 }
 
 // setEither is each setter with a change it takes.

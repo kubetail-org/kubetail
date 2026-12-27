@@ -152,6 +152,8 @@ CREATE TABLE agent_runs (
   dialect         TEXT    NOT NULL CHECK (dialect <> ''),
   sandbox_json    TEXT    NOT NULL CHECK (json_valid(sandbox_json) AND json_type(sandbox_json) = 'object'),
   permission_mode TEXT    NOT NULL,
+  -- Counts the sets of sandbox_json and permission_mode since the insert.
+  revision        INTEGER NOT NULL DEFAULT 0,
 
   task            TEXT,
   result          TEXT,

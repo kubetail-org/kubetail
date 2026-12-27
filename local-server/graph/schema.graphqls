@@ -1956,6 +1956,8 @@ type ChatRun {
   model: ChatModel!
   permissionMode: PermissionMode!
   sandbox: SandboxSettings!
+  "The run's revision. Each `chatRunSandboxSet` and `chatRunPermissionModeSet` moves it up and returns the revision it committed, so a `chatRunCollectionWatch` frame at or past it holds that set or a later one."
+  revision: Int!
   createdAt: Time!
   "Null until the run starts. A subagent's run starts as it is created, so one cancelled before it asked its model has a start too."
   startedAt: Time
