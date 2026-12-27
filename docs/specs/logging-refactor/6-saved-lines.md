@@ -99,6 +99,13 @@ to `testdata/cursors.json`.
 
 **The page**
 
+Step 5's cases 10 to 15 land here too: a continuation's second page reads beside the chunk
+the first page's read wrote. Their tests carry `pending(t, 6)`, and this step runs the seeded
+traversal (`checkStableTraversal`) against the real service. An instance with no position
+starts at the window's start, which on a first page from the log's first line meets the lost
+gap before an at-beginning chunk: the walk must cross it with no hole, or this step meets
+step 11's panic there (`TestLinesAtOneMomentArePagedOneAtATime`).
+
 1. A second page over the range the first read asks the kubelet for nothing. (G18)
 2. A page over a range the file holds answers while the kubelet is down. (G18)
 3. A page stamps the chunks it read from, and none past its cut.

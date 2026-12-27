@@ -18,6 +18,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -406,6 +407,42 @@ func TestAPageIsCutToItsSize(t *testing.T) {
 	assert.Nil(t, at)
 }
 
+// A page cut by its byte cap ends at its last line that fit, and the line it dropped
+// is where the next page starts (G9).
+func TestAPageCutByItsByteCapEndsAtItsLastLine(t *testing.T) {
+	t.Parallel()
+	pq := &pageQuery{req: FetchRequest{PageSize: 3, MaxMessageBytes: MaxMessageBytesCap, MaxPageBytes: 100}, cursor: pageCursor{dir: logline.Newer}}
+	lines := webLines(0, 3, 5)
+	for i := range lines {
+		lines[i].Message = strings.Repeat("x", 60)
+	}
+	pq.readerResults = []readerResult{{st: webStream, records: lines, stop: stop{kind: stopFar}}}
+
+	records, at, notices := pq.cut()
+	assert.Equal(t, lines[:1], records)
+	assert.Equal(t, new(logline.CursorOf(lines[0])), at)
+	assert.Empty(t, notices)
+}
+
+// A page's message cap applies to each of its lines before its byte cap (G8, G9).
+func TestAPageCapsEachMessageBeforeItsBytes(t *testing.T) {
+	t.Parallel()
+	pq := &pageQuery{req: FetchRequest{PageSize: 3, MaxMessageBytes: 40, MaxPageBytes: 100}, cursor: pageCursor{dir: logline.Newer}}
+	lines := webLines(0, 3)
+	for i := range lines {
+		lines[i].Message = strings.Repeat("x", 60)
+	}
+	pq.readerResults = []readerResult{{st: webStream, records: lines, stop: stop{kind: stopFar}}}
+
+	records, at, _ := pq.cut()
+	require.Len(t, records, 2)
+	for _, rec := range records {
+		assert.Equal(t, strings.Repeat("x", 40), rec.Message)
+		assert.Equal(t, 20, rec.TruncatedBytes)
+	}
+	assert.Nil(t, at)
+}
+
 // A page stamps the chunks its lines came from, and no chunk its reader read past
 // the page.
 func TestAPageStampsTheChunksOfTheLinesItShows(t *testing.T) {
@@ -543,6 +580,23 @@ func TestAPageTakesASyncerForEachStream(t *testing.T) {
 	assert.ErrorIs(t, pq.takeSyncers(t.Context(), nil, logsync.PageTries), logstore.ErrClosed)
 }
 
+// A page takes its streams in G11's order of instances, whatever order the resolve
+// gave them, so its readers, its merge and its cursor read one order (G11).
+func TestAPageTakesItsStreamsInG11sOrder(t *testing.T) {
+	t.Parallel()
+	f := sharedMirror(t)
+	svc, _ := serviceOver(t, f, newLogServer())
+	reg, err := svc.registry("7", f.active.Cache.ID, "")
+	require.NoError(t, err)
+
+	pq := &pageQuery{reg: reg, resolved: resolvedScope{streams: []stream{web2Stream, webStream}}}
+	defer pq.release()
+	require.NoError(t, pq.takeSyncers(t.Context(), nil, logsync.PageTries))
+	require.Len(t, pq.streams, 2)
+	assert.Equal(t, []stream{webStream, web2Stream}, []stream{pq.streams[0].stream, pq.streams[1].stream})
+	assert.Equal(t, []stream{web2Stream, webStream}, pq.resolved.streams, "the resolve keeps its own order")
+}
+
 // A page that showed no line stamps nothing, and one whose stamp the file refuses is
 // still answered.
 func TestAStampThatFailsDoesNotFailThePage(t *testing.T) {
@@ -584,7 +638,6 @@ func secondsOf(records []logline.Record) []int {
 // nothing past them, no Next (G7, G19).
 func TestAPageMergesItsContainersByTime(t *testing.T) {
 	t.Parallel()
-	pending(t, 5)
 	svc, _ := serviceOver(t, sharedMirror(t), webServer())
 
 	resp, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, PageFrom: PageFromFirst, Until: timeAt(time.Minute)})
@@ -597,7 +650,7 @@ func TestAPageMergesItsContainersByTime(t *testing.T) {
 // Next (G18).
 func TestNextGoesOnWhereThePageEnded(t *testing.T) {
 	t.Parallel()
-	pending(t, 5)
+	pending(t, 6)
 	svc, _ := serviceOver(t, sharedMirror(t), webServer())
 
 	first, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, PageFrom: PageFromFirst, Until: timeAt(time.Minute), PageSize: 2})
@@ -619,7 +672,7 @@ func TestNextGoesOnWhereThePageEnded(t *testing.T) {
 // once, in the order of their pods and not of the sources that name them (G11, G18).
 func TestLinesAtOneMomentArePagedOneAtATime(t *testing.T) {
 	t.Parallel()
-	pending(t, 5)
+	pending(t, 6)
 	s := newLogServer()
 	var want []string
 	for _, pod := range []string{"web-1", "web-2"} {
@@ -664,7 +717,7 @@ func TestLinesAtOneMomentArePagedOneAtATime(t *testing.T) {
 // shows the same lines (G18).
 func TestANextAnswersTheSameAfterTheFileIsCleared(t *testing.T) {
 	t.Parallel()
-	pending(t, 5)
+	pending(t, 6)
 	svc, f := serviceOver(t, sharedMirror(t), webServer())
 	first, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, PageFrom: PageFromFirst, Until: timeAt(time.Minute), PageSize: 2})
 	require.NoError(t, err)

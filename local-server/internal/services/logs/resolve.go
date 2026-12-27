@@ -169,6 +169,30 @@ func (st stream) ask() ask {
 	return askNone
 }
 
+// compareStreams orders two streams as G11 breaks a tie: by namespace, pod and
+// container, then an earlier instance of a container before a later one. The mirror
+// names a container's current and last instances, so one no request serves is older
+// than both. Two of those have no known order, and their ids give them one that every
+// page agrees on.
+func compareStreams(a, b stream) int {
+	return cmp.Or(
+		logline.CompareNames(keyOf(a).ContainerKey, keyOf(b).ContainerKey),
+		cmp.Compare(a.age(), b.age()),
+		cmp.Compare(a.gen.instance, b.gen.instance),
+	)
+}
+
+// age ranks the instance st reads among its container's, oldest first.
+func (st stream) age() int {
+	switch st.ask() {
+	case askPlain:
+		return 2
+	case askPrevious:
+		return 1
+	}
+	return 0
+}
+
 // previous is whether a plain request serves another instance than the one st reads.
 // Each of its lines says so, and the source that led to it plays no part.
 func (st stream) previous() bool { return st.ask() != askPlain }
