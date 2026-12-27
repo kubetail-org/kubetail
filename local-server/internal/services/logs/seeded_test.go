@@ -49,9 +49,9 @@ type answer struct {
 	err *error
 }
 
-// hookedPager changes its pager's requests and answers, as a broken engine would:
-// before a request on its way in, after each answer. A check's own tests read
-// through it.
+// hookedPager runs hooks around its pager's pages: before a request on its way in,
+// after each answer. A check's own tests break the pager through them, as a broken
+// engine would, and a seeded run checks the file between pages.
 type hookedPager struct {
 	pager
 	before func(*FetchRequest)
@@ -83,6 +83,9 @@ type features struct {
 }
 
 var everything = features{several: true, backward: true, live: true}
+
+// built is what the Service builds so far, which the seeded runs against it generate.
+var built = features{several: true}
 
 // seeds is how many worlds a seeded test generates: fewer under -short.
 func seeds(full int) int {

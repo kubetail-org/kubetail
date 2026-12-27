@@ -16,7 +16,10 @@ package logs
 
 import (
 	"context"
+	"fmt"
+	"math"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -30,7 +33,6 @@ import (
 // invariant: a chunk holds every line the kubelet served inside its range and no
 // other, and a link between two chunks says the kubelet held nothing between them.
 // served is every line the kubelet served of the instance, at the place it served it.
-// The seeded runs that write the file check it after every change (step 6).
 func fileBreaks(ctx context.Context, file *logstore.Store, row int64, served []logstore.Line) (problems, error) {
 	var chunks []logstore.Chunk
 	var saved []logstore.Line
@@ -78,6 +80,105 @@ func fileBreaks(ctx context.Context, file *logstore.Store, row int64, served []l
 		}
 	}
 	return found, nil
+}
+
+// After every page of a random forward traversal through the service, the file holds
+// what the kubelet served and its links are true, while chunks are evicted between
+// pages; and the traversal still gives the model's lines (G18).
+func TestTheFileKeepsItsInvariant(t *testing.T) {
+	t.Parallel()
+	for seed := range seeds(50) {
+		t.Run(fmt.Sprint(seed), func(t *testing.T) {
+			t.Parallel()
+			g := newGen(uint64(seed), built)
+			c := g.stableCase()
+			p := newServicePager(t, c.w, c.now)
+			file := fileOf(t, p.svc, p.f)
+			var broken problems
+			check := func(page int) {
+				rows := p.rows(t, file)
+				for _, in := range c.w.instances {
+					row, ok := rows[in.id]
+					if !ok {
+						broken.add("after page %d, %s has no row", page, in.id)
+						continue
+					}
+					breaks, err := fileBreaks(t.Context(), file, row, servedLines(in))
+					require.NoError(t, err)
+					for _, b := range breaks {
+						broken.add("after page %d, %s: %s", page, in.id, b)
+					}
+				}
+			}
+			// Draws follow the world's order, never a map's, so a seed evicts the same
+			// chunks on every run.
+			evict := func() {
+				rows := p.rows(t, file)
+				for _, in := range c.w.instances {
+					row, ok := rows[in.id]
+					if !ok {
+						continue
+					}
+					for _, chunk := range chunksOf(t, file, row) {
+						if g.chance(0.3) {
+							evictChunk(t, file, chunk)
+						}
+					}
+				}
+			}
+			after := func(a answer) {
+				check(a.page)
+				// Nothing reads the file after the last page.
+				if a.Page.Next != nil {
+					evict()
+				}
+			}
+			found := checkStableTraversal(t.Context(), &hookedPager{pager: p, after: after}, c)
+			if found = append(found, broken...); len(found) > 0 {
+				t.Errorf("%s, %+v:\n%s\n%s", c.name, c.req, strings.Join(found, "\n"), c.w)
+			}
+		})
+	}
+}
+
+// A page reads an evicted chunk from the kubelet again, which the seeded run over
+// evictions relies on.
+func TestAPageReadsAnEvictedChunkAgain(t *testing.T) {
+	t.Parallel()
+	p := newServicePager(t, webWorld(), at(time.Hour))
+	req := FetchRequest{PageFrom: PageFromFirst, Until: timeAt(time.Minute)}
+	first, err := p.Fetch(t.Context(), "", req)
+	require.NoError(t, err)
+
+	file := fileOf(t, p.svc, p.f)
+	evicted := 0
+	for _, row := range p.rows(t, file) {
+		for _, chunk := range chunksOf(t, file, row) {
+			evictChunk(t, file, chunk)
+			evicted++
+		}
+		assert.Empty(t, chunksOf(t, file, row))
+	}
+	require.Positive(t, evicted)
+
+	asked := len(p.kubelet.Requests())
+	again, err := p.Fetch(t.Context(), "", req)
+	require.NoError(t, err)
+	assert.Equal(t, stamps(first.Records), stamps(again.Records))
+	assert.Greater(t, len(p.kubelet.Requests()), asked)
+}
+
+func chunksOf(t *testing.T, file *logstore.Store, row int64) []logstore.Chunk {
+	t.Helper()
+	chunks, err := file.Chunks(t.Context(), row)
+	require.NoError(t, err)
+	return chunks
+}
+
+// evictChunk evicts chunk whatever its stamp: no read is at or past the cutoff.
+func evictChunk(t *testing.T, file *logstore.Store, chunk logstore.Chunk) {
+	t.Helper()
+	require.NoError(t, file.Evict(t.Context(), chunk.ID, math.MaxInt64))
 }
 
 // The file check passes a file that holds what the kubelet served, and fails one

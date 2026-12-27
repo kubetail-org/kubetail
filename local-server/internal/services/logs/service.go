@@ -64,6 +64,8 @@ type settings struct {
 	instanceWait time.Duration
 	// outageLimit is how long a tail tries a failing instance before it excludes it.
 	outageLimit time.Duration
+	// now is the clock a first page and a tail's start resolve at.
+	now func() time.Time
 }
 
 // cacheFile is one cache's log file as the service holds it. mu is held while its
@@ -95,6 +97,7 @@ func New(clusters cluster.Service, dir string, ret logstore.Retention) *Service 
 			retry:        time.Second,
 			instanceWait: 30 * time.Second,
 			outageLimit:  2 * time.Minute,
+			now:          time.Now,
 		},
 	}
 	files.SetPodsGone(s.podsGone)

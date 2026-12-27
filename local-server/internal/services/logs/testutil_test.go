@@ -533,10 +533,11 @@ func addPods(t *testing.T, f *fakeService, n int) {
 }
 
 // container is one running container of a fixture pod, with a previous instance
-// when restarted is set.
+// when restarted is set. id is its runtime id, for a test that names it.
 type container struct {
 	name      string
 	restarted bool
+	id        string
 }
 
 // controller is an owner reference that controls its object.
@@ -581,6 +582,9 @@ func containerStatus(uid string, c container) map[string]any {
 		status["restartCount"] = int64(1)
 		status["containerID"] = id(1)
 		status["lastState"] = map[string]any{"terminated": map[string]any{"containerID": id(0)}}
+	}
+	if c.id != "" {
+		status["containerID"] = c.id
 	}
 	return status
 }
