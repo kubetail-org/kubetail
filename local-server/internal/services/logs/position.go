@@ -202,9 +202,6 @@ func (c pageCursor) cursorAhead(readerResults []readerResult, records []logline.
 	if readToEnd && cut == nil && !viewMoved && !(c.dir == logline.Newer && c.live(now)) {
 		return pageCursor{}, false
 	}
-	if len(c.excluded) > 0 {
-		panic("not implemented: step 8") // coverage:ignore step 8 drops the exclusion of an instance the view no longer reads
-	}
 	out := c
 	positions, moved := c.positionsAhead(readerResults, records, cut)
 	out.positions, out.moves = positions, 0

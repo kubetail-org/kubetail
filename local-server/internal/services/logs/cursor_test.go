@@ -137,6 +137,11 @@ func goldenCursors() []goldenCursor {
 	poll := first
 	poll.window.Until, poll.follow = nil, true
 
+	denied := exclusionOf(web2Stream)
+	denied.Reason = refusal.CodeDenied
+	excluding := with(first, positionAt(web2Stream, 3))
+	excluding.excluded = []Exclusion{exclusionOf(webStream), denied}
+
 	scoped := first
 	scoped.scope = Scope{
 		Sources: []ScopeSource{{Namespace: "prod", Kind: SourcePod, Name: "web-1", AllContainers: true, Previous: true, UID: "uid-web-1"}},
@@ -166,6 +171,7 @@ func goldenCursors() []goldenCursor {
 			before := position{Cursor: webStream.instanceCursor().At(logstore.Pos{TS: at(5 * time.Second).UnixNano(), Ord: math.MaxInt}), atCut: true}
 			return with(last, before, after)
 		}()},
+		{name: "with exclusions", want: excluding},
 	}
 }
 
@@ -277,12 +283,13 @@ func TestACursorNoPageWroteIsRefused(t *testing.T) {
 	goodBytes, err := base64.RawURLEncoding.DecodeString(good)
 	require.NoError(t, err)
 	const (
-		window = `"window":{"before":{},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"}`
-		head   = `{"schemaVersion":1,"direction":"newer",` + window
-		since  = `{"schemaVersion":1,"direction":"newer","window":{"since":"2026-10-08T10:00:00Z","before":{},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"}`
-		until  = `{"schemaVersion":1,"direction":"older","window":{"until":"2026-10-08T10:01:00Z","before":{},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"}`
-		names  = `"namespace":"prod","pod":"web-1","container":"app","containerID":"containerd://a"`
-		line   = names + `,"time":"2026-10-08T10:00:05Z","ordinal":0`
+		window    = `"window":{"before":{},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"}`
+		head      = `{"schemaVersion":1,"direction":"newer",` + window
+		since     = `{"schemaVersion":1,"direction":"newer","window":{"since":"2026-10-08T10:00:00Z","before":{},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"}`
+		until     = `{"schemaVersion":1,"direction":"older","window":{"until":"2026-10-08T10:01:00Z","before":{},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"}`
+		names     = `"namespace":"prod","pod":"web-1","container":"app","containerID":"containerd://a"`
+		line      = names + `,"time":"2026-10-08T10:00:05Z","ordinal":0`
+		exclusion = `"ns":"prod","pod":"web-1","c":"app","id":"containerd://a","reason":"read-failed"`
 	)
 	for _, tc := range []struct {
 		name, cursor string
@@ -317,7 +324,7 @@ func TestACursorNoPageWroteIsRefused(t *testing.T) {
 		{"a position before its since", deflated(t, `{"schemaVersion":1,"direction":"newer","window":{"since":"2026-10-08T10:00:05Z","until":"2026-10-08T10:01:00Z","before":{},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"},"start":{"at":"2026-10-08T10:00:05Z","inclusive":true},"positions":[{`+names+`,"time":"2026-10-08T10:00:01Z","ordinal":0}]}`)},
 		{"a position past its until", deflated(t, `{"schemaVersion":1,"direction":"newer","window":{"since":"2026-10-08T10:00:05Z","until":"2026-10-08T10:01:00Z","before":{},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"},"start":{"at":"2026-10-08T10:00:05Z","inclusive":true},"positions":[{`+names+`,"time":"2026-10-08T10:01:01Z","ordinal":0}]}`)},
 		{"a count of moves at its bound", deflated(t, head+`,"moves":`+strconv.Itoa(maxMoves)+`}`)},
-		{"a scope that escapes past its bound", deflated(t, head+`,"scope":{"sources":[{"namespace":"prod","kind":"pod","name":"web-1","containers":["app","`+strings.Repeat("<", 180_000)+`"]}]}}`)},
+		{"a scope that escapes past its bound", deflated(t, head+`,"scope":{"sources":[{"namespace":"prod","kind":"pod","name":"web-1","containers":["app","`+strings.Repeat("\u2028", 50_000)+`"]}]}}`)},
 		{"a position that is no line", deflated(t, head+`,"positions":[{"time":"2026-10-08T10:00:05Z","ordinal":0}]}`)},
 		{"a position with no ordinal", deflated(t, head+`,"positions":[{`+names+`,"time":"2026-10-08T10:00:05Z"}]}`)},
 		{"a position with a null ordinal", deflated(t, head+`,"positions":[{`+names+`,"time":"2026-10-08T10:00:05Z","ordinal":null}]}`)},
@@ -331,6 +338,20 @@ func TestACursorNoPageWroteIsRefused(t *testing.T) {
 		{"a cut between two lines of its timestamp", deflated(t, until+`,"start":{"at":"2026-10-08T10:01:00Z","inclusive":true},"positions":[{`+names+`,"time":"2026-10-08T10:00:05Z","ordinal":1,"atCut":true}]}`)},
 		{"a cut that is no instance's", deflated(t, until+`,"start":{"at":"2026-10-08T10:01:00Z","inclusive":true},"positions":[{"time":"2026-10-08T10:00:05Z","ordinal":`+strconv.Itoa(math.MaxInt)+`,"atCut":true}]}`)},
 		{"a hole in reverse", deflated(t, head+`,"positions":[{`+line+`,"hole":{"after":"2026-10-08T10:00:05Z","before":"2026-10-08T10:00:01Z"}}]}`)},
+		{"an exclusion no page writes", deflated(t, head+`,"excluded":[{"ns":"prod","pod":"web-1","c":"app","id":"containerd://a","reason":"too-loud"}]}`)},
+		{"an exclusion with a field no page writes", deflated(t, head+`,"excluded":[{`+exclusion+`,"x":1}]}`)},
+		{"an exclusion stamped with its version", deflated(t, head+`,"excluded":[{"schemaVersion":1,`+exclusion+`}]}`)},
+		{"one instance excluded twice", deflated(t, head+`,"excluded":[{`+exclusion+`},{`+exclusion+`}]}`)},
+		{"an exclusion with a message", deflated(t, head+`,"excluded":[{"ns":"prod","pod":"web-1","c":"app","id":"containerd://a","reason":"denied","message":""}]}`)},
+		{"an exclusion with no reason", deflated(t, head+`,"excluded":[{"ns":"prod","pod":"web-1","c":"app","id":"containerd://a"}]}`)},
+		{"an exclusion with a null reason", deflated(t, head+`,"excluded":[{"ns":"prod","pod":"web-1","c":"app","id":"containerd://a","reason":null}]}`)},
+		{"an exclusion with a null name", deflated(t, head+`,"excluded":[{"ns":null,"pod":"web-1","c":"app","id":"containerd://a","reason":"denied"}]}`)},
+		{"an exclusion's keys out of order", deflated(t, head+`,"excluded":[{"pod":"web-1","ns":"prod","c":"app","id":"containerd://a","reason":"denied"}]}`)},
+		{"excluded as an object", deflated(t, head+`,"excluded":{}}`)},
+		{"an exclusion that is not an object", deflated(t, head+`,"excluded":[1]}`)},
+		{"a null list of exclusions", deflated(t, head+`,"excluded":null}`)},
+		{"a second list of exclusions", deflated(t, head+`,"excluded":[{`+exclusion+`}],"excluded":[]}`)},
+		{"a second list after an empty one", deflated(t, head+`,"excluded":[],"excluded":[{`+exclusion+`}]}`)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -366,14 +387,7 @@ func TestACursorAPageCouldWriteDecodes(t *testing.T) {
 // whose last container's name pads it out.
 func scopeOfSize(n int) Scope {
 	s := Scope{Sources: []ScopeSource{{Namespace: "prod", Kind: SourcePod, Name: "web-1", Containers: []string{""}}}}
-	size := func() int {
-		raw, err := json.Marshal(scopeJSONOf(s))
-		if err != nil {
-			panic(err)
-		}
-		return len(raw)
-	}
-	s.Sources[0].Containers[0] = strings.Repeat("a", n-size())
+	s.Sources[0].Containers[0] = strings.Repeat("a", n-len(marshalCursor(scopeJSONOf(s))))
 	return s
 }
 
@@ -400,52 +414,99 @@ func randomText(r *rand.Rand, chars string, n int) string {
 }
 
 // The largest cursor a page writes fits maxCursorBytes, its JSON and its string: a
-// scope at maxScopeBytes, and a position for each of MaxStreams containers' two
-// instances with every field at its longest. So encode never writes a cursor
-// decodeCursor refuses.
+// scope at maxScopeBytes, and a position and an exclusion for each of MaxStreams
+// containers' two instances with every field at its longest. So encode never writes a
+// cursor decodeCursor refuses.
 func TestTheLargestCursorAPageWritesFits(t *testing.T) {
 	t.Parallel()
-	r := rand.New(rand.NewChaCha8([32]byte{}))
 	const nameChars = "abcdefghijklmnopqrstuvwxyz0123456789-."
-	// JSON escapes these to six bytes each, and the rest are hard to deflate.
-	const idChars = `<>&"\` + "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:/-_."
+	const labelChars = "abcdefghijklmnopqrstuvwxyz0123456789"
+	for _, tc := range []struct {
+		name string
+		// textChars is what the ids, the messages and the grep are drawn from.
+		textChars string
+	}{
+		{"text JSON writes in twice its bytes", `"\`},
+		{"text deflate cannot shrink much", `<>&"\` + "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:/-_."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			r := rand.New(rand.NewChaCha8([32]byte{}))
+			scope := Scope{Grep: randomText(r, tc.textChars, logline.MaxGrep)}
+			for {
+				src := ScopeSource{
+					Namespace: randomText(r, nameChars, 253), Kind: SourcePod, Name: randomText(r, nameChars, 253),
+					Containers: []string{randomText(r, nameChars, 253)}, UID: randomText(r, tc.textChars, 36),
+				}
+				scope.Sources = append(scope.Sources, src)
+				if checkScopeSize(scope) != nil {
+					scope.Sources = scope.Sources[:len(scope.Sources)-1]
+					break
+				}
+			}
+			c, err := firstCursor(FetchRequest{
+				Scope: scope, PageFrom: PageFromFirst,
+				Since: timeAt(0), Until: timeAt(time.Minute),
+			}, at(time.Hour))
+			require.NoError(t, err)
+			c.positions = map[instanceKey]position{}
+			for range 2 * MaxStreams {
+				p := position{
+					Namespace: randomText(r, nameChars, 253), PodName: randomText(r, nameChars, 253),
+					ContainerName: randomText(r, nameChars, 253),
+					ContainerID:   randomText(r, tc.textChars, 256), Timestamp: at(30*time.Second + 123456789), Ordinal: math.MaxInt - 1,
+					sum: math.MaxUint32, hasSum: true,
+					hole: &logline.Gap{After: minBound, Before: maxBound},
+				}
+				c.positions[instanceKey{ContainerKey: p.ContainerKey, ContainerID: p.ContainerID}] = p
+				// An exclusion names what Kubernetes could hold: labels of 63 bytes, and a
+				// subdomain of 253 for the pod.
+				label := func() string { return randomText(r, labelChars, 63) }
+				c.excluded = append(c.excluded, Exclusion{
+					Stream: refusal.Stream{
+						Namespace: label(), PodName: label() + "." + label() + "." + label() + "." + randomText(r, labelChars, 61),
+						ContainerName: label(),
+					},
+					Instance: p.ContainerID, Reason: refusal.CodeReadFailed,
+				})
+			}
+			c.excluded = mergeExclusions(c.excluded, nil)
+			c.padLeft, c.moves = MaxPageSize, maxMoves-1
 
-	scope := Scope{Grep: randomText(r, idChars, logline.MaxGrep)}
-	for {
-		src := ScopeSource{
-			Namespace: randomText(r, nameChars, 253), Kind: SourcePod, Name: randomText(r, nameChars, 253),
-			Containers: []string{randomText(r, nameChars, 253)}, UID: randomText(r, idChars, 36),
-		}
-		scope.Sources = append(scope.Sources, src)
-		if checkScopeSize(scope) != nil {
-			scope.Sources = scope.Sources[:len(scope.Sources)-1]
-			break
-		}
+			s := c.encode()
+			assert.LessOrEqual(t, len(c.json()), maxCursorBytes)
+			assert.LessOrEqual(t, len(s), maxCursorBytes)
+			back, err := decodeCursor(s)
+			require.NoError(t, err)
+			assert.Equal(t, s, back.encode())
+		})
 	}
-	c, err := firstCursor(FetchRequest{
-		Scope: scope, PageFrom: PageFromFirst,
-		Since: timeAt(0), Until: timeAt(time.Minute),
-	}, at(time.Hour))
-	require.NoError(t, err)
-	c.positions = map[instanceKey]position{}
-	for range 2 * MaxStreams {
-		p := position{
-			Namespace: randomText(r, nameChars, 253), PodName: randomText(r, nameChars, 253),
-			ContainerName: randomText(r, nameChars, 253),
-			ContainerID:   randomText(r, idChars, 256), Timestamp: at(30*time.Second + 123456789), Ordinal: math.MaxInt - 1,
-			sum: math.MaxUint32, hasSum: true,
-			hole: &logline.Gap{After: minBound, Before: maxBound},
-		}
-		c.positions[instanceKey{ContainerKey: p.ContainerKey, ContainerID: p.ContainerID}] = p
-	}
-	c.padLeft, c.moves = MaxPageSize, maxMoves-1
+}
 
-	s := c.encode()
-	assert.LessOrEqual(t, len(c.json()), maxCursorBytes)
-	assert.LessOrEqual(t, len(s), maxCursorBytes)
-	back, err := decodeCursor(s)
+// A cursor's JSON escapes nothing for HTML, so it writes no character in more than
+// twice its bytes: the bound TestTheLargestCursorAPageWritesFits stands on.
+func TestACursorsJSONEscapesNothingForHTML(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, `"<a&b>\u2028\"\\"`, string(marshalCursor("<a&b>\u2028\"\\")))
+}
+
+// A cursor with no exclusions decodes to an empty set, and one with exclusions in any
+// order to the set in the order of instances, which encodes to one string. (G31)
+func TestACursorsExclusionsDecodeToASet(t *testing.T) {
+	t.Parallel()
+	c, err := firstCursor(FetchRequest{Scope: webScope, PageFrom: PageFromFirst, Until: timeAt(time.Minute)}, at(time.Hour))
 	require.NoError(t, err)
-	assert.Equal(t, s, back.encode())
+	back, err := decodeCursor(c.encode())
+	require.NoError(t, err)
+	assert.Nil(t, back.excluded)
+
+	web1, web2 := exclusionOf(webStream), exclusionOf(web2Stream)
+	c.excluded = []Exclusion{web2, web1}
+	back, err = decodeCursor(c.encode())
+	require.NoError(t, err)
+	assert.Equal(t, []Exclusion{web1, web2}, back.excluded)
+	c.excluded = back.excluded
+	assert.Equal(t, c.encode(), back.encode())
 }
 
 // A first page's clock outside the moments a line can be stamped at is brought inside

@@ -117,7 +117,8 @@ type Page struct {
 // ran: defaults filled, caps applied, and for a continuation the Scope and Window
 // the page cursor holds. ResolvedAt is the first page's clock. Notices is never
 // nil: empty with nothing to say. Excluded is every exclusion in effect, the
-// request's, its cursor's and the page's own, nil with none.
+// request's, its cursor's and the page's own, nil with none. One of an instance the
+// view no longer reads is in effect nowhere, and is left out.
 type FetchResponse struct {
 	Request    FetchRequest
 	ResolvedAt time.Time

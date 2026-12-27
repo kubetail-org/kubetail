@@ -277,7 +277,7 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
    - `LogsRead` writes an `excluded:` line per exclusion under the notices, and its action's
      notices keep their stream.
 2. **The refusals.** One table test for the request's codes.
-   Status: In review ([#2897](https://github.com/kubetail-org/kubetail/pull/2897)).
+   Status: Done ([#2897](https://github.com/kubetail-org/kubetail/pull/2897)).
 
    - The table is `TestARequestThatCannotBeServedIsRefused`, through `Fetch`: every code G34
      lists, the mirror's among them, and that no request reached the kubelet. The refusals of
@@ -285,7 +285,25 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
      step 10, which builds `Seen`.
    - Every code was already raised where G34 says. The task adds no code, and folds the
      earlier refusal tests into the table.
-3. **Exclusions in the cursor**, and the merge with a request's. Pure. Status: Planned.
+3. **Exclusions in the cursor**, and the merge with a request's. Pure.
+   Status: In review ([#2898](https://github.com/kubetail-org/kubetail/pull/2898)).
+
+   - The cursor's `excluded` field holds each exclusion as its own JSON without the stamp, and
+     the cursor's version stays 1. A cursor that excludes one instance twice, or holds an
+     exclusion `Encode` could not have written, is `cursor-invalid`.
+   - An exclusion names its instance by namespace, pod, container and runtime id. Its `previous`
+     takes no part.
+   - The set is kept in the order of instances, so one set has one cursor string.
+     `mergeExclusions` keeps an instance's first exclusion, the cursor's before the request's.
+   - A page drops the exclusions of instances its resolve does not read, then answers the rest
+     in `Excluded` and in every cursor. It takes no syncer for an excluded instance. A view whose
+     every instance is excluded still panics, until task 4 makes it an error.
+   - A cursor's JSON escapes nothing for HTML, so no character takes more than twice its bytes.
+     With that, `TestTheLargestCursorAPageWritesFits` gives every instance a position and an
+     exclusion, in text JSON writes at its longest, and still fits with `maxScopeBytes` as it
+     was.
+   - Nothing caps how many exclusions a request sends: a long session's set may name instances
+     that are gone, and the page drops those.
 4. **Stops become a page.** Sections 5 and 6, over readers a test makes stop. Status: Planned.
 5. **The tries.** `tries.go`, `Retry-After`, and where a try starts, tested at the syncer under
    `testing/synctest`. Status: Planned.

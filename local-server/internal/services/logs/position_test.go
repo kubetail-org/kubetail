@@ -320,6 +320,26 @@ func TestAContinuationHandsOutAPrev(t *testing.T) {
 	assert.Equal(t, map[instanceKey]position{keyOf(webStream): positionAt(webStream, 4)}, prev.positions)
 }
 
+// Every cursor a page hands out carries the page's exclusions, its Prev and its Next
+// alike (G31).
+func TestEveryCursorAPageHandsOutCarriesItsExclusions(t *testing.T) {
+	t.Parallel()
+	first := readerRead(web2Stream, stopFull, 5, 6)
+	first.first = new(passedAt(4))
+	results := []readerResult{first}
+	c := newerFrom(map[instanceKey]position{keyOf(web2Stream): positionAt(web2Stream, 3)})
+	c.window.resolvedAt = closed
+	c.excluded = []Exclusion{exclusionOf(webStream)}
+
+	page := c.nextCursors(results, results[0].records[:1], cutAfter(results, results[0].records[0]), false, closed)
+	for name, s := range map[string]*string{"prev": page.Prev, "next": page.Next} {
+		require.NotNil(t, s, name)
+		got, err := decodeCursor(*s)
+		require.NoError(t, err)
+		assert.Equal(t, c.excluded, got.excluded, name)
+	}
+}
+
 // A first page read newer starts at the window's start, so it hands out no Prev (G19).
 func TestAFirstPageReadNewerHasNoPrev(t *testing.T) {
 	t.Parallel()
