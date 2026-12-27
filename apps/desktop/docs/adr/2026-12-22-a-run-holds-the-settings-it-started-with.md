@@ -3,6 +3,7 @@ title: A run holds the settings it started with
 date: 2026-12-22
 scope: cross-cutting
 status: Accepted
+amended_by: [Set a running task's settings, and stop it, from its card in the context panel](2026-12-27-set-a-running-tasks-settings-and-stop-it-from-its-card-in-the-context-panel.md)
 ---
 
 # A run holds the settings it started with

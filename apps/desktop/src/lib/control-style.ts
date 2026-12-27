@@ -51,3 +51,7 @@ export const SMALL_ICON_STROKE = 2.2;
 // A pressable row in a list of records: the Incidents dialog's.
 export const LIST_ROW_CLASS =
   'flex w-full flex-col rounded-md px-2 py-1.5 text-left text-sm outline-none hover:bg-accent/50 focus-visible:ring-[3px] focus-visible:ring-ring/50';
+
+// A chip on a running task's card in the chat's context panel: a ghost `xs` button's own
+// classes. The sandbox and mode popovers draw their triggers as one there.
+export const CARD_CHIP_CLASS = 'gap-1 bg-secondary px-1.5 font-normal text-secondary-foreground';

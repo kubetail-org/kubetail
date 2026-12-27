@@ -23,6 +23,7 @@ const { cloud } = vi.hoisted(() => ({ cloud: { current: {} as SandboxCloudAccess
 vi.mock('@/lib/sandbox-cloud-access', () => ({ useSandboxCloudAccess: () => cloud.current }));
 
 const { SandboxPopover } = await import('./popover');
+const { runScope } = await import('@/lib/when-settings-apply');
 
 // The popover's trigger, the first button drawn.
 const trigger = () => screen.getAllByRole('button')[0];
@@ -346,5 +347,32 @@ describe('SandboxPopover', () => {
     render(<SandboxPopover {...props} sandbox={sandbox} locked />);
     await user.click(trigger());
     expect(await cloudSwitch('AWS')).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  describe('for a running task', () => {
+    it('names the run, says once what a change reaches, and draws a chip', async () => {
+      const user = userEvent.setup();
+      render(
+        <SandboxPopover
+          {...props}
+          sandbox={{ enabled: true, capabilities: capabilitiesOf(false, { aws: true }) }}
+          scope={runScope('its turn')}
+        />,
+      );
+      expect(trigger().querySelector('.lucide-chevron-down')).not.toBeNull();
+      await user.click(trigger());
+      expect(await screen.findByRole('switch', { name: 'Run its turn in the sandbox' })).toBeInTheDocument();
+      expect(screen.getByRole('switch', { name: "Give its turn's commands full network access" })).toBeInTheDocument();
+      expect(screen.getByRole('switch', { name: /^Let its turn's commands use / })).toBeInTheDocument();
+      expect(
+        screen.getByText('Commands can reach only your cluster and the cloud platforms you allow.'),
+      ).toBeInTheDocument();
+      expect(screen.getByText(/^Sandboxed commands can use .+ as you\.$/)).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          "Applies to its turn's next actions, and to the commands and agents it starts after. Commands already running keep the sandbox they started in. The chat and its other work keep their settings.",
+        ),
+      ).toBeInTheDocument();
+    });
   });
 });

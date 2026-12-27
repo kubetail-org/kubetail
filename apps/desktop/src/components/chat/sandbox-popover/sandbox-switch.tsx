@@ -12,24 +12,26 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The switch between the chat's next run starting in the sandbox and outside it.
-// Leaving the sandbox is said in a dialog before it is done; coming back needs no
-// warning. It draws the value it is handed and never its own.
+// The switch between a chat's next run, or one running task, working in the sandbox
+// and outside it. Leaving the sandbox is said in a dialog before it is done; coming
+// back needs no warning. It draws the value it is handed and never its own.
 import { Button } from '@kubetail/ui/elements/button';
 import { Switch } from '@kubetail/ui/elements/switch';
 import { useState } from 'react';
 
 import { Dialog } from '@/components/primitives/dialog';
-import { APPLIES_FROM, RUNNING_WORK_KEEPS } from '@/lib/when-settings-apply';
+import { NEXT_RUN, sentences } from '@/lib/when-settings-apply';
+import type { SettingsScope } from '@/lib/when-settings-apply';
 
 type SandboxSwitchProps = {
   /** `SandboxSettings.enabled`, undefined until the chat is known. */
   enabled: boolean | undefined;
   disabled: boolean;
   onSwitch: (enabled: boolean) => void;
+  scope?: SettingsScope;
 };
 
-export function SandboxSwitch({ enabled, disabled, onSwitch }: SandboxSwitchProps) {
+export function SandboxSwitch({ enabled, disabled, onSwitch, scope = NEXT_RUN }: SandboxSwitchProps) {
   const [confirming, setConfirming] = useState(false);
 
   const confirm = () => {
@@ -41,7 +43,7 @@ export function SandboxSwitch({ enabled, disabled, onSwitch }: SandboxSwitchProp
     <>
       {/* Until the chat is known, it reads as a chat starts: in the sandbox. */}
       <Switch
-        aria-label="Run this chat in the sandbox"
+        aria-label={`Run ${scope.owner} in the sandbox`}
         checked={enabled !== false}
         disabled={enabled === undefined || disabled}
         onCheckedChange={(inside) => (inside ? onSwitch(true) : setConfirming(true))}
@@ -49,11 +51,13 @@ export function SandboxSwitch({ enabled, disabled, onSwitch }: SandboxSwitchProp
       <Dialog
         open={confirming}
         onOpenChange={(open) => !open && setConfirming(false)}
-        title="Run this chat's commands outside the sandbox?"
-        description={
-          'Every command will run as you, with your files, your credentials and the network, after you approve it. ' +
-          `Kubetail's sandbox will not confine it. This applies ${APPLIES_FROM} ${RUNNING_WORK_KEEPS}`
-        }
+        title={`Run ${scope.owner}'s commands outside the sandbox?`}
+        description={sentences(
+          'Every command will run as you, with your files, your credentials and the network, after you approve it.',
+          "Kubetail's sandbox will not confine it.",
+          scope.sideChange,
+          scope.confirmApplies,
+        )}
       >
         <div className="flex justify-end gap-2">
           <Button type="button" variant="outline" onClick={() => setConfirming(false)}>

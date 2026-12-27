@@ -16,6 +16,8 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { stubResizeObserver } from '@/test-utils';
+
 // The seams: the route's params, the window's cluster and its watch's phase, the cluster the
 // pane draws the routed chat in, the memories watch (recording which cluster it was asked
 // for) and the dialog host.
@@ -61,6 +63,12 @@ vi.mock('./context-panel-permissions', () => ({
     </p>
   ),
 }));
+
+vi.mock('./running-dock', () => ({
+  RunningDock: ({ chatID }: { chatID: string | null | undefined }) => <p>Running work of {String(chatID)}</p>,
+}));
+
+stubResizeObserver();
 
 const { ContextPanel } = await import('./context-panel');
 
@@ -190,9 +198,28 @@ describe('ContextPanel', () => {
   });
 
   // The sidebar does not scroll, so the panel scrolls its own rows into reach.
-  it('scrolls its own content', () => {
+  // The dock sits below the scroller, so a card coming or going moves nothing in it.
+  it('scrolls Context and Permissions apart from the running dock pinned below them', () => {
     render(<ContextPanel />);
-    expect(screen.getByRole('region', { name: 'Context' })).toHaveClass('overflow-y-auto');
+    const scroller = screen.getByText('Permissions of chat-1 on cluster-a').parentElement?.parentElement;
+    // It keeps a floor, so the dock grown tall leaves its last rows in reach.
+    expect(scroller).toHaveClass('min-h-24', 'flex-1', 'overflow-y-auto');
+    expect(scroller).toContainElement(screen.getByRole('heading', { name: 'Context' }));
+    const dock = screen.getByText('Running work of chat-1');
+    expect(scroller).not.toContainElement(dock);
+    expect(scroller?.nextElementSibling).toBe(dock);
+  });
+
+  it('draws the running dock of a new chat, which runs nothing yet', () => {
+    state.params = { chatId: undefined };
+    render(<ContextPanel />);
+    expect(screen.getByText('Running work of null')).toBeInTheDocument();
+  });
+
+  it('draws the running dock of no chat for a chat its pane draws on another cluster', () => {
+    state.drawnIn = 'cluster-b';
+    render(<ContextPanel />);
+    expect(screen.getByText('Running work of undefined')).toBeInTheDocument();
   });
 
   it('shows the permissions of an open chat drawn on the window’s cluster', () => {

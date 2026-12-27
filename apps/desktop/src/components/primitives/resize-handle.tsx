@@ -12,14 +12,15 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// A pane's drag handle: a thin strip on the edge it resizes from, reporting the width the
-// pointer implies, or the arrow keys step to, within the bounds the caller gives. The caller
-// persists it.
+// A pane's drag handle: a thin strip on the edge it resizes from, reporting the width, or
+// for a top edge the height, the pointer implies or the arrow keys step to, within the
+// bounds the caller gives. The caller persists it.
 //
 // `edge` is which side of the pane the handle rides, and decides the arithmetic:
 // a pane grown from its right edge is as wide as the pointer is from its left
 // edge, one grown from its left edge as wide as the pointer is from its right
-// edge. Both edges are the handle's parent's, which can sit inside the viewport
+// edge, and one grown from its top edge as tall as the pointer is from its bottom
+// edge. Each edge is the handle's parent's, which can sit inside the viewport
 // (Linux's window frame).
 import { cn } from '@kubetail/ui/lib/utils';
 import type { KeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
@@ -33,8 +34,8 @@ const KEY_STEP = 16;
 type Range = { now: number; min: number; max: number };
 
 type ResizeHandleProps = {
-  edge: 'left' | 'right';
-  /** The narrowest and widest the layout lets the pane be now, read each time it is measured. */
+  edge: 'left' | 'right' | 'top';
+  /** The smallest and largest the layout lets the pane be now, read each time it is measured. */
   bounds: () => { min: number; max: number };
   onResize: (px: number) => void;
   /** Names the handle for the keyboard and for tests. */
@@ -45,13 +46,14 @@ type ResizeHandleProps = {
 
 export function ResizeHandle({ edge, bounds, onResize, label, className }: ResizeHandleProps) {
   const ref = useRef<HTMLDivElement>(null);
-  // The pane as drawn, which can be narrower than the width its caller stores (a cap, or
-  // the row's flex shrinking it), and its bounds: what the arrows step within and a screen
-  // reader reads.
+  // The pane as drawn, which can be smaller than the size its caller stores (a cap, or
+  // flex shrinking it), and its bounds: what the arrows step within and a screen reader
+  // reads.
   const read = useCallback((): Range => {
     const { min, max } = bounds();
-    return { now: ref.current!.parentElement!.getBoundingClientRect().width, min, max: Math.max(min, max) };
-  }, [bounds]);
+    const { width, height } = ref.current!.parentElement!.getBoundingClientRect();
+    return { now: edge === 'top' ? height : width, min, max: Math.max(min, max) };
+  }, [bounds, edge]);
   const [range, setRange] = useState<Range>();
   const measure = useCallback(() => setRange(read()), [read]);
   // The pane's container and everything in it are observed: a window resize, or a pane
@@ -87,19 +89,25 @@ export function ResizeHandle({ edge, bounds, onResize, label, className }: Resiz
       // Measured on every move: a pane can still be moving, as the sidebar drawer does as it
       // slides in, and a left edge read once would leave the pane's edge off the pointer.
       const pane = e.currentTarget.parentElement!;
-      dragFrom(e, 'col-resize', (ev) => {
-        const { left, right } = pane.getBoundingClientRect();
-        latestResizeTo.current(edge === 'right' ? ev.clientX - left : right - ev.clientX);
+      dragFrom(e, edge === 'top' ? 'row-resize' : 'col-resize', (ev) => {
+        const { left, right, bottom } = pane.getBoundingClientRect();
+        if (edge === 'top') latestResizeTo.current(bottom - ev.clientY);
+        else latestResizeTo.current(edge === 'right' ? ev.clientX - left : right - ev.clientX);
       });
     },
     [edge],
   );
 
-  // The arrow pointing away from the pane grows it.
+  // The arrow pointing away from the pane grows it, and the opposite one shrinks it.
+  const [grower, shrinker] = {
+    left: ['ArrowLeft', 'ArrowRight'],
+    right: ['ArrowRight', 'ArrowLeft'],
+    top: ['ArrowUp', 'ArrowDown'],
+  }[edge];
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    if (e.key !== grower && e.key !== shrinker) return;
     e.preventDefault();
-    const grows = e.key === (edge === 'right' ? 'ArrowRight' : 'ArrowLeft');
+    const grows = e.key === grower;
     resizeTo(read().now + (grows ? KEY_STEP : -KEY_STEP));
   };
 
@@ -107,7 +115,8 @@ export function ResizeHandle({ edge, bounds, onResize, label, className }: Resiz
     <div
       ref={ref}
       role="separator"
-      aria-orientation="vertical"
+      // A top edge's strip lies across: it divides the pane from the one above.
+      aria-orientation={edge === 'top' ? 'horizontal' : 'vertical'}
       aria-label={label}
       aria-valuenow={range && Math.round(range.now)}
       aria-valuemin={range && Math.round(range.min)}
@@ -118,10 +127,12 @@ export function ResizeHandle({ edge, bounds, onResize, label, className }: Resiz
       onKeyDown={onKeyDown}
       // The layout can move the bounds without resizing the pane.
       onFocus={measure}
-      // A right-edge strip straddles the border, half of its 8px either side.
+      // A right-edge or top-edge strip straddles the border, half of its 8px either side.
       className={cn(
-        'absolute inset-y-0 z-20 w-2 cursor-col-resize touch-none outline-none focus-visible:bg-ring',
-        edge === 'left' ? 'left-0' : '-right-1',
+        'absolute z-20 touch-none outline-none focus-visible:bg-ring',
+        edge === 'top' ? 'inset-x-0 -top-1 h-2 cursor-row-resize' : 'inset-y-0 w-2 cursor-col-resize',
+        edge === 'left' && 'left-0',
+        edge === 'right' && '-right-1',
         className,
       )}
     />

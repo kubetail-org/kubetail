@@ -24,6 +24,12 @@ const { usePermissionModesMock } = vi.hoisted(() => ({ usePermissionModesMock: v
 vi.mock('@/lib/permission-settings', () => ({ usePermissionModes: usePermissionModesMock }));
 
 const { ModePopover, OutsideModePopover, useClusterMode } = await import('./mode-popover');
+const { runScope } = await import('@/lib/when-settings-apply');
+
+// A command's card names the run that started it, whose settings every card of the run shares.
+const RUN = runScope('its turn');
+const RUN_APPLIES =
+  "Applies to its turn's next actions, and to the commands and agents it starts after. Commands already running keep the sandbox they started in. The chat and its other work keep their settings.";
 
 const onOpenSettings = vi.fn();
 
@@ -190,5 +196,25 @@ describe('OutsideModePopover', () => {
     await user.click(screen.getByRole('button', { name: 'Open Settings › Permissions' }));
     expect(onOpenSettings).toHaveBeenCalledOnce();
     await waitFor(() => expect(screen.queryByText('Permission mode')).toBeNull());
+  });
+
+  it("says a running task's change reaches its run and not the commands already running, on a card's chip", async () => {
+    const user = userEvent.setup();
+    render(<OutsideModePopover onOpenSettings={onOpenSettings} scope={RUN} />);
+    const chip = screen.getByRole('button', { name: 'Permission mode: Manual' });
+    expect(chip.querySelector('svg')).toHaveClass('lucide-chevron-down');
+    await user.click(chip);
+    expect(await screen.findByText(RUN_APPLIES)).toBeInTheDocument();
+  });
+});
+
+describe('ModePopover for a running task', () => {
+  it("says the change reaches the card's run and not the commands already running, on a chip with a chevron", async () => {
+    const user = userEvent.setup();
+    render(<ModePopover mode="Manual" onPick={onPick} onOpenSettings={onOpenSettings} scope={RUN} />);
+    expect(trigger().querySelector('svg')).toHaveClass('lucide-chevron-down');
+    await open(user);
+    expect(screen.getByText(RUN_APPLIES)).toBeInTheDocument();
+    expect(screen.queryByText('Work already running keeps the settings it started with.')).toBeNull();
   });
 });

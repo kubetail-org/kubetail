@@ -12,25 +12,28 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The composer's sandbox button and its popup. The button says what the chat's
-// next run starts with: the sandbox, with full network access or without, or the
-// user's machine. The popup sets the chat's sandbox and each capability it has, full
-// network access first, then the build's cloud platforms, and holds a way to
-// Settings › Sandbox. Leaving the sandbox and turning full network access on each confirm in a dialog.
+// A sandbox button and its popup: the composer's, for what the chat's next run starts
+// with, or a running task's card's, for that run alone. The button says where the
+// commands run: the sandbox, with full network access or without, or the user's
+// machine. The popup sets the sandbox and each capability it has, full network access
+// first, then the build's cloud platforms, and holds a way to Settings › Sandbox.
+// Leaving the sandbox and turning full network access on each confirm in a dialog.
 import { Button } from '@kubetail/ui/elements/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@kubetail/ui/elements/popover';
 import { Switch } from '@kubetail/ui/elements/switch';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@kubetail/ui/elements/tooltip';
-import { Container, Globe, Lock, TriangleAlert } from 'lucide-react';
+import { ChevronDown, Container, Globe, Lock, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 
 import { SettingsLink } from '@/components/chat/settings-link';
+import { CARD_CHIP_CLASS } from '@/lib/control-style';
 import type { SandboxState } from '@/lib/sandbox';
 import { useSandboxCloudAccess } from '@/lib/sandbox-cloud-access';
 import { CLOUD_CAPABILITIES } from '@/lib/sandbox-settings';
 import type { SandboxSettings, SandboxSettingsPatch } from '@/lib/sandbox-settings';
-import { APPLIES_FROM, RUNNING_WORK_KEEPS } from '@/lib/when-settings-apply';
+import { NEXT_RUN, sentences } from '@/lib/when-settings-apply';
+import type { SettingsScope } from '@/lib/when-settings-apply';
 
 import { FullNetworkSwitch } from './full-network-switch';
 import { SandboxSwitch } from './sandbox-switch';
@@ -114,6 +117,7 @@ const ASLEEP = 'Applies when the sandbox is on.';
 function fullNetworkLineOf(
   { enabled, capabilities }: SandboxSettings,
   { fullNetworkAvailable, fullNetworkReason }: SandboxState,
+  scope: SettingsScope,
 ) {
   if (!enabled) return ASLEEP;
   if (fullNetworkAvailable === false)
@@ -121,26 +125,33 @@ function fullNetworkLineOf(
   const reach = capabilities.fullNetwork
     ? 'Commands can reach any server on the internet or your local network, but not services on this computer.'
     : 'Commands can reach only your cluster and the cloud platforms you allow.';
-  return `${reach} Applies ${APPLIES_FROM}`;
+  return sentences(reach, scope.rowApplies);
 }
 
 /** `allowed` is the platform's switch in Settings, undefined while it is not known. */
-function cloudLineOf(name: string, enabled: boolean, allowed: boolean | undefined, readFailed: boolean) {
+function cloudLineOf(
+  name: string,
+  enabled: boolean,
+  allowed: boolean | undefined,
+  readFailed: boolean,
+  scope: SettingsScope,
+) {
   if (!enabled) return ASLEEP;
   if (readFailed) return "Couldn't load whether Settings › Sandbox allows it.";
   if (allowed === undefined) return 'Checking Settings › Sandbox…';
   if (!allowed) return 'Off in Settings › Sandbox';
-  return `Sandboxed commands can use ${name} as you. Applies ${APPLIES_FROM}`;
+  return sentences(`Sandboxed commands can use ${name} as you.`, scope.rowApplies);
 }
 
 type CloudRowsProps = {
   sandbox: SandboxSettings;
   locked: boolean;
   onSwitch: (patch: SandboxSettingsPatch) => void;
+  scope: SettingsScope;
 };
 
 /** A row per cloud platform the build has. Its own component, so the switches' watch runs only while the popup is open. */
-function CloudRows({ sandbox: { enabled, capabilities }, locked, onSwitch }: CloudRowsProps) {
+function CloudRows({ sandbox: { enabled, capabilities }, locked, onSwitch, scope }: CloudRowsProps) {
   const { platforms, readFailed } = useSandboxCloudAccess();
   return CLOUD_CAPABILITIES.map(({ capability, target, name }) => {
     const on = capabilities[capability];
@@ -148,9 +159,9 @@ function CloudRows({ sandbox: { enabled, capabilities }, locked, onSwitch }: Clo
     // Undefined while the watch has no answer, when on waits as it does for a platform turned off.
     const allowed = platforms?.find((p) => p.target === target)?.enabled;
     return (
-      <Row key={capability} name={name} line={cloudLineOf(name, enabled, allowed, readFailed)}>
+      <Row key={capability} name={name} line={cloudLineOf(name, enabled, allowed, readFailed, scope)}>
         <Switch
-          aria-label={`Let this chat's commands use ${name}`}
+          aria-label={`Let ${scope.owner}'s commands use ${name}`}
           checked={on}
           // Off is always allowed in the sandbox, so a platform left on can still go.
           disabled={locked || !enabled || (!on && allowed !== true)}
@@ -161,8 +172,11 @@ function CloudRows({ sandbox: { enabled, capabilities }, locked, onSwitch }: Clo
   });
 }
 
+/** The composer's trigger. */
+const TRIGGER = 'shrink-0 gap-1.5 px-1.75 text-sm font-normal text-muted-foreground';
+
 export type SandboxPopoverProps = {
-  /** The open chat's sandbox, or what a chat not yet started is created with. Undefined until it is known. */
+  /** The open chat's sandbox, what a chat not yet started is created with, or a running task's. Undefined until it is known. */
   sandbox: SandboxSettings | undefined;
   /** Whether the stored sandbox may differ from `sandbox`: the button then says neither side. */
   pending?: boolean;
@@ -173,6 +187,8 @@ export type SandboxPopoverProps = {
   onSwitch: (patch: SandboxSettingsPatch) => void;
   /** Opens Settings › Sandbox. */
   onOpenSettings: () => void;
+  /** Whose sandbox this sets: the chat's next run by default. */
+  scope?: SettingsScope;
 };
 
 export function SandboxPopover({
@@ -182,6 +198,7 @@ export function SandboxPopover({
   locked,
   onSwitch,
   onOpenSettings,
+  scope = NEXT_RUN,
 }: SandboxPopoverProps) {
   const [open, setOpen] = useState(false);
   const button = sandbox && (pending ? UPDATING : buttonOf(sandbox, sandboxState));
@@ -195,8 +212,8 @@ export function SandboxPopover({
                 <Button
                   type="button"
                   variant="ghost"
-                  size="sm"
-                  className="shrink-0 gap-1.5 px-1.75 text-sm font-normal text-muted-foreground"
+                  size={scope.chip ? 'xs' : 'sm'}
+                  className={scope.chip ? CARD_CHIP_CLASS : TRIGGER}
                 />
               }
               disabled={sandbox === undefined}
@@ -207,6 +224,7 @@ export function SandboxPopover({
           <SandboxIcon badge={button?.badge} />
           {/* Read, not drawn, where the composer's settings row is narrow: the icon says it. */}
           <span className="@max-[15rem]/settings:sr-only">{button?.label ?? 'Sandbox'}</span>
+          {scope.chip && <ChevronDown aria-hidden className="size-3" />}
         </TooltipTrigger>
         {button && <TooltipContent>{button.tooltip}</TooltipContent>}
       </Tooltip>
@@ -217,21 +235,30 @@ export function SandboxPopover({
             name="Sandbox"
             line={
               sandbox &&
-              (sandbox.enabled ? 'Commands run in an isolated sandbox.' : 'Commands run on your machine as you.')
+              sentences(
+                sandbox.enabled ? 'Commands run in an isolated sandbox.' : 'Commands run on your machine as you.',
+                scope.sideChange,
+              )
             }
           >
-            <SandboxSwitch enabled={sandbox?.enabled} disabled={locked} onSwitch={(enabled) => onSwitch({ enabled })} />
+            <SandboxSwitch
+              enabled={sandbox?.enabled}
+              disabled={locked}
+              onSwitch={(enabled) => onSwitch({ enabled })}
+              scope={scope}
+            />
           </Row>
-          <Row name="Full network access" line={sandbox && fullNetworkLineOf(sandbox, sandboxState)}>
+          <Row name="Full network access" line={sandbox && fullNetworkLineOf(sandbox, sandboxState, scope)}>
             <FullNetworkSwitch
               fullNetwork={sandbox?.capabilities.fullNetwork}
               available={sandboxState.fullNetworkAvailable}
               disabled={locked || sandbox?.enabled === false}
               onSwitch={(fullNetwork) => onSwitch({ capabilities: { fullNetwork } })}
+              scope={scope}
             />
           </Row>
-          {sandbox && <CloudRows sandbox={sandbox} locked={locked} onSwitch={onSwitch} />}
-          <p className="text-xs text-muted-foreground">{RUNNING_WORK_KEEPS}</p>
+          {sandbox && <CloudRows sandbox={sandbox} locked={locked} onSwitch={onSwitch} scope={scope} />}
+          <p className="text-xs text-muted-foreground">{scope.closing}</p>
         </div>
         <SettingsLink
           pane="Sandbox"

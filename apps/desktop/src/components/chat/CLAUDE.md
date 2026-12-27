@@ -1,6 +1,6 @@
 # src/components/chat — the chat
 
-The chat panes, composer, transcript and list. Also owns `src/lib/`'s `chats.tsx`, `chat-outbox.tsx`, `models.tsx`, `chat-switch.tsx`, `chat-model-switch.tsx`, `chat-sandbox-switch.tsx`, `sandbox-settings.ts`, `routed-chat.tsx`, `chat-grants.tsx`, `chat-permissions.tsx`, `sandbox.tsx`, `held-still.ts`, `transcript-scroll.ts`, `visible-text.ts` and `dashboard-chat-tabs.tsx`. Memory is in [`../cluster/CLAUDE.md`](../cluster/CLAUDE.md); where a log card's view goes is in [`../logs/CLAUDE.md`](../logs/CLAUDE.md).
+The chat panes, composer, transcript and list. Also owns `src/lib/`'s `chats.tsx`, `chat-outbox.tsx`, `models.tsx`, `chat-switch.tsx`, `chat-model-switch.tsx`, `chat-sandbox-switch.tsx`, `chat-runs.tsx`, `when-settings-apply.ts`, `sandbox-settings.ts`, `routed-chat.tsx`, `chat-grants.tsx`, `chat-permissions.tsx`, `sandbox.tsx`, `held-still.ts`, `transcript-scroll.ts`, `visible-text.ts` and `dashboard-chat-tabs.tsx`. Memory is in [`../cluster/CLAUDE.md`](../cluster/CLAUDE.md); where a log card's view goes is in [`../logs/CLAUDE.md`](../logs/CLAUDE.md).
 
 ## Panes
 
@@ -89,6 +89,14 @@ The security records of the tools whose requests this draws: [bash offered to ev
 **An `Agent` call holds its subagent's calls** (those with its id as `agentCallID`), drawn inside its disclosure with the brief and, once complete, the report through `Markdown`. The call's `output` is not drawn. A subagent's request is drawn where requests go. → [background agents](../../../docs/security/2026-09-25-background-agents.md).
 
 **A failed sandboxed command offers a folder grant** (`grantOffered`; `GrantOffer` mounts `FolderGrantForm` under the call). The field starts empty — nothing reads the output to fill it — and a grant never re-runs the command. → [path grants](../../../docs/security/2026-10-04-path-grants.md).
+
+## The Running dock
+
+**Chat mode's context panel ends in a Running dock** (`running-dock.tsx`), below its scroller, drawn for every chat at the height its top edge is dragged to (`kubetail:chat-running-height`). Its cards scroll inside it, so a card coming or going moves nothing above it. `runningWorkOf` (`src/lib/chat-runs.tsx`) makes the cards from `useChatRuns` and the messages, in transcript order: the turn and each subagent while unfinished, each background command and log watch while its task runs. A call's run is `ToolCall.runID`. → [ADR](../../../docs/adr/2026-12-27-set-a-running-tasks-settings-and-stop-it-from-its-card-in-the-context-panel.md)
+
+- **A card's controls set its run** (a command's card names the run that started it) through the composer's popovers with `runScope`'s words; a watch has none. Every card of a run shares one set (`useChatRunSettings`), held until the watch shows the run at the `revision` the set committed; a lost answer hands it back, saying the change is unconfirmed. A run no longer active or gone draws no error. No chat switch waits on it.
+- **A command's line is where it runs, from its own call**: it keeps that sandbox whatever its run is set to after.
+- Stop is `chatRunCancel` or `backgroundTaskStop`, down from the press. Two `role="status"` lines name who waits, never a card's title; a new wait goes in the empty one. A failed read draws a line and keeps the other read's cards.
 
 ## The transcript
 
