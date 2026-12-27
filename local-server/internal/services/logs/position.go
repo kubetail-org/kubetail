@@ -108,7 +108,9 @@ func (c pageCursor) far() *logstore.Pos {
 // nextCursors is the page's place after readerResults, how the readers went, records,
 // the lines the page shows, and cut, where the page ends (pageQuery.cut), at now
 // (G19). Prev is set when a line is known to lie older inside the window, or a stretch
-// that way is not read yet; Next likewise going newer. Follow is set on a live
+// that way is not read yet; Next likewise going newer. A page read newer cannot tell a
+// line its pages showed from one the grep rejected, so it sets Prev once they passed
+// any: where they showed none, that Prev leads to an empty page. Follow is set on a live
 // window's newest page, never beside Next.
 //
 // viewMoved, or a reader stopped Replaced, sets the cursor the pages go toward even at
@@ -119,7 +121,7 @@ func (c pageCursor) far() *logstore.Pos {
 // Going newer, each instance goes on from its own last line passed: a line the grep
 // rejects is passed, a line past the page's cut is not. Going older, every instance
 // goes on from the page's cut, ordered as the merge orders (G11): at the cut's timestamp
-// by namespace, pod, container, the instance's restart count, then the ordinal.
+// by namespace, pod, container, the instance (compareStreams), then the ordinal.
 // logline.StreamPos ranks the ordinal before the instance, so it would skip or repeat a
 // line where two instances of one container share a timestamp.
 //
@@ -148,16 +150,35 @@ func (c pageCursor) nextCursors(readerResults []readerResult, records []logline.
 	if c.dir == logline.Older {
 		panic("not implemented: step 7") // coverage:ignore step 7 builds pages from the end
 	}
+	var page Page
+	// A first page read newer starts at the window's start, so it has no Prev. A
+	// position is a line the pages before passed, kept or not.
 	if len(c.positions) > 0 {
-		// A continuation has passed lines, which a Prev goes back to.
-		panic("not implemented: step 5") // coverage:ignore task 3 of step 5 builds a continuation's Prev
+		page.Prev = new(c.cursorBefore(readerResults).encode())
 	}
-	after, ok := c.cursorAfter(readerResults, records, cut, viewMoved, now)
-	if !ok {
-		// A first page read newer starts at the window's start, so it has no Prev either.
-		return Page{}
+	if after, ok := c.cursorAfter(readerResults, records, cut, viewMoved, now); ok {
+		page.Next = new(after.encode())
 	}
-	return Page{Next: new(after.encode())}
+	return page
+}
+
+// cursorBefore is the cursor a page read newer hands on as its Prev: read older, each
+// instance from strictly before the first line its reader read. The reader went on
+// from the instance's last line passed, so what lies older is what earlier pages
+// passed, and what lies newer is a line the grep rejects, one on the page or one past
+// it. An instance whose reader read no line has none newer inside the window, so it
+// reads from the window's end.
+func (c pageCursor) cursorBefore(readerResults []readerResult) pageCursor {
+	out := c
+	out.dir, out.start, out.moves = logline.Older, c.window.end(), 0
+	out.positions = map[instanceKey]position{}
+	for _, rr := range readerResults {
+		if rr.first == nil {
+			continue
+		}
+		out.positions[keyOf(rr.st)] = position{Cursor: rr.st.instanceCursor().At(rr.first.Pos), sum: rr.first.Sum, hasSum: rr.first.HasSum}
+	}
+	return out
 }
 
 // cursorAfter is the cursor a page read newer hands on as its Next, and whether it

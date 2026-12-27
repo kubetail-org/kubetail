@@ -150,6 +150,7 @@ func TestTheGeneratorMakesTheHardCases(t *testing.T) {
 		c := newGen(uint64(seed), features{}).stableCase()
 		assert.Len(t, c.w.instances, 1, "seed %d: several containers with one built", seed)
 		assert.NotEqual(t, PageFromLast, c.req.PageFrom, "seed %d", seed)
+		assert.False(t, c.w.firstPage(c.req, c.now).live, "seed %d: a live window with none built", seed)
 	}
 }
 

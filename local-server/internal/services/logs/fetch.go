@@ -19,7 +19,6 @@ package logs
 import (
 	"context"
 	"fmt"
-	"iter"
 	"log/slog"
 	"regexp"
 	"slices"
@@ -218,7 +217,9 @@ type pageQuery struct {
 	// reg is the log file's registry: the readers' file, and what stamps the chunks
 	// the page read.
 	reg *logsync.Registry
-	// streams is one per stream of resolved, in its order, once takeSyncers returns.
+	// streams is one per stream of resolved, in G11's order of instances
+	// (compareStreams), once takeSyncers returns. The readers, the merge and the cursor
+	// read that one order.
 	streams []pageStream
 	// keep is the page's test of a line. It decides what fills the page; every line a
 	// read returns is written.
@@ -251,14 +252,14 @@ func (spec pageSpec) keepLine(ts int64, message string) bool {
 
 // takeSyncers files the streams' rows through the registry and takes each one's syncer
 // for a caller of its own: backend, tries, and a share of one query's limits. Each
-// stream's far bound is the cursor's. It keeps what it took in streams as it goes, so
-// release gives back a failed call's too. The scope's reading of the mirror has ended:
+// stream's far bound is the cursor's. It keeps what it took in streams, in G11's order
+// of instances, as it goes, so release gives back a failed call's too. The scope's reading of the mirror has ended:
 // a reading holds one of the mirror's connections.
 func (pq *pageQuery) takeSyncers(ctx context.Context, backend kubelet.Backend, tries logsync.Tries) error {
-	streams := pq.resolved.streams
-	if len(streams) == 0 {
+	if len(pq.resolved.streams) == 0 {
 		return nil
 	}
+	streams := slices.SortedFunc(slices.Values(pq.resolved.streams), compareStreams)
 	rows := make([]logstore.Stream, len(streams))
 	for i, st := range streams {
 		rows[i] = st.fileRow()
@@ -395,9 +396,9 @@ func (pq *pageQuery) cut() (records []logline.Record, at *logline.Cursor, notice
 		}
 	}
 	dir := pq.cursor.dir
-	runs := make([]iter.Seq[logline.Record], len(pq.readerResults))
+	runs := make([][]logline.Record, len(pq.readerResults))
 	for i, rr := range pq.readerResults {
-		runs[i] = slices.Values(rr.records)
+		runs[i] = rr.records
 	}
 	records = mergeLines(runs, dir, pq.req.PageSize+1)
 	records, at = cutAtStops(records, pq.readerResults, dir)
@@ -405,11 +406,8 @@ func (pq *pageQuery) cut() (records []logline.Record, at *logline.Cursor, notice
 		records = records[:pq.req.PageSize]
 		at = new(logline.CursorOf(records[len(records)-1]))
 	}
-	for i, rec := range records {
-		records[i] = capMessage(rec, pq.req.MaxMessageBytes, pq.req.ForModel)
-	}
-	kept, notices := capPage(records, pq.req.MaxPageBytes)
-	if len(kept) < len(records) { // coverage:ignore step 5 builds the page's byte cap
+	kept, notices := capPage(records, pq.req.MaxMessageBytes, pq.req.MaxPageBytes, pq.req.ForModel)
+	if len(kept) < len(records) {
 		at = new(logline.CursorOf(kept[len(kept)-1]))
 	}
 	return kept, at, notices

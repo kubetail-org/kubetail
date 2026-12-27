@@ -14,38 +14,44 @@
 
 package logs
 
-//lint:file-ignore U1000 the engine's skeleton: a body not built yet is what calls this
-
 import (
-	"iter"
 	"slices"
 
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
 )
 
-// mergeLines is the first n lines of lines, each instance's in order, merged in dir's
-// order: by timestamp, a tie going to the earlier instance, then by the line's place
-// among its instance's. The caller orders the instances by namespace, pod, container
-// and restart count, which a record does not carry, so two merges of the same lines
-// agree. A merge that has its n lines asks no instance for more.
-func mergeLines(lines []iter.Seq[logline.Record], dir logline.Direction, n int) []logline.Record {
-	switch len(lines) {
-	case 0:
-		return nil
-	case 1:
-		if n <= 0 {
-			return nil
-		}
-		var out []logline.Record
-		for rec := range lines[0] {
-			out = append(out, rec)
-			if len(out) == n {
-				break
+// mergeLines is the first n lines of runs, one run per instance each in dir's order,
+// merged in dir's order. Going newer, lines are by timestamp, a tie going to the
+// earlier run; going older, the reverse. A run's own lines keep their order. The
+// caller orders the runs as compareStreams does, by what a record does not carry, so
+// two merges of the same lines agree (G11).
+func mergeLines(runs [][]logline.Record, dir logline.Direction, n int) []logline.Record {
+	// next is each run's first line not merged yet.
+	next := make([]int, len(runs))
+	var out []logline.Record
+	for len(out) < n {
+		first := -1
+		for i, run := range runs {
+			if next[i] == len(run) {
+				continue
+			}
+			if first < 0 {
+				first = i
+				continue
+			}
+			// Runs are tried in their order, so going older a tie goes to the later one.
+			c := run[next[i]].Timestamp.Compare(runs[first][next[first]].Timestamp)
+			if c < 0 && dir == logline.Newer || c >= 0 && dir == logline.Older {
+				first = i
 			}
 		}
-		return out
+		if first < 0 {
+			break
+		}
+		out = append(out, runs[first][next[first]])
+		next[first]++
 	}
-	panic("not implemented: step 5") // coverage:ignore step 5 builds the merge of several
+	return out
 }
 
 // cutAtStops is records, merged in dir's order, cut at the nearest edge where a reader
