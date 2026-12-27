@@ -125,7 +125,7 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
      which panics until task 2. A continuation panics until task 3 builds its `Prev`.
    - Acceptance cases 9, 10, 11 and 13 are written and stay `pending` until the merge and the
      encoding are built. Case 12 needs a mirror a test can change, and is written with task 3.
-2. **The cursor's encoding**, with the fixtures from `main`. Status: In review
+2. **The cursor's encoding**, with the fixtures from `main`. Status: Done
    ([#2868](https://github.com/kubetail-org/kubetail/pull/2868)).
 
    - The JSON carries `schemaVersion` 1. Another version is `cursor-invalid`, as is a cursor
@@ -142,7 +142,8 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
    - Encoding a cursor with an exclusion panics (step 8).
    - A first page cut by its size hands on a `Next`. A continuation still panics until task 3.
 3. **The merge and the caps.** Pure, with table tests. A continuation read newer hands out a
-   `Prev`, which the seeded tests require of every page past a line. Status: In review.
+   `Prev`, which the seeded tests require of every page past a line. Status: In review
+   ([#2869](https://github.com/kubetail-org/kubetail/pull/2869)).
 
    - The merge takes its runs in G11's order, which the resolve does not give: its streams
      come in the order the sources were asked, and a pod's containers in the order of its
