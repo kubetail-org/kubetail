@@ -18,7 +18,6 @@ package logs
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"regexp"
@@ -116,6 +115,8 @@ func (s *Service) acquirePageQuery(ctx context.Context, id cluster.ClusterID, sp
 	}
 	budget := &walkBudget{}
 	budget.left.Store(s.set.walkBudget)
+	// The page answers and hands on only the exclusions still in effect (G31).
+	spec.cursor.excluded = exclusionsIn(spec.cursor.excluded, resolved.streams)
 	pq = &pageQuery{pageSpec: spec, resolved: resolved, reg: reg, keep: spec.keepLine, budget: budget, lookBytes: s.set.lookBytes}
 	if err := pq.takeSyncers(ctx, kubelet.New(claim.Get), s.set.pageTries); err != nil {
 		return nil, nil, err
@@ -183,8 +184,8 @@ type pageSpec struct {
 }
 
 // pageSpecOf is req, as normalizeRequest answered it, as it runs at now: its cursor is
-// req's Cursor decoded, or a first page's, either with Seen merged in. A grep that
-// does not compile is bad-grep.
+// req's Cursor decoded, or a first page's, either with Seen merged in and with req's
+// exclusions merged with its own. A grep that does not compile is bad-grep.
 func pageSpecOf(req FetchRequest, now time.Time) (pageSpec, error) {
 	var c pageCursor
 	var err error
@@ -201,14 +202,13 @@ func pageSpecOf(req FetchRequest, now time.Time) (pageSpec, error) {
 			return pageSpec{}, err
 		}
 	}
-	for _, s := range req.Excluded {
-		if _, err := decodeExclusion(s); err != nil {
+	excluded := make([]Exclusion, len(req.Excluded))
+	for i, s := range req.Excluded {
+		if excluded[i], err = decodeExclusion(s); err != nil {
 			return pageSpec{}, err
 		}
 	}
-	if len(req.Excluded) > 0 {
-		return pageSpec{}, errors.New("not implemented: step 8")
-	}
+	c.excluded = mergeExclusions(c.excluded, excluded)
 	grep, err := logline.CompileGrep(c.scope.Grep)
 	if err != nil {
 		return pageSpec{}, err
@@ -260,15 +260,28 @@ func (spec pageSpec) keepLine(ts int64, message string) bool {
 }
 
 // takeSyncers files the streams' rows through the registry and takes each one's syncer
-// for a caller of its own: backend, tries, and a share of one query's limits. Each
-// stream's far bound is the cursor's. It keeps what it took in streams, in G11's order
-// of instances, as it goes, so release gives back a failed call's too. The scope's reading of the mirror has ended:
-// a reading holds one of the mirror's connections.
+// for a caller of its own: backend, tries, and a share of one query's limits. It takes
+// none for an instance the cursor excludes, which the page then never reads (G29), but
+// files its row all the same: the store trims a restart's lines by both instances' rows,
+// so a mirror's lines of an excluded instance filed under the one before it are still
+// dropped. Each stream's far bound is the cursor's. It keeps what it took in streams, in
+// G11's order of instances, as it goes, so release gives back a failed call's too. The
+// scope's reading of the mirror has ended: a reading holds one of the mirror's
+// connections.
 func (pq *pageQuery) takeSyncers(ctx context.Context, backend kubelet.Backend, tries logsync.Tries) error {
 	if len(pq.resolved.streams) == 0 {
 		return nil
 	}
 	streams := slices.SortedFunc(slices.Values(pq.resolved.streams), compareStreams)
+	read := 0
+	for _, st := range streams {
+		if !pq.cursor.excludes(st) {
+			read++
+		}
+	}
+	if read == 0 {
+		panic("not implemented: step 8") // coverage:ignore step 8 makes a view whose every instance is excluded an error
+	}
 	rows := make([]logstore.Stream, len(streams))
 	for i, st := range streams {
 		rows[i] = st.fileRow()
@@ -277,10 +290,13 @@ func (pq *pageQuery) takeSyncers(ctx context.Context, backend kubelet.Backend, t
 	if err != nil {
 		return err
 	}
-	limits := kubelet.QueryLimits(kubelet.DefaultQuota, len(streams))
+	limits := kubelet.QueryLimits(kubelet.DefaultQuota, read)
 	far := pq.cursor.far()
 	for i, st := range streams {
-		h, err := pq.reg.Syncer(ids[i], st.syncerInstance(), logsync.Caller{Backend: backend, Limits: limits[i], Tries: tries})
+		if pq.cursor.excludes(st) {
+			continue
+		}
+		h, err := pq.reg.Syncer(ids[i], st.syncerInstance(), logsync.Caller{Backend: backend, Limits: limits[len(pq.streams)], Tries: tries})
 		if err != nil {
 			return err
 		}
@@ -455,7 +471,7 @@ func (pq *pageQuery) nextCursors(records []logline.Record, cut *mergePlace, view
 }
 
 // answer is the response: the request as it ran, the first page's clock, the page's
-// place, its lines oldest first, and its notices, never nil.
+// place, its lines oldest first, its notices, never nil, and the exclusions in effect.
 func (pq *pageQuery) answer(records []logline.Record, place Page, notices []Notice) FetchResponse {
 	if pq.cursor.dir == logline.Older {
 		slices.Reverse(records)
@@ -463,5 +479,5 @@ func (pq *pageQuery) answer(records []logline.Record, place Page, notices []Noti
 	if notices == nil {
 		notices = []Notice{}
 	}
-	return FetchResponse{Request: pq.req, ResolvedAt: pq.cursor.window.resolvedAt, Page: place, Records: records, Notices: notices}
+	return FetchResponse{Request: pq.req, ResolvedAt: pq.cursor.window.resolvedAt, Page: place, Records: records, Notices: notices, Excluded: pq.cursor.excluded}
 }

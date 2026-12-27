@@ -789,7 +789,8 @@ and does not show 10:00:12.
 - Any request may send exclusions, with a cursor or without. An instance in the request's list
   or in the cursor's is excluded.
 - A malformed exclusion is refused as `cursor-invalid`.
-- An exclusion of an instance the view no longer reads is left out of the next cursor.
+- An exclusion of an instance the view no longer reads is left out of the response and of the
+  next cursor.
 - An exclusion's token, and a cursor, carry no message and no `Previous`: only the page that
   excludes an instance gives them. One that came back from a request or a cursor has neither.
 

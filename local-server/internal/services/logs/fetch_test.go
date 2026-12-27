@@ -235,15 +235,117 @@ func TestARequestThatCannotBeServedIsRefused(t *testing.T) {
 	}
 }
 
-// Until step 8 merges them, a request with an exclusion a page wrote fails, and is
-// no refusal.
-func TestARequestWithAnExclusionFails(t *testing.T) {
+// A page reads nothing of an instance its request excludes, from the kubelet or the
+// file, and lists the exclusion. The page's Next carries it, so the next page sent
+// without it reads none either. (G29, G31)
+func TestAPageReadsNoInstanceItsRequestExcludes(t *testing.T) {
 	t.Parallel()
-	svc, _ := serviceOver(t, sharedMirror(t), newLogServer())
-	_, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: web1Scope, PageFrom: PageFromFirst, Excluded: []string{web1Excluded.Encode()}})
-	require.Error(t, err)
-	_, ok := refusal.As(err)
-	assert.False(t, ok)
+	s := webServer()
+	svc, _ := serviceOver(t, sharedMirror(t), s)
+	excluded := exclusionOf(webStream)
+
+	first, err := svc.Fetch(t.Context(), "7", FetchRequest{
+		Scope: webScope, PageFrom: PageFromFirst, Until: timeAt(time.Minute), PageSize: 1,
+		Excluded: []string{excluded.Encode()},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []int{3}, secondsOf(first.Records))
+	assert.Equal(t, []Exclusion{excluded}, first.Excluded)
+	require.NotNil(t, first.Page.Next)
+
+	second, err := svc.Fetch(t.Context(), "7", FetchRequest{Cursor: first.Page.Next, PageSize: 1})
+	require.NoError(t, err)
+	assert.Equal(t, []int{12}, secondsOf(second.Records))
+	assert.Equal(t, []Exclusion{excluded}, second.Excluded)
+	assert.Empty(t, s.RequestsOf("prod/web-1/app"))
+}
+
+// A mirror that lags a restart has the first page cache the new instance's lines under
+// the old one. Once the mirror catches up, a page that excludes the new instance trims
+// them back out and shows the old instance's own line; a page without the exclusion
+// reads the new instance again. (G29)
+func TestAnExcludedRestartCannotLeakThroughThePreviousInstance(t *testing.T) {
+	t.Parallel()
+	const key = "prod/web-1/app"
+	s := newLogServer()
+	s.Add(key, "2026-10-08T10:00:05.100000000Z old")
+	s.Restart(key, "2026-10-08T10:00:05.800000000Z new", "2026-10-08T10:00:05.900000000Z next")
+	svc, f := serviceOver(t, webMirror(t), s)
+	req := FetchRequest{Scope: web1Scope, PageFrom: PageFromFirst, Until: timeAt(time.Minute), PageSize: 1}
+	lagging, err := svc.Fetch(t.Context(), "7", req)
+	require.NoError(t, err)
+	require.Len(t, lagging.Records, 1)
+	require.Equal(t, "new", lagging.Records[0].Message)
+	require.Equal(t, webStream.gen.instance, lagging.Records[0].ContainerID)
+	reads := len(s.RequestsOf(key))
+
+	body := restartedWeb1()
+	app := appStatus(body)
+	app["state"] = map[string]any{"running": map[string]any{"startedAt": "2026-10-08T10:00:05Z"}}
+	f.store.Apply(t, body)
+	denied := Exclusion{Stream: webStream.key, Instance: app["containerID"].(string), Reason: refusal.CodeDenied}
+	req.Excluded = []string{denied.Encode()}
+	page, err := svc.Fetch(t.Context(), "7", req)
+	require.NoError(t, err)
+	assert.Len(t, s.RequestsOf(key), reads)
+	assert.NotEmpty(t, s.RequestsOf(key+"/previous"))
+	require.Len(t, page.Records, 1)
+	assert.Equal(t, "old", page.Records[0].Message)
+	assert.Equal(t, webStream.gen.instance, page.Records[0].ContainerID)
+
+	req.Excluded = nil
+	req.PageSize = 0
+	fresh, err := svc.Fetch(t.Context(), "7", req)
+	require.NoError(t, err)
+	require.Len(t, fresh.Records, 3)
+	assert.Equal(t, "new", fresh.Records[1].Message)
+	assert.Equal(t, denied.Instance, fresh.Records[1].ContainerID)
+}
+
+// A cursor made before an exclusion, sent with it, reads none of the instance, though
+// the file holds its lines. Sent without it, it reads them. (G29, G31)
+func TestACursorMadeBeforeAnExclusionLeavesItsInstanceOutWhenSentWithIt(t *testing.T) {
+	t.Parallel()
+	svc, _ := serviceOver(t, sharedMirror(t), webServer())
+	first, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, PageFrom: PageFromFirst, Until: timeAt(time.Minute), PageSize: 1})
+	require.NoError(t, err)
+	require.Equal(t, []int{0}, secondsOf(first.Records))
+	second, err := svc.Fetch(t.Context(), "7", FetchRequest{Cursor: first.Page.Next, PageSize: 1})
+	require.NoError(t, err)
+	require.Equal(t, []int{3}, secondsOf(second.Records))
+	require.NotNil(t, second.Page.Prev)
+
+	excluded := exclusionOf(webStream)
+	with, err := svc.Fetch(t.Context(), "7", FetchRequest{Cursor: second.Page.Prev, PageSize: 1, Excluded: []string{excluded.Encode()}})
+	require.NoError(t, err)
+	assert.Empty(t, with.Records)
+	assert.Equal(t, []Exclusion{excluded}, with.Excluded)
+
+	without, err := svc.Fetch(t.Context(), "7", FetchRequest{Cursor: second.Page.Prev, PageSize: 1})
+	require.NoError(t, err)
+	assert.Equal(t, []int{0}, secondsOf(without.Records))
+	assert.Nil(t, without.Excluded)
+}
+
+// An exclusion of an instance the view does not read is in effect nowhere: the page
+// does not list it, and its cursor does not carry it. (G31)
+func TestAnExclusionOfAnInstanceTheViewDoesNotReadIsDropped(t *testing.T) {
+	t.Parallel()
+	svc, _ := serviceOver(t, sharedMirror(t), webServer())
+	gone := webStream
+	gone.key.PodName, gone.gen.instance = "web-0", containerID("uid-web-0", "app", 0)
+
+	resp, err := svc.Fetch(t.Context(), "7", FetchRequest{
+		Scope: webScope, PageFrom: PageFromFirst, Until: timeAt(time.Minute), PageSize: 1,
+		Excluded: []string{exclusionOf(gone).Encode()},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []int{0}, secondsOf(resp.Records))
+	assert.Nil(t, resp.Excluded)
+	require.NotNil(t, resp.Page.Next)
+	next, err := decodeCursor(*resp.Page.Next)
+	require.NoError(t, err)
+	assert.Nil(t, next.excluded)
 }
 
 // A request runs with each default it left at 0, and each cap over its bound brought
@@ -696,6 +798,34 @@ func TestAPageTakesItsStreamsInG11sOrder(t *testing.T) {
 	require.Len(t, pq.streams, 2)
 	assert.Equal(t, []stream{webStream, web2Stream}, []stream{pq.streams[0].stream, pq.streams[1].stream})
 	assert.Equal(t, []stream{web2Stream, webStream}, pq.resolved.streams, "the resolve keeps its own order")
+}
+
+// A page files the row of an instance its cursor excludes, so the store can trim a
+// restart by both instances' rows, but takes no syncer for it. (G29)
+func TestAPageFilesTheRowOfAnExcludedInstanceButTakesNoSyncerForIt(t *testing.T) {
+	t.Parallel()
+	f := sharedMirror(t)
+	svc, _ := serviceOver(t, f, newLogServer())
+	reg, err := svc.registry("7", f.active.Cache.ID, "")
+	require.NoError(t, err)
+
+	pq := &pageQuery{
+		reg:      reg,
+		resolved: resolvedScope{streams: []stream{webStream, web2Stream}},
+		cursor:   pageCursor{excluded: []Exclusion{exclusionOf(web2Stream)}},
+	}
+	defer pq.release()
+	require.NoError(t, pq.takeSyncers(t.Context(), nil, logsync.PageTries))
+	require.Len(t, pq.streams, 1)
+	assert.Equal(t, webStream, pq.streams[0].stream)
+
+	file, err := svc.files.OpenOrCreate(int64(f.active.Cache.ID))
+	require.NoError(t, err)
+	defer func() { assert.NoError(t, file.Close()) }()
+	rows, err := file.PodStreams(t.Context(), "prod", "web-2", "uid-web-2")
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.Equal(t, web2Stream.gen.instance, rows[0].ContainerID)
 }
 
 // A page that showed no line stamps nothing, and one whose stamp the file refuses is

@@ -55,7 +55,9 @@ type pageCursor struct {
 	// of its own.
 	moves int
 	// follow is a Follow cursor: a poll of a live window's end.
-	follow   bool
+	follow bool
+	// excluded is the view's exclusions, in the order of instances
+	// (mergeExclusions), nil for none.
 	excluded []Exclusion
 }
 
@@ -88,8 +90,8 @@ func firstCursor(req FetchRequest, now time.Time) (pageCursor, error) {
 // pageCursorVersion is the schemaVersion a page cursor's JSON carries.
 const pageCursorVersion = 1
 
-// maxCursorBytes bounds a page cursor's string and its JSON, far above any cursor a
-// page writes.
+// maxCursorBytes bounds a page cursor's string and its JSON, above any cursor a page
+// writes (maxScopeBytes).
 const maxCursorBytes = 1 << 20
 
 // maxMoves bounds pageCursor.moves, which counts modulo it: a count need only differ
@@ -97,8 +99,10 @@ const maxCursorBytes = 1 << 20
 const maxMoves = 1 << 20
 
 // maxScopeBytes bounds a scope's JSON as a cursor carries it. A cursor holds its scope
-// whole, and nothing else in it is unbounded, so with this a cursor a page writes always
-// fits maxCursorBytes, its string and its JSON alike.
+// whole, and nothing else in it is unbounded: its positions and its exclusions are of
+// instances its view reads (exclusionsIn), and its JSON writes a character in at most
+// twice its bytes (marshalCursor). So with this a cursor a page writes always fits
+// maxCursorBytes, its string and its JSON alike.
 const maxScopeBytes = 256 << 10
 
 // errScopeTooLarge refuses a scope too large for a cursor to carry.
@@ -107,14 +111,23 @@ var errScopeTooLarge = refusal.New(refusal.CodeBadScope, fmt.Sprintf("this view'
 // checkScopeSize refuses a scope whose JSON, as a cursor carries it, is over
 // maxScopeBytes.
 func checkScopeSize(s Scope) error {
-	raw, err := json.Marshal(scopeJSONOf(s))
-	if err != nil { // coverage:ignore plain values always marshal
-		panic(err)
-	}
-	if len(raw) > maxScopeBytes {
+	if len(marshalCursor(scopeJSONOf(s))) > maxScopeBytes {
 		return errScopeTooLarge
 	}
 	return nil
+}
+
+// marshalCursor is v as a cursor's JSON. Unlike json.Marshal it escapes nothing for
+// HTML, which takes six bytes for one: a runtime's id or a message full of '<' would
+// take a cursor past maxCursorBytes.
+func marshalCursor(v any) []byte {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil { // coverage:ignore plain values always marshal
+		panic(err)
+	}
+	return bytes.TrimSuffix(b.Bytes(), []byte("\n"))
 }
 
 var (
@@ -137,6 +150,33 @@ type cursorJSON struct {
 	PaddingLeft   int               `json:"paddingLeft,omitempty"`
 	Moves         int               `json:"moves,omitempty"`
 	Follow        bool              `json:"follow,omitempty"`
+	Excluded      cursorExclusions  `json:"excluded,omitempty"`
+}
+
+// cursorExclusions is a cursor's exclusions. Each is taken only as a page spells it, so
+// a field left out, null or out of place, which would read as its zero value, is a
+// cursor no page wrote. The list is too: a null list, or a second one, which would
+// replace the first, is refused. A cursor without the list has none.
+type cursorExclusions []exclusionJSON
+
+func (es *cursorExclusions) UnmarshalJSON(b []byte) error {
+	if *es != nil || bytes.Equal(b, []byte("null")) {
+		return errBadCursor
+	}
+	var raws []json.RawMessage
+	if err := json.Unmarshal(b, &raws); err != nil {
+		return err
+	}
+	*es = make(cursorExclusions, len(raws))
+	for i, raw := range raws {
+		if err := json.Unmarshal(raw, &(*es)[i]); err != nil {
+			return err
+		}
+		if !bytes.Equal(marshalCursor((*es)[i]), raw) {
+			return errBadCursor
+		}
+	}
+	return nil
 }
 
 // scopeJSON is a Scope as JSON. It is the cursor's own shape, so a change to Scope's
@@ -321,6 +361,20 @@ func (j cursorJSON) cursor() (pageCursor, error) {
 		}
 		c.positions[key] = p
 	}
+	excluded := make([]Exclusion, len(j.Excluded))
+	for i, ej := range j.Excluded {
+		e, err := ej.exclusion()
+		if err != nil {
+			return pageCursor{}, errBadCursor
+		}
+		excluded[i] = e
+	}
+	// Sorted on the way in, so a cursor written in another order encodes to the one
+	// string; an instance excluded twice is a cursor no page wrote.
+	c.excluded = mergeExclusions(excluded, nil)
+	if len(c.excluded) < len(excluded) {
+		return pageCursor{}, errBadCursor
+	}
 	return c, nil
 }
 
@@ -339,9 +393,6 @@ func (c pageCursor) encode() string {
 
 // json is c as the JSON encode deflates.
 func (c pageCursor) json() []byte {
-	if len(c.excluded) > 0 {
-		panic("not implemented: step 8") // coverage:ignore step 8 builds exclusions
-	}
 	w := c.window
 	j := cursorJSON{
 		SchemaVersion: pageCursorVersion, Scope: scopeJSONOf(c.scope), Direction: c.dir,
@@ -371,11 +422,10 @@ func (c pageCursor) json() []byte {
 		}
 		j.Positions = append(j.Positions, pj)
 	}
-	raw, err := json.Marshal(j)
-	if err != nil { // coverage:ignore plain values always marshal
-		panic(err)
+	for _, e := range c.excluded {
+		j.Excluded = append(j.Excluded, exclusionJSONOf(e))
 	}
-	return raw
+	return marshalCursor(j)
 }
 
 // scopeJSONOf is s as a cursor carries it.

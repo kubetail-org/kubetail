@@ -31,6 +31,12 @@ var web1Excluded = Exclusion{
 	Instance: "containerd://abc", Reason: refusal.CodeReadFailed, Message: "the node answered 503 three times",
 }
 
+// exclusionOf is the exclusion of the instance st reads, as a cursor or a request
+// carries it: with no message.
+func exclusionOf(st stream) Exclusion {
+	return Exclusion{Stream: st.key, Instance: st.gen.instance, Reason: refusal.CodeReadFailed}
+}
+
 // An exclusion decodes from its string to itself but for its message and its stream's
 // Previous, which a token does not carry, whatever its reason. (G31)
 func TestAnExclusionDecodesToItsInstanceAndReason(t *testing.T) {
@@ -107,4 +113,55 @@ func TestAnExclusionTheServiceDidNotWriteIsRefused(t *testing.T) {
 			assert.Equal(t, refusal.CodeCursorInvalid, r.Code)
 		})
 	}
+}
+
+// An exclusion names one instance of one container: a restart of the container is
+// another instance, and the instance is excluded whichever request serves it. (G28)
+func TestAnExclusionNamesOneInstance(t *testing.T) {
+	t.Parallel()
+	e := exclusionOf(webStream)
+	asPrevious := webStream
+	asPrevious.key.Previous = true
+	restarted := webStream
+	restarted.gen.instance = containerID("uid-web-1", "app", 1)
+
+	assert.True(t, e.excludes(webStream))
+	assert.True(t, e.excludes(asPrevious), "an instance read as the previous one")
+	assert.False(t, e.excludes(restarted), "the instance after a restart")
+	assert.False(t, e.excludes(web2Stream), "another pod's container")
+}
+
+// A request's exclusions and its cursor's merge to their union, each instance once, in
+// the order of instances whichever order they came in. (G31)
+func TestExclusionsMergeToTheirUnion(t *testing.T) {
+	t.Parallel()
+	web1, web2 := exclusionOf(webStream), exclusionOf(web2Stream)
+	denied := web1
+	denied.Reason, denied.Message = refusal.CodeDenied, "forbidden"
+
+	assert.Nil(t, mergeExclusions(nil, nil))
+	assert.Equal(t, []Exclusion{web1, web2}, mergeExclusions([]Exclusion{web2}, []Exclusion{web1}))
+	assert.Equal(t, []Exclusion{web1, web2}, mergeExclusions([]Exclusion{web1, web2}, []Exclusion{denied}), "the first exclusion of an instance stands")
+	assert.Equal(t, []Exclusion{denied}, mergeExclusions(nil, []Exclusion{denied, web1}))
+}
+
+// An exclusion of an instance the view no longer reads is dropped; the others are
+// kept, in their order. (G31)
+func TestAnExclusionOfAnInstanceTheViewNoLongerReadsIsDropped(t *testing.T) {
+	t.Parallel()
+	web1, web2 := exclusionOf(webStream), exclusionOf(web2Stream)
+
+	assert.Equal(t, []Exclusion{web1, web2}, exclusionsIn([]Exclusion{web1, web2}, []stream{web2Stream, webStream}))
+	assert.Equal(t, []Exclusion{web2}, exclusionsIn([]Exclusion{web1, web2}, []stream{web2Stream}))
+	assert.Nil(t, exclusionsIn([]Exclusion{web1}, nil))
+}
+
+// A cursor holds the exclusion of an instance one of its streams reads, and no other.
+func TestACursorExcludesTheInstancesOfItsExclusions(t *testing.T) {
+	t.Parallel()
+	c := pageCursor{excluded: []Exclusion{exclusionOf(webStream)}}
+
+	assert.True(t, c.excludes(webStream))
+	assert.False(t, c.excludes(web2Stream))
+	assert.False(t, pageCursor{}.excludes(webStream))
 }
