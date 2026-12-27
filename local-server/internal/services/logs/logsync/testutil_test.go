@@ -17,7 +17,10 @@ package logsync
 import (
 	"context"
 	"fmt"
+	"io"
 	"math"
+	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -74,11 +77,23 @@ func web1Lines(first, last int) []logstore.Line {
 	return out
 }
 
-// testFile is an empty log file with web1 filed in it, kept to ret, and the row's id.
-func testFile(t *testing.T, ret logstore.Retention) (*logstore.Store, int64) {
+// testFiles is a manager of log files kept to ret, closed when the test ends.
+func testFiles(t *testing.T, ret logstore.Retention) *logstore.Manager {
 	t.Helper()
 	files := logstore.NewManager(t.TempDir(), ret)
 	t.Cleanup(func() { assert.NoError(t, files.Close()) })
+	return files
+}
+
+// testFile is an empty log file with web1 filed in it, kept to ret, and the row's id.
+func testFile(t *testing.T, ret logstore.Retention) (*logstore.Store, int64) {
+	t.Helper()
+	return web1File(t, testFiles(t, ret))
+}
+
+// web1File is a claim on files' log file with web1 filed in it, and the row's id.
+func web1File(t *testing.T, files *logstore.Manager) (*logstore.Store, int64) {
+	t.Helper()
 	file, err := files.OpenOrCreate(1)
 	require.NoError(t, err)
 	ids, err := file.PutStreams(t.Context(), []logstore.Stream{{
@@ -117,6 +132,45 @@ func handleOn(t *testing.T, reg *Registry, row int64, b *logstest.Backend) *Hand
 	require.NoError(t, err)
 	t.Cleanup(h.Release)
 	return h
+}
+
+// stallAfter is get, each body held open after its first n lines until its request's
+// context ends or the body closes.
+func stallAfter(get kubelet.Getter, n int) kubelet.Getter {
+	return func(ctx context.Context, path string, q url.Values) (io.ReadCloser, error) {
+		body, err := get(ctx, path, q)
+		if err != nil {
+			return nil, err
+		}
+		defer body.Close()
+		text, err := io.ReadAll(body)
+		if err != nil {
+			return nil, err
+		}
+		lines := strings.SplitAfterN(string(text), "\n", n+1)
+		ctx, cancel := context.WithCancel(ctx)
+		return &stalled{Reader: strings.NewReader(strings.Join(lines[:min(n, len(lines))], "")), ctx: ctx, cancel: cancel}, nil
+	}
+}
+
+// stalled is a body that waits at its end for ctx, which Close ends.
+type stalled struct {
+	io.Reader
+	ctx    context.Context
+	cancel context.CancelFunc
+}
+
+func (s *stalled) Read(p []byte) (int, error) {
+	if n, err := s.Reader.Read(p); err != io.EOF {
+		return n, err
+	}
+	<-s.ctx.Done()
+	return 0, s.ctx.Err()
+}
+
+func (s *stalled) Close() error {
+	s.cancel()
+	return nil
 }
 
 // keepAll is a test of a line that keeps every line.

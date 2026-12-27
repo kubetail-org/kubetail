@@ -63,7 +63,14 @@ makes them end on time, and makes everything shut down clean. It removes the las
   page where it stopped.
 - **The file closing under a syncer**, as a cache's clear closes it, ends the syncer with an
   error, and every waiting demand gets it.
-- **Closing the registry** cancels every read and waits for every goroutine.
+- **Closing the registry** cancels every read and waits for every goroutine. A read's writes
+  outlive its demand by `Timing.WriteGrace`, so the wait is bounded only where every call
+  under a write honors its context. Two do not yet:
+  - `logstore` takes its chunk-hold lock without a context (`Store.WriteHeld`), so a write
+    behind a sweep waits for the sweep. The lock must still take a write and its hold
+    together.
+  - The mirror's reopen in `Service.locate` (`kubestore`'s `claimLocked`) runs under
+    `context.Background()`, and the last claim's release waits for its pools to close.
 - **`Service.Close`** closes every registry, then the files.
 - **`Service.Close` ends every page and tail.** The service counts each request it admits and
   each goroutine a request starts, and refuses one that arrives after the close. Closing
@@ -101,7 +108,8 @@ All run under `testing/synctest`.
 6. A caller that arrives while a follow stops gets a new one, after the stop.
 7. A read the connection's retirement cut before its first line is read again.
 8. The file closed under a waiting demand gives that demand an error.
-9. Closing the registry ends every read and leaves no goroutine.
+9. Closing the registry ends every read and leaves no goroutine, with a write stalled behind
+   a sweep and one stalled in a mirror's reopen.
 10. `Service.Close` returns with no goroutine of the engine left, with a page and a tail open.
 11. `grep -rn 'not implemented' local-server/internal/services/logs` finds nothing.
 12. `grep -rn 'pending' --include=*_test.go local-server/internal` finds nothing of this work.
