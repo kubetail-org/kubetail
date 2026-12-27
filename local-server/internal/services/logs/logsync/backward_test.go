@@ -18,6 +18,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"net/url"
 	"sync"
 	"testing"
 	"time"
@@ -84,7 +86,7 @@ func TestADemandOlderOffTheEndReadsATailLinesWindowThenWindowsOfTime(t *testing.
 }
 
 // A finished instance's first window off the end marks its newest chunk at-end, and no
-// other window marks one.
+// other window marks one (G21).
 func TestADemandOlderOffAFinishedLogsEndMarksItsChunkAtEnd(t *testing.T) {
 	t.Parallel()
 	reg, row := testRegistry(t, noJanitor, servesFinishedWeb1)
@@ -97,6 +99,23 @@ func TestADemandOlderOffAFinishedLogsEndMarksItsChunkAtEnd(t *testing.T) {
 	for _, c := range chunks {
 		assert.Equal(t, c.To == posAt(59), c.AtEnd, "chunk to %v", c.To)
 	}
+}
+
+// A finished instance whose one line the tailLines window off the end leaves out, as
+// the moment it began in, marks the chunk the next window writes it in at-end and
+// at-beginning (G21).
+func TestADemandOlderOffAFinishedLogOfOneLineMarksItsChunkAtEnd(t *testing.T) {
+	t.Parallel()
+	reg, row := testRegistry(t, noJanitor, servesFinishedWeb1)
+
+	_, err := handleOn(t, reg, row, backendOf([]int{30}, nil)).Cover(t.Context(), older(logstore.Newest, 10))
+	require.NoError(t, err)
+
+	chunks, lines := saved(t, reg, row)
+	assert.Equal(t, []logstore.Line{web1Line(30)}, lines)
+	require.Len(t, chunks, 1)
+	assert.True(t, chunks[0].AtEnd)
+	assert.True(t, chunks[0].AtBeginning)
 }
 
 // With 10:00:50 to 10:00:59 saved, a demand going older from 10:00:50 for ten lines
@@ -318,23 +337,64 @@ func TestAFatalAnswerFailsADemandOlder(t *testing.T) {
 	assert.Contains(t, err.Error(), "Unauthorized")
 }
 
+// cancelAfter is get, which calls cancel once it has answered its nth GET, before the
+// read takes the GET's lines.
+func cancelAfter(get kubelet.Getter, n int, cancel func()) kubelet.Getter {
+	gets := 0
+	return func(ctx context.Context, path string, q url.Values) (io.ReadCloser, error) {
+		body, err := get(ctx, path, q)
+		if gets++; gets == n {
+			cancel()
+		}
+		return body, err
+	}
+}
+
 // A demand older whose context ends inside a window stops its read only once the window
-// has ended: the window is written, no GET follows, and the demand ends with its
-// context's error.
+// has ended: the window is written, no GET follows, though the file holds only ten of
+// the eleven lines the demand wants, and the demand ends with its context's error.
 func TestADemandOlderCancelledInsideAWindowStopsWhenTheWindowEnds(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
+	reg, row := testRegistry(t, noJanitor, servesWeb1)
 	b := web1Backend()
-	// Before the window's GET: the probe for the first line is done.
-	reg, row := testRegistry(t, noJanitor, after(b, 1, cancel))
+	// Inside the tailLines window: the probe for the first line is done.
+	h, err := reg.Syncer(row, web1, Caller{Backend: kubelet.New(cancelAfter(b.Get, 2, cancel))})
+	require.NoError(t, err)
+	defer h.Release()
 
-	_, err := handleOn(t, reg, row, b).Cover(ctx, older(logstore.Newest, 10))
+	_, err = h.Cover(ctx, older(logstore.Newest, 10))
 
 	require.ErrorIs(t, err, context.Canceled)
 	_, lines := saved(t, reg, row)
 	assert.Equal(t, web1Lines(50, 59), lines)
 	assert.Len(t, b.Requests(), 2)
+}
+
+// A demand older whose context ends inside a window that is then cut part way writes
+// the island, and sends no GET for the window that would replace it.
+func TestADemandOlderCancelledInsideACutWindowSendsNoGETAfter(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	reg, row := savedRegistry(t, noJanitor, servesWeb1, logstore.Fill{Lines: web1Lines(50, 59)})
+	b := backendOf(secondsFrom(0, 59), map[int]int{36: 100})
+	// Inside the window from 10:00:35, which a hundred lines at 10:00:36 cut.
+	h, err := reg.Syncer(row, web1, Caller{Backend: kubelet.New(cancelAfter(b.Get, 2, cancel))})
+	require.NoError(t, err)
+	defer h.Release()
+	d := older(posAt(50), 10)
+	d.From = passed(web1Line(50))
+
+	_, err = h.Cover(ctx, d)
+
+	require.ErrorIs(t, err, context.Canceled)
+	assert.Len(t, b.Requests(), 2)
+	spans := spansOf(t, reg, row)
+	require.Len(t, spans, 2)
+	assert.Equal(t, posAt(35), spans[0].From)
+	assert.Equal(t, logstore.Span{From: posAt(50), To: posAt(59)}, spans[1])
 }
 
 // A read writes the lines its demand's Keep rejects too: Keep counts what fills a page,
@@ -393,7 +453,7 @@ func secondsFrom(first, last int) []int {
 }
 
 // A demand for 20 lines before 10:00:59 leaves at least 21 saved lines ending at
-// 10:00:59, in one span. (Case 8.)
+// 10:00:59, in one span (G18).
 func TestADemandOlderLeavesWhatItWantsInOneSpan(t *testing.T) {
 	t.Parallel()
 	reg, row := testRegistry(t, noJanitor, servesWeb1)
@@ -411,7 +471,8 @@ func TestADemandOlderLeavesWhatItWantsInOneSpan(t *testing.T) {
 // With 10:00:50 to 10:00:59 saved, the first window of time reaches back fifteen
 // seconds. A hundred lines at 10:00:36 make it far busier than planned, so it is cut
 // in that second, and what it read is an island linked to nothing. The window that
-// replaces it reads from 10:00:37, and holds enough. (Case 9.)
+// replaces it reads from 10:00:37, and holds enough. The island claims no line it did not
+// read whole (G18).
 func TestADemandOlderLeavesAnIslandOfAWindowCutPartWay(t *testing.T) {
 	t.Parallel()
 	reg, row := savedRegistry(t, noJanitor, servesWeb1, logstore.Fill{Lines: web1Lines(50, 59)})
@@ -461,7 +522,7 @@ func TestADemandOlderFailsWhenTheFileFailsAnIslandsWrite(t *testing.T) {
 // With 10:00:50 to 10:00:59 saved and no line from 10:00:30 to 10:00:49, the first
 // window holds no line but the one it goes on from: it writes nothing. The window older
 // than it reaches the log's first line, links up over it, and marks its chunk
-// at-beginning: one span from 10:00:00. (Cases 10 and 11.)
+// at-beginning: one span from 10:00:00 (G18, G21).
 func TestADemandOlderLinksUpOverAnEmptyWindow(t *testing.T) {
 	t.Parallel()
 	reg, row := savedRegistry(t, noJanitor, servesWeb1, logstore.Fill{Lines: web1Lines(50, 59)})
@@ -485,8 +546,8 @@ func TestADemandOlderLinksUpOverAnEmptyWindow(t *testing.T) {
 
 // With a test that keeps one line a minute, a demand for 3 lines reads back until the
 // span that ends at the log's last line holds 4 kept lines. The tailLines window off
-// the end keeps none, and a window stopped part way stays an island below the span.
-// (Case 13.)
+// the end keeps none, and a window stopped part way stays an island below the span
+// (G18, G19).
 func TestADemandOlderWithASparseGrepReadsUntilItHoldsOneMore(t *testing.T) {
 	t.Parallel()
 	reg, row := testRegistry(t, noJanitor, servesWeb1)

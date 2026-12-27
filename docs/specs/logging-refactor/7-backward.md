@@ -171,11 +171,15 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
      until the completed windows hold `Want` kept lines plus one, or the gap ends.
    - A whole read links down from the window that reached the chunk below the gap, or
      marks the oldest chunk at-beginning once the read ends.
+   - A finished instance's newest line marks its chunk at-end, though the first window
+     off the end, which leaves out the moment it began in, holds no line.
    - The first window of time is sized from `Options.Near`, the rate of the saved lines
      above the gap (`rateAbove`, read with the gap's edges), else `defaultReach`.
    - The read and its writes outlive the demand by `WriteGrace`. A demand cancelled
      inside a window stops the read once that window has ended and been written
-     (case 12).
+     (case 12). A window cut part way is written as an island, and the read sends no
+     GET after: the check before each GET refuses once the demand has ended, since a
+     cut window is replaced without asking `More`.
    - `built.backward` is on in `seeded_test.go`, and the seeded runs read under the
      default quota.
    - Cases 4 to 13 pass. Case 4 runs through the service

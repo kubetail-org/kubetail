@@ -47,11 +47,13 @@ import (
 //     line links down to the oldest window, at d.Far, or at the log's first line,
 //     which marks the oldest chunk at-beginning. Proved then holds the range below the
 //     oldest line.
-//   - A finished instance's first window off the end marks its newest chunk at-end.
+//   - A finished instance's newest line, the first a window off the end writes, marks
+//     its chunk at-end.
 //   - Proved holds each range between two windows' lines, and between the newest
 //     line and d.At, which the read served no line in, though a link records it.
 //   - A demand whose ctx ends stops the read once the window it is in has ended, and
-//     that window is written. The read and its writes outlive the demand by
+//     that window is written: a window cut part way is written as an island, and the
+//     read sends no GET after. The read and its writes outlive the demand by
 //     WriteGrace.
 func (s *syncer) backward(ctx context.Context, h *Handle, d Demand, e edges) (Outcome, error) {
 	log, err := s.locateServed(ctx)
@@ -83,11 +85,15 @@ func (s *syncer) backward(ctx context.Context, h *Handle, d Demand, e edges) (Ou
 			select {
 			case ok := <-answers:
 				return ok
-			case <-rctx.Done():
+			case <-rctx.Done(): // coverage:ignore the read takes each answer before the next window ends, so the send never waits
 				return false
 			}
 		},
 		Check: func(rctx context.Context) error {
+			// The read replaces a window cut part way without asking More.
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			if err := s.servesAsRead(rctx, log); err != nil {
 				return fmt.Errorf("%w: %w", errCheck, err)
 			}
@@ -125,7 +131,7 @@ func (s *syncer) backward(ctx context.Context, h *Handle, d Demand, e edges) (Ou
 			lines = nil
 			select {
 			case answers <- ctx.Err() == nil && b.kept <= d.Want:
-			case <-rctx.Done():
+			case <-rctx.Done(): // coverage:ignore the read takes each answer before the next window ends, so the send never waits
 			}
 		default:
 			lines = append(lines, lineOf(it))
@@ -192,7 +198,8 @@ type backwardRead struct {
 	log kubelet.Log
 	d   Demand
 	e   edges
-	// atEnd is whether the read's first window holds a finished instance's last line.
+	// atEnd is whether the read is off a finished instance's end, so its newest line is
+	// the instance's last.
 	atEnd bool
 	// windows counts the windows that completed.
 	windows int
@@ -213,7 +220,9 @@ type backwardRead struct {
 
 // window writes a completed window's lines, linked up, and counts its kept lines.
 func (b *backwardRead) window(ctx context.Context, lines []logstore.Line) error {
-	f := logstore.Fill{Stream: b.s.row, Next: b.up, AtEnd: b.atEnd && b.windows == 0}
+	// A window off the end leaves out the moment it began in, so the first may hold
+	// no line, and the newest line is then the next window's.
+	f := logstore.Fill{Stream: b.s.row, Next: b.up, AtEnd: b.atEnd && b.up == nil}
 	if b.windows == 0 && b.e.from != nil {
 		n := len(lines)
 		if n == 0 || lines[n-1].Pos != b.e.from.Pos || !b.e.joinsFrom(lines[n-1]) {

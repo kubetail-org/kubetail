@@ -571,6 +571,9 @@ func TestABackwardReadEndsEachWindow(t *testing.T) {
 // a reader that answers once a window is written finds its last answer taken when the
 // next window ends. So it is off the log's end, in since's moment, in the log's first
 // moment, under until, and past a window stopped part way, which ends with no answer.
+// A read asks once for each window another follows, and not after its last: a
+// tailLines window that began below since holds every line in range, and ends the read
+// with no question.
 func TestABackwardReadAsksMoreAfterEachWindowsEnd(t *testing.T) {
 	t.Parallel()
 	moment := func(n int) []string {
@@ -586,6 +589,11 @@ func TestABackwardReadAsksMoreAfterEachWindowsEnd(t *testing.T) {
 		ends  int
 	}{
 		"off the log's end": {lines: logstest.LineEvery(15), ends: 4},
+		"below since": {
+			lines: logstest.LineEvery(15),
+			opts:  func(o *Options) { o.Since = after(7500 * time.Millisecond) },
+			ends:  1,
+		},
 		"in since's moment": {
 			lines: append(moment(100), logstest.Stamped(time.Second, "later")),
 			opts: func(o *Options) {
@@ -616,7 +624,9 @@ func TestABackwardReadAsksMoreAfterEachWindowsEnd(t *testing.T) {
 				tc.opts(&o)
 			}
 			answers := make(chan bool, 1)
+			asks := 0
 			o.More = func(ctx context.Context) bool {
+				asks++
 				select {
 				case ok := <-answers:
 					return ok
@@ -641,6 +651,7 @@ func TestABackwardReadAsksMoreAfterEachWindowsEnd(t *testing.T) {
 			}
 			require.NoError(t, r.Err)
 			assert.Equal(t, tc.ends, ends)
+			assert.Equal(t, ends-1, asks, "asks")
 		})
 	}
 }
