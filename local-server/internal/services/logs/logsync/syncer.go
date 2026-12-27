@@ -142,8 +142,10 @@ func (s *syncer) serve(ctx context.Context, req request) (a answer) {
 
 // cover reads what d asks for of the gap it stands in, as the file holds it now.
 func (s *syncer) cover(ctx context.Context, h *Handle, d Demand) (Outcome, error) {
+	// next is the first place past d.At the demand's way.
+	next := d.At.Next()
 	if d.Dir == logline.Older {
-		panic("not implemented: step 7") // coverage:ignore step 7 builds backward reads
+		next = d.At.Prev()
 	}
 	held := false
 	for {
@@ -157,7 +159,7 @@ func (s *syncer) cover(ctx context.Context, h *Handle, d Demand) (Outcome, error
 			var err error
 			chunks, err = rd.Chunks(s.row)
 			cov = logstore.CoverageOf(chunks, true, nil)
-			gap, inGap = cov.GapAt(d.At.Next())
+			gap, inGap = cov.GapAt(next)
 			if err == nil && inGap && !gap.Lost {
 				e, err = edgesOf(rd, s.row, d, gap)
 			}
@@ -167,17 +169,24 @@ func (s *syncer) cover(ctx context.Context, h *Handle, d Demand) (Outcome, error
 			return Outcome{}, err
 		}
 		// reaches is where the caller's walk goes on in a span.
-		reaches := d.At.Next()
+		reaches := next
 		out := Outcome{Ending: Covered}
 		switch {
+		case inGap && gap.BeforeBeginning && d.Dir == logline.Older:
+			// Nothing to read, and no span to hold: the walk ends at the gap. The proof
+			// ends it there though the janitor evicts the chunk marked at-beginning.
+			out.prove(logstore.Oldest, next)
+			return out, nil
 		case inGap && gap.BeforeBeginning:
 			// Nothing to read: the walk crosses to the span past the gap. The proof
 			// carries it there though the janitor evicts the chunk marked at-beginning,
 			// which can be another span's.
 			reaches = *gap.Before
-			out.prove(d.At.Next(), gap.Before.Prev())
+			out.prove(next, gap.Before.Prev())
 		case inGap && gap.Lost:
 			panic("not implemented: step 11") // coverage:ignore step 11 builds lost gaps
+		case inGap && d.Dir == logline.Older:
+			return s.backward(ctx, h, d, e)
 		case inGap:
 			return s.forward(ctx, h, d, e)
 		}

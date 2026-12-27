@@ -567,6 +567,75 @@ func TestABackwardReadEndsEachWindow(t *testing.T) {
 	require.NoError(t, r.Err)
 }
 
+// A backward read asks its check before every GET it sends, the probes for the log's
+// first line included.
+func TestABackwardReadChecksBeforeEveryGET(t *testing.T) {
+	t.Parallel()
+	s := newLogServer()
+	s.Add("prod/web/app", logstest.LineEvery(15)...)
+	o := backwardOpts()
+	checks := 0
+	o.Check = func(context.Context) error {
+		checks++
+		return nil
+	}
+
+	r := readBackward(t.Context(), s.Get, web, o)
+
+	assert.Len(t, drain(r), 15)
+	require.NoError(t, r.Err)
+	assert.Equal(t, len(s.Requests()), checks)
+}
+
+// A check that refuses a GET ends the read with its error, and the GET is not sent.
+func TestACheckThatRefusesEndsTheRead(t *testing.T) {
+	t.Parallel()
+	refused := errors.New("moved")
+	for name, refuseAt := range map[string]int{"the probe for the first line": 1, "a window": 2} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newLogServer()
+			s.Add("prod/web/app", logstest.LineEvery(15)...)
+			o := backwardOpts()
+			checks := 0
+			o.Check = func(context.Context) error {
+				if checks++; checks == refuseAt {
+					return refused
+				}
+				return nil
+			}
+
+			r := readBackward(t.Context(), s.Get, web, o)
+
+			assert.Empty(t, drain(r))
+			assert.ErrorIs(t, r.Err, refused)
+			assert.Len(t, s.Requests(), refuseAt-1)
+		})
+	}
+}
+
+// A read is whole once it has taken every line of its range. One that More refuses a
+// GET, or whose context ends, is not.
+func TestAReadIsWholeOnlyWhenItEndsOnItsOwn(t *testing.T) {
+	t.Parallel()
+	read := func(ctx context.Context, more func(context.Context) bool) *Read {
+		s := newLogServer()
+		s.Add("prod/web/app", logstest.LineEvery(15)...)
+		o := backwardOpts()
+		o.More = more
+		r := readBackward(ctx, s.Get, web, o)
+		drain(r)
+		require.NoError(t, r.Err)
+		return r
+	}
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	assert.True(t, read(t.Context(), nil).Whole)
+	assert.False(t, read(t.Context(), func(context.Context) bool { return false }).Whole)
+	assert.False(t, read(cancelled, nil).Whole)
+}
+
 // A backward read under until ends each of its windows of time too.
 func TestABackwardReadUnderUntilEndsEachWindow(t *testing.T) {
 	t.Parallel()
@@ -785,44 +854,43 @@ func TestABackwardReadThatReachesTheFirstLineIsAtTheBeginning(t *testing.T) {
 	assert.False(t, r.AtBeginning, "short")
 }
 
-// A backward read past since that reaches the log's first line, or finds the log
-// empty or its first line past until, is at the beginning: the lines since names were rotated
-// away. One whose first line is since's is not.
-func TestABackwardReadThatReachesAFirstLinePastSinceIsAtTheBeginning(t *testing.T) {
+// A backward read with since never says the log begins: its GETs start at since's
+// second and never see the lines before it, whether it finds its first line past
+// since, past until or none at all.
+func TestABackwardReadWithSinceIsNotAtTheBeginning(t *testing.T) {
 	t.Parallel()
 	s := newLogServer()
-	s.Add("prod/web/app", logstest.LineEvery(30)[10:]...)
+	s.Add("prod/web/app", logstest.Stamped(time.Second, "a"), logstest.Stamped(8*time.Second, "b"))
 	read := func(o Options) *Read {
 		r := readBackward(t.Context(), s.Get, web, o)
 		drain(r)
+		require.NoError(t, r.Err)
 		return r
 	}
 
 	o := backwardOpts()
 	o.Since = from(5 * time.Second)
-	assert.True(t, read(o).AtBeginning, "past since")
-	o.Until = to(20 * time.Second)
-	assert.True(t, read(o).AtBeginning, "past since, under until")
-	o.Until = to(8 * time.Second)
-	assert.True(t, read(o).AtBeginning, "past since and until")
+	assert.False(t, read(o).AtBeginning, "past since")
+	o.Until = to(9 * time.Second)
+	r := read(o)
+	assert.True(t, r.Whole)
+	assert.False(t, r.AtBeginning, "past since, under until")
+	o.Until = to(7 * time.Second)
+	assert.False(t, read(o).AtBeginning, "past since and until")
 	o = backwardOpts()
-	o.Since = from(10 * time.Second)
-	assert.False(t, read(o).AtBeginning, "the first line is since's")
-
-	empty := backwardOpts()
-	empty.Since = from(5 * time.Second)
-	r := readBackward(t.Context(), claimOn(t, newLogServer()).Get, web, empty)
-	drain(r)
-	assert.True(t, r.AtBeginning, "empty from since")
+	o.Since = from(9 * time.Second)
+	assert.False(t, read(o).AtBeginning, "nothing from since")
 }
 
-// An empty log reads nothing, and so does one emptied under the read.
+// An empty log reads nothing, and so does one emptied under the read. Each is at the
+// beginning: no line is older.
 func TestABackwardReadOfAnEmptyLog(t *testing.T) {
 	t.Parallel()
 	t.Run("empty", func(t *testing.T) {
 		r := readBackward(t.Context(), claimOn(t, newLogServer()).Get, web, backwardOpts())
 		assert.Empty(t, drain(r))
 		assert.NoError(t, r.Err)
+		assert.True(t, r.AtBeginning)
 	})
 	t.Run("emptied", func(t *testing.T) {
 		s := newLogServer()
@@ -836,7 +904,196 @@ func TestABackwardReadOfAnEmptyLog(t *testing.T) {
 		assert.Empty(t, drain(r))
 		assert.NoError(t, r.Err)
 		assert.False(t, r.Short)
+		assert.True(t, r.AtBeginning)
 	})
+}
+
+// A log whose last lines are one message still being written gives its tailLines
+// window no whole line, try after try. The read fails: the log is not empty, and the
+// window cannot say what lies at its end.
+func TestABackwardReadOfALogThatEndsInAnUnfinishedMessageFails(t *testing.T) {
+	t.Parallel()
+	s := newLogServer()
+	s.Add("prod/web/app", logstest.Stamped(time.Second, "whole"))
+	for range 10 {
+		s.AddPart("prod/web/app", logstest.Stamped(2*time.Second, "part"))
+	}
+
+	r := readBackward(t.Context(), s.Get, web, backwardOpts())
+
+	assert.Empty(t, drain(r))
+	assert.ErrorIs(t, r.Err, errNoWholeLine)
+	assert.False(t, r.AtBeginning)
+	assert.False(t, r.Whole)
+	assert.Len(t, s.Requests(), 2*tailTries)
+
+	// The probe that tells the two apart can fail too.
+	refused := errors.New("moved")
+	o := backwardOpts()
+	checks := 0
+	o.Check = func(context.Context) error {
+		// The probe, the window, then the probe again.
+		if checks++; checks == 3 {
+			return refused
+		}
+		return nil
+	}
+	r = readBackward(t.Context(), s.Get, web, o)
+	assert.Empty(t, drain(r))
+	assert.ErrorIs(t, r.Err, refused)
+}
+
+// A read whose window holds no whole line tries again only while the stream's limits
+// last: once they are used up, it is cut short, never past them.
+func TestABackwardReadTriesAgainOnlyWithinItsLimits(t *testing.T) {
+	t.Parallel()
+	s := newLogServer()
+	s.Add("prod/web/app", logstest.Stamped(time.Second, "whole"))
+	for range 10 {
+		s.AddPart("prod/web/app", logstest.Stamped(2*time.Second, strings.Repeat("x", 1<<10)))
+	}
+	c := smallCaps
+	c.Gets, c.Stream = 2, 10<<10
+	o := backwardOpts()
+	o.Limits = limitsOf(c)
+
+	r := readBackward(t.Context(), s.Get, web, o)
+
+	assert.Empty(t, drain(r))
+	assert.NoError(t, r.Err)
+	assert.True(t, r.Short)
+	assert.Len(t, s.Requests(), 2)
+}
+
+// An error the read's check passes on is the read's, even errNoWholeLine: only a
+// window with no whole line makes the read try again, so no line goes out twice.
+func TestABackwardReadDoesNotTryAgainOnItsChecksError(t *testing.T) {
+	t.Parallel()
+	s := newLogServer()
+	s.Add("prod/web/app", logstest.LineEvery(3)...)
+	o := backwardOpts()
+	checks := 0
+	o.Check = func(context.Context) error {
+		// The probe, the window, then the window that reads the first moment whole.
+		if checks++; checks == 3 {
+			return errNoWholeLine
+		}
+		return nil
+	}
+
+	r := readBackward(t.Context(), s.Get, web, o)
+
+	got := windowsOf(r)
+	assert.ErrorIs(t, r.Err, errNoWholeLine)
+	assert.Equal(t, 3, checks)
+	assert.Equal(t, []string{"1", "2", "|"}, got)
+}
+
+// A tailLines window refused its next GET ends the read clean, though the moment it
+// began in, since's, is not read whole.
+func TestATailLinesWindowInSincesMomentStopsWhenRefusedMore(t *testing.T) {
+	t.Parallel()
+	s := newLogServer()
+	s.Add("prod/web/app", logstest.LineEvery(15)...)
+	o := backwardOpts()
+	o.Since = logline.Bound{At: lineAt(web.Key, 5*time.Second, 0), Inclusive: true}
+	o.More = func(context.Context) bool { return false }
+
+	r := readBackward(t.Context(), s.Get, web, o)
+
+	assert.Equal(t, []string{"6", "7", "8", "9", "10", "11", "12", "13", "14", "|"}, windowsOf(r))
+	assert.NoError(t, r.Err)
+	assert.False(t, r.Whole)
+}
+
+// A tailLines window whose lines all lie before since holds no line in range, and no
+// older line is in range either: the read ends whole with none.
+func TestATailLinesWindowBeforeSinceEndsTheRead(t *testing.T) {
+	t.Parallel()
+	s := newLogServer()
+	s.Add("prod/web/app", logstest.LineEvery(6)...)
+	o := backwardOpts()
+	o.Since = after(5500 * time.Millisecond)
+
+	r := readBackward(t.Context(), s.Get, web, o)
+
+	assert.Empty(t, drain(r))
+	assert.NoError(t, r.Err)
+	assert.True(t, r.Whole)
+	assert.Len(t, s.Requests(), 2)
+}
+
+// A log that rotates under the read, and grows again before the read tries once more,
+// is read from its new lines.
+func TestABackwardReadOfALogRotatedUnderItTriesAgain(t *testing.T) {
+	t.Parallel()
+	s := newLogServer()
+	s.Add("prod/web/app", logstest.Stamped(time.Second, "old"))
+	s.OnRequest = func(n int) {
+		switch n {
+		case 1:
+			// Before the tailLines window.
+			s.Clear("prod/web/app")
+		case 2:
+			// Before the next probe.
+			s.Add("prod/web/app", logstest.Stamped(3*time.Second, "new"))
+		}
+	}
+
+	r := readBackward(t.Context(), s.Get, web, backwardOpts())
+
+	assert.Equal(t, []string{"new"}, messages(drain(r)))
+	assert.NoError(t, r.Err)
+	assert.True(t, r.AtBeginning)
+}
+
+// A backward read cancelled while it tries again ends clean.
+func TestABackwardReadCancelledWhileItTriesAgainEndsClean(t *testing.T) {
+	t.Parallel()
+	s := newLogServer()
+	s.Add("prod/web/app", logstest.Stamped(time.Second, "old"))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	s.OnRequest = func(n int) {
+		switch n {
+		case 1:
+			// Before the tailLines window.
+			s.Clear("prod/web/app")
+		case 2:
+			// The next probe is answered with a line, after the cancel.
+			s.Add("prod/web/app", logstest.Stamped(3*time.Second, "new"))
+			cancel()
+		}
+	}
+
+	r := readBackward(ctx, s.Get, web, backwardOpts())
+
+	assert.Empty(t, drain(r))
+	assert.NoError(t, r.Err)
+	assert.False(t, r.AtBeginning)
+	assert.False(t, r.Whole)
+}
+
+// A backward read whose context ends before its first GET reads nothing, and proves
+// nothing of the log's beginning.
+func TestABackwardReadCancelledBeforeItsFirstGETIsNotAtTheBeginning(t *testing.T) {
+	t.Parallel()
+	s := newLogServer()
+	s.Add("prod/web/app", logstest.LineEvery(3)...)
+	ctx, cancel := context.WithCancel(t.Context())
+	o := backwardOpts()
+	o.Check = func(ctx context.Context) error {
+		cancel()
+		return ctx.Err()
+	}
+
+	r := readBackward(ctx, s.Get, web, o)
+
+	assert.Empty(t, drain(r))
+	assert.NoError(t, r.Err)
+	assert.False(t, r.AtBeginning)
+	assert.False(t, r.Whole)
+	assert.Empty(t, s.Requests())
 }
 
 // A log emptied under the read after its first window holds nothing older: the
@@ -948,7 +1205,7 @@ func TestABackwardReadFromInsideASplitMessageStopsAtItsRest(t *testing.T) {
 		r := readBackward(t.Context(), restOnly, web, o)
 		assert.Empty(t, drain(r))
 		assert.NoError(t, r.Err)
-		assert.True(t, r.AtBeginning)
+		assert.False(t, r.AtBeginning, "since hides the lines before it")
 	})
 }
 

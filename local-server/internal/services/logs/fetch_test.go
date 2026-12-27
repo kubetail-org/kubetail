@@ -911,6 +911,40 @@ func TestPagesFromTheEndReachTheStart(t *testing.T) {
 	assert.Nil(t, back.Page.Next)
 }
 
+// Through the service, over a log the file does not hold yet, a page of 10 from the end
+// of a window of a line a second shows 10:00:50 to 10:00:59. Six Prev pages reach
+// 10:00:00, and the last has no Prev. A Next from the second page shows 10:00:50 to
+// 10:00:59 again (G11, G18, G19).
+func TestServicePagesFromTheEndReachTheStart(t *testing.T) {
+	t.Parallel()
+	svc, _ := serviceOver(t, sharedMirror(t), web1Server())
+	seconds := make([]int, 60)
+	for i := range seconds {
+		seconds[i] = i
+	}
+
+	first, err := svc.Fetch(t.Context(), "7", FetchRequest{Sources: web1Scope.Sources, PageFrom: PageFromLast, Since: timeAt(0), Until: timeAt(59 * time.Second), PageSize: 10})
+	require.NoError(t, err)
+	pages := []FetchResponse{first}
+	for prev := first.Page.Prev; prev != nil; prev = pages[len(pages)-1].Page.Prev {
+		require.Less(t, len(pages), 6, "the pages did not reach the window's start")
+		page, err := svc.Fetch(t.Context(), "7", FetchRequest{Cursor: prev, PageSize: 10})
+		require.NoError(t, err)
+		pages = append(pages, page)
+	}
+	require.Len(t, pages, 6)
+	for i, page := range pages {
+		assert.Equal(t, seconds[50-10*i:60-10*i], secondsOf(page.Records), "page %d", i+1)
+	}
+	assert.Nil(t, pages[0].Page.Next)
+
+	require.NotNil(t, pages[1].Page.Next)
+	back, err := svc.Fetch(t.Context(), "7", FetchRequest{Cursor: pages[1].Page.Next, PageSize: 10})
+	require.NoError(t, err)
+	assert.Equal(t, seconds[50:], secondsOf(back.Records))
+	assert.Nil(t, back.Page.Next)
+}
+
 // Pages of one line from the end give every line of two containers once, newest page
 // first, the reverse of the pages from the start: two lines at one moment come in
 // G11's order (G11, G18).

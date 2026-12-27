@@ -722,3 +722,24 @@ func TestOutliveEndsWithItsStop(t *testing.T) {
 		synctest.Wait()
 	})
 }
+
+// The mirror serves an instance as a read asked for it until it restarted, or no
+// request serves it.
+func TestALogThatMovedNoLongerServesAsRead(t *testing.T) {
+	t.Parallel()
+	previous := web1Log
+	previous.Previous = true
+	for name, located := range map[string]bool{"restarted": true, "unserved": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			locate := func(context.Context, Instance) (kubelet.Log, bool, error) { return previous, located, nil }
+			reg, row := testRegistry(t, noJanitor, locate)
+
+			err := newSyncer(reg, row, web1).servesAsRead(t.Context(), web1Log)
+
+			assert.ErrorIs(t, err, errMoved)
+		})
+	}
+	reg, row := testRegistry(t, noJanitor, servesWeb1)
+	assert.NoError(t, newSyncer(reg, row, web1).servesAsRead(t.Context(), web1Log))
+}

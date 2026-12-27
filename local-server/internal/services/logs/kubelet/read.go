@@ -61,6 +61,10 @@ var errPastUntil = errors.New("logs: past the read's upper bound")
 // errLongRest is a log that opens with more than maxRest of a split message's rest.
 var errLongRest = errors.New("logs: the log opens inside a message whose rest is over 1 MiB")
 
+// errNoWholeLine is a tailLines window that holds no whole line though the probe
+// before it found one.
+var errNoWholeLine = errors.New("logs: the log's last lines are one message still being written")
+
 // errShort is a read a limit cut before the end of its range.
 var errShort = errors.New("logs: the read stopped short")
 
@@ -105,6 +109,9 @@ type Options struct {
 	// more, when set, is asked at each window's end before a backward read sends its
 	// next GET, with the read's context, and ends the read clean when false.
 	More func(context.Context) bool
+	// Check, when set, is asked before each GET the read sends, with the read's
+	// context, and ends the read with its error.
+	Check func(context.Context) error
 }
 
 // keep is whether o counts rec as kept: every line with no Keep.
@@ -147,6 +154,9 @@ type Read struct {
 	// or not, zero with none: a read from a second whose oldest line is at or before
 	// a moment returned that moment whole.
 	Oldest time.Time
+	// Whole is whether the read took every line of its range: it ended clean and on
+	// its own, neither with its context nor refused a GET by Options.More.
+	Whole bool
 }
 
 // readForward reads l's log oldest first, as kubetail's StreamForward does, over
@@ -187,6 +197,7 @@ func start(ctx context.Context, get Getter, l Log, o Options, read func(*reader)
 			r.Err = err
 		}
 		r.AtBeginning, r.AtEnd, r.Oldest = rd.AtBeginning, rd.AtEnd, rd.Oldest
+		r.Whole = err == nil && ctx.Err() == nil && !rd.refused
 	}()
 	return r
 }
@@ -210,6 +221,8 @@ type reader struct {
 	AtBeginning  bool
 	AtEnd        bool
 	Oldest       time.Time
+	// refused is whether o.More refused the read a GET.
+	refused bool
 }
 
 // forward reads the log oldest first over one GET. It is cut once its limits are
@@ -262,97 +275,113 @@ func (r *reader) backward() error {
 	return err
 }
 
-// windows is backward's run of windows.
+// tailTries is how many times a read off the log's end probes the log and reads its
+// tailLines window before a window with no whole line fails it.
+const tailTries = 3
+
+// windows is backward's run of windows. A tailLines window with no whole line, though
+// the probe found one, cannot tell a log rotated under the read from one whose end is a
+// message still being written: the read probes and reads the window again, and fails
+// only when every try finds no whole line. A try is cut short once the stream's limits
+// are used up.
 func (r *reader) windows() error {
-	first, err := r.firstTimestamp()
-	switch {
-	case err != nil:
-		return err
-	case first.IsZero():
-		r.reachedFirst(first)
-		return nil
-	case !r.o.Until.At.IsZero():
-		return r.backwardUntil(first)
+	for try := range tailTries {
+		if try > 0 && r.o.Limits.UsedUp() {
+			return errShort
+		}
+		first, err := r.firstTimestamp()
+		switch {
+		case err != nil:
+			return err
+		case first.IsZero():
+			r.reachedFirst()
+			return nil
+		case !r.o.Until.At.IsZero():
+			return r.backwardUntil(first)
+		}
+		if again, err := r.tailWindow(first); !again {
+			return err
+		}
 	}
-	return r.tailWindow(first)
+	return errNoWholeLine
 }
 
 // tailWindow reads the log's end in one tailLines window, which asks for the kept
 // lines the read needs, no more than the stream's allowance holds, and is read
 // whole. When it leaves the read short, windows of time go on from the moment it
 // began in, which it left out: a window of time's bytes are bounded, a tailLines
-// window's only by its lines.
-func (r *reader) tailWindow(first time.Time) error {
+// window's only by its lines. It answers again, and sends nothing, when the window
+// holds no whole line: the log rotated under the read, or its end is one message
+// still being written.
+func (r *reader) tailWindow(first time.Time) (again bool, err error) {
 	w, err := r.window(r.o.Limits.tailLines(r.o.Batch))
 	start := w.first.Timestamp
 	switch {
 	case err != nil:
 		// A window cut short went out without its end.
-		return err
+		return false, err
 	case r.ctx.Err() != nil:
-		return nil
+		return false, nil
 	case w.Oldest.IsZero():
-		// Emptied under the read.
-		return nil
+		return true, nil
 	case r.inSinceMoment(w.Oldest):
 		// The window began in since's moment, so every later moment is whole in it and
 		// every earlier one out of range. Its lines at that moment are numbered from
 		// the window's top, which since's line cannot be judged by.
 		if !r.endWindow(time.Time{}) || !r.more() {
-			return nil
+			return false, nil
 		}
 		_, err := r.wholeMoment(w.Oldest)
-		return err
+		return false, err
 	case !start.IsZero() && w.Oldest.Before(start):
 		// The window began below since, so it holds every line in range, and whole: its
 		// first moment in range is not the one it began in.
 		r.endWindow(time.Time{})
-		return nil
+		return false, nil
 	case start.IsZero():
 		// No line in range: the window holds the newest lines, so none older is in
 		// range either.
-		return nil
+		return false, nil
 	case !w.Oldest.After(first):
 		// The window reached the log's first line, so every moment after the first is
 		// whole in it. The first moment may not be.
 		if !r.endWindow(time.Time{}) { // coverage:ignore only a cancel landing while the window's end waits to be taken reaches it
-			return nil
+			return false, nil
 		}
 		if start.Equal(first) {
-			if !r.more() {
-				return nil
+			if !r.more() { // coverage:ignore the window leaves out the moment it began in, at or past first, so its first line is at first only on a clock that goes backward
+				return false, nil
 			}
 			// The first moment is the backend's oldest only once it has all gone out: a
 			// read cancelled inside it leaves older lines of it unread.
 			whole, err := r.wholeMoment(first)
 			if !whole || err != nil {
-				return err
+				return false, err
 			}
 		}
-		r.reachedFirst(first)
-		return nil
+		r.reachedFirst()
+		return false, nil
 	}
 	if !r.endWindow(time.Time{}) || !r.more() {
-		return nil
+		return false, nil
 	}
 	l := r.o.Limits
 	l.windowEnded()
 	if l.reached() {
-		return errShort
+		return false, errShort
 	}
 	// The window's rate is over the span from the moment it began in to its newest
 	// line; lines all in one moment span next to none.
 	reach := r.widen(w.sample, max(w.sample.last.Sub(w.Oldest), time.Millisecond), w.sample.Kept, l.target())
-	return r.timeWindows(first, logline.Bound{At: logline.MomentAt(w.Oldest), Inclusive: true}, w.Oldest, reach, w.sample.Kept)
+	return false, r.timeWindows(first, logline.Bound{At: logline.MomentAt(w.Oldest), Inclusive: true}, w.Oldest, reach, w.sample.Kept)
 }
 
-// reachedFirst marks a backward read that took every line back to first, the one
-// firstTimestamp found, zero for an empty log. That is the backend's oldest with no
-// since. With since, it is when since's line is gone, as rotation drops the oldest
-// lines first: first is past since's moment, or the log is empty from since's second.
-func (r *reader) reachedFirst(first time.Time) {
-	since := r.o.Since.At
-	r.AtBeginning = since.IsZero() || first.After(since.Timestamp) || first.IsZero() && r.ctx.Err() == nil
+// reachedFirst marks a backward read that took every line back to the log's first, or
+// found the log empty. Only a read with no since can tell: the GETs of one with since
+// start at since's second, and never see the lines before it. A read its context
+// ended has proved nothing.
+func (r *reader) reachedFirst() {
+	r.AtBeginning = r.o.Since.At.IsZero() && r.ctx.Err() == nil
 }
 
 // inSinceMoment is whether t is the moment of the line since names. A since that
@@ -381,7 +410,7 @@ func (r *reader) backwardUntil(first time.Time) error {
 	until := r.o.Until.At.Timestamp
 	if first.After(until) {
 		// No line is in range, and none older than first is left.
-		r.reachedFirst(first)
+		r.reachedFirst()
 		return nil
 	}
 	reach := defaultReach
@@ -433,7 +462,7 @@ func (r *reader) timeWindows(first time.Time, end logline.Bound, endAt time.Time
 			dense = time.Time{}
 		}
 		if start.Equal(first) {
-			r.reachedFirst(first)
+			r.reachedFirst()
 			return nil
 		}
 		if !r.more() {
@@ -583,7 +612,10 @@ func (r *reader) endWindow(start time.Time) bool {
 
 // more is whether the read may send another GET, as o.more says.
 func (r *reader) more() bool {
-	return r.o.More == nil || r.o.More(r.ctx)
+	if r.o.More != nil && !r.o.More(r.ctx) {
+		r.refused = true
+	}
+	return !r.refused
 }
 
 // take sends rec, a line of the window arriving, and is false once the context has
@@ -655,8 +687,7 @@ func (r *reader) firstTimestamp() (time.Time, error) {
 func (r *reader) head(limit int, read func(io.Reader) (time.Time, bool, error)) (time.Time, bool, error) {
 	q := r.query(r.o.Since.At.Timestamp)
 	q.Set("limitBytes", strconv.Itoa(limit))
-	r.o.Limits.get()
-	body, err := r.get(r.ctx, logPath(r.Key), q)
+	body, err := r.open(q, r.o)
 	if err != nil {
 		return time.Time{}, false, r.cleanEnd(err)
 	}
@@ -800,8 +831,7 @@ type span struct {
 // nowhere else, so no read can miss one. A read its context ended is a clean one.
 func (r *reader) lines(q url.Values, o Options, loud int64, each func(rec logline.Record, size int) bool) (span, error) {
 	var read span
-	o.Limits.get()
-	body, err := r.get(r.ctx, logPath(r.Key), q)
+	body, err := r.open(q, o)
 	switch {
 	case err == nil:
 	case r.ctx.Err() != nil:
@@ -881,6 +911,18 @@ func (r *reader) lines(q url.Values, o Options, loud int64, each func(rec loglin
 			return read, err
 		}
 	}
+}
+
+// open sends one GET of the log with q once o's check passes, and charges it to o's
+// limits.
+func (r *reader) open(q url.Values, o Options) (io.ReadCloser, error) {
+	if o.Check != nil {
+		if err := o.Check(r.ctx); err != nil {
+			return nil, err
+		}
+	}
+	o.Limits.get()
+	return r.get(r.ctx, logPath(r.Key), q)
 }
 
 // logPath is key's pod's log path.
