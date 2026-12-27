@@ -45,6 +45,12 @@ ignore = [
   "RUSTSEC-2026-0371",
   "RUSTSEC-2026-0372",
 
+  # zbus 5.19.0 — a message with an unknown header field stops the connection reading.
+  # Patched only in zbus 6.9.0, which our own zbus requires. The three plugins on zbus 5
+  # (notification, opener, single-instance) connect only to the session bus, which
+  # admits only the user's own processes. Drop it with the three entries above.
+  "RUSTSEC-2026-0724",
+
   # chrono 0.4 — unmaintained. In Cargo.lock only, never compiled: serde_with, a
   # tauri-utils dependency, names it through weak `chrono_0_4?/…` features, and the
   # lockfile records an optional dependency a weak feature names. Drop it once

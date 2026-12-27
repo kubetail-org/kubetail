@@ -245,6 +245,7 @@ What our jobs run, what a build installs and what a release signs are each pinne
 - Note: `glib`'s unsoundness is unreachable and the patched line belongs to gtk4.
 - Note: none of the twenty unmaintained notices has an upgrade we can take.
 - Note: chrono is locked but never compiled.
+- Note: zbus 5's dropped-connection advisory reaches only the plugins' session-bus connections; our own system-bus zbus is patched.
 - Note: each is ignored with a reason, and the deny flags of SUPPLY-3 fail a new one.
 
 ### SUPPLY-30
