@@ -308,7 +308,7 @@ func TestADemandOlderFailsWhenItCannotLocateItsInstance(t *testing.T) {
 }
 
 // A demand older whose context ends during its write ends with its context's error,
-// though the write goes through.
+// though the write goes through (G35).
 func TestADemandOlderCancelledDuringItsWriteEndsWithTheContext(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithCancel(t.Context())
@@ -352,7 +352,8 @@ func cancelAfter(get kubelet.Getter, n int, cancel func()) kubelet.Getter {
 
 // A demand older whose context ends inside a window stops its read only once the window
 // has ended: the window is written, no GET follows, though the file holds only ten of
-// the eleven lines the demand wants, and the demand ends with its context's error.
+// the eleven lines the demand wants, and the demand ends with its context's error
+// (G35).
 func TestADemandOlderCancelledInsideAWindowStopsWhenTheWindowEnds(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithCancel(t.Context())
@@ -372,8 +373,26 @@ func TestADemandOlderCancelledInsideAWindowStopsWhenTheWindowEnds(t *testing.T) 
 	assert.Len(t, b.Requests(), 2)
 }
 
+// A demand older whose context ends while the read locates its instance before a GET
+// sends no GET, writes nothing, and ends with its context's error (G35).
+func TestADemandOlderCancelledWhileItLocatesBeforeAGETSendsNone(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	b := web1Backend()
+	// Before the tailLines window's GET: the probe for the first line is done.
+	reg, row := testRegistry(t, noJanitor, after(b, 1, cancel))
+
+	_, err := handleOn(t, reg, row, b).Cover(ctx, older(logstore.Newest, 10))
+
+	require.ErrorIs(t, err, context.Canceled)
+	chunks, _ := saved(t, reg, row)
+	assert.Empty(t, chunks)
+	assert.Len(t, b.Requests(), 1)
+}
+
 // A demand older whose context ends inside a window that is then cut part way writes
-// the island, and sends no GET for the window that would replace it.
+// the island, and sends no GET for the window that would replace it (G35).
 func TestADemandOlderCancelledInsideACutWindowSendsNoGETAfter(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithCancel(t.Context())

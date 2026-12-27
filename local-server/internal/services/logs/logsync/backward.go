@@ -71,8 +71,8 @@ func (s *syncer) backward(ctx context.Context, h *Handle, d Demand, e edges) (Ou
 	}
 	// answers holds whether the read may send its next GET, given once a window is
 	// written. The read asks before any GET that follows a window, so the answer to
-	// the window before has always been taken: one is left only after the last. A
-	// backend that did not ask would end with the read's context.
+	// the window before has always been taken, and the send never waits: one is left
+	// only after the last.
 	answers := make(chan bool, 1)
 	o := kubelet.Options{
 		Limits: h.caller.Limits,
@@ -85,19 +85,17 @@ func (s *syncer) backward(ctx context.Context, h *Handle, d Demand, e edges) (Ou
 			select {
 			case ok := <-answers:
 				return ok
-			case <-rctx.Done(): // coverage:ignore the read takes each answer before the next window ends, so the send never waits
+			case <-rctx.Done():
 				return false
 			}
 		},
 		Check: func(rctx context.Context) error {
-			// The read replaces a window cut part way without asking More.
-			if err := ctx.Err(); err != nil {
-				return err
-			}
 			if err := s.servesAsRead(rctx, log); err != nil {
 				return fmt.Errorf("%w: %w", errCheck, err)
 			}
-			return nil
+			// The read replaces a window cut part way without asking More. The demand is
+			// looked at after the locate, which may outlast it.
+			return ctx.Err()
 		},
 	}
 	switch {
@@ -129,10 +127,7 @@ func (s *syncer) backward(ctx context.Context, h *Handle, d Demand, e edges) (Ou
 				return Outcome{}, err
 			}
 			lines = nil
-			select {
-			case answers <- ctx.Err() == nil && b.kept <= d.Want:
-			case <-rctx.Done(): // coverage:ignore the read takes each answer before the next window ends, so the send never waits
-			}
+			answers <- ctx.Err() == nil && b.kept <= d.Want
 		default:
 			lines = append(lines, lineOf(it))
 		}

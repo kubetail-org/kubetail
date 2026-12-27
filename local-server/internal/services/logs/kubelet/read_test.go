@@ -573,7 +573,8 @@ func TestABackwardReadEndsEachWindow(t *testing.T) {
 // moment, under until, and past a window stopped part way, which ends with no answer.
 // A read asks once for each window another follows, and not after its last: a
 // tailLines window that began below since holds every line in range, and ends the read
-// with no question.
+// with no question. Refused at its first question, it sends no GET past its first
+// window's (G24).
 func TestABackwardReadAsksMoreAfterEachWindowsEnd(t *testing.T) {
 	t.Parallel()
 	moment := func(n int) []string {
@@ -623,6 +624,16 @@ func TestABackwardReadAsksMoreAfterEachWindowsEnd(t *testing.T) {
 			if tc.opts != nil {
 				tc.opts(&o)
 			}
+			// Refused, the read sends the probe for the log's first line and the first
+			// window's GET, and no other. A read that sent a GET before it asked would
+			// wait below for an answer that comes only at a window's end.
+			refused := newLogServer()
+			refused.Add("prod/web/app", tc.lines...)
+			ro := o
+			ro.More = func(context.Context) bool { return false }
+			drain(readBackward(t.Context(), refused.Get, web, ro))
+			require.Len(t, refused.Requests(), 2, "GETs when refused")
+
 			answers := make(chan bool, 1)
 			asks := 0
 			o.More = func(ctx context.Context) bool {
