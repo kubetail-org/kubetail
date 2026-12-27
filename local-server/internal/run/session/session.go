@@ -35,26 +35,31 @@ const (
 	Console  = permissions.Console
 )
 
-// Network is why a sandboxed command has full network access. It is stored on the
-// call's row as it is spelled here.
-type Network string
+// CapabilitySource is why a sandboxed command has a capability. It is stored on
+// the call's record as it is spelled here.
+type CapabilitySource string
 
 const (
-	NoNetwork       Network = ""
-	NetworkSandbox  Network = "sandbox"  // the option of the run's sandbox
-	NetworkApproved Network = "approved" // the user approved the call's own request
-	NetworkConsole  Network = "console"  // the Sandbox console's Full network access checkbox
+	NoCapability           CapabilitySource = ""
+	CapabilityFromSetting  CapabilitySource = "setting"  // the capability of the run's sandbox
+	CapabilityFromApproval CapabilitySource = "approved" // the user approved the call's own request
+	CapabilityFromConsole  CapabilitySource = "console"  // the Sandbox console's Full network access checkbox
 )
 
 // Sandbox is a session's sandbox as one read found it.
 type Sandbox struct {
 	// Enabled is whether its commands run in the sandbox; outside it each asks.
 	Enabled bool
-	// FullNetwork is whether its sandboxed commands reach the internet and
-	// the local network. It applies only in the sandbox.
+	// Capabilities applies only in the sandbox.
+	Capabilities SandboxCapabilities
+}
+
+// SandboxCapabilities is what a session's sandboxed commands reach beyond the
+// sandbox.
+type SandboxCapabilities struct {
+	// FullNetwork is whether they reach the internet and the local network.
 	FullNetwork bool
-	// Platforms is the cloud platforms its sandboxed commands may reach, each
-	// while its switch is on. It applies only in the sandbox.
+	// Platforms is the cloud platforms they may reach, each while its switch is on.
 	Platforms []permissions.Target
 }
 

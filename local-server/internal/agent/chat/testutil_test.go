@@ -696,7 +696,7 @@ func (e testTool) ContractName() tools.ContractName {
 	return tools.ContractName(strings.ToLower(e.name) + "/v1")
 }
 func (e testTool) ActionKind() tools.ActionKind { return tools.ActionCommand }
-func (e testTool) Action(input json.RawMessage, _ string, _ bool) (tools.Action, error) {
+func (e testTool) Action(input json.RawMessage, _ string) (tools.Action, error) {
 	return tools.Action{Command: &tools.CommandAction{Text: string(input)}}, nil
 }
 
@@ -856,7 +856,7 @@ type fakeBash struct {
 }
 
 func (b *fakeBash) Run(ctx context.Context, _ tools.Runtime, input json.RawMessage) (string, bool) {
-	action, err := bash.ActionOf(input, "", false)
+	action, err := bash.ActionOf(input, "")
 	if err != nil {
 		return `{"error":"bad-input"}`, true
 	}

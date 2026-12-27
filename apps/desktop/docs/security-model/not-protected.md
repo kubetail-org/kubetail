@@ -296,6 +296,7 @@ Every row of the model that no test enforces, and every residual an enforced row
 ## The sandbox: network and the run's door
 
 - [NET-3](sandbox-network.md#net-3), residual. A chat that leaves the sandbox with full network access on has it again on coming back, with no dialog. The dialog that turned it on says so. A new chat that starts with it on by its cluster's default opens no dialog: the one that set the default said so. Turning it off takes it from no work already running.
+- [NET-7](sandbox-network.md#net-7), residual. A platform's switch turned off after the gate can still have stopped it; the row does not say so.
 - [NET-14](sandbox-network.md#net-14), By decision. A sandboxed command with full network access can send what it read to any server: cluster data short of Secret values the user has not allowed showing, and its workspace.
 - [NET-15](sandbox-network.md#net-15), By decision. With full network access, a sandboxed command reaches the local network: on macOS any other machine's IPv4 address; on Linux any host address but loopback and the one `pasta` copies, a Docker bridge's among them.
 - [NET-16](sandbox-network.md#net-16), By decision. On macOS, with full network access, a command can have the trust daemon send a GET, to a host and path it chooses, the loopback and the local network included.

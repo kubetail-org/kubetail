@@ -72,7 +72,7 @@ func TestTheSearchIsATool(t *testing.T) {
 	assert.Equal(t, tools.ActionSearch, search.ActionKind())
 	assert.Equal(t, 5, search.MaxUses())
 	assert.Equal(t, 10_000, search.Allowance(), "five searches at 2,000 tokens each")
-	got, err := search.Action(json.RawMessage(`{"query":"q"}`), "", false)
+	got, err := search.Action(json.RawMessage(`{"query":"q"}`), "")
 	require.NoError(t, err)
 	assert.Equal(t, tools.ActionSearch, got.Kind())
 }

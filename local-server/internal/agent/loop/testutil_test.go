@@ -162,7 +162,7 @@ func (searchTool) Allowance() int                   { return 10_000 }
 func (searchTool) Prompt(context.Context) string {
 	return "## Searching the web\n\nThe provider searches for you."
 }
-func (searchTool) Action(json.RawMessage, string, bool) (tools.Action, error) {
+func (searchTool) Action(json.RawMessage, string) (tools.Action, error) {
 	return tools.Action{Search: &tools.SearchAction{}}, nil
 }
 
@@ -186,7 +186,7 @@ func (e echoTool) ContractName() tools.ContractName {
 	return tools.ContractName(strings.ToLower(e.name) + "/v1")
 }
 func (e echoTool) ActionKind() tools.ActionKind { return tools.ActionCommand }
-func (e echoTool) Action(input json.RawMessage, _ string, _ bool) (tools.Action, error) {
+func (e echoTool) Action(input json.RawMessage, _ string) (tools.Action, error) {
 	return tools.Action{Command: &tools.CommandAction{Text: string(input)}}, nil
 }
 

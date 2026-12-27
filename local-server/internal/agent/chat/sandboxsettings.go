@@ -15,10 +15,14 @@
 package chat
 
 import (
+	"database/sql"
 	"encoding/json"
+	"slices"
 	"strconv"
 
 	"github.com/kubetail-org/kubetail/local-server/internal/run/permissions"
+	"github.com/kubetail-org/kubetail/local-server/internal/run/session"
+	"github.com/kubetail-org/kubetail/local-server/internal/tools"
 )
 
 // SandboxSettings is a sandbox record: its switch and its capabilities.
@@ -73,6 +77,8 @@ type sandboxCapability struct {
 	byDefault bool
 	field     func(*SandboxCapabilities) *bool
 	patched   func(SandboxCapabilitiesPatch) *bool
+	// source is why a call was authorized it, on the call's record.
+	source func(*ToolCallSandbox) **session.CapabilitySource
 	// platform is the cloud platform it reaches, "" for full network access.
 	platform permissions.Target
 }
@@ -84,25 +90,30 @@ var sandboxCapabilities = []sandboxCapability{
 		key: "fullNetwork", byDefault: false,
 		field:   func(c *SandboxCapabilities) *bool { return &c.FullNetwork },
 		patched: func(p SandboxCapabilitiesPatch) *bool { return p.FullNetwork },
+		source:  func(s *ToolCallSandbox) **session.CapabilitySource { return &s.FullNetwork },
 	},
 	platformCapability(permissions.AWS,
 		func(c *SandboxCapabilities) *bool { return &c.AWS },
-		func(p SandboxCapabilitiesPatch) *bool { return p.AWS }),
+		func(p SandboxCapabilitiesPatch) *bool { return p.AWS },
+		func(s *ToolCallSandbox) **session.CapabilitySource { return &s.AWS }),
 	platformCapability(permissions.GitHub,
 		func(c *SandboxCapabilities) *bool { return &c.GitHub },
-		func(p SandboxCapabilitiesPatch) *bool { return p.GitHub }),
+		func(p SandboxCapabilitiesPatch) *bool { return p.GitHub },
+		func(s *ToolCallSandbox) **session.CapabilitySource { return &s.GitHub }),
 	platformCapability(permissions.GCP,
 		func(c *SandboxCapabilities) *bool { return &c.GCP },
-		func(p SandboxCapabilitiesPatch) *bool { return p.GCP }),
+		func(p SandboxCapabilitiesPatch) *bool { return p.GCP },
+		func(s *ToolCallSandbox) **session.CapabilitySource { return &s.GCP }),
 	platformCapability(permissions.Azure,
 		func(c *SandboxCapabilities) *bool { return &c.Azure },
-		func(p SandboxCapabilitiesPatch) *bool { return p.Azure }),
+		func(p SandboxCapabilitiesPatch) *bool { return p.Azure },
+		func(s *ToolCallSandbox) **session.CapabilitySource { return &s.Azure }),
 }
 
 // platformCapability is a cloud platform's capability, on by default and keyed by
 // its target.
-func platformCapability(platform permissions.Target, field func(*SandboxCapabilities) *bool, patched func(SandboxCapabilitiesPatch) *bool) sandboxCapability {
-	return sandboxCapability{key: string(platform), byDefault: true, field: field, patched: patched, platform: platform}
+func platformCapability(platform permissions.Target, field func(*SandboxCapabilities) *bool, patched func(SandboxCapabilitiesPatch) *bool, source func(*ToolCallSandbox) **session.CapabilitySource) sandboxCapability {
+	return sandboxCapability{key: string(platform), byDefault: true, field: field, patched: patched, source: source, platform: platform}
 }
 
 // platformsOn is the cloud platforms c has on.
@@ -155,22 +166,97 @@ func (c sandboxCapability) stored(value json.RawMessage) bool {
 	return string(value) == "true"
 }
 
+// storedRecord is a stored record's keys, false for one Kubetail cannot use: no
+// object, or of a version this build does not know, or of none.
+func storedRecord(stored string) (map[string]json.RawMessage, bool) {
+	// A map, whose keys match exactly: a struct's match in any case.
+	var record map[string]json.RawMessage
+	if json.Unmarshal([]byte(stored), &record) != nil || string(record["schemaVersion"]) != strconv.Itoa(sandboxSchemaVersion) {
+		return nil, false
+	}
+	return record, true
+}
+
 // storedSandbox is the record a chat's row holds. Any value reads whole, and one
 // Kubetail cannot use as the narrower side: an enabled that is no boolean is in
 // the sandbox, and a record of a version this build does not know, or of none,
 // is in it with every capability off.
 func storedSandbox(stored string) SandboxSettings {
-	// Maps, whose keys match exactly: a struct's match in any case.
-	var record, capabilities map[string]json.RawMessage
-	if json.Unmarshal([]byte(stored), &record) != nil || string(record["schemaVersion"]) != strconv.Itoa(sandboxSchemaVersion) {
+	record, ok := storedRecord(stored)
+	if !ok {
 		return SandboxSettings{Enabled: true}
 	}
 	s := SandboxSettings{Enabled: string(record["enabled"]) != "false"}
+	var capabilities map[string]json.RawMessage
 	if value, ok := record["capabilities"]; ok && (json.Unmarshal(value, &capabilities) != nil || capabilities == nil) {
 		return s // no object, a null included: every capability is off
 	}
 	for _, c := range sandboxCapabilities {
 		*c.field(&s.Capabilities) = c.stored(capabilities[c.key])
+	}
+	return s
+}
+
+// callSandboxOf is the record of a call running in s, nil for a call no sandbox
+// confines: why it is authorized full network access, and each cloud platform,
+// which only the run's sandbox gives.
+func callSandboxOf(s tools.CallSandbox) *ToolCallSandbox {
+	if !s.Confined {
+		return nil
+	}
+	r := &ToolCallSandbox{}
+	for _, c := range sandboxCapabilities {
+		switch {
+		case c.platform == "":
+			*c.source(r) = recordedSource(s.FullNetwork)
+		case slices.Contains(s.Platforms, c.platform):
+			*c.source(r) = recordedSource(session.CapabilityFromSetting)
+		}
+	}
+	return r
+}
+
+// recordedSource is source as a call's record holds it, nil for none and for one
+// no call's record names.
+func recordedSource(source session.CapabilitySource) *session.CapabilitySource {
+	if source != session.CapabilityFromSetting && source != session.CapabilityFromApproval {
+		return nil
+	}
+	return &source
+}
+
+// marshalCallSandbox is a call's record as tool_calls.sandbox_json holds it,
+// "" (NULL) for nil. It names only the capabilities the call was authorized.
+func marshalCallSandbox(s *ToolCallSandbox) string {
+	if s == nil {
+		return ""
+	}
+	record := map[string]any{"schemaVersion": sandboxSchemaVersion}
+	for _, c := range sandboxCapabilities {
+		if source := *c.source(s); source != nil {
+			record[c.key] = *source
+		}
+	}
+	raw, _ := json.Marshal(record) // an int and strings: it cannot fail
+	return string(raw)
+}
+
+// storedCallSandbox is the record a call's row holds, nil for NULL. One Kubetail
+// cannot use reads as confined with no capability, and a capability whose
+// source no record names as one the call was not authorized.
+func storedCallSandbox(stored sql.NullString) *ToolCallSandbox {
+	if !stored.Valid {
+		return nil
+	}
+	s := &ToolCallSandbox{}
+	record, ok := storedRecord(stored.String)
+	if !ok {
+		return s
+	}
+	for _, c := range sandboxCapabilities {
+		var source session.CapabilitySource
+		_ = json.Unmarshal(record[c.key], &source) // no string: no source
+		*c.source(s) = recordedSource(source)
 	}
 	return s
 }

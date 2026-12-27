@@ -124,7 +124,7 @@ func TestTheFlagIsBadInput(t *testing.T) {
 		assert.Equal(t, badInput, text)
 		assert.True(t, isError)
 	}
-	_, err = ActionOf(raw, "/home/ana", false)
+	_, err = ActionOf(raw, "/home/ana")
 	assert.ErrorIs(t, err, errInput)
 }
 
@@ -158,9 +158,9 @@ func assertSandboxedCallsAskNoOne(t *testing.T, raw string) {
 		rt    tools.Runtime
 		want  tools.Approval
 	}{
-		{&fakeSandboxer{confines: true}, rt, tools.Approval{Cwd: ws, Side: tools.InSandbox, Sandboxed: true, Skip: true}},
+		{&fakeSandboxer{confines: true}, rt, tools.Approval{Cwd: ws, Side: tools.InSandbox, Sandbox: tools.CallSandbox{Confined: true}, Skip: true}},
 		{&fakeSandboxer{confines: true}, outside, asks},
-		{&fakeSandboxer{confines: false}, rt, tools.Approval{Cwd: ws, Side: tools.InSandbox}},
+		{&fakeSandboxer{confines: false}, rt, tools.Approval{Cwd: ws, Side: tools.InSandbox, Sandbox: tools.CallSandbox{}}},
 		{nil, rt, asks},
 		{nil, outside, asks},
 	} {
@@ -224,7 +224,7 @@ func TestTheGateReadsTheSandboxOnce(t *testing.T) {
 	reads := 0
 	rt.Session.Sandbox = func(context.Context) (session.Sandbox, error) {
 		reads++
-		return session.Sandbox{Enabled: true, FullNetwork: true}, nil
+		return session.Sandbox{Enabled: true, Capabilities: session.SandboxCapabilities{FullNetwork: true}}, nil
 	}
 	tl := &Tool{home: "/home/ana", sandboxer: &fakeSandboxer{confines: true}}
 
@@ -234,11 +234,11 @@ func TestTheGateReadsTheSandboxOnce(t *testing.T) {
 	assert.Equal(t, 1, reads)
 	assert.Equal(t, tools.Approval{
 		Cwd: tools.WorkspacePath(rt.Dir), Side: tools.InSandbox,
-		Sandboxed: true, Skip: true, Network: session.NetworkSandbox,
+		Sandbox: tools.CallSandbox{Confined: true, FullNetwork: session.CapabilityFromSetting}, Skip: true,
 	}, got)
 }
 
-// A sandboxed call's network is decided by the first row that matches: the
+// A sandboxed call's full network access is decided by the first row that matches: the
 // machine's network, then a session that never has it, then the chat's
 // option, and a call that asks for it alone asks the
 // user. Outside the sandbox the argument changes nothing.
@@ -247,8 +247,8 @@ func TestTheApprovalNamesTheNetwork(t *testing.T) {
 
 	rt := testRuntime(t)
 	ws := tools.WorkspacePath(rt.Dir)
-	skip := func(network session.Network) tools.Approval {
-		return tools.Approval{Cwd: ws, Side: tools.InSandbox, Sandboxed: true, Skip: true, Network: network}
+	skip := func(source session.CapabilitySource) tools.Approval {
+		return tools.Approval{Cwd: ws, Side: tools.InSandbox, Sandbox: tools.CallSandbox{Confined: true, FullNetwork: source}, Skip: true}
 	}
 	none := &fakeSandboxer{confines: true, networkReason: "pasta not found"}
 	box := &fakeSandboxer{confines: true}
@@ -260,15 +260,15 @@ func TestTheApprovalNamesTheNetwork(t *testing.T) {
 		want    tools.Approval
 		refusal string
 	}{
-		{"unavailable, not asked", none, inChat(session.Sandbox{Enabled: true, FullNetwork: true}), false, skip(session.NoNetwork), ""},
-		{"unavailable, asked", none, inChat(session.Sandbox{Enabled: true, FullNetwork: true}), true, tools.Approval{}, "This machine cannot give a sandboxed command full network access: pasta not found."},
+		{"unavailable, not asked", none, inChat(session.Sandbox{Enabled: true, Capabilities: session.SandboxCapabilities{FullNetwork: true}}), false, skip(session.NoCapability), ""},
+		{"unavailable, asked", none, inChat(session.Sandbox{Enabled: true, Capabilities: session.SandboxCapabilities{FullNetwork: true}}), true, tools.Approval{}, "This machine cannot give a sandboxed command full network access: pasta not found."},
 		{"unavailable, asked by a monitor", none, nil, true, tools.Approval{}, "This machine cannot give a sandboxed command full network access: pasta not found."},
-		{"a monitor, not asked", box, nil, false, skip(session.NoNetwork), ""},
+		{"a monitor, not asked", box, nil, false, skip(session.NoCapability), ""},
 		{"a monitor, asked", box, nil, true, tools.Approval{}, "This session never has full network access."},
-		{"the sandbox's option", box, inChat(session.Sandbox{Enabled: true, FullNetwork: true}), false, skip(session.NetworkSandbox), ""},
-		{"the sandbox's option, asked", box, inChat(session.Sandbox{Enabled: true, FullNetwork: true}), true, skip(session.NetworkSandbox), ""},
-		{"neither", box, inChat(session.Sandbox{Enabled: true}), false, skip(session.NoNetwork), ""},
-		{"neither, asked", box, inChat(session.Sandbox{Enabled: true}), true, tools.Approval{Cwd: ws, Side: tools.InSandbox, Sandboxed: true, Network: session.NetworkApproved}, ""},
+		{"the sandbox's option", box, inChat(session.Sandbox{Enabled: true, Capabilities: session.SandboxCapabilities{FullNetwork: true}}), false, skip(session.CapabilityFromSetting), ""},
+		{"the sandbox's option, asked", box, inChat(session.Sandbox{Enabled: true, Capabilities: session.SandboxCapabilities{FullNetwork: true}}), true, skip(session.CapabilityFromSetting), ""},
+		{"neither", box, inChat(session.Sandbox{Enabled: true}), false, skip(session.NoCapability), ""},
+		{"neither, asked", box, inChat(session.Sandbox{Enabled: true}), true, tools.Approval{Cwd: ws, Side: tools.InSandbox, Sandbox: tools.CallSandbox{Confined: true, FullNetwork: session.CapabilityFromApproval}}, ""},
 	} {
 		r := rt
 		r.Session.Sandbox = c.session
@@ -285,7 +285,7 @@ func TestTheApprovalNamesTheNetwork(t *testing.T) {
 	}
 
 	outside := rt
-	outside.Session.Sandbox = inChat(session.Sandbox{FullNetwork: true})
+	outside.Session.Sandbox = inChat(session.Sandbox{Capabilities: session.SandboxCapabilities{FullNetwork: true}})
 	got, err := (&Tool{home: "/home/ana", sandboxer: box}).Approval(t.Context(), outside, json.RawMessage(`{"command":"curl x","full_network":true}`))
 	require.NoError(t, err)
 	assert.Equal(t, tools.Approval{Cwd: ws, Side: tools.OutsideSandbox}, got, "outside the sandbox a call asks, and its network is not this switch's")
@@ -345,7 +345,7 @@ func TestBashReadsRunInBackground(t *testing.T) {
 		assert.ErrorIs(t, err, errInput, raw)
 	}
 
-	got, err := ActionOf(json.RawMessage(`{"command":"make serve","run_in_background":true}`), "", false)
+	got, err := ActionOf(json.RawMessage(`{"command":"make serve","run_in_background":true}`), "")
 	require.NoError(t, err)
 	assert.True(t, got.Command.Background)
 }
@@ -374,9 +374,9 @@ func TestBashReadsFullNetwork(t *testing.T) {
 		assert.ErrorIs(t, err, errInput, raw)
 	}
 
-	got, err := ActionOf(json.RawMessage(`{"command":"helm repo update","full_network":true}`), "", true)
+	got, err := ActionOf(json.RawMessage(`{"command":"helm repo update","full_network":true}`), "")
 	require.NoError(t, err)
-	assert.True(t, got.Command.FullNetwork)
+	assert.True(t, got.Command.FullNetworkRequested)
 }
 
 // The approval keeps where the command will start: the workspace for a call
@@ -454,14 +454,14 @@ func TestAnApprovedCommandGetsTheVariablesItWasShownWith(t *testing.T) {
 func TestActionOfReadsTheCommand(t *testing.T) {
 	t.Parallel()
 
-	got, err := ActionOf(json.RawMessage(`{"command":"ls -la \u202e","description":"List files","timeout":5000,"workdir":"src"}`), "/srv/app", false)
+	got, err := ActionOf(json.RawMessage(`{"command":"ls -la \u202e","description":"List files","timeout":5000,"workdir":"src"}`), "/srv/app")
 	require.NoError(t, err)
 	assert.Equal(t, tools.Action{
 		Description: "List files",
 		Command:     &tools.CommandAction{Text: "ls -la \u202e", Cwd: "/srv/app"},
 	}, got)
 
-	got, err = ActionOf(json.RawMessage(`{"command":"make serve","run_in_background":true}`), "", false)
+	got, err = ActionOf(json.RawMessage(`{"command":"make serve","run_in_background":true}`), "")
 	require.NoError(t, err)
 	assert.Equal(t, tools.Action{Command: &tools.CommandAction{Text: "make serve", Background: true}}, got)
 }
@@ -476,7 +476,7 @@ func TestARefusedWorkdirIsNotShown(t *testing.T) {
 	raw := json.RawMessage(`{"command":"ls","workdir":"~bob"}`)
 	_, err := tl.Approval(t.Context(), rt, raw)
 	assert.ErrorIs(t, err, errInput)
-	_, err = ActionOf(raw, "", false)
+	_, err = ActionOf(raw, "")
 	assert.ErrorIs(t, err, errInput)
 
 	// No bash at all: a Run that got as far as starting one would say so.
@@ -1021,7 +1021,7 @@ func TestTheApprovalAndRunReadTheInputTheSameWay(t *testing.T) {
 		text, isError := gated(t, tl, rt, json.RawMessage(raw))
 		assert.Equal(t, `{"error":"bad-input"}`, text, raw)
 		assert.True(t, isError, raw)
-		_, err := ActionOf(json.RawMessage(raw), "", false)
+		_, err := ActionOf(json.RawMessage(raw), "")
 		assert.Error(t, err, raw)
 	}
 	ws := tools.WorkspacePath(rt.Dir)
@@ -1029,7 +1029,7 @@ func TestTheApprovalAndRunReadTheInputTheSameWay(t *testing.T) {
 	assert.True(t, os.IsNotExist(err), "a refused input ran")
 
 	raw := command("touch shown")
-	action, err := ActionOf(raw, ws, false)
+	action, err := ActionOf(raw, ws)
 	require.NoError(t, err)
 	require.Equal(t, "touch shown", action.Command.Text)
 	_, isError := gated(t, tl, rt, raw)
@@ -1455,24 +1455,12 @@ func TestActionOfReadsOldRowsTheSame(t *testing.T) {
 		},
 		`{"command":"printf '\u00e9'"}`: {Command: &tools.CommandAction{Text: `printf 'é'`, Cwd: "/home/ana"}},
 		`{"command":"helm repo update","full_network":true}`: {
-			Command: &tools.CommandAction{Text: "helm repo update", Cwd: "/home/ana", FullNetwork: true},
+			Command: &tools.CommandAction{Text: "helm repo update", Cwd: "/home/ana", FullNetworkRequested: true},
 		},
 	} {
-		got, err := ActionOf(json.RawMessage(raw), "/home/ana", false)
+		got, err := ActionOf(json.RawMessage(raw), "/home/ana")
 		require.NoError(t, err, raw)
 		assert.Equal(t, want, got, raw)
-	}
-}
-
-// Whether a sandbox confined the call is the row's, never the arguments'.
-func TestActionOfCarriesTheRowsSandbox(t *testing.T) {
-	t.Parallel()
-
-	raw := json.RawMessage(`{"command":"ls"}`)
-	for _, sandboxed := range []bool{true, false} {
-		got, err := ActionOf(raw, "/srv", sandboxed)
-		require.NoError(t, err)
-		assert.Equal(t, &tools.CommandAction{Text: "ls", Cwd: "/srv", Sandboxed: sandboxed}, got.Command)
 	}
 }
 
@@ -1482,12 +1470,12 @@ func TestBashNamesItsKind(t *testing.T) {
 	t.Parallel()
 
 	raw := json.RawMessage(`{"command":"ls","description":"List files"}`)
-	want, err := ActionOf(raw, "/srv", true)
+	want, err := ActionOf(raw, "/srv")
 	require.NoError(t, err)
 	for _, r := range []tools.Reader{&Tool{}, Reader{}} {
 		assert.Equal(t, Name, r.Name())
 		assert.Equal(t, tools.ActionCommand, r.ActionKind())
-		got, err := r.Action(raw, "/srv", true)
+		got, err := r.Action(raw, "/srv")
 		require.NoError(t, err)
 		assert.Equal(t, want, got)
 		assert.Equal(t, tools.ActionCommand, got.Kind())

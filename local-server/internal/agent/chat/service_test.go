@@ -2863,7 +2863,7 @@ func TestSend_ExistingChatRunsUnderChatModeAndNetwork(t *testing.T) {
 
 	rows := toolCallRows(t, s.db, sent.RunID)
 	require.Len(t, rows, 1)
-	assert.Equal(t, "ran in the sandbox, network=sandbox", rows[0].result, "the chat's network, not the send's")
+	assert.Equal(t, "ran in the sandbox, network=setting", rows[0].result, "the chat's network, not the send's")
 	stored, _, err := s.Get(t.Context(), first.ChatID)
 	require.NoError(t, err)
 	assert.Equal(t, permissions.ModeReadOnly, stored.PermissionMode)

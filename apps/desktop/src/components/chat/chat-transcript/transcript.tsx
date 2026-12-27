@@ -676,7 +676,9 @@ function ToolCalls({
         const line = descriptionLine(call.action?.description ?? '');
         const command = call.action?.command ?? null;
         let where = '';
-        if (command?.sandboxed) where = call.network ? ' · sandboxed, with full network access' : ' · sandboxed';
+        if (command && call.sandbox) {
+          where = call.sandbox.fullNetwork ? ' · sandboxed, with full network access' : ' · sandboxed';
+        }
         const written = writeOf(call.action);
         const edit = call.action?.edit ?? null;
         const delegate = call.action?.delegate ?? null;
@@ -1024,11 +1026,15 @@ function VariableLine({ entry }: { entry: string }) {
 type CommandAction = NonNullable<NonNullable<ChatToolCall['action']>['command']>;
 
 // What a command's request asks, off the call, never the chat's switch now: the
-// turn read it when it started. A sandboxed command asks only for full network access.
+// gate read it. A sandboxed command asks only for full network access.
 // On a machine with a sandbox every other command that asks runs outside it;
 // unknown reads as outside, which a machine with no sandbox is too.
-function commandHeading(command: CommandAction, sandboxAvailable: boolean | undefined): string {
-  if (command.sandboxed) {
+function commandHeading(
+  command: CommandAction,
+  sandbox: ChatToolCall['sandbox'],
+  sandboxAvailable: boolean | undefined,
+): string {
+  if (sandbox) {
     return command.background
       ? 'Run this command in the background, with full network access?'
       : 'Run this command with full network access?';
@@ -1062,6 +1068,7 @@ function commandHeading(command: CommandAction, sandboxAvailable: boolean | unde
 function ApprovalRequest({
   approval,
   action,
+  sandbox,
   change,
   live,
   agent,
@@ -1070,6 +1077,8 @@ function ApprovalRequest({
 }: {
   approval: NonNullable<ChatToolCall['approval']>;
   action: ChatToolCall['action'];
+  /** The sandbox that confines the call; null for none. */
+  sandbox: ChatToolCall['sandbox'];
   change: ChatSandboxAction | null;
   live: boolean;
   agent: string | null;
@@ -1236,7 +1245,7 @@ function ApprovalRequest({
   } else if (command) {
     body = (
       <>
-        <p className="text-xs text-muted-foreground">{commandHeading(command, sandboxAvailable)}</p>
+        <p className="text-xs text-muted-foreground">{commandHeading(command, sandbox, sandboxAvailable)}</p>
         {command.background && (
           <p className="text-xs text-muted-foreground">
             It keeps running after this answer, until it exits or you stop it.
@@ -1612,6 +1621,7 @@ function Message({
             key={approval.id}
             approval={approval}
             action={call.action}
+            sandbox={call.sandbox}
             change={change}
             live={approval.status === 'Pending' && message.awaitingApproval}
             agent={agentOf(call)}

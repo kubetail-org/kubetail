@@ -81,18 +81,18 @@ func TestAFieldErrorNamesTheField(t *testing.T) {
 // A call's action is its description and the task it hands on, a general-purpose
 // agent on the parent's model unless the call names others.
 func TestAnActionReadsTheCall(t *testing.T) {
-	a, err := New().Action(json.RawMessage(`{"description":"count pods","prompt":"Count the pods."}`), "", false)
+	a, err := New().Action(json.RawMessage(`{"description":"count pods","prompt":"Count the pods."}`), "")
 	require.NoError(t, err)
 	assert.Equal(t, tools.Action{
 		Description: "count pods",
 		Delegate:    &tools.DelegateAction{Prompt: "Count the pods.", AgentType: GeneralPurpose},
 	}, a)
 
-	a, err = New().Action(json.RawMessage(`{"description":"d","prompt":"p","subagent_type":"general-purpose","model":"big"}`), "", false)
+	a, err = New().Action(json.RawMessage(`{"description":"d","prompt":"p","subagent_type":"general-purpose","model":"big"}`), "")
 	require.NoError(t, err)
 	assert.Equal(t, &tools.DelegateAction{Prompt: "p", AgentType: GeneralPurpose, Model: "big"}, a.Delegate)
 
-	_, err = New().Action(json.RawMessage(`{"prompt":"p"}`), "", false)
+	_, err = New().Action(json.RawMessage(`{"prompt":"p"}`), "")
 	assert.Error(t, err)
 }
 
@@ -151,7 +151,7 @@ func TestActionOfReadsOldRowsTheSame(t *testing.T) {
 			Description: "Audit", Delegate: &tools.DelegateAction{Prompt: "Check RBAC.", AgentType: "general-purpose", Model: "claude-haiku-5-5"},
 		},
 	} {
-		got, err := (&Tool{}).Action(json.RawMessage(raw), "", false)
+		got, err := (&Tool{}).Action(json.RawMessage(raw), "")
 		require.NoError(t, err, raw)
 		assert.Equal(t, want, got, raw)
 	}

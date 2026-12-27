@@ -420,7 +420,7 @@ func (t *Tool) probeRun(ctx context.Context, argv []string) probeResult {
 	rt := tools.Runtime{Session: session.Session{Folders: t.foldersOn("")}}
 	// The setup reads the disk as runProbe's PATH build does, so it gets the
 	// same bound.
-	sandboxed, workspace, end, err := t.scratchRun(ctx, "probe", t.probe.buildTimeout, errDiskTimeout, rt, session.NoNetwork)
+	sandboxed, workspace, end, err := t.scratchRun(ctx, "probe", t.probe.buildTimeout, errDiskTimeout, rt, session.NoCapability)
 	if err != nil {
 		return probeResult{err: "could not start: " + err.Error()}
 	}

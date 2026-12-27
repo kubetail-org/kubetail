@@ -282,7 +282,7 @@ func TestTheMonitorsAskerRecordsAndNeverAsks(t *testing.T) {
 	require.NoError(t, s.store.InTx(t.Context(), func(st stmts) error { return insertMonitorRun(t.Context(), st, run) }))
 	j := &runJournal{s: s, runID: run.ID, target: fakeTarget(s), publish: func(MessageStatus) {}}
 	require.NoError(t, j.LLMCallStarted(t.Context(), "fake"))
-	require.NoError(t, j.ToolCallStarted(t.Context(), bashCall("kubectl delete pod x"), tools.Approval{Sandboxed: true}))
+	require.NoError(t, j.ToolCallStarted(t.Context(), bashCall("kubectl delete pod x"), tools.Approval{Sandbox: tools.CallSandbox{Confined: true}}))
 	asker := monitorAsker{j: j}
 	req := tools.ActionRequest{Action: permissions.Action{Principal: permissions.Monitor, Target: permissions.Kubernetes, AccessLevel: permissions.Write,
 		Operation: "delete", Resource: "pods", Summary: "Delete pods/x"}}

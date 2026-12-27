@@ -98,7 +98,7 @@ const call = {
   actionKind: 'LogsRead',
   action: { description: 'Why checkout failed', logsRead: action },
   approval: null,
-  network: null,
+  sandbox: null,
   output: 'Read 12 lines',
   background: null,
   agentCallID: null,

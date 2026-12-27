@@ -651,7 +651,7 @@ func TestReadNamesItsKind(t *testing.T) {
 	tool := &Tool{}
 	assert.Equal(t, Name, tool.Name())
 	assert.Equal(t, tools.ActionRead, tool.ActionKind())
-	got, err := tool.Action(raw, "", false)
+	got, err := tool.Action(raw, "")
 	require.NoError(t, err)
 	want, err := ActionOf(raw, "")
 	require.NoError(t, err)

@@ -17,6 +17,7 @@ import type { AnyRoute } from '@tanstack/react-router';
 import { act, render } from '@testing-library/react';
 import { expect, vi } from 'vitest';
 
+import type { ChatToolCall } from '@/lib/chats';
 import type { Cluster } from '@/lib/clusters';
 import { setSubscriptionFlushScheduler } from '@/lib/graphql/use-folded-subscription';
 import type { Incident, IncidentOccurrence, MonitorTarget } from '@/lib/incidents';
@@ -519,6 +520,13 @@ type Capabilities = SandboxSettings['capabilities'];
 /** A sandbox record's capabilities: `fullNetwork`, and no cloud platform but those named. */
 export function capabilitiesOf(fullNetwork: boolean, platforms: Partial<Capabilities> = {}): Capabilities {
   return { fullNetwork, aws: null, github: null, gcp: null, azure: null, ...platforms };
+}
+
+type ToolCallSandbox = NonNullable<ChatToolCall['sandbox']>;
+
+/** A tool call's sandbox record, with full network access from `source` when one is named. */
+export function toolCallSandboxOf(source: ToolCallSandbox['fullNetwork'] = null): ToolCallSandbox {
+  return { fullNetwork: source };
 }
 
 /** A scope's sandbox defaults: Kubetail's own, in a build with AWS alone, at revision 0, but those named. */

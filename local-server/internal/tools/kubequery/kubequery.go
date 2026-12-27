@@ -94,7 +94,7 @@ func (t *Tool) ActionKind() tools.ActionKind { return tools.ActionKubeQuery }
 func (t *Tool) CallTimeout(json.RawMessage) time.Duration { return callTimeout }
 
 // Action is the call's description and the statement as it runs, its limit as read.
-func (t *Tool) Action(raw json.RawMessage, _ string, _ bool) (tools.Action, error) {
+func (t *Tool) Action(raw json.RawMessage, _ string) (tools.Action, error) {
 	in, err := parse(raw)
 	if err != nil {
 		return tools.Action{}, err

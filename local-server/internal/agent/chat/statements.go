@@ -117,7 +117,7 @@ const (
 	runColumns     = `id, agent_type, app_version, trigger, chat_id, trigger_message_id,
 	provider, model, effort, dialect, sandbox_json, permission_mode, status, created_at`
 	llmCallColumns  = `id, run_id, seq, provider, model, effort, started_at`
-	toolCallColumns = `id, llm_call_id, position, runs_on, tool_name, contract_name, tool_use_id, arguments_json, working_directory, is_sandboxed, environment_json, network, result, error_json,
+	toolCallColumns = `id, llm_call_id, position, runs_on, tool_name, contract_name, tool_use_id, arguments_json, working_directory, sandbox_json, environment_json, result, error_json,
 	is_mutating, spawned_run_id, status, created_at, started_at, finished_at, shown_action_json`
 	approvalColumns = `id, tool_call_id, kind, request_json, status, duration, reason, created_at, decided_at`
 )
@@ -129,7 +129,7 @@ const (
 // showed and a finished watch's result. The reads alias tool_calls
 // t, llm_calls c, a call's own approval a and background_tasks b; order is the model's,
 // (c.seq, t.position).
-const toolCallReadColumns = `c.run_id, t.id, t.runs_on, t.tool_use_id, t.tool_name, t.contract_name, t.arguments_json, t.working_directory, t.is_sandboxed, COALESCE(t.environment_json, ''), t.network, t.result, t.error_json,
+const toolCallReadColumns = `c.run_id, t.id, t.runs_on, t.tool_use_id, t.tool_name, t.contract_name, t.arguments_json, t.working_directory, t.sandbox_json, COALESCE(t.environment_json, ''), t.result, t.error_json,
 	t.status, t.started_at, t.spawned_run_id, a.id, a.status, COALESCE(a.duration, ''), b.status, b.exit_code,
 	CASE WHEN b.status = 'completed' THEN sr.result END, t.shown_action_json, b.result_json`
 
@@ -294,15 +294,16 @@ var statements = []sqlstmt.Statement{
 	// A tool call's row is written whole every time: the running row before the tool
 	// runs, the outcome after, and again at settlement, which heals a write that was
 	// lost. A call the loop refused without running has no earlier row, and the same
-	// statement writes its first. working_directory, is_sandboxed and environment_json
-	// are written with the first row and never after; network with the row that marks
-	// the call running, which can be the second.
+	// statement writes its first. working_directory and environment_json are written
+	// with the first row and never after. sandbox_json is the entry's on every
+	// write: confined with the first row, and what the call is authorized from the
+	// row that marks it running, so every later write keeps both.
 	// spawned_run_id is the entry's, which carries the link from the subagent's
 	// insert on, so every later write keeps it.
 	stmtUpsertToolCall: sqlstmt.OnWriter(`INSERT INTO tool_calls (` + toolCallColumns + `)
-	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	ON CONFLICT(id) DO UPDATE SET
-	tool_name = excluded.tool_name, tool_use_id = excluded.tool_use_id, arguments_json = excluded.arguments_json, network = excluded.network,
+	tool_name = excluded.tool_name, tool_use_id = excluded.tool_use_id, arguments_json = excluded.arguments_json, sandbox_json = excluded.sandbox_json,
 	result = excluded.result, error_json = excluded.error_json, is_mutating = excluded.is_mutating,
 	spawned_run_id = excluded.spawned_run_id, status = excluded.status,
 	started_at = excluded.started_at, finished_at = excluded.finished_at, shown_action_json = excluded.shown_action_json`),
@@ -356,7 +357,7 @@ var statements = []sqlstmt.Statement{
 	// a's then, the one call of the two the model reading the notice saw. OnBoth,
 	// since a send reads them inside its transaction.
 	stmtSelectWaitingNotices: sqlstmt.OnBoth(`SELECT b.id, COALESCE(a.tool_use_id, t.tool_use_id), b.output_path, b.status,
-	b.stopped_by, b.exit_code, t.id, t.tool_name, t.contract_name, t.arguments_json, t.working_directory, t.is_sandboxed, a.tool_name, a.contract_name, a.arguments_json,
+	b.stopped_by, b.exit_code, t.id, t.tool_name, t.contract_name, t.arguments_json, t.working_directory, a.tool_name, a.contract_name, a.arguments_json,
 	r.id IS NOT NULL, r.result, r.error,
 	EXISTS (SELECT 1 FROM agent_runs p JOIN messages q ON q.id = p.trigger_message_id
 		WHERE p.id = c.run_id AND q.request_key IS NOT NULL), t.shown_action_json, b.result_json

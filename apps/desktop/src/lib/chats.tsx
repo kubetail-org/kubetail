@@ -104,8 +104,7 @@ const ChatMessageCollectionWatchDocument = graphql(`
               text
               cwd
               background
-              sandboxed
-              fullNetwork
+              fullNetworkRequested
               env
             }
             read {
@@ -263,7 +262,9 @@ const ChatMessageCollectionWatchDocument = graphql(`
             status
             duration
           }
-          network
+          sandbox {
+            fullNetwork
+          }
           sandboxActions {
             approval {
               id
@@ -639,8 +640,8 @@ export function actionKindLabel(kind: ToolActionKind): string {
  * failed. Nothing tells a hidden path from any other failure, so every one
  * offers it.
  */
-export function grantOffered(call: Pick<ChatToolCall, 'action' | 'status' | 'background'>): boolean {
-  if (!call.action?.command?.sandboxed) return false;
+export function grantOffered(call: Pick<ChatToolCall, 'action' | 'sandbox' | 'status' | 'background'>): boolean {
+  if (!call.action?.command || !call.sandbox) return false;
   // A background call answers at once, so its end is the task's; a code the
   // Local-Server could not read may be a failure.
   if (call.background) return call.background.status === 'Exited' && call.background.exitCode !== 0;

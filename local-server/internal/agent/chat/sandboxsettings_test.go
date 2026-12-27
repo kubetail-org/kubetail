@@ -15,9 +15,14 @@
 package chat
 
 import (
+	"database/sql"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+
+	"github.com/kubetail-org/kubetail/local-server/internal/run/permissions"
+	"github.com/kubetail-org/kubetail/local-server/internal/run/session"
+	"github.com/kubetail-org/kubetail/local-server/internal/tools"
 )
 
 // platformsOn is a record's capabilities with every cloud platform on, and network
@@ -110,4 +115,62 @@ func TestAMissingCapabilityIsItsDefault(t *testing.T) {
 	assert.True(t, on.stored(nil))
 	assert.False(t, on.stored([]byte(`"yes"`)))
 	assert.False(t, on.stored([]byte(`null`)))
+}
+
+// A call's record names each capability the call had, by why it had it, as the
+// session spells it; it reads back as it was.
+func TestACallsRecordIsWrittenWholeAndReadBack(t *testing.T) {
+	t.Parallel()
+
+	setting, approved := new(session.CapabilityFromSetting), new(session.CapabilityFromApproval)
+	for stored, want := range map[string]*ToolCallSandbox{
+		`{"schemaVersion":1}`: {},
+		`{"schemaVersion":1,"fullNetwork":"setting","aws":"setting","azure":"setting"}`:   {FullNetwork: setting, AWS: setting, Azure: setting},
+		`{"schemaVersion":1,"fullNetwork":"approved","github":"setting","gcp":"setting"}`: {FullNetwork: approved, GitHub: setting, GCP: setting},
+	} {
+		assert.JSONEq(t, stored, marshalCallSandbox(want))
+		assert.Equal(t, want, storedCallSandbox(sql.NullString{String: stored, Valid: true}))
+	}
+	assert.Empty(t, marshalCallSandbox(nil))
+	assert.Nil(t, storedCallSandbox(sql.NullString{}))
+}
+
+// A call's record Kubetail cannot use reads as confined with no capability, and
+// a capability whose source no record names as one the call did not have.
+func TestACallsRecordKubetailCannotUseIsConfinedWithNothing(t *testing.T) {
+	t.Parallel()
+
+	setting, approved := new(session.CapabilityFromSetting), new(session.CapabilityFromApproval)
+	for stored, want := range map[string]*ToolCallSandbox{
+		`{`:  {},
+		`[]`: {},
+		`{}`: {},
+		`{"schemaVersion":2,"fullNetwork":"setting","aws":"setting"}`:                   {},
+		`{"schemaVersion":"1","fullNetwork":"setting","aws":"setting"}`:                 {},
+		`{"schemaVersion":1,"fullNetwork":"console"}`:                                   {},
+		`{"schemaVersion":1,"fullNetwork":"Approved"}`:                                  {},
+		`{"schemaVersion":1,"fullNetwork":true,"aws":true,"gcp":1}`:                     {},
+		`{"schemaVersion":1,"AWS":"setting","kubernetes":"setting"}`:                    {},
+		`{"schemaVersion":1,"fullNetwork":"approved","aws":"approved","gcp":"setting"}`: {FullNetwork: approved, AWS: approved, GCP: setting},
+	} {
+		assert.Equal(t, want, storedCallSandbox(sql.NullString{String: stored, Valid: true}), stored)
+	}
+}
+
+// A call's record is its gate's sandbox: nil for a call no sandbox confined,
+// each platform the run's setting gave it, and no source for one no call's
+// record names.
+func TestACallsRecordIsItsGates(t *testing.T) {
+	t.Parallel()
+
+	assert.Nil(t, callSandboxOf(tools.CallSandbox{}))
+	assert.Nil(t, callSandboxOf(tools.CallSandbox{Platforms: buildPlatforms}), "a sandbox that confines nothing")
+	assert.Equal(t, &ToolCallSandbox{}, callSandboxOf(tools.CallSandbox{Confined: true}))
+
+	setting, approved := new(session.CapabilityFromSetting), new(session.CapabilityFromApproval)
+	gate := tools.CallSandbox{Confined: true, FullNetwork: session.CapabilityFromApproval, Platforms: []permissions.Target{permissions.GitHub}}
+	assert.Equal(t, &ToolCallSandbox{FullNetwork: approved, GitHub: setting}, callSandboxOf(gate))
+
+	gate.FullNetwork = session.CapabilityFromConsole
+	assert.Equal(t, &ToolCallSandbox{GitHub: setting}, callSandboxOf(gate), "the console's")
 }

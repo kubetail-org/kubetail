@@ -104,7 +104,7 @@ func (t *Tool) ContractName() tools.ContractName { return ContractName }
 func (t *Tool) ActionKind() tools.ActionKind { return tools.ActionDelegate }
 
 // Action is the call's description and the task it hands on.
-func (t *Tool) Action(raw json.RawMessage, _ string, _ bool) (tools.Action, error) {
+func (t *Tool) Action(raw json.RawMessage, _ string) (tools.Action, error) {
 	in, err := parse(raw)
 	if err != nil {
 		return tools.Action{}, err

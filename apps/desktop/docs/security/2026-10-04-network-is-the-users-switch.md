@@ -63,9 +63,10 @@ gets none the switch gave since (`TestTheRunTakesTheGatesApproval`,
 (`TestABackgroundCommandKeepsItsNetwork`). A session with no `Network` — the monitor, which nothing
 builds yet — never has it, and its call that asks is refused unasked (`TestAMonitorNeverHasNetwork`).
 
-**Every call records why it had network.** `tool_calls.network` is written on the row that marks
-the call running, so a call that waited on the user and was denied keeps none
-(`TestTheRecordSaysTheNetworkOnceTheCallRuns`), and its disclosure says `with network`.
+**Every call records why it was authorized full network access.** `tool_calls.sandbox_json`'s
+`fullNetwork` is written on the row that marks the call running, so a call that waited on
+the user and was denied keeps none (`TestTheRecordSaysWhatTheCallWasAuthorizedOnceItRuns`), and its
+disclosure says `with full network access`.
 
 **The model is told.** The question's `## Sandbox` section says `off`, `on for this chat`, `on
 for this message` or `unavailable on this machine`, and goes again whenever that changes, a

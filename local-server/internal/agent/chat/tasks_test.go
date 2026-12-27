@@ -123,7 +123,7 @@ func (e *taskTool) Prompt(context.Context) string { return "## Task\n\nStarts a 
 func (e *taskTool) Name() string                     { return "Task" }
 func (e *taskTool) ContractName() tools.ContractName { return "task/v1" }
 func (e *taskTool) ActionKind() tools.ActionKind     { return tools.ActionCommand }
-func (e *taskTool) Action(json.RawMessage, string, bool) (tools.Action, error) {
+func (e *taskTool) Action(json.RawMessage, string) (tools.Action, error) {
 	return tools.Action{Command: &tools.CommandAction{}}, nil
 }
 

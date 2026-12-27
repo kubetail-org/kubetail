@@ -324,27 +324,17 @@ const (
 	ToolCallRunsOnModelProvider ToolCallRunsOn = "ModelProvider"
 )
 
-// ToolCallNetwork is why a sandboxed call reached the internet. A named type
-// because the GraphQL enum binds onto it value by value.
-type ToolCallNetwork string
-
-const (
-	ToolCallNetworkSandbox  ToolCallNetwork = "Sandbox"
-	ToolCallNetworkApproved ToolCallNetwork = "Approved"
-)
-
-// toolCallNetworkOf is a call's network as the wire serves it, nil for none.
-func toolCallNetworkOf(network session.Network) *ToolCallNetwork {
-	var n ToolCallNetwork
-	switch network {
-	case session.NetworkSandbox:
-		n = ToolCallNetworkSandbox
-	case session.NetworkApproved:
-		n = ToolCallNetworkApproved
-	default:
-		return nil
-	}
-	return &n
+// ToolCallSandbox is the sandbox a call ran in, and the capabilities the call
+// was authorized: why it was authorized each, nil for one it was not. It is
+// fixed at the call's gate, whatever its run is set to since, and every one is
+// nil until the call runs. A switch turned off after the gate still stops a
+// platform it names.
+type ToolCallSandbox struct {
+	FullNetwork *session.CapabilitySource `json:"fullNetwork"`
+	AWS         *session.CapabilitySource `json:"aws"`
+	GitHub      *session.CapabilitySource `json:"github"`
+	GCP         *session.CapabilitySource `json:"gcp"`
+	Azure       *session.CapabilitySource `json:"azure"`
 }
 
 // ToolCall is one call of a tool in an answer's turn, off its row, as the wire
@@ -368,9 +358,9 @@ type ToolCall struct {
 	Action *tools.Action `json:"action"`
 	// Approval is the user's decision on the call; nil on a call no one was asked about.
 	Approval *ToolCallApproval `json:"approval"`
-	// Network is why the call reached the internet; nil for none, and for a call
-	// outside the sandbox, whose network is not the switch's.
-	Network *ToolCallNetwork `json:"network"`
+	// Sandbox is the sandbox that confined the call, as it ran; nil for a call no
+	// sandbox confined.
+	Sandbox *ToolCallSandbox `json:"sandbox"`
 	// Output is what the model read; empty until the call is over.
 	Output  string `json:"output"`
 	IsError bool   `json:"isError"`
@@ -586,7 +576,7 @@ func marshalToolCalls(rows []toolCallEntry, box tools.Box) rawjson.RawJSON {
 			ID: r.ID, ToolUseID: r.ToolUseID, Name: r.Name, Contract: r.Contract, Arguments: argumentsJSON(r.Arguments),
 			Status: status, RunsOn: runsOn, ActionKind: actionKindOf(box, r), Action: actionOf(box, r),
 			Output: r.Result, IsError: r.Error != "", Background: backgroundTaskOf(box, r),
-			SandboxActions: sandboxActionsOf(r), Network: toolCallNetworkOf(r.Network),
+			SandboxActions: sandboxActionsOf(r), Sandbox: r.Sandbox,
 		}
 		if a := r.Approval; a != nil {
 			approval := toolCallApprovalOf(a)
@@ -617,7 +607,7 @@ func actionOf(box tools.Box, r toolCallEntry) *tools.Action {
 		}
 		return &a
 	}
-	a, ok := box.Action(r.Name, contract, json.RawMessage(r.Arguments), r.Cwd, r.Sandboxed)
+	a, ok := box.Action(r.Name, contract, json.RawMessage(r.Arguments), r.Cwd)
 	if !ok {
 		return nil
 	}

@@ -92,7 +92,7 @@ func TestTheToolIsOfKindLogsView(t *testing.T) {
 // call that never opened one shows its kind alone.
 func TestACallShowsNoActionOffItsArguments(t *testing.T) {
 	t.Parallel()
-	_, err := New(nil).Action(json.RawMessage(webapp), "", false)
+	_, err := New(nil).Action(json.RawMessage(webapp), "")
 	require.ErrorIs(t, err, errNotShown)
 }
 

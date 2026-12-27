@@ -427,19 +427,19 @@ func (j *runJournal) ServerCallSeen(call llm.Block, tool tools.Tool) {
 // that touched the cluster is never absent from the record. A gated call's row is
 // the one Approve opened; any other is minted here, with where and how the call
 // runs off its approval, which a call that skipped the question still has. Either
-// row takes the network the call runs with only now, so a call that asked and
-// never ran keeps none. The row takes running and
+// row takes the capabilities the call is authorized only now, so a call that
+// asked and never ran keeps none. The row takes running and
 // started_at only once the write has landed, so a refusal after a failed write
 // still says the call never started.
 func (j *runJournal) ToolCallStarted(ctx context.Context, call llm.Block, approval tools.Approval) error {
 	row := j.openTool
 	if row == nil {
 		row = j.newToolCall(call)
-		row.Cwd, row.Sandboxed = approval.Cwd, approval.Sandboxed
+		row.Cwd = approval.Cwd
 	}
 	started := *row
 	started.Status, started.StartedAt = toolRunning, nullMillis(normalizeTime(j.s.now()))
-	started.Network = approval.Network
+	started.Sandbox = callSandboxOf(approval.Sandbox)
 	if err := j.writeToolCall(ctx, &started); err != nil {
 		return err
 	}

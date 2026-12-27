@@ -52,7 +52,7 @@ func cloudTool(t *testing.T, sw *switches, platforms ...CloudPlatform) *Tool {
 
 // everyPlatformOn is a run's sandbox with every cloud platform on.
 func everyPlatformOn(context.Context) (session.Sandbox, error) {
-	return session.Sandbox{Enabled: true, Platforms: everyPlatform}, nil
+	return session.Sandbox{Enabled: true, Capabilities: session.SandboxCapabilities{Platforms: everyPlatform}}, nil
 }
 
 // chatRuntime is a fresh chat with no cluster, of kind, with every cloud platform
@@ -64,7 +64,7 @@ func chatRuntime(t *testing.T, kind session.Kind, asker tools.ActionAsker) tools
 // startRun makes a sandboxed run of rt, ended when the test ends.
 func startRun(t *testing.T, tl *Tool, rt tools.Runtime, background bool) *sandboxedRun {
 	t.Helper()
-	r, err := tl.sandboxedRunFor(t.Context(), tl.sandboxer, rt, tools.WorkspacePath(rt.Dir), background, session.NoNetwork, everyPlatform)
+	r, err := tl.sandboxedRunFor(t.Context(), tl.sandboxer, rt, tools.WorkspacePath(rt.Dir), background, session.NoCapability, everyPlatform)
 	require.NoError(t, err)
 	t.Cleanup(r.end)
 	return r
@@ -132,6 +132,27 @@ func TestACloudPlatformThatIsOffHasNoRoute(t *testing.T) {
 	r := startRun(t, cloudTool(t, switchesOn(), p), chatRuntime(t, session.Chat, nil), false)
 	assert.Empty(t, p.mounts)
 	assert.Empty(t, r.run.Policy.Network.Relays)
+}
+
+// A call's approval names the cloud platforms its run's sandbox allows whose
+// switch is on at the gate: none the build lacks, none for a monitor's run, and
+// none when the switches cannot be read.
+func TestTheApprovalNamesOnlyThePlatformsWhoseSwitchIsOn(t *testing.T) {
+	t.Parallel()
+
+	aws, github := newFakePlatform(permissions.AWS, "127.0.0.1:6443"), newFakePlatform(permissions.GitHub, "127.0.0.1:6444")
+	platformsOf := func(sw *switches, kind session.Kind) []permissions.Target {
+		a, err := cloudTool(t, sw, aws, github).Approval(t.Context(), chatRuntime(t, kind, nil), command("ls"))
+		require.NoError(t, err)
+		return a.Sandbox.Platforms
+	}
+
+	assert.Equal(t, []permissions.Target{permissions.AWS}, platformsOf(switchesOn(permissions.AWS, permissions.GCP), session.Chat))
+	assert.Equal(t, []permissions.Target{permissions.AWS, permissions.GitHub}, platformsOf(switchesOn(everyPlatform...), session.Subagent))
+	assert.Empty(t, platformsOf(switchesOn(everyPlatform...), session.Monitor))
+	unread := switchesOn(everyPlatform...)
+	unread.fail(errors.New("the database is locked"))
+	assert.Empty(t, platformsOf(unread, session.Chat))
 }
 
 // A run whose switches cannot be read mounts no cloud platform.
@@ -257,11 +278,11 @@ func TestACommandKeepsThePlatformsItsApprovalRead(t *testing.T) {
 	tl := cloudTool(t, switchesOn(permissions.AWS, permissions.GCP), awsPlatform, gcpPlatform)
 	tl.sandboxer = &fakeSandboxer{confines: true}
 	rt := chatRuntime(t, session.Chat, nil)
-	rt.Session.Sandbox = inChat(session.Sandbox{Enabled: true, Platforms: []permissions.Target{permissions.AWS}})
+	rt.Session.Sandbox = inChat(session.Sandbox{Enabled: true, Capabilities: session.SandboxCapabilities{Platforms: []permissions.Target{permissions.AWS}}})
 	a, err := tl.Approval(t.Context(), rt, command("true"))
 	require.NoError(t, err)
 
-	rt.Session.Sandbox = inChat(session.Sandbox{Enabled: true, Platforms: []permissions.Target{permissions.GCP}})
+	rt.Session.Sandbox = inChat(session.Sandbox{Enabled: true, Capabilities: session.SandboxCapabilities{Platforms: []permissions.Target{permissions.GCP}}})
 	_, _ = tl.RunApproved(t.Context(), rt, command("true"), a)
 
 	testutil.Recv(t, awsPlatform.mounts, "the mount")
@@ -281,7 +302,7 @@ func TestAFailedMountEndsTheEarlierOnes(t *testing.T) {
 	tl.onRunDir = func(path string) { dir = path }
 	rt := chatRuntime(t, session.Chat, nil)
 
-	_, err := tl.sandboxedRunFor(t.Context(), tl.sandboxer, rt, tools.WorkspacePath(rt.Dir), false, session.NoNetwork, everyPlatform)
+	_, err := tl.sandboxedRunFor(t.Context(), tl.sandboxer, rt, tools.WorkspacePath(rt.Dir), false, session.NoCapability, everyPlatform)
 
 	assert.ErrorContains(t, err, "no login")
 	m := testutil.Recv(t, first.mounts, "the first mount")
@@ -308,7 +329,7 @@ func TestAClashFailsTheRun(t *testing.T) {
 			first.env = []string{"SHARED=a"}
 			tl := cloudTool(t, switchesOn(permissions.AWS, permissions.GCP), first, second)
 			rt := chatRuntime(t, session.Chat, nil)
-			_, err := tl.sandboxedRunFor(t.Context(), tl.sandboxer, rt, tools.WorkspacePath(rt.Dir), false, session.NoNetwork, everyPlatform)
+			_, err := tl.sandboxedRunFor(t.Context(), tl.sandboxer, rt, tools.WorkspacePath(rt.Dir), false, session.NoCapability, everyPlatform)
 			assert.Error(t, err)
 			m := testutil.Recv(t, first.mounts, "the first mount")
 			assert.False(t, m.grant.Holds(m.grant.Token()))
@@ -335,7 +356,7 @@ func TestTheRunEndsEveryGrant(t *testing.T) {
 	a := newAnsweringAsker()
 	tl := cloudTool(t, switchesOn(permissions.AWS), p)
 	rt := chatRuntime(t, session.Chat, a)
-	r, err := tl.sandboxedRunFor(t.Context(), tl.sandboxer, rt, tools.WorkspacePath(rt.Dir), false, session.NoNetwork, everyPlatform)
+	r, err := tl.sandboxedRunFor(t.Context(), tl.sandboxer, rt, tools.WorkspacePath(rt.Dir), false, session.NoCapability, everyPlatform)
 	require.NoError(t, err)
 	m := testutil.Recv(t, p.mounts, "the mount")
 
@@ -431,7 +452,7 @@ func TestABundleThatCannotBeWrittenFailsTheRun(t *testing.T) {
 	p.onMount = func(run CloudRun) { _ = os.WriteFile(run.CAFile, nil, 0o600) }
 	tl := cloudTool(t, switchesOn(permissions.Azure), p)
 	rt := chatRuntime(t, session.Chat, nil)
-	_, err := tl.sandboxedRunFor(t.Context(), tl.sandboxer, rt, tools.WorkspacePath(rt.Dir), false, session.NoNetwork, everyPlatform)
+	_, err := tl.sandboxedRunFor(t.Context(), tl.sandboxer, rt, tools.WorkspacePath(rt.Dir), false, session.NoCapability, everyPlatform)
 	require.Error(t, err)
 	m := testutil.Recv(t, p.mounts, "the mount")
 	assert.False(t, m.grant.Holds(m.grant.Token()))

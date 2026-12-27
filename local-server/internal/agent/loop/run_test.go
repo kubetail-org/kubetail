@@ -1012,8 +1012,8 @@ func TestASkippedApprovalRunsUnasked(t *testing.T) {
 // call has the zero value.
 func TestASkippedCallReportsItsApproval(t *testing.T) {
 	for _, approval := range []tools.Approval{
-		{Cwd: "/work", Sandboxed: true, Skip: true},
-		{Cwd: "/srv", Sandboxed: true},
+		{Cwd: "/work", Sandbox: tools.CallSandbox{Confined: true}, Skip: true},
+		{Cwd: "/srv", Sandbox: tools.CallSandbox{Confined: true}},
 	} {
 		f, turn := gatedTurn(gatedTool{approval: func(json.RawMessage) (tools.Approval, error) {
 			return approval, nil
@@ -1043,8 +1043,8 @@ func TestASkippedCallReportsItsApproval(t *testing.T) {
 // run as ever.
 func TestTheRunTakesTheGatesApproval(t *testing.T) {
 	for _, approval := range []tools.Approval{
-		{Cwd: "/work", Sandboxed: true, Skip: true, Network: session.NetworkSandbox},
-		{Cwd: "/work", Sandboxed: true, Network: session.NetworkApproved},
+		{Cwd: "/work", Sandbox: tools.CallSandbox{Confined: true, FullNetwork: session.CapabilityFromSetting}, Skip: true},
+		{Cwd: "/work", Sandbox: tools.CallSandbox{Confined: true, FullNetwork: session.CapabilityFromApproval}},
 		{Skip: true, Folder: &session.Folder{Path: "/home/me/code", Access: foldercheck.Write}},
 	} {
 		tool := &approvedTool{approval: func(json.RawMessage) (tools.Approval, error) { return approval, nil }}

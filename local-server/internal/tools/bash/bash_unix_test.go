@@ -42,6 +42,7 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/testutil"
 	"github.com/kubetail-org/kubetail/local-server/internal/run/outside"
 	"github.com/kubetail-org/kubetail/local-server/internal/run/outside/outsidetest"
+	"github.com/kubetail-org/kubetail/local-server/internal/run/permissions"
 	"github.com/kubetail-org/kubetail/local-server/internal/run/rundir"
 	"github.com/kubetail-org/kubetail/local-server/internal/run/sandbox"
 	"github.com/kubetail-org/kubetail/local-server/internal/run/session"
@@ -1243,7 +1244,7 @@ func TestARunThatCannotReadTheUsersVariablesFails(t *testing.T) {
 	made := false
 	tl.onRunDir = func(string) { made = true }
 
-	_, err := tl.sandboxedRunFor(t.Context(), fake, rt, tools.WorkspacePath(rt.Dir), false, session.NoNetwork, everyPlatform)
+	_, err := tl.sandboxedRunFor(t.Context(), fake, rt, tools.WorkspacePath(rt.Dir), false, session.NoCapability, everyPlatform)
 
 	assert.ErrorIs(t, err, unread)
 	assert.False(t, made, "no run directory was made")
@@ -1638,7 +1639,16 @@ func TestASandboxThatDoesNotConfineResolvesAsSandboxed(t *testing.T) {
 
 	got, err := tl.Approval(t.Context(), rt, commandIn("ls", "~"))
 	require.NoError(t, err)
-	assert.Equal(t, tools.Approval{Cwd: ws, Side: tools.InSandbox}, got)
+	assert.Equal(t, tools.Approval{Cwd: ws, Side: tools.InSandbox, Sandbox: tools.CallSandbox{}}, got)
+
+	// It confines nothing, and still keeps the platforms its run passes on.
+	tl.cloud = Cloud{Platforms: []CloudPlatform{newFakePlatform(permissions.AWS, "127.0.0.1:6443")}, Switches: switchesOn(permissions.AWS).read}
+	withAWS := rt
+	withAWS.Session.Kind = session.Chat
+	withAWS.Session.Sandbox = inChat(session.Sandbox{Enabled: true, Capabilities: session.SandboxCapabilities{Platforms: []permissions.Target{permissions.AWS}}})
+	got, err = tl.Approval(t.Context(), withAWS, commandIn("ls", "~"))
+	require.NoError(t, err)
+	assert.Equal(t, tools.CallSandbox{Platforms: []permissions.Target{permissions.AWS}}, got.Sandbox)
 
 	outside := rt
 	outside.Session.Sandbox = inChat(session.Sandbox{})
@@ -1760,7 +1770,7 @@ func TestActionOfReadsOldUnixRowsTheSame(t *testing.T) {
 	for raw, want := range map[string]tools.Action{
 		`{"command":"echo \"a\\tb\" \u202e","workdir":"/tmp"}`: {Command: &tools.CommandAction{Text: "echo \"a\\tb\" \u202e", Cwd: "/home/ana"}},
 	} {
-		got, err := ActionOf(json.RawMessage(raw), "/home/ana", false)
+		got, err := ActionOf(json.RawMessage(raw), "/home/ana")
 		require.NoError(t, err, raw)
 		assert.Equal(t, want, got, raw)
 	}
@@ -1882,11 +1892,11 @@ func TestTheRunTakesTheApprovalsNetwork(t *testing.T) {
 	rt := testRuntime(t)
 
 	rt.Session.Sandbox = inChat(session.Sandbox{Enabled: true})
-	runs := networkRuns(t, tl, fake, rt, map[string]tools.Approval{"approved": {Side: tools.InSandbox, Sandboxed: true, Network: session.NetworkApproved}})
+	runs := networkRuns(t, tl, fake, rt, map[string]tools.Approval{"approved": {Side: tools.InSandbox, Sandbox: tools.CallSandbox{Confined: true, FullNetwork: session.CapabilityFromApproval}}})
 	assert.True(t, runs["approved"].Policy.Network.Internet)
 
-	rt.Session.Sandbox = inChat(session.Sandbox{Enabled: true, FullNetwork: true})
-	runs = networkRuns(t, tl, fake, rt, map[string]tools.Approval{"unasked": {Side: tools.InSandbox, Sandboxed: true, Skip: true}})
+	rt.Session.Sandbox = inChat(session.Sandbox{Enabled: true, Capabilities: session.SandboxCapabilities{FullNetwork: true}})
+	runs = networkRuns(t, tl, fake, rt, map[string]tools.Approval{"unasked": {Side: tools.InSandbox, Sandbox: tools.CallSandbox{Confined: true}, Skip: true}})
 	assert.False(t, runs["unasked"].Policy.Network.Internet)
 }
 
@@ -1911,7 +1921,7 @@ func TestTheRunTakesTheApprovalsSide(t *testing.T) {
 		assert.Empty(t, fake.seen(), "approved outside")
 
 		rt.Session.Sandbox = inChat(session.Sandbox{})
-		text, isError = tl.RunApproved(t.Context(), rt, call("true"), tools.Approval{Side: tools.InSandbox, Sandboxed: true, Skip: true})
+		text, isError = tl.RunApproved(t.Context(), rt, call("true"), tools.Approval{Side: tools.InSandbox, Sandbox: tools.CallSandbox{Confined: true}, Skip: true})
 		require.False(t, isError, text)
 		assert.Len(t, fake.seen(), 1, "approved in the sandbox")
 		for _, tk := range tasks.started {
@@ -1926,7 +1936,7 @@ func TestNothingFallsBackToAnUnconfinedRun(t *testing.T) {
 	t.Parallel()
 
 	boxer := &fakeSandboxer{confines: true}
-	inside := tools.Approval{Side: tools.InSandbox, Sandboxed: true, Skip: true}
+	inside := tools.Approval{Side: tools.InSandbox, Sandbox: tools.CallSandbox{Confined: true}, Skip: true}
 	for _, call := range []func(string) json.RawMessage{command, background} {
 		for _, c := range []struct {
 			name  string
@@ -1935,7 +1945,7 @@ func TestNothingFallsBackToAnUnconfinedRun(t *testing.T) {
 		}{
 			{"no approval", boxer, tools.Approval{}},
 			{"no approval, no sandbox", nil, tools.Approval{}},
-			{"no side", boxer, tools.Approval{Cwd: "/", Sandboxed: true, Skip: true}},
+			{"no side", boxer, tools.Approval{Cwd: "/", Sandbox: tools.CallSandbox{Confined: true}, Skip: true}},
 			{"no sandbox to run in", nil, inside},
 			{"a sandboxed run that cannot be made", &fakeSandboxer{confines: true, countErr: errors.New("no count"), portErr: errors.New("no port")}, inside},
 		} {
@@ -1970,7 +1980,7 @@ func TestTheRunWritesItsResolver(t *testing.T) {
 	tl.sandboxer = fake
 	rt := testRuntime(t)
 
-	runs := networkRuns(t, tl, fake, rt, map[string]tools.Approval{"net": {Side: tools.InSandbox, Network: session.NetworkSandbox}, "none": {Side: tools.InSandbox}})
+	runs := networkRuns(t, tl, fake, rt, map[string]tools.Approval{"net": {Side: tools.InSandbox, Sandbox: tools.CallSandbox{Confined: true, FullNetwork: session.CapabilityFromSetting}}, "none": {Side: tools.InSandbox}})
 
 	resolver := runs["net"].Policy.Network.Resolver
 	assert.Equal(t, "resolv.conf", filepath.Base(resolver))
@@ -1980,7 +1990,7 @@ func TestTheRunWritesItsResolver(t *testing.T) {
 	assert.Empty(t, runs["none"].Policy.Network.Resolver)
 
 	fake.needsResolver = false
-	runs = networkRuns(t, tl, fake, rt, map[string]tools.Approval{"net": {Side: tools.InSandbox, Network: session.NetworkSandbox}})
+	runs = networkRuns(t, tl, fake, rt, map[string]tools.Approval{"net": {Side: tools.InSandbox, Sandbox: tools.CallSandbox{Confined: true, FullNetwork: session.CapabilityFromSetting}}})
 	assert.True(t, runs["net"].Policy.Network.Internet)
 	assert.Empty(t, runs["net"].Policy.Network.Resolver)
 }
@@ -1998,7 +2008,7 @@ func TestABackgroundCommandKeepsItsNetwork(t *testing.T) {
 	rt.Tasks = tasks
 	rt.Session.Sandbox = inChat(session.Sandbox{Enabled: true})
 
-	text, isError := tl.RunApproved(t.Context(), rt, background("true"), tools.Approval{Side: tools.InSandbox, Sandboxed: true, Skip: true, Network: session.NetworkSandbox})
+	text, isError := tl.RunApproved(t.Context(), rt, background("true"), tools.Approval{Side: tools.InSandbox, Sandbox: tools.CallSandbox{Confined: true, FullNetwork: session.CapabilityFromSetting}, Skip: true})
 	require.False(t, isError, text)
 	for _, tk := range tasks.started {
 		tk.Wait()
@@ -2087,11 +2097,11 @@ func TestACommandOutsideThatCannotStartIsAStartFailure(t *testing.T) {
 func TestAResultSaysWhereItRanWhenItsRunWasToldOtherwise(t *testing.T) {
 	t.Parallel()
 
-	inside := func(network session.Network) tools.Approval {
-		return tools.Approval{Side: tools.InSandbox, Sandboxed: true, Skip: true, Network: network}
+	inside := func(source session.CapabilitySource) tools.Approval {
+		return tools.Approval{Side: tools.InSandbox, Sandbox: tools.CallSandbox{Confined: true, FullNetwork: source}, Skip: true}
 	}
 	outside := tools.Approval{Side: tools.OutsideSandbox}
-	toldIn, toldNetwork, toldOutside := session.Sandbox{Enabled: true}, session.Sandbox{Enabled: true, FullNetwork: true}, session.Sandbox{FullNetwork: true}
+	toldIn, toldNetwork, toldOutside := session.Sandbox{Enabled: true}, session.Sandbox{Enabled: true, Capabilities: session.SandboxCapabilities{FullNetwork: true}}, session.Sandbox{Capabilities: session.SandboxCapabilities{FullNetwork: true}}
 	for name, c := range map[string]struct {
 		told     session.Sandbox
 		approval tools.Approval
@@ -2099,10 +2109,10 @@ func TestAResultSaysWhereItRanWhenItsRunWasToldOtherwise(t *testing.T) {
 	}{
 		"told outside, ran outside":               {toldOutside, outside, ""},
 		"told in, ran outside":                    {toldIn, outside, "outside the sandbox"},
-		"told outside, ran in":                    {toldOutside, inside(session.NoNetwork), "in the sandbox, without full network access"},
-		"told network, ran with none":             {toldNetwork, inside(session.NoNetwork), "in the sandbox, without full network access"},
-		"told no network, ran with the sandbox's": {toldIn, inside(session.NetworkSandbox), "in the sandbox, with full network access"},
-		"ran with network it asked for":           {toldIn, inside(session.NetworkApproved), ""},
+		"told outside, ran in":                    {toldOutside, inside(session.NoCapability), "in the sandbox, without full network access"},
+		"told network, ran with none":             {toldNetwork, inside(session.NoCapability), "in the sandbox, without full network access"},
+		"told no network, ran with the sandbox's": {toldIn, inside(session.CapabilityFromSetting), "in the sandbox, with full network access"},
+		"ran with network it asked for":           {toldIn, inside(session.CapabilityFromApproval), ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -2142,7 +2152,7 @@ func TestAFailedRunSaysWhereItRanOnce(t *testing.T) {
 	rt := testRuntime(t)
 	rt.ToldSandbox = func() (session.Sandbox, bool) { return session.Sandbox{}, true }
 
-	text, isError := tl.RunApproved(t.Context(), rt, command("false"), tools.Approval{Side: tools.InSandbox, Sandboxed: true, Skip: true})
+	text, isError := tl.RunApproved(t.Context(), rt, command("false"), tools.Approval{Side: tools.InSandbox, Sandbox: tools.CallSandbox{Confined: true}, Skip: true})
 
 	assert.True(t, isError)
 	assert.Equal(t, "Exit code 1\n"+sandboxLine(false), text)

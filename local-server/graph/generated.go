@@ -26,6 +26,7 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/run/foldercheck"
 	"github.com/kubetail-org/kubetail/local-server/internal/run/permissions"
 	"github.com/kubetail-org/kubetail/local-server/internal/run/sandbox"
+	"github.com/kubetail-org/kubetail/local-server/internal/run/session"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/connectors"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/envvars"
@@ -563,12 +564,11 @@ type ComplexityRoot struct {
 	}
 
 	CommandAction struct {
-		Background  func(childComplexity int) int
-		Cwd         func(childComplexity int) int
-		Env         func(childComplexity int) int
-		FullNetwork func(childComplexity int) int
-		Sandboxed   func(childComplexity int) int
-		Text        func(childComplexity int) int
+		Background           func(childComplexity int) int
+		Cwd                  func(childComplexity int) int
+		Env                  func(childComplexity int) int
+		FullNetworkRequested func(childComplexity int) int
+		Text                 func(childComplexity int) int
 	}
 
 	Condition struct {
@@ -1394,9 +1394,9 @@ type ComplexityRoot struct {
 		ID             func(childComplexity int) int
 		IsError        func(childComplexity int) int
 		Name           func(childComplexity int) int
-		Network        func(childComplexity int) int
 		Output         func(childComplexity int) int
 		RunsOn         func(childComplexity int) int
+		Sandbox        func(childComplexity int) int
 		SandboxActions func(childComplexity int) int
 		Status         func(childComplexity int) int
 		ToolUseID      func(childComplexity int) int
@@ -1406,6 +1406,14 @@ type ComplexityRoot struct {
 		Duration func(childComplexity int) int
 		ID       func(childComplexity int) int
 		Status   func(childComplexity int) int
+	}
+
+	ToolCallSandbox struct {
+		AWS         func(childComplexity int) int
+		Azure       func(childComplexity int) int
+		FullNetwork func(childComplexity int) int
+		GCP         func(childComplexity int) int
+		GitHub      func(childComplexity int) int
 	}
 
 	ToolSetting struct {
@@ -3645,18 +3653,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.CommandAction.Env(childComplexity), true
-	case "CommandAction.fullNetwork":
-		if e.ComplexityRoot.CommandAction.FullNetwork == nil {
+	case "CommandAction.fullNetworkRequested":
+		if e.ComplexityRoot.CommandAction.FullNetworkRequested == nil {
 			break
 		}
 
-		return e.ComplexityRoot.CommandAction.FullNetwork(childComplexity), true
-	case "CommandAction.sandboxed":
-		if e.ComplexityRoot.CommandAction.Sandboxed == nil {
-			break
-		}
-
-		return e.ComplexityRoot.CommandAction.Sandboxed(childComplexity), true
+		return e.ComplexityRoot.CommandAction.FullNetworkRequested(childComplexity), true
 	case "CommandAction.text":
 		if e.ComplexityRoot.CommandAction.Text == nil {
 			break
@@ -7529,12 +7531,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.ToolCall.Name(childComplexity), true
-	case "ToolCall.network":
-		if e.ComplexityRoot.ToolCall.Network == nil {
-			break
-		}
-
-		return e.ComplexityRoot.ToolCall.Network(childComplexity), true
 	case "ToolCall.output":
 		if e.ComplexityRoot.ToolCall.Output == nil {
 			break
@@ -7547,6 +7543,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.ToolCall.RunsOn(childComplexity), true
+	case "ToolCall.sandbox":
+		if e.ComplexityRoot.ToolCall.Sandbox == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ToolCall.Sandbox(childComplexity), true
 	case "ToolCall.sandboxActions":
 		if e.ComplexityRoot.ToolCall.SandboxActions == nil {
 			break
@@ -7584,6 +7586,37 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.ToolCallApproval.Status(childComplexity), true
+
+	case "ToolCallSandbox.aws":
+		if e.ComplexityRoot.ToolCallSandbox.AWS == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ToolCallSandbox.AWS(childComplexity), true
+	case "ToolCallSandbox.azure":
+		if e.ComplexityRoot.ToolCallSandbox.Azure == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ToolCallSandbox.Azure(childComplexity), true
+	case "ToolCallSandbox.fullNetwork":
+		if e.ComplexityRoot.ToolCallSandbox.FullNetwork == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ToolCallSandbox.FullNetwork(childComplexity), true
+	case "ToolCallSandbox.gcp":
+		if e.ComplexityRoot.ToolCallSandbox.GCP == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ToolCallSandbox.GCP(childComplexity), true
+	case "ToolCallSandbox.github":
+		if e.ComplexityRoot.ToolCallSandbox.GitHub == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ToolCallSandbox.GitHub(childComplexity), true
 
 	case "ToolSetting.alwaysOn":
 		if e.ComplexityRoot.ToolSetting.AlwaysOn == nil {
@@ -8708,10 +8741,8 @@ func (ec *executionContext) childFields_CommandAction(ctx context.Context, field
 		return ec.fieldContext_CommandAction_cwd(ctx, field)
 	case "background":
 		return ec.fieldContext_CommandAction_background(ctx, field)
-	case "sandboxed":
-		return ec.fieldContext_CommandAction_sandboxed(ctx, field)
-	case "fullNetwork":
-		return ec.fieldContext_CommandAction_fullNetwork(ctx, field)
+	case "fullNetworkRequested":
+		return ec.fieldContext_CommandAction_fullNetworkRequested(ctx, field)
 	case "env":
 		return ec.fieldContext_CommandAction_env(ctx, field)
 	}
@@ -10054,8 +10085,8 @@ func (ec *executionContext) childFields_ToolCall(ctx context.Context, field grap
 		return ec.fieldContext_ToolCall_action(ctx, field)
 	case "approval":
 		return ec.fieldContext_ToolCall_approval(ctx, field)
-	case "network":
-		return ec.fieldContext_ToolCall_network(ctx, field)
+	case "sandbox":
+		return ec.fieldContext_ToolCall_sandbox(ctx, field)
 	case "output":
 		return ec.fieldContext_ToolCall_output(ctx, field)
 	case "isError":
@@ -10080,6 +10111,22 @@ func (ec *executionContext) childFields_ToolCallApproval(ctx context.Context, fi
 		return ec.fieldContext_ToolCallApproval_duration(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type ToolCallApproval", field.Name)
+}
+
+func (ec *executionContext) childFields_ToolCallSandbox(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "fullNetwork":
+		return ec.fieldContext_ToolCallSandbox_fullNetwork(ctx, field)
+	case "aws":
+		return ec.fieldContext_ToolCallSandbox_aws(ctx, field)
+	case "github":
+		return ec.fieldContext_ToolCallSandbox_github(ctx, field)
+	case "gcp":
+		return ec.fieldContext_ToolCallSandbox_gcp(ctx, field)
+	case "azure":
+		return ec.fieldContext_ToolCallSandbox_azure(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type ToolCallSandbox", field.Name)
 }
 
 func (ec *executionContext) childFields_ToolSetting(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -19984,16 +20031,16 @@ func (ec *executionContext) fieldContext_CommandAction_background(_ context.Cont
 	return graphql.NewScalarFieldContext("CommandAction", field, false, false, "Boolean")
 }
 
-func (ec *executionContext) _CommandAction_sandboxed(ctx context.Context, field graphql.CollectedField, obj *tools.CommandAction) (ret graphql.Marshaler) {
+func (ec *executionContext) _CommandAction_fullNetworkRequested(ctx context.Context, field graphql.CollectedField, obj *tools.CommandAction) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
 		ec.OperationContext,
 		field,
 		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_CommandAction_sandboxed(ctx, field)
+			return ec.fieldContext_CommandAction_fullNetworkRequested(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
-			return obj.Sandboxed, nil
+			return obj.FullNetworkRequested, nil
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
@@ -20003,30 +20050,7 @@ func (ec *executionContext) _CommandAction_sandboxed(ctx context.Context, field 
 		true,
 	)
 }
-func (ec *executionContext) fieldContext_CommandAction_sandboxed(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("CommandAction", field, false, false, "Boolean")
-}
-
-func (ec *executionContext) _CommandAction_fullNetwork(ctx context.Context, field graphql.CollectedField, obj *tools.CommandAction) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_CommandAction_fullNetwork(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.FullNetwork, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
-			return ec.marshalNBoolean2bool(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_CommandAction_fullNetwork(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+func (ec *executionContext) fieldContext_CommandAction_fullNetworkRequested(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("CommandAction", field, false, false, "Boolean")
 }
 
@@ -35717,27 +35741,36 @@ func (ec *executionContext) fieldContext_ToolCall_approval(_ context.Context, fi
 	return fc, nil
 }
 
-func (ec *executionContext) _ToolCall_network(ctx context.Context, field graphql.CollectedField, obj *chat.ToolCall) (ret graphql.Marshaler) {
+func (ec *executionContext) _ToolCall_sandbox(ctx context.Context, field graphql.CollectedField, obj *chat.ToolCall) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
 		ec.OperationContext,
 		field,
 		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_ToolCall_network(ctx, field)
+			return ec.fieldContext_ToolCall_sandbox(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
-			return obj.Network, nil
+			return obj.Sandbox, nil
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v *chat.ToolCallNetwork) graphql.Marshaler {
-			return ec.marshalOToolCallNetwork2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐToolCallNetwork(ctx, selections, v)
+		func(ctx context.Context, selections ast.SelectionSet, v *chat.ToolCallSandbox) graphql.Marshaler {
+			return ec.marshalOToolCallSandbox2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐToolCallSandbox(ctx, selections, v)
 		},
 		true,
 		false,
 	)
 }
-func (ec *executionContext) fieldContext_ToolCall_network(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("ToolCall", field, false, false, "ToolCallNetwork")
+func (ec *executionContext) fieldContext_ToolCall_sandbox(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ToolCall",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ToolCallSandbox(ctx, field)
+		},
+	}
+	return fc, nil
 }
 
 func (ec *executionContext) _ToolCall_output(ctx context.Context, field graphql.CollectedField, obj *chat.ToolCall) (ret graphql.Marshaler) {
@@ -35940,6 +35973,121 @@ func (ec *executionContext) _ToolCallApproval_duration(ctx context.Context, fiel
 }
 func (ec *executionContext) fieldContext_ToolCallApproval_duration(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("ToolCallApproval", field, false, false, "ApprovalDuration")
+}
+
+func (ec *executionContext) _ToolCallSandbox_fullNetwork(ctx context.Context, field graphql.CollectedField, obj *chat.ToolCallSandbox) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ToolCallSandbox_fullNetwork(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.FullNetwork, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *session.CapabilitySource) graphql.Marshaler {
+			return ec.marshalOCapabilitySource2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋrunᚋsessionᚐCapabilitySource(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_ToolCallSandbox_fullNetwork(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ToolCallSandbox", field, false, false, "CapabilitySource")
+}
+
+func (ec *executionContext) _ToolCallSandbox_aws(ctx context.Context, field graphql.CollectedField, obj *chat.ToolCallSandbox) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ToolCallSandbox_aws(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.AWS, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *session.CapabilitySource) graphql.Marshaler {
+			return ec.marshalOCapabilitySource2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋrunᚋsessionᚐCapabilitySource(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_ToolCallSandbox_aws(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ToolCallSandbox", field, false, false, "CapabilitySource")
+}
+
+func (ec *executionContext) _ToolCallSandbox_github(ctx context.Context, field graphql.CollectedField, obj *chat.ToolCallSandbox) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ToolCallSandbox_github(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.GitHub, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *session.CapabilitySource) graphql.Marshaler {
+			return ec.marshalOCapabilitySource2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋrunᚋsessionᚐCapabilitySource(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_ToolCallSandbox_github(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ToolCallSandbox", field, false, false, "CapabilitySource")
+}
+
+func (ec *executionContext) _ToolCallSandbox_gcp(ctx context.Context, field graphql.CollectedField, obj *chat.ToolCallSandbox) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ToolCallSandbox_gcp(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.GCP, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *session.CapabilitySource) graphql.Marshaler {
+			return ec.marshalOCapabilitySource2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋrunᚋsessionᚐCapabilitySource(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_ToolCallSandbox_gcp(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ToolCallSandbox", field, false, false, "CapabilitySource")
+}
+
+func (ec *executionContext) _ToolCallSandbox_azure(ctx context.Context, field graphql.CollectedField, obj *chat.ToolCallSandbox) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ToolCallSandbox_azure(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Azure, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *session.CapabilitySource) graphql.Marshaler {
+			return ec.marshalOCapabilitySource2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋrunᚋsessionᚐCapabilitySource(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_ToolCallSandbox_azure(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ToolCallSandbox", field, false, false, "CapabilitySource")
 }
 
 func (ec *executionContext) _ToolSetting_name(ctx context.Context, field graphql.CollectedField, obj *toolsettings.Setting) (ret graphql.Marshaler) {
@@ -41899,13 +42047,8 @@ func (ec *executionContext) _CommandAction(ctx context.Context, sel ast.Selectio
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
-		case "sandboxed":
-			out.Values[i] = ec._CommandAction_sandboxed(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "fullNetwork":
-			out.Values[i] = ec._CommandAction_fullNetwork(ctx, field, obj)
+		case "fullNetworkRequested":
+			out.Values[i] = ec._CommandAction_fullNetworkRequested(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -47314,8 +47457,8 @@ func (ec *executionContext) _ToolCall(ctx context.Context, sel ast.SelectionSet,
 			if out.Values[i] == graphql.RequiredNull {
 				atomic.AddUint32(&out.Invalids, 1)
 			}
-		case "network":
-			out.Values[i] = ec._ToolCall_network(ctx, field, obj)
+		case "sandbox":
+			out.Values[i] = ec._ToolCall_sandbox(ctx, field, obj)
 			if out.Values[i] == graphql.RequiredNull {
 				atomic.AddUint32(&out.Invalids, 1)
 			}
@@ -47384,6 +47527,59 @@ func (ec *executionContext) _ToolCallApproval(ctx context.Context, sel ast.Selec
 			}
 		case "duration":
 			out.Values[i] = ec._ToolCallApproval_duration(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var toolCallSandboxImplementors = []string{"ToolCallSandbox"}
+
+func (ec *executionContext) _ToolCallSandbox(ctx context.Context, sel ast.SelectionSet, obj *chat.ToolCallSandbox) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, toolCallSandboxImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("ToolCallSandbox")
+		case "fullNetwork":
+			out.Values[i] = ec._ToolCallSandbox_fullNetwork(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "aws":
+			out.Values[i] = ec._ToolCallSandbox_aws(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "github":
+			out.Values[i] = ec._ToolCallSandbox_github(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "gcp":
+			out.Values[i] = ec._ToolCallSandbox_gcp(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "azure":
+			out.Values[i] = ec._ToolCallSandbox_azure(ctx, field, obj)
 			if out.Values[i] == graphql.RequiredNull {
 				out.Invalids++
 			}
@@ -51137,6 +51333,36 @@ func (ec *executionContext) marshalOBoolean2ᚖbool(ctx context.Context, sel ast
 	return res
 }
 
+func (ec *executionContext) unmarshalOCapabilitySource2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋrunᚋsessionᚐCapabilitySource(ctx context.Context, v any) (*session.CapabilitySource, error) {
+	if v == nil {
+		return nil, nil
+	}
+	tmp, err := graphql.UnmarshalString(v)
+	res := unmarshalOCapabilitySource2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋrunᚋsessionᚐCapabilitySource[tmp]
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalOCapabilitySource2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋrunᚋsessionᚐCapabilitySource(ctx context.Context, sel ast.SelectionSet, v *session.CapabilitySource) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	_ = sel
+	_ = ctx
+	res := graphql.MarshalString(marshalOCapabilitySource2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋrunᚋsessionᚐCapabilitySource[*v])
+	return res
+}
+
+var (
+	unmarshalOCapabilitySource2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋrunᚋsessionᚐCapabilitySource = map[string]session.CapabilitySource{
+		"Setting":  session.CapabilityFromSetting,
+		"Approved": session.CapabilityFromApproval,
+	}
+	marshalOCapabilitySource2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋrunᚋsessionᚐCapabilitySource = map[session.CapabilitySource]string{
+		session.CapabilityFromSetting:  "Setting",
+		session.CapabilityFromApproval: "Approved",
+	}
+)
+
 func (ec *executionContext) marshalOChat2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐChat(ctx context.Context, sel ast.SelectionSet, v *chat.Chat) graphql.Marshaler {
 	if v == nil {
 		return graphql.Null
@@ -52403,35 +52629,12 @@ func (ec *executionContext) marshalOToolCallID2ᚖgithubᚗcomᚋkubetailᚑorg�
 	return res
 }
 
-func (ec *executionContext) unmarshalOToolCallNetwork2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐToolCallNetwork(ctx context.Context, v any) (*chat.ToolCallNetwork, error) {
-	if v == nil {
-		return nil, nil
-	}
-	tmp, err := graphql.UnmarshalString(v)
-	res := unmarshalOToolCallNetwork2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐToolCallNetwork[tmp]
-	return &res, graphql.ErrorOnPath(ctx, err)
-}
-
-func (ec *executionContext) marshalOToolCallNetwork2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐToolCallNetwork(ctx context.Context, sel ast.SelectionSet, v *chat.ToolCallNetwork) graphql.Marshaler {
+func (ec *executionContext) marshalOToolCallSandbox2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐToolCallSandbox(ctx context.Context, sel ast.SelectionSet, v *chat.ToolCallSandbox) graphql.Marshaler {
 	if v == nil {
 		return graphql.Null
 	}
-	_ = sel
-	_ = ctx
-	res := graphql.MarshalString(marshalOToolCallNetwork2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐToolCallNetwork[*v])
-	return res
+	return ec._ToolCallSandbox(ctx, sel, v)
 }
-
-var (
-	unmarshalOToolCallNetwork2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐToolCallNetwork = map[string]chat.ToolCallNetwork{
-		"Sandbox":  chat.ToolCallNetworkSandbox,
-		"Approved": chat.ToolCallNetworkApproved,
-	}
-	marshalOToolCallNetwork2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐToolCallNetwork = map[chat.ToolCallNetwork]string{
-		chat.ToolCallNetworkSandbox:  "Sandbox",
-		chat.ToolCallNetworkApproved: "Approved",
-	}
-)
 
 func (ec *executionContext) unmarshalOToolCallStatus2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐToolCallStatus(ctx context.Context, v any) (*chat.ToolCallStatus, error) {
 	if v == nil {

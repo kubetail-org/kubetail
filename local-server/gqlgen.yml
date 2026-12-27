@@ -301,6 +301,8 @@ models:
 
   ToolCallApproval:
     model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.ToolCallApproval
+  ToolCallSandbox:
+    model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.ToolCallSandbox
   SandboxAction:
     model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.SandboxAction
   SandboxRequest:
@@ -683,13 +685,13 @@ models:
       LogsWatch:
         value: github.com/kubetail-org/kubetail/local-server/internal/tools.ActionLogsWatch
 
-  ToolCallNetwork:
-    model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.ToolCallNetwork
+  CapabilitySource:
+    model: github.com/kubetail-org/kubetail/local-server/internal/run/session.CapabilitySource
     enum_values:
-      Sandbox:
-        value: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.ToolCallNetworkSandbox
+      Setting:
+        value: github.com/kubetail-org/kubetail/local-server/internal/run/session.CapabilityFromSetting
       Approved:
-        value: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.ToolCallNetworkApproved
+        value: github.com/kubetail-org/kubetail/local-server/internal/run/session.CapabilityFromApproval
 
   ToolCallRunsOn:
     model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.ToolCallRunsOn

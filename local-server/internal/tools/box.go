@@ -225,12 +225,12 @@ func (b Box) ContractOf(name string) ContractName {
 // whether or not this turn offers it. False when the box does not read the row
 // (readerOf), when the tool refuses the arguments, or when the action is not of
 // the tool's kind, so a call never shows as something its tool does not do.
-func (b Box) Action(name string, contract ContractName, input json.RawMessage, cwd string, sandboxed bool) (Action, bool) {
+func (b Box) Action(name string, contract ContractName, input json.RawMessage, cwd string) (Action, bool) {
 	r, err := b.readerOf(name, contract)
 	if err != nil {
 		return Action{}, false
 	}
-	a, err := r.Action(input, cwd, sandboxed)
+	a, err := r.Action(input, cwd)
 	if err != nil || a.Kind() != r.ActionKind() {
 		return Action{}, false
 	}

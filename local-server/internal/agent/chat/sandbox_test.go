@@ -96,12 +96,12 @@ func (c *commandTool) Approval(ctx context.Context, rt tools.Runtime, input json
 	}
 	a := tools.Approval{Cwd: "/work", Side: tools.OutsideSandbox}
 	if sb.Enabled {
-		a.Side, a.Sandboxed, a.Skip = tools.InSandbox, true, true
+		a.Side, a.Sandbox, a.Skip = tools.InSandbox, tools.CallSandbox{Confined: true}, true
 		switch {
-		case sb.FullNetwork:
-			a.Network = session.NetworkSandbox
+		case sb.Capabilities.FullNetwork:
+			a.Sandbox.FullNetwork = session.CapabilityFromSetting
 		case string(input) == networkCall:
-			a.Network, a.Skip = session.NetworkApproved, false
+			a.Sandbox.FullNetwork, a.Skip = session.CapabilityFromApproval, false
 		}
 	}
 	c.mu.Lock()
@@ -127,7 +127,7 @@ func (c *commandTool) RunApproved(_ context.Context, rt tools.Runtime, _ json.Ra
 		c.ran(rt, n)
 	}
 	if a.Side == tools.InSandbox {
-		return "ran in the sandbox, network=" + string(a.Network), false
+		return "ran in the sandbox, network=" + string(a.Sandbox.FullNetwork), false
 	}
 	return "ran outside", false
 }
@@ -454,13 +454,13 @@ func TestARunsSessionReadsItsSandboxLive(t *testing.T) {
 
 	got, err := sess.ReadSandbox(t.Context())
 	require.NoError(t, err)
-	assert.Equal(t, session.Sandbox{FullNetwork: true}, got)
+	assert.Equal(t, session.Sandbox{Capabilities: session.SandboxCapabilities{FullNetwork: true}}, got)
 
 	s.cloudTargets = buildPlatforms
 	patchRunSandbox(t, s, run, SandboxSettingsPatch{Enabled: new(true), Capabilities: SandboxCapabilitiesPatch{AWS: new(true), Azure: new(true)}})
 	got, err = sess.ReadSandbox(t.Context())
 	require.NoError(t, err)
-	assert.Equal(t, session.Sandbox{Enabled: true, FullNetwork: true, Platforms: []permissions.Target{permissions.AWS, permissions.Azure}}, got)
+	assert.Equal(t, session.Sandbox{Enabled: true, Capabilities: session.SandboxCapabilities{FullNetwork: true, Platforms: []permissions.Target{permissions.AWS, permissions.Azure}}}, got)
 
 	failed, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -533,7 +533,7 @@ func TestASetReachesARunningSubagentAlone(t *testing.T) {
 
 	runs := subagentRuns(t, s.db, msg.RunID)
 	require.Len(t, runs, 1)
-	assert.Equal(t, []string{"ran in the sandbox, network=", "ran in the sandbox, network=sandbox"}, resultsOf(t, s, runs[0].id))
+	assert.Equal(t, []string{"ran in the sandbox, network=", "ran in the sandbox, network=setting"}, resultsOf(t, s, runs[0].id))
 	assert.Equal(t, inSandbox, runSettingsOf(t, s, msg.RunID).Sandbox)
 	c, _, err := s.Get(t.Context(), msg.ChatID)
 	require.NoError(t, err)
@@ -555,7 +555,7 @@ func TestAChatBackInTheSandboxHasItsNetworkAgain(t *testing.T) {
 
 	msg := sendAndSettle(t, s, &c.ID, "1", "1", "hi")
 
-	assert.Equal(t, []string{"ran in the sandbox, network=sandbox"}, resultsOf(t, s, msg.RunID))
+	assert.Equal(t, []string{"ran in the sandbox, network=setting"}, resultsOf(t, s, msg.RunID))
 }
 
 // A turn is offered the same tools and system prompt on either side: the box
@@ -1196,7 +1196,7 @@ func TestARunKnowsTheSandboxItWasTold(t *testing.T) {
 		want  session.Sandbox
 		ok    bool
 	}{
-		"in, with network":           {withNetwork, SandboxSettings{Enabled: true, Capabilities: SandboxCapabilities{FullNetwork: true}}, session.Sandbox{Enabled: true, FullNetwork: true}, true},
+		"in, with network":           {withNetwork, SandboxSettings{Enabled: true, Capabilities: SandboxCapabilities{FullNetwork: true}}, session.Sandbox{Enabled: true, Capabilities: session.SandboxCapabilities{FullNetwork: true}}, true},
 		"in, network unavailable":    {sandbox.State{Available: true}, SandboxSettings{Enabled: true, Capabilities: SandboxCapabilities{FullNetwork: true}}, session.Sandbox{Enabled: true}, true},
 		"outside":                    {withNetwork, SandboxSettings{Capabilities: SandboxCapabilities{FullNetwork: true}}, session.Sandbox{}, true},
 		"no sandbox on this machine": {sandbox.State{}, inSandbox, session.Sandbox{}, false},
@@ -1224,7 +1224,7 @@ func TestAnUnreadSandboxTellsNothing(t *testing.T) {
 		assert.Empty(t, b.update(t.Context()), name)
 		told, ok := b.told()
 		assert.True(t, ok, name)
-		assert.Equal(t, session.Sandbox{Enabled: true, FullNetwork: true}, told, name)
+		assert.Equal(t, session.Sandbox{Enabled: true, Capabilities: session.SandboxCapabilities{FullNetwork: true}}, told, name)
 	}
 }
 

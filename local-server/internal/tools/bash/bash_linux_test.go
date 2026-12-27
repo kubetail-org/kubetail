@@ -58,7 +58,7 @@ func TestANetworkCallRunsUnderPasta(t *testing.T) {
 	tl.sandboxer = s
 
 	text, isError := tl.RunApproved(t.Context(), testRuntime(t), command(`cat /etc/resolv.conf; grep CapEff /proc/self/status`),
-		tools.Approval{Side: tools.InSandbox, Sandboxed: true, Network: session.NetworkApproved})
+		tools.Approval{Side: tools.InSandbox, Sandbox: tools.CallSandbox{Confined: true, FullNetwork: session.CapabilityFromApproval}})
 
 	require.False(t, isError, text)
 	assert.Equal(t, "nameserver "+sandbox.ResolverAddress+"\nCapEff:\t0000000000000000\n", text)
