@@ -1698,8 +1698,8 @@ func burst(s *logstest.Server) logline.Bound {
 
 // A window guessed far too long for a burst just before the point is stopped once it
 // expects four times what the read needs, and replaced from the second after its
-// stop. That window is stopped in its first second, which shows that second dense,
-// and is halved down to the one-second window at the point, which is read whole.
+// stop. That window is stopped too, in its first second, and each one after it is
+// halved down to the one-second window at the point, which is read whole.
 func TestABusyWindowIsReplacedFromItsStop(t *testing.T) {
 	t.Parallel()
 	s := newLogServer()
@@ -1768,9 +1768,8 @@ func TestAOneSecondWindowIsOneSecondOfTheClock(t *testing.T) {
 }
 
 // A dense second far from the point stops the window that reaches it there; the
-// window from the second after it completes, the window that ends at the second is
-// stopped in its last second, and the one-second window reads it whole. No window
-// starts at a second it already read.
+// window from the second after it completes, and the one-second window reads it
+// whole. No other window reads a second a window was stopped in.
 func TestADenseSecondFarFromThePoint(t *testing.T) {
 	t.Parallel()
 	s := newLogServer()
@@ -1793,14 +1792,70 @@ func TestADenseSecondFarFromThePoint(t *testing.T) {
 	got := shape(r)
 	require.NoError(t, r.Err)
 	assert.False(t, r.Short)
-	assert.Equal(t, []string{"501/", "30|", "1151/", "5000|"}, got)
-	assert.Equal(t, []string{"2026-10-08T10:00:00Z", "2026-10-08T10:01:01Z", "2026-10-08T10:00:00Z", "2026-10-08T10:01:00Z"}, sinces(s))
+	assert.Equal(t, []string{"501/", "30|", "5000|"}, got)
+	assert.Equal(t, []string{"2026-10-08T10:00:00Z", "2026-10-08T10:01:01Z", "2026-10-08T10:01:00Z"}, sinces(s))
 }
 
-// A dense stretch far from the point is found by halving: each window stopped in its
-// first second is halved toward the point, and the newest such second bounds the
-// windows widened after a quiet one, so the read reaches the stretch's newest second
-// as the one-second window. Here five seconds of 2,000 lines, a line every ten
+// A dense second alone far from the point costs three GETs once a window reaches it:
+// the window stopped in it, the window from the second after, which is empty, and
+// the one-second window, which reads it whole. Here 500 lines at one moment and the
+// point half an hour on, past three empty windows.
+func TestADenseSecondAloneFarFromThePoint(t *testing.T) {
+	t.Parallel()
+	s := newLogServer()
+	for range 500 {
+		s.Add("prod/web/app", logstest.Stamped(10*time.Second, "dense"))
+	}
+	o := backwardOpts()
+	o.Batch, o.Until, o.Limits = 101, to(30*time.Minute), limitsOf(DefaultQuota)
+	shape := filling(&o, 101)
+
+	r := readBackward(t.Context(), s.Get, web, o)
+
+	got := shape(r)
+	require.NoError(t, r.Err)
+	assert.False(t, r.Short)
+	assert.True(t, r.AtBeginning)
+	assert.Equal(t, []string{"0|", "0|", "0|", "101/", "0|", "500|"}, got)
+	assert.Equal(t, []string{
+		"2026-10-08T10:29:50Z", "2026-10-08T10:28:30Z", "2026-10-08T10:17:50Z",
+		"2026-10-08T10:00:10Z", "2026-10-08T10:00:11Z", "2026-10-08T10:00:10Z",
+	}, sinces(s))
+}
+
+// Dense seconds with a quiet one between each are found by halving too: the window
+// from the second after the first is stopped at the next, and each window stopped
+// while the read searches is halved toward the point. Here 500 lines at each even
+// second from 10:00:00 to 10:01:02, and the point at 10:01:14.
+func TestDenseSecondsApartAreFoundByHalving(t *testing.T) {
+	t.Parallel()
+	s := newLogServer()
+	for sec := 0; sec <= 62; sec += 2 {
+		for range 500 {
+			s.Add("prod/web/app", logstest.Stamped(time.Duration(sec)*time.Second, "dense"))
+		}
+	}
+	o := backwardOpts()
+	o.Batch, o.Until, o.Limits = 101, to(74*time.Second), limitsOf(DefaultQuota)
+	shape := filling(&o, 101)
+
+	r := readBackward(t.Context(), s.Get, web, o)
+
+	got := shape(r)
+	require.NoError(t, r.Err)
+	assert.False(t, r.Short)
+	assert.Equal(t, []string{"0|", "101/", "101/", "101/", "101/", "101/", "135/", "0|", "500|"}, got)
+	assert.Equal(t, []string{
+		"2026-10-08T10:01:04Z", "2026-10-08T10:00:00Z", "2026-10-08T10:00:01Z",
+		"2026-10-08T10:00:33Z", "2026-10-08T10:00:49Z", "2026-10-08T10:00:57Z",
+		"2026-10-08T10:01:01Z", "2026-10-08T10:01:03Z", "2026-10-08T10:01:02Z",
+	}, sinces(s))
+}
+
+// A dense stretch far from the point is found by halving: the window from the second
+// after a dense one is stopped in its first second and halved toward the point, and
+// the newest such second bounds the windows widened after a quiet one, so the read
+// reaches the stretch's newest second as the one-second window. Here five seconds of 2,000 lines, a line every ten
 // seconds from a minute later, and the point ten minutes on.
 func TestADenseStretchFarFromThePoint(t *testing.T) {
 	t.Parallel()
@@ -1969,7 +2024,7 @@ func TestALoudSecondSaysWhatIsLeftOut(t *testing.T) {
 
 // A loud second far from the point stops the window that holds it, which is replaced
 // as any stopped window is, until the one-second window reaches it and the stream
-// stops there: the read stops at the second's top, within four window GETs.
+// stops there: the read stops at the second's top, within three window GETs.
 func TestALoudSecondFarFromThePoint(t *testing.T) {
 	t.Parallel()
 	s := newLogServer()
@@ -1989,12 +2044,12 @@ func TestALoudSecondFarFromThePoint(t *testing.T) {
 
 	r := readBackward(t.Context(), s.Get, web, o)
 
-	// The window from the start is stopped at the loud second, the one from the
-	// second after completes, and the widened window is stopped there again. The
-	// one-second window that stops the stream sends no end: its lines are an island.
+	// The window from the start is stopped at the loud second, and the one from the
+	// second after completes. The one-second window that stops the stream sends no
+	// end: its lines are an island.
 	got := shape(r)
-	assert.Len(t, got, 3, "windows: %v", got)
-	assert.Equal(t, []string{"2026-10-08T10:00:00Z", "2026-10-08T10:00:51Z", "2026-10-08T10:00:00Z", "2026-10-08T10:00:50Z"}, sinces(s))
+	assert.Len(t, got, 2, "windows: %v", got)
+	assert.Equal(t, []string{"2026-10-08T10:00:00Z", "2026-10-08T10:00:51Z", "2026-10-08T10:00:50Z"}, sinces(s))
 	var loud LoudSecond
 	require.ErrorAs(t, r.Err, &loud)
 	assert.Equal(t, at(50*time.Second), loud.At)
