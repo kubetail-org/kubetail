@@ -75,6 +75,16 @@ describe('usePersistedFlag', () => {
     expect(result.current[0]).toBe(false);
   });
 
+  it('says whether it was ever set, by this window or one before it', () => {
+    const { result } = renderHook(() => usePersistedFlag('pane_open', false));
+    expect(result.current[2]).toBe(false);
+    act(() => result.current[1](false));
+    expect(result.current[2]).toBe(true);
+
+    const { result: next } = renderHook(() => usePersistedFlag('pane_open', false));
+    expect(next.current[2]).toBe(true);
+  });
+
   it('keeps each pane under its own key', () => {
     const { result } = renderFlag('other_open');
     act(() => result.current[1](true));

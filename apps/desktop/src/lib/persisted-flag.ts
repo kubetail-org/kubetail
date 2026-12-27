@@ -19,27 +19,31 @@ import { useCallback, useState } from 'react';
 
 import { storageKey } from '@/lib/storage-key';
 
-export function usePersistedFlag(name: string, initial: boolean): [boolean, (value: boolean) => void] {
+/**
+ * The pane's state and its setter, and whether it was ever set: false while the pane keeps
+ * the initial value it has never been given.
+ */
+export function usePersistedFlag(name: string, initial: boolean): [boolean, (value: boolean) => void, boolean] {
   const key = storageKey(name);
 
   const read = useCallback(() => {
     const stored = localStorage.getItem(key);
-    return stored === null ? initial : stored === 'true';
+    return { value: stored === null ? initial : stored === 'true', set: stored !== null };
   }, [initial, key]);
 
   // The key travels with the state, so a caller that switches names (a pane whose
   // state is kept per mode) reads the new one's state instead of carrying the old
   // one's across.
-  const [state, setState] = useState(() => ({ key, value: read() }));
-  if (state.key !== key) setState({ key, value: read() });
+  const [state, setState] = useState(() => ({ key, ...read() }));
+  if (state.key !== key) setState({ key, ...read() });
 
   const set = useCallback(
     (value: boolean) => {
-      setState({ key, value });
+      setState({ key, value, set: true });
       localStorage.setItem(key, String(value));
     },
     [key],
   );
 
-  return [state.value, set];
+  return [state.value, set, state.set];
 }

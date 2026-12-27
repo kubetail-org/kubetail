@@ -16,6 +16,7 @@ import { act, render as draw, fireEvent, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { storageKey } from '@/lib/storage-key';
 import { renderWithRouter } from '@/test-utils';
 
 // Stands in for the layout route, so the chat route mounts without the provider
@@ -25,6 +26,7 @@ vi.mock('@/routes/_app', async () => {
   const { createRootRoute, createRoute, Outlet } = await import('@tanstack/react-router');
   const { NotFound } = await import('@/routes/__root');
   const { ChatOutboxProvider, useChatOutbox } = await import('@/lib/chat-outbox');
+  const { RightSidebarProvider } = await import('@/lib/right-sidebar');
   // The draft of the new chat on the window's cluster, `c1`. Send starts a send that
   // stays in flight: the mutation never answers.
   function NewChatBox() {
@@ -53,10 +55,12 @@ vi.mock('@/routes/_app', async () => {
       getParentRoute: () => testRoot,
       id: 'app',
       component: () => (
-        <ChatOutboxProvider>
-          <NewChatBox />
-          <Outlet />
-        </ChatOutboxProvider>
+        <RightSidebarProvider mode="chat">
+          <ChatOutboxProvider>
+            <NewChatBox />
+            <Outlet />
+          </ChatOutboxProvider>
+        </RightSidebarProvider>
       ),
     }),
   };
@@ -106,7 +110,10 @@ beforeEach(() => {
   glance.canAsk = null;
   activeCluster.clusterID = 'c1';
   activeCluster.ready = true;
+  localStorage.clear();
 });
+
+const SIDEBAR_OPEN = storageKey('right-sidebar-open:chat');
 
 describe('chat route', () => {
   it('opens a chat that has not started, so a stray visit writes nothing', async () => {
@@ -169,5 +176,22 @@ describe('chat route', () => {
     });
 
     expect(router.state.location.pathname).toBe('/chat/c9');
+  });
+
+  it('opens the right sidebar as the first chat is created', async () => {
+    await render();
+    await act(async () => {
+      (paneProps.current!.onCreated as (id: string) => void)('c9');
+    });
+    expect(localStorage.getItem(SIDEBAR_OPEN)).toBe('true');
+  });
+
+  it('leaves the right sidebar closed once the user has closed it', async () => {
+    localStorage.setItem(SIDEBAR_OPEN, 'false');
+    await render();
+    await act(async () => {
+      (paneProps.current!.onCreated as (id: string) => void)('c9');
+    });
+    expect(localStorage.getItem(SIDEBAR_OPEN)).toBe('false');
   });
 });
