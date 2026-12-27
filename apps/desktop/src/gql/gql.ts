@@ -28,7 +28,6 @@ type Documents = {
     "\n  subscription AuthStateWatch {\n    authStateWatch {\n      restoring\n      authenticated\n      identity {\n        sub\n        email\n        name\n      }\n    }\n  }\n": typeof types.AuthStateWatchDocument,
     "\n  mutation AuthLoginStart {\n    authLoginStart\n  }\n": typeof types.AuthLoginStartDocument,
     "\n  mutation AuthLogout {\n    authLogout\n  }\n": typeof types.AuthLogoutDocument,
-    "\n  query ChatPermissionRulesGet($chatID: ChatID!) {\n    chatPermissionRulesGet(chatID: $chatID) {\n      id\n      line\n    }\n  }\n": typeof types.ChatPermissionRulesGetDocument,
     "\n  mutation ChatPermissionRuleRemove($chatID: ChatID!, $id: String!) {\n    chatPermissionRuleRemove(chatID: $chatID, id: $id) {\n      id\n    }\n  }\n": typeof types.ChatPermissionRuleRemoveDocument,
     "\n  mutation ChatModelSet($chatID: ChatID!, $providerID: String!, $modelID: String!, $effort: String!) {\n    chatModelSet(chatID: $chatID, providerID: $providerID, modelID: $modelID, effort: $effort) {\n      id\n      model {\n        providerID\n        modelID\n        effort\n      }\n      revision\n    }\n  }\n": typeof types.ChatModelSetDocument,
     "\n  mutation ChatSend(\n    $chatID: ChatID\n    $mode: ChatMode!\n    $clusterID: ClusterID!\n    $sandbox: SandboxSettingsInput\n    $providerID: String!\n    $modelID: String!\n    $effort: String!\n    $requestID: String!\n    $content: String!\n    $snapshot: LogsViewSnapshotInput\n    $permissionMode: PermissionMode\n    $sandboxDefaultsRevision: Int\n    $dashboard: DashboardContextInput\n    $attachments: [ChatAttachmentInput!]\n  ) {\n    chatSend(\n      chatID: $chatID\n      mode: $mode\n      clusterID: $clusterID\n      sandbox: $sandbox\n      providerID: $providerID\n      modelID: $modelID\n      effort: $effort\n      requestID: $requestID\n      content: $content\n      snapshot: $snapshot\n      permissionMode: $permissionMode\n      sandboxDefaultsRevision: $sandboxDefaultsRevision\n      dashboard: $dashboard\n      attachments: $attachments\n    ) {\n      id\n      chatID\n      seq\n      commitRevision\n      status\n    }\n  }\n": typeof types.ChatSendDocument,
@@ -172,7 +171,6 @@ const documents: Documents = {
     "\n  subscription AuthStateWatch {\n    authStateWatch {\n      restoring\n      authenticated\n      identity {\n        sub\n        email\n        name\n      }\n    }\n  }\n": types.AuthStateWatchDocument,
     "\n  mutation AuthLoginStart {\n    authLoginStart\n  }\n": types.AuthLoginStartDocument,
     "\n  mutation AuthLogout {\n    authLogout\n  }\n": types.AuthLogoutDocument,
-    "\n  query ChatPermissionRulesGet($chatID: ChatID!) {\n    chatPermissionRulesGet(chatID: $chatID) {\n      id\n      line\n    }\n  }\n": types.ChatPermissionRulesGetDocument,
     "\n  mutation ChatPermissionRuleRemove($chatID: ChatID!, $id: String!) {\n    chatPermissionRuleRemove(chatID: $chatID, id: $id) {\n      id\n    }\n  }\n": types.ChatPermissionRuleRemoveDocument,
     "\n  mutation ChatModelSet($chatID: ChatID!, $providerID: String!, $modelID: String!, $effort: String!) {\n    chatModelSet(chatID: $chatID, providerID: $providerID, modelID: $modelID, effort: $effort) {\n      id\n      model {\n        providerID\n        modelID\n        effort\n      }\n      revision\n    }\n  }\n": types.ChatModelSetDocument,
     "\n  mutation ChatSend(\n    $chatID: ChatID\n    $mode: ChatMode!\n    $clusterID: ClusterID!\n    $sandbox: SandboxSettingsInput\n    $providerID: String!\n    $modelID: String!\n    $effort: String!\n    $requestID: String!\n    $content: String!\n    $snapshot: LogsViewSnapshotInput\n    $permissionMode: PermissionMode\n    $sandboxDefaultsRevision: Int\n    $dashboard: DashboardContextInput\n    $attachments: [ChatAttachmentInput!]\n  ) {\n    chatSend(\n      chatID: $chatID\n      mode: $mode\n      clusterID: $clusterID\n      sandbox: $sandbox\n      providerID: $providerID\n      modelID: $modelID\n      effort: $effort\n      requestID: $requestID\n      content: $content\n      snapshot: $snapshot\n      permissionMode: $permissionMode\n      sandboxDefaultsRevision: $sandboxDefaultsRevision\n      dashboard: $dashboard\n      attachments: $attachments\n    ) {\n      id\n      chatID\n      seq\n      commitRevision\n      status\n    }\n  }\n": types.ChatSendDocument,
@@ -372,10 +370,6 @@ export function graphql(source: "\n  mutation AuthLoginStart {\n    authLoginSta
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  mutation AuthLogout {\n    authLogout\n  }\n"): (typeof documents)["\n  mutation AuthLogout {\n    authLogout\n  }\n"];
-/**
- * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
- */
-export function graphql(source: "\n  query ChatPermissionRulesGet($chatID: ChatID!) {\n    chatPermissionRulesGet(chatID: $chatID) {\n      id\n      line\n    }\n  }\n"): (typeof documents)["\n  query ChatPermissionRulesGet($chatID: ChatID!) {\n    chatPermissionRulesGet(chatID: $chatID) {\n      id\n      line\n    }\n  }\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

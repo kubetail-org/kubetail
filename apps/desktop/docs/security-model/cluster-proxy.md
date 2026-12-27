@@ -25,7 +25,7 @@ Editing a rule from Settings is reviewed in [the Permissions pane is reachable](
 | KUBE-13 | End to end, a sandboxed delete waits on one request and reaches the server once approved, and a denial comes back `Forbidden`. | **Enforced** | — |
 | KUBE-14 | A request's allow answers write a rule only where the verdict is a grantable ask: not a dry run, not marked to ask each time, with an account. Kubetail refuses them on any other request, a call's own included. | **Enforced** | — |
 | KUBE-16 | A chat or always rule allows the action's level in its scope as a literal, for every principal. A scope of one segment names the service and resource too. A Kubernetes rule goes with its cluster. | **Enforced** | — |
-| KUBE-17 | A chat's rule is a `permission_rules` row listed and removed beside the composer, and an always rule is in Settings. Each is written before the decision lands, and once. | **Enforced** | — |
+| KUBE-17 | A chat's rule is a `permission_rules` row listed and removed in chat mode's context panel once it has decided an action, and an always rule is in Settings. Each is written before the decision lands, and once. | **Enforced** | The dashboard's chat lists none of its rules. |
 | KUBE-18 | A command's rule names the service, operation and resource too, and ends with the command's grant. | **Enforced** | — |
 | KUBE-19 | A cluster write's request names the classified action and the classifier's summary, written from the parsed path. | **Enforced** | — |
 | KUBE-20 | For a `PUT` or `PATCH` of a named object that asks, the request shows a diff of the object now against a dry run of the exact bytes, on a stable group version alone. | **Enforced** | `managedFields` is dropped from the diff. |
@@ -174,8 +174,8 @@ Editing a rule from Settings is reviewed in [the Permissions pane is reachable](
 ### KUBE-17
 
 - **Where:** `local-server/internal/run/kubeproxy`, `local-server/internal/run/permissions`
-- **Records:** [The permissions engine](../security/2026-10-02-the-permissions-engine.md), [The prompt names the action](../security/2026-10-04-the-prompt-names-the-action.md)
-- `TestChatWritesAGrantBeforeTheDecisionLands`, `TestAlwaysWritesTheRuleIntoTheSettings`, `TestARuleAlreadyHeldIsWrittenOnce`, `TestAChatsRulesAreListedAndRemoved`, `chat-grants.test.tsx` — a chat's rule is listed and removed, an always rule is in Settings, and each is written before the decision lands and once.
+- **Records:** [The permissions engine](../security/2026-10-02-the-permissions-engine.md), [The prompt names the action](../security/2026-10-04-the-prompt-names-the-action.md), [ADR: list a chat's own grants in no composer](../adr/2026-12-27-list-a-chats-own-grants-in-no-composer.md)
+- `TestChatWritesAGrantBeforeTheDecisionLands`, `TestAlwaysWritesTheRuleIntoTheSettings`, `TestARuleAlreadyHeldIsWrittenOnce`, `TestAChatsRulesAreListedAndRemoved`, `context-panel-permissions.test.tsx`, `chat-grants.test.tsx` — a chat's rule is listed and removed, an always rule is in Settings, and each is written before the decision lands and once.
 
 ### KUBE-18
 

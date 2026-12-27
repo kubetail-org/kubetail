@@ -446,17 +446,16 @@ describe('ChatComposer', () => {
     expect(sendMock).not.toHaveBeenCalled();
   });
 
-  // The chat's own rules sit in the toolbar, for an open chat holding any.
-  it("draws the chat's rules for an open chat that holds any", () => {
+  // The chat's own rules and folder grants are listed in no toolbar: its rules are in the
+  // context panel, and its folder grants go with the chat.
+  it("draws none of the chat's rules or grants", () => {
     catalog.current = {
       ...answered,
       data: { ...answered.data, chatPermissionRulesGet: [{ id: 'r1', line: 'Allow writes in dev / web' }] },
     };
-    const view = renderComposer();
-    expect(screen.getByRole('button', { name: /1 allowed/ })).toBeInTheDocument();
-
-    view.rerender({ chatID: null });
+    renderComposer();
     expect(screen.queryByRole('button', { name: /allowed/ })).toBeNull();
+    expect(screen.queryByText('Allow writes in dev / web')).toBeNull();
   });
 
   const NETWORK_DIALOG = "Give this chat's commands full network access?";

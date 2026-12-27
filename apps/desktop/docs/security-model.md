@@ -237,12 +237,12 @@ must reproduce. A row's **Residual** is what its protection leaves open.
 | [Model providers and what leaves the machine](security-model/model-providers.md) | 27 | 0 | 0 | 20 | 0 | 14 |
 | [Monitoring](security-model/monitoring.md) | 10 | 0 | 0 | 4 | 0 | 0 |
 | [Notifications](security-model/notifications.md) | 5 | 1 | 1 | 1 | 0 | 0 |
-| [The sandbox: files and the fence](security-model/sandbox-files.md) | 42 | 0 | 0 | 6 | 0 | 0 |
+| [The sandbox: files and the fence](security-model/sandbox-files.md) | 42 | 0 | 0 | 7 | 0 | 0 |
 | [The sandbox: network and the run's door](security-model/sandbox-network.md) | 15 | 0 | 0 | 5 | 0 | 0 |
 | [The sandbox: environment, PATH and processes](security-model/sandbox-process.md) | 26 | 0 | 0 | 15 | 0 | 0 |
 | [Supply chain, release and updates](security-model/supply-chain.md) | 16 | 5 | 10 | 9 | 2 | 0 |
 | [The webview and the windows](security-model/webview.md) | 20 | 0 | 0 | 3 | 0 | 0 |
-| **All** | 475 | 22 | 14 | 154 | 5 | 14 |
+| **All** | 475 | 22 | 14 | 155 | 5 | 14 |
 <!-- index:stop -->
 
 `make lint-desktop` checks every row against the code: each cited test and file exists,

@@ -56,7 +56,6 @@ import type { SandboxSettings, SandboxSettingsPatch } from '@/lib/sandbox-settin
 
 import { AttachButton } from './attach-button';
 import { AttachmentNotes } from './attachment-notes';
-import { ChatGrants } from './grants';
 
 const ChatCancelMutation = graphql(`
   mutation ChatCancel($chatID: ChatID!) {
@@ -653,7 +652,6 @@ export function ChatComposer({
                 onOpenSettings={() => openDialog('settings', 'Sandbox')}
               />
             )}
-            {chatID !== null && <ChatGrants chatID={chatID} />}
           </div>
           {/* The model, its effort and the mode, 8px apart, each hover box padded evenly. */}
           <div className="ml-auto flex min-w-0 items-center">
