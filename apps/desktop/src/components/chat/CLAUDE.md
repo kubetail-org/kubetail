@@ -1,6 +1,6 @@
 # src/components/chat — the chat
 
-The chat panes, composer, transcript and list. Also owns `src/lib/`'s `chats.tsx`, `chat-outbox.tsx`, `models.tsx`, `chat-switch.tsx`, `chat-model-switch.tsx`, `chat-sandbox-switch.tsx`, `sandbox-settings.ts`, `routed-chat.tsx`, `chat-grants.tsx`, `sandbox.tsx`, `held-still.ts`, `transcript-scroll.ts`, `visible-text.ts` and `dashboard-chat-tabs.tsx`. Memory is in the cluster guide ([`../cluster/CLAUDE.md`](../cluster/CLAUDE.md)); where a log card's view goes is in the logs guide ([`../logs/CLAUDE.md`](../logs/CLAUDE.md)).
+The chat panes, composer, transcript and list. Also owns `src/lib/`'s `chats.tsx`, `chat-outbox.tsx`, `models.tsx`, `chat-switch.tsx`, `chat-model-switch.tsx`, `chat-sandbox-switch.tsx`, `sandbox-settings.ts`, `routed-chat.tsx`, `chat-grants.tsx`, `chat-permissions.tsx`, `sandbox.tsx`, `held-still.ts`, `transcript-scroll.ts`, `visible-text.ts` and `dashboard-chat-tabs.tsx`. Memory is in [`../cluster/CLAUDE.md`](../cluster/CLAUDE.md); where a log card's view goes is in [`../logs/CLAUDE.md`](../logs/CLAUDE.md).
 
 ## Panes
 

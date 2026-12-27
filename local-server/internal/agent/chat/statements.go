@@ -101,6 +101,8 @@ const (
 	stmtDeleteChatRule
 	stmtSelectAccountModes
 	stmtSelectAlwaysRules
+	stmtSelectAllowRules
+	stmtSelectRuleUses
 	numStmts int = iota
 )
 
@@ -119,7 +121,7 @@ const (
 	llmCallColumns  = `id, run_id, seq, provider, model, effort, started_at`
 	toolCallColumns = `id, llm_call_id, position, runs_on, tool_name, contract_name, tool_use_id, arguments_json, working_directory, sandbox_json, environment_json, result, error_json,
 	is_mutating, spawned_run_id, status, created_at, started_at, finished_at, shown_action_json`
-	approvalColumns = `id, tool_call_id, kind, request_json, status, duration, reason, created_at, decided_at`
+	approvalColumns = `id, tool_call_id, kind, request_json, status, duration, reason, rule_id, created_at, decided_at`
 )
 
 // toolCallReadColumns is what a read of the calls scans, in toolCallsByRun's order:
@@ -311,9 +313,9 @@ var statements = []sqlstmt.Statement{
 	WHERE finished_at IS NULL AND runs_on = 'local_server'`),
 	// An approval is written whole like its call: pending with the request, then the
 	// decision, then again at the settle.
-	stmtUpsertApproval: sqlstmt.OnWriter(`INSERT INTO approvals (` + approvalColumns + `) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+	stmtUpsertApproval: sqlstmt.OnWriter(`INSERT INTO approvals (` + approvalColumns + `) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	ON CONFLICT(id) DO UPDATE SET status = excluded.status, duration = excluded.duration, reason = excluded.reason,
-	decided_at = excluded.decided_at`),
+	rule_id = excluded.rule_id, decided_at = excluded.decided_at`),
 	// A chat's calls, beside its messages. OnBoth, since the repeated send's read
 	// runs inside the send's transaction.
 	stmtSelectToolCalls: sqlstmt.OnBoth(`SELECT ` + toolCallReadColumns + toolCallReadFrom + `
@@ -417,6 +419,14 @@ var statements = []sqlstmt.Statement{
 	// and an answer in the transaction that writes its rule.
 	stmtSelectAccountModes: sqlstmt.OnBoth(settings.SelectAccountModes),
 	stmtSelectAlwaysRules:  sqlstmt.OnBoth(settings.SelectAlwaysRules),
+	// The chat's allow rules and the always ones, in the order written, each
+	// with whether it is an always rule.
+	stmtSelectAllowRules: sqlstmt.OnReader(`SELECT ` + settings.RuleColumns + `, chat_id IS NULL FROM permission_rules
+	WHERE effect = 'allow' AND (chat_id = ? OR chat_id IS NULL) ORDER BY created_at, id`),
+	// How often each rule allowed one of the chat's actions, its subagents'
+	// included: what ran, allowed unasked or approved.
+	stmtSelectRuleUses: sqlstmt.OnReader(`SELECT a.rule_id, COUNT(*)` + sandboxActionReadFrom + `
+	WHERE r.chat_id = ? AND a.status IN ('allowed', 'approved') AND a.rule_id IS NOT NULL GROUP BY a.rule_id`),
 }
 
 // stmts issues the set's statements, on the pools or inside a transaction.

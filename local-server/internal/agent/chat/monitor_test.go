@@ -291,7 +291,7 @@ func TestTheMonitorsAskerRecordsAndNeverAsks(t *testing.T) {
 	assert.ErrorIs(t, err, errMonitorAsked)
 	assert.Zero(t, tableCount(t, s.db, "approvals"))
 
-	require.NoError(t, asker.Record(t.Context(), req, permissions.Denied, "it is never allowed"))
+	require.NoError(t, asker.Record(t.Context(), req, permissions.Verdict{Effect: permissions.Deny}, "it is never allowed"))
 	var status, reason string
 	require.NoError(t, s.db.Read.QueryRow(`SELECT status, reason FROM approvals WHERE tool_call_id = ?`, string(j.openTool.ID)).Scan(&status, &reason))
 	assert.Equal(t, string(ApprovalRefused), status)

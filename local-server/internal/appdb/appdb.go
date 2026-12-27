@@ -179,8 +179,11 @@ func MessagesKey(chatID string) string { return "messages/" + chatID }
 func RunsKey(chatID string) string { return "runs/" + chatID }
 
 // GrantsKey: the chat's permission_rules rows changed: a rule written or
-// removed. A cascade from a chat's delete notifies nothing here.
+// removed, or the chat was deleted, taking its rows by cascade.
 func GrantsKey(chatID string) string { return "grants/" + chatID }
+
+// RuleUsesKey: an approval of the chat recorded the rule its action ran under.
+func RuleUsesKey(chatID string) string { return "rule-uses/" + chatID }
 
 // FolderGrantsKey: a folder_grants row of the chat, or with "" one for every
 // cluster, was written or revoked by the folder grants service, or the chat

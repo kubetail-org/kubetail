@@ -328,11 +328,15 @@ func (s *service) watchTask(tk *task, f *os.File) {
 		end.NotifiedRun = byRun
 	}
 
-	if err := s.finishWrite(context.WithoutCancel(s.ctx), tk.id, end); err != nil {
+	err := s.finishWrite(context.WithoutCancel(s.ctx), tk.id, end)
+	if err != nil {
 		slog.Warn("could not record how a task ended; the next start marks it lost", "err", err)
 	}
 	s.unregisterTask(tk)
 	s.notify(messagesKey(tk.chatID))
+	if err == nil && end.RecordsRuleUse {
+		s.notify(ruleUsesKey(tk.chatID))
+	}
 	// An agent's run ended, and a finished run may have lost its last task.
 	s.notifyRunMoved(tk.chatID)
 	// Before done closes, so whoever waits on the task sees its kick through.

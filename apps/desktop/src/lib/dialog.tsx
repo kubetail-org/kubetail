@@ -28,7 +28,7 @@ export type DialogId = 'clusters' | 'incidents' | 'notifications' | 'settings';
 // The Clusters dialog row, and which of its panes, to open on.
 export type ClusterDetail = { clusterId: string; pane: 'connection' | 'sync' };
 
-// A Settings tab's label, and the cluster a scoped tab (Memory) opens on.
+// A Settings tab's label, and the cluster a scoped tab (Memory, Permissions) opens on.
 export type SettingsDetail = { tab: string; clusterId?: string };
 
 // What each dialog can be opened on: a Clusters row, an incident's id, a Settings tab's

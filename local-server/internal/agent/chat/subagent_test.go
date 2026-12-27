@@ -1491,7 +1491,7 @@ func TestTheAppsStopRecordsItsStopOnAnAgent(t *testing.T) {
 func TestAStopAsTheAgentSucceedsIsCompleted(t *testing.T) {
 	t.Parallel()
 
-	c := &subagent{briefedRun{status: RunSucceeded, report: "Two pods."}}
+	c := &subagent{briefedRun{runJournal: &runJournal{}, status: RunSucceeded, report: "Two pods."}}
 
 	end := c.end(stoppedByModel, time.UnixMilli(1_000).UTC())
 

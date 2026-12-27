@@ -93,7 +93,9 @@ func TestASecretReadWithNoAskerIsRedacted(t *testing.T) {
 func TestAnAllowedSecretReadPassesUnredacted(t *testing.T) {
 	api := answering(t, secretJSON)
 	asker := newRecordingAsker()
-	s := serveIn(t, api.upstream(), sessionIn(permissions.ModeManual, allowSecrets), asker)
+	held := allowSecrets
+	held.ID = "held"
+	s := serveIn(t, api.upstream(), sessionIn(permissions.ModeManual, held), asker)
 
 	resp, body := s.do(t, s.getSecret(t))
 
@@ -101,6 +103,7 @@ func TestAnAllowedSecretReadPassesUnredacted(t *testing.T) {
 	assert.JSONEq(t, secretJSON, body)
 	r := testutil.Recv(t, (<-chan recorded)(asker.records), "the record")
 	assert.Equal(t, permissions.Allowed, r.d)
+	assert.Equal(t, "held", r.ruleID)
 	assert.Equal(t, "a rule allows it: Allow data reads in dev / web", r.why)
 	assert.Equal(t, Write{Method: "GET", Path: "/api/v1/namespaces/web/secrets/db"}, r.w)
 	assert.Equal(t, "Show Secret db in web on dev", r.r.Action.Summary)
@@ -352,7 +355,7 @@ func (a approvingAsker) Ask(context.Context, Request) (permissions.Answer, error
 	return once, nil
 }
 
-func (approvingAsker) Record(context.Context, Request, permissions.Decision, string) error {
+func (approvingAsker) Record(context.Context, Request, permissions.Verdict, string) error {
 	return nil
 }
 

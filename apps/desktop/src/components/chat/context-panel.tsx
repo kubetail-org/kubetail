@@ -29,6 +29,7 @@ import { hasSnapshot } from '@/lib/graphql/use-folded-subscription';
 import { useMemories } from '@/lib/memories';
 import { useRoutedChatCluster } from '@/lib/routed-chat';
 
+import { ContextPanelPermissions } from './context-panel-permissions';
 import { ContextPopover } from './context-popover';
 
 // A line of the panel, pressable when it opens something.
@@ -89,7 +90,10 @@ export function ContextPanel() {
   const headingId = useId();
 
   return (
-    <section aria-labelledby={headingId} className="flex flex-1 flex-col border-l bg-background px-4 py-5">
+    <section
+      aria-labelledby={headingId}
+      className="flex flex-1 flex-col overflow-y-auto border-l bg-background px-4 py-5"
+    >
       <div className="mb-1 flex h-6 items-center justify-between">
         <h2 id={headingId} className="text-[13px] font-medium text-muted-foreground">
           Context
@@ -106,6 +110,7 @@ export function ContextPanel() {
         />
         <Row icon={FolderClosed} label="Workspace" value={workspace} />
       </ul>
+      {inScope && chatId !== undefined && <ContextPanelPermissions chatID={chatId} clusterID={clusterID} />}
     </section>
   );
 }

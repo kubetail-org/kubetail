@@ -165,8 +165,8 @@ func (a cloudAsker) Ask(ctx context.Context, r runproxy.Request) (permissions.An
 	return a.a.Ask(ctx, cloudRequestOf(r))
 }
 
-func (a cloudAsker) Record(ctx context.Context, r runproxy.Request, d permissions.Decision, reason string) error {
-	return a.a.Record(ctx, cloudRequestOf(r), d, reason)
+func (a cloudAsker) Record(ctx context.Context, r runproxy.Request, v permissions.Verdict, reason string) error {
+	return a.a.Record(ctx, cloudRequestOf(r), v, reason)
 }
 
 // cloudRequestOf is a cloud platform grant's request as the runtime's asker

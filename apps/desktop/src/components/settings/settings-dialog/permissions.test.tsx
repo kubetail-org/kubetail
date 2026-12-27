@@ -105,6 +105,10 @@ vi.mock('urql', () => ({
   },
 }));
 
+// The dialog host, naming the cluster Settings was opened on (a chat's Context panel).
+const host = vi.hoisted(() => ({ settingsClusterId: null as string | null }));
+vi.mock('@/lib/dialog', () => ({ useDialogHost: () => host }));
+
 const { PermissionSettings } = await import('./permissions');
 
 const allow = {
@@ -165,6 +169,7 @@ const rules = () => screen.getByRole('group', { name: 'Rules' });
 const actions = () => within(rules()).getByRole('button', { name: `Actions for ${allow.line}` });
 
 beforeEach(() => {
+  host.settingsClusterId = null;
   vi.clearAllMocks();
   queryArgs.length = 0;
   sandboxState.current = { available: true };
@@ -446,6 +451,13 @@ describe('PermissionSettings', () => {
 
     await user.selectOptions(showing, '');
     expect(rules()).toHaveTextContent(allow.line);
+  });
+
+  it('opens on the cluster the dialog was opened on', () => {
+    host.settingsClusterId = 'c2';
+    render(<PermissionSettings />);
+    expect(screen.getByRole('combobox', { name: 'Showing' })).toHaveValue('c2');
+    expect(queryArgs.at(-1)).toMatchObject({ variables: { clusterID: 'c2' }, pause: false });
   });
 
   it("asks for no cluster's rules while it shows every rule", () => {

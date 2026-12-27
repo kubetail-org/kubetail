@@ -3289,7 +3289,14 @@ func TestPermissionMutationsWriteTheSettings(t *testing.T) {
 	assert.Equal(t, []any{map[string]any{"id": added["id"], "line": "Ask for writes in staging / api"}},
 		data["permissionRuleUpdate"].(map[string]any)["rules"], "an edit keeps the rule's id")
 
-	data = mutate(t, srv, `mutation { permissionRuleRemove(id: "`+added["id"].(string)+`") { rules { id } } }`)
+	// A removal that names the rule its user was shown removes nothing once an
+	// edit changed it, and removes the rule as it now stands.
+	message, code := refusalOf(t, srv, `mutation { permissionRuleRemove(id: "`+added["id"].(string)+`",
+		expected: {effect: Allow, accessLevel: Write, target: Kubernetes, scope: "2/web"}) { rules { id } } }`)
+	assert.Equal(t, "KUBETAIL_CONFLICT", code)
+	assert.Equal(t, "The rule changed after it was shown. Nothing was removed.", message)
+	data = mutate(t, srv, `mutation { permissionRuleRemove(id: "`+added["id"].(string)+`",
+		expected: {effect: Ask, accessLevel: Write, target: Kubernetes, scope: "2/api"}) { rules { id } } }`)
 	assert.Empty(t, data["permissionRuleRemove"].(map[string]any)["rules"])
 
 	data = mutate(t, srv, `mutation { permissionRuleAdd(input: {effect: Deny, accessLevel: DataRead, principal: Subagent}) { rules { principal target line } } }`)
@@ -3638,6 +3645,67 @@ func TestChatPermissionRulesListAndRemove(t *testing.T) {
 
 	_, code = refusalOf(t, srv, `mutation { chatPermissionRuleRemove(chatID: "`+appdb.NewID()+`", id: "`+id+`") { id } }`)
 	assert.Equal(t, "KUBETAIL_RECORD_NOT_FOUND", code)
+}
+
+// chatPermissionsStateWatch serves each target's applicable allow rules and
+// those the chat used, with their labels, and a fresh frame once a rule goes; a
+// chat that is gone is not found.
+func TestChatPermissionsStateWatchFollowsTheChatsRules(t *testing.T) {
+	srv, db, fake := newChatServerOver(t)
+	fake.SetToolCalls(llm.StagedCall("Bash", `{"command":"kubectl delete pod x"}`))
+	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { fullNetwork: false } }, permissionMode: Manual, sandboxDefaultsRevision: 0, providerID: "fake", modelID: "fake", effort: "high",
+		requestID: "`+appdb.NewID()+`", content: "hi") { chatID } }`)
+	chatID := sent["chatSend"].(map[string]any)["chatID"].(string)
+	id := appdb.NewID()
+	_, err := db.Write.Exec(`INSERT INTO permission_rules (id, chat_id, effect, access_level, principal, target, scope, service, operation, resource, created_at, updated_at)
+		VALUES (?, ?, 'allow', 'write', '*', 'kubernetes', '1/web', '*', '*', '*', 1, 1)`, id, chatID)
+	require.NoError(t, err)
+	var call string
+	require.Eventually(t, func() bool {
+		return db.Read.QueryRow(`SELECT t.id FROM tool_calls t JOIN llm_calls c ON c.id = t.llm_call_id JOIN agent_runs r ON r.id = c.run_id WHERE r.chat_id = ?`, chatID).Scan(&call) == nil
+	}, testutil.Timeout, 10*time.Millisecond, "the chat's call")
+	_, err = db.Write.Exec(`INSERT INTO approvals (id, tool_call_id, kind, request_json, status, rule_id, created_at)
+		VALUES (?, ?, 'action', '{"action":{"target":"kubernetes"}}', 'allowed', ?, 0)`, appdb.NewID(), call, id)
+	require.NoError(t, err)
+
+	resp := openSSESubscription(t, srv.URL, "", `subscription { chatPermissionsStateWatch(chatID: "`+chatID+`") { target applicable unused used { rule { id } place uses label } } }`)
+	defer resp.Body.Close()
+	events := sseEvents(t, resp)
+	frame := nextSSE(t, events).data
+	assert.Contains(t, frame, `{"target":"Kubernetes","applicable":1,"unused":0,"used":[{"rule":{"id":"`+id+`"},"place":"Chat","uses":1,"label":"Write in web"}]}`)
+	assert.Contains(t, frame, `{"target":"Azure","applicable":0,"unused":0,"used":[]}`)
+
+	mutate(t, srv, `mutation { chatPermissionRuleRemove(chatID: "`+chatID+`", id: "`+id+`") { id } }`)
+	assert.Contains(t, nextSSE(t, events).data, `{"target":"Kubernetes","applicable":0,"unused":0,"used":[]}`)
+
+	gone := openSSESubscription(t, srv.URL, "", `subscription { chatPermissionsStateWatch(chatID: "`+appdb.NewID()+`") { target } }`)
+	defer gone.Body.Close()
+	assert.Contains(t, nextSSE(t, sseEvents(t, gone)).data, "KUBETAIL_RECORD_NOT_FOUND")
+}
+
+// A read that fails after a change ends the chat's permissions watch with its
+// reason.
+func TestAChatPermissionsReadThatFailsEndsTheWatch(t *testing.T) {
+	srv, db, _ := newChatServerOver(t)
+	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { fullNetwork: false } }, permissionMode: Manual, sandboxDefaultsRevision: 0, providerID: "fake", modelID: "fake", effort: "high",
+		requestID: "`+appdb.NewID()+`", content: "hi") { chatID } }`)
+	chatID := sent["chatSend"].(map[string]any)["chatID"].(string)
+	id := appdb.NewID()
+	_, err := db.Write.Exec(`INSERT INTO permission_rules (id, chat_id, effect, access_level, principal, target, scope, service, operation, resource, created_at, updated_at)
+		VALUES (?, ?, 'allow', 'write', '*', 'kubernetes', '1/web', '*', '*', '*', 1, 1)`, id, chatID)
+	require.NoError(t, err)
+
+	resp := openSSESubscription(t, srv.URL, "", `subscription { chatPermissionsStateWatch(chatID: "`+chatID+`") { target } }`)
+	defer resp.Body.Close()
+	events := sseEvents(t, resp)
+	nextSSE(t, events)
+
+	_, err = db.Write.Exec(`DROP TABLE approvals`)
+	require.NoError(t, err)
+	mutate(t, srv, `mutation { chatPermissionRuleRemove(chatID: "`+chatID+`", id: "`+id+`") { id } }`)
+	failed := nextSSE(t, events).data
+	assert.Contains(t, failed, `"subscriptionFailed":"stream"`)
+	assert.Contains(t, failed, "read the chat's permissions")
 }
 
 // A write carries how long its approval holds, and while it waits its diff;

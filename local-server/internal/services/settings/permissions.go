@@ -60,6 +60,8 @@ var (
 	ErrNoKubeContext = errors.New("settings: only a cluster with a kube-context has a mode or rule of its own")
 	// ErrNoRule is a rule id the always rules do not hold.
 	ErrNoRule = errors.New("settings: no rule has this id")
+	// ErrRuleChanged is a rule an edit changed since its caller read it.
+	ErrRuleChanged = errors.New("settings: the rule changed since it was read")
 )
 
 // RuleRefusal is why a rule cannot be written, in the user's words.
@@ -339,6 +341,27 @@ func (s *Store) UpdateRule(ctx context.Context, id string, r permissions.Rule) (
 // RemoveRule removes the always rule id: ErrNoRule when none has it.
 func (s *Store) RemoveRule(ctx context.Context, id string) error {
 	return s.write(ctx, appdb.KeyPermissions, func(st stmts) error { return execOne(ctx, st, stmtDeleteRule, ErrNoRule, id) })
+}
+
+// RemoveRuleIfUnchanged removes the always rule seen.ID while it is still seen:
+// ErrRuleChanged when an edit has changed it, ErrNoRule when none has its id.
+// A caller that asked the user about seen removes nothing else.
+func (s *Store) RemoveRuleIfUnchanged(ctx context.Context, seen permissions.Rule) error {
+	seen.Scope = canonicalScope(seen.Target, seen.Scope)
+	return s.write(ctx, appdb.KeyPermissions, func(st stmts) error {
+		held, err := selectRuleRows(ctx, st)
+		if err != nil {
+			return err
+		}
+		i := slices.IndexFunc(held, func(h permissions.Rule) bool { return h.ID == seen.ID })
+		switch {
+		case i < 0:
+			return ErrNoRule
+		case held[i] != seen:
+			return ErrRuleChanged
+		}
+		return execOne(ctx, st, stmtDeleteRule, ErrNoRule, seen.ID)
+	})
 }
 
 // ListenForPermissionChanges notifies after each write of the modes, the always

@@ -253,7 +253,7 @@ func deleteChatRow(ctx context.Context, st stmts, stmt stmtID, chatID ChatID, id
 }
 
 // ListenForGrantChanges notifies of each change to chatID's rules.
-func (s *service) ListenForGrantChanges(chatID ChatID) GrantChangeNotifications {
+func (s *service) ListenForGrantChanges(chatID ChatID) ChangeNotifications {
 	return s.db.ListenForChanges(grantsKey(chatID))
 }
 

@@ -71,16 +71,18 @@ func (a fakeAsker) Ask(ctx context.Context, r Request) (permissions.Answer, erro
 }
 
 // Record records nothing: a fakeAsker's tests read what is asked.
-func (a fakeAsker) Record(context.Context, Request, permissions.Decision, string) error {
+func (a fakeAsker) Record(context.Context, Request, permissions.Verdict, string) error {
 	return nil
 }
 
 // recorded is one request a recordingAsker was told was decided, and its write.
 type recorded struct {
-	r   Request
-	w   Write
-	d   permissions.Decision
-	why string
+	r Request
+	w Write
+	d permissions.Decision
+	// ruleID is the rule the verdict named.
+	ruleID string
+	why    string
 }
 
 // recordingAsker asks as its fakeAsker does, and hands each record to the
@@ -95,8 +97,8 @@ func newRecordingAsker() *recordingAsker {
 	return &recordingAsker{fakeAsker: make(fakeAsker, 1), records: make(chan recorded, 16)}
 }
 
-func (a *recordingAsker) Record(_ context.Context, r Request, d permissions.Decision, why string) error {
-	a.records <- recorded{r: r, w: *r.Write, d: d, why: why}
+func (a *recordingAsker) Record(_ context.Context, r Request, d permissions.Verdict, why string) error {
+	a.records <- recorded{r: r, w: *r.Write, d: d.Outcome(), ruleID: d.RuleID, why: why}
 	return a.err
 }
 
@@ -274,7 +276,7 @@ func (a errAsker) Ask(context.Context, Request) (permissions.Answer, error) {
 	return permissions.Answer{}, a.err
 }
 
-func (a errAsker) Record(context.Context, Request, permissions.Decision, string) error {
+func (a errAsker) Record(context.Context, Request, permissions.Verdict, string) error {
 	return a.err
 }
 
@@ -868,7 +870,7 @@ func (a holdingAsker) Ask(ctx context.Context, _ Request) (permissions.Answer, e
 	return permissions.Answer{}, ctx.Err()
 }
 
-func (holdingAsker) Record(context.Context, Request, permissions.Decision, string) error {
+func (holdingAsker) Record(context.Context, Request, permissions.Verdict, string) error {
 	return nil
 }
 
@@ -987,6 +989,7 @@ func TestAnAllowedWriteForwardsUnasked(t *testing.T) {
 	r := testutil.Recv(t, (<-chan recorded)(asker.records), "the record")
 	assert.Equal(t, permissions.Allowed, r.d)
 	assert.Equal(t, "auto mode", r.why)
+	assert.Empty(t, r.ruleID)
 	assert.Equal(t, "/api/v1/namespaces/web/pods/x", r.w.Path)
 	assert.Empty(t, asker.fakeAsker, "nobody was asked")
 
@@ -996,6 +999,7 @@ func TestAnAllowedWriteForwardsUnasked(t *testing.T) {
 	require.Equal(t, http.StatusOK, resp.StatusCode, body)
 	r = testutil.Recv(t, (<-chan recorded)(asker.records), "the record")
 	assert.Equal(t, "a rule allows it: Allow writes anywhere in dev", r.why)
+	assert.Equal(t, allow.ID, r.ruleID)
 
 	failing := newRecordingAsker()
 	failing.err = errors.New("store refused")

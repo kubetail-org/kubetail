@@ -386,6 +386,10 @@ CREATE INDEX tool_calls_unfinished ON tool_calls (id) WHERE finished_at IS NULL 
 -- approval holds, what the user chose: set on 'approved' alone, and 'once' on
 -- a call's own. A command's request is 'withdrawn' when the chat's sandbox was turned
 -- on or off before an approval committed: it was made for the other side.
+-- rule_id is the allow rule in permission_rules an action ran under: the one
+-- that allowed it unasked, the one its 'chat' or 'always' answer wrote or
+-- found held, or one that allowed it by the time it was answered; NULL for
+-- any other action. It is no foreign key: a removed rule keeps its history.
 CREATE TABLE approvals (
   id           TEXT    PRIMARY KEY,
   tool_call_id TEXT    NOT NULL REFERENCES tool_calls(id) ON DELETE CASCADE,
@@ -395,10 +399,12 @@ CREATE TABLE approvals (
                        CHECK (status IN ('pending', 'approved', 'denied', 'abandoned', 'allowed', 'refused', 'withdrawn')),
   duration     TEXT    CHECK (duration IN ('once', 'command', 'chat', 'always')),
   reason       TEXT,
+  rule_id      TEXT,
   created_at   INTEGER NOT NULL,
   decided_at   INTEGER,
 
   CHECK ((kind = 'call') = (request_json IS NULL)),
+  CHECK (rule_id IS NULL OR kind = 'action'),
   CHECK (status NOT IN ('abandoned', 'allowed', 'refused') OR kind = 'action'),
   CHECK (status <> 'withdrawn' OR kind = 'call'),
   CHECK (duration IS NULL OR status = 'approved')

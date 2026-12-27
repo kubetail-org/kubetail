@@ -439,6 +439,10 @@ type approval struct {
 	// Reason is the mode or rule that decided a write nobody was asked about,
 	// or refused one the user approved; "" for one the user decided.
 	Reason string
+	// RuleID is the allow rule an action ran under: the one that allowed it
+	// unasked, the one its Chat or Always answer wrote, or one that allowed it
+	// by the time it was answered; "" for none.
+	RuleID string
 }
 
 // nextSeq is the seq the chat's next message takes.
@@ -680,7 +684,7 @@ func upsertApproval(ctx context.Context, st stmts, a approval) error {
 	}
 	_, err := st.Exec(ctx, stmtUpsertApproval,
 		string(a.ID), string(a.ToolCallID), kind, request, a.Status, nullString(string(a.Duration)), nullString(a.Reason),
-		millis(a.CreatedAt), a.DecidedAt)
+		nullString(a.RuleID), millis(a.CreatedAt), a.DecidedAt)
 	if err != nil {
 		return fmt.Errorf("upsert approval: %w", err)
 	}
@@ -856,6 +860,9 @@ type taskEnd struct {
 	// rows whole again; both nil for a command's.
 	Run  func(context.Context, stmts) error
 	Rows func(context.Context, stmts) error
+	// RecordsRuleUse is Rows writing a rule's use that its decision's own write
+	// did not.
+	RecordsRuleUse bool
 }
 
 func insertTask(ctx context.Context, st stmts, id TaskID, chatID ChatID, toolCallID ToolCallID, path string, at time.Time) error {

@@ -14,11 +14,12 @@
 
 // A chat's own rules: the ones an approval answered "Allow for this
 // chat" wrote, which the composer lists and removes. The one reader of the
-// query and the mutation. Another window can add or remove one, so the query
-// is asked again on focus and after a removal; an approval in this window
-// names the rule's type (`chatGrantsContext`), which asks it again too.
+// query and the mutation, which the Context panel's Revoke sends through
+// `useChatRuleRemove`. Another window can add or remove one, so the query is
+// asked again on focus and after a removal; an approval in this window names
+// the rule's type (`chatGrantsContext`), which asks it again too.
 import { useCallback, useEffect, useState } from 'react';
-import { useQuery } from 'urql';
+import { useMutation, useQuery } from 'urql';
 
 import { graphql } from '@/gql';
 import type { ChatPermissionRulesGetQuery } from '@/gql/graphql';
@@ -48,6 +49,15 @@ const ChatPermissionRuleRemoveMutation = graphql(`
  * so the type is named.
  */
 export const chatGrantsContext = { additionalTypenames: ['PermissionRule'] };
+
+/**
+ * Removes one of a chat's rules for a caller that lists none: the composer's list asks
+ * again, and a refusal reaches FailedWriteNotice.
+ */
+export function useChatRuleRemove(): (chatID: string, id: string) => Promise<unknown> {
+  const [, remove] = useMutation(ChatPermissionRuleRemoveMutation);
+  return useCallback((chatID, id) => remove({ chatID, id }, chatGrantsContext), [remove]);
+}
 
 export type ChatGrant = ChatPermissionRulesGetQuery['chatPermissionRulesGet'][number];
 

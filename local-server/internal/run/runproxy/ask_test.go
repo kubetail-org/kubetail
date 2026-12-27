@@ -44,6 +44,7 @@ type answer struct {
 type recorded struct {
 	req    Request
 	d      permissions.Decision
+	ruleID string
 	reason string
 }
 
@@ -69,8 +70,8 @@ func (a *fakeAsker) Ask(ctx context.Context, r Request) (permissions.Answer, err
 	}
 }
 
-func (a *fakeAsker) Record(_ context.Context, r Request, d permissions.Decision, reason string) error {
-	a.recorded <- recorded{r, d, reason}
+func (a *fakeAsker) Record(_ context.Context, r Request, d permissions.Verdict, reason string) error {
+	a.recorded <- recorded{r, d.Outcome(), d.RuleID, reason}
 	return a.recordErr
 }
 
@@ -324,12 +325,30 @@ func TestDecideFollowsThePolicy(t *testing.T) {
 		rec := testutil.Recv(t, a.recorded, "the record")
 		assert.Equal(t, permissions.Allowed, rec.d)
 		assert.Equal(t, "auto mode", rec.reason)
+		assert.Empty(t, rec.ruleID)
 		assert.Empty(t, a.asked)
 
 		a.recordErr = errors.New("disk full")
 		out, forwarded = decideNow(t, g, change())
 		assert.False(t, forwarded, "an allow that could not be recorded sends nothing")
 		assert.Equal(t, Outcome{Status: http.StatusForbidden, Message: refusedUnrecorded}, out)
+	})
+	t.Run("allow by a rule", func(t *testing.T) {
+		a := newFakeAsker()
+		act := change().Action
+		act.Target = permissions.AWS
+		held := permissions.GrantRule(act)
+		held.ID = "held"
+		sess := session.Session{Kind: session.Chat, Policy: func(context.Context, permissions.Target, string) permissions.Policy {
+			return permissions.Policy{Mode: permissions.ModeManual, Rules: []permissions.Rule{held}}
+		}}
+		g := NewGrant(permissions.AWS, switchedOn, sess, a, noAsker, testLimits)
+		t.Cleanup(g.End)
+		_, forwarded := decideNow(t, g, change())
+		assert.True(t, forwarded)
+		rec := testutil.Recv(t, a.recorded, "the record")
+		assert.Equal(t, permissions.Allowed, rec.d)
+		assert.Equal(t, "held", rec.ruleID)
 	})
 	t.Run("deny", func(t *testing.T) {
 		a := newFakeAsker()

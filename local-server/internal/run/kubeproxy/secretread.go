@@ -75,11 +75,11 @@ func (g *Grant) decideSecretRead(r *http.Request, p apiPath) bool {
 	act := g.classify(r, p, nil)
 	v, reason := g.policy(ctx).Authorize(act)
 	req := newRequest(act, v, &Write{Method: r.Method, Path: r.URL.RequestURI(), Subresource: p.subresource})
-	switch d := v.Outcome(); d {
+	switch v.Outcome() {
 	case permissions.Allowed:
-		return g.asker.Record(ctx, req, d, reason) == nil
+		return g.asker.Record(ctx, req, v, reason) == nil
 	case permissions.Denied:
-		if err := g.asker.Record(ctx, req, d, reason); err != nil {
+		if err := g.asker.Record(ctx, req, v, reason); err != nil {
 			slog.Warn("a refused Secret read was not recorded", "err", err)
 		}
 		return false

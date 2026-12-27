@@ -1029,6 +1029,10 @@ func (r *Resolver) permissionsAfter(ctx context.Context, err error) (*model.Perm
 		return nil, gqlerrors.Clone(gqlerrors.ErrRecordNotFound)
 	case errors.Is(err, settings.ErrNoKubeContext), errors.Is(err, settings.ErrNoRule):
 		return nil, gqlerrors.NewValidationError("permission", err.Error())
+	case errors.Is(err, settings.ErrRuleChanged):
+		e := gqlerrors.Clone(gqlerrors.ErrConflict)
+		e.Message = "The rule changed after it was shown. Nothing was removed."
+		return nil, e
 	case err != nil:
 		return nil, err
 	}

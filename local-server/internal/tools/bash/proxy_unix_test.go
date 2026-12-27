@@ -566,7 +566,7 @@ func (f *fakeActionAsker) Ask(_ context.Context, r tools.ActionRequest) (tools.A
 	return tools.Answer{Approved: f.approve, Duration: permissions.DurationOnce}, nil
 }
 
-func (f *fakeActionAsker) Record(_ context.Context, r tools.ActionRequest, _ permissions.Decision, _ string) error {
+func (f *fakeActionAsker) Record(_ context.Context, r tools.ActionRequest, _ permissions.Verdict, _ string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.recorded = append(f.recorded, *r.Write)

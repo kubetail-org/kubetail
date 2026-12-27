@@ -19,7 +19,7 @@
 // holds once per window.
 import { createContext, useCallback, useContext, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
-import { useQuery } from 'urql';
+import { useMutation, useQuery } from 'urql';
 import type { CombinedError } from 'urql';
 
 import { graphql } from '@/gql';
@@ -28,10 +28,12 @@ import type {
   PermissionEffect,
   PermissionMode,
   PermissionPrincipal,
+  PermissionRuleInput,
   PermissionModesStateWatchSubscription,
   PermissionSettingsStateWatchSubscription,
   PermissionTarget,
 } from '@/gql/graphql';
+import { chatGrantsContext } from '@/lib/chat-grants';
 import { refusalOf, savedUnread } from '@/lib/graphql/refusal';
 import { stateWatchReducer } from '@/lib/graphql/state-watch';
 import { useFoldedSubscription } from '@/lib/graphql/use-folded-subscription';
@@ -153,6 +155,34 @@ const RuleRemoveMutation = graphql(`
     }
   }
 `);
+
+const RuleRemoveIfUnchangedMutation = graphql(`
+  mutation PermissionRuleRemoveIfUnchanged($id: String!, $expected: PermissionRuleInput!) {
+    permissionRuleRemove(id: $id, expected: $expected) {
+      alwaysAsks
+    }
+  }
+`);
+
+/** An always rule as the user was shown it: its id and what it allows. */
+export type ShownRule = { id: string } & Required<PermissionRuleInput>;
+
+/**
+ * Removes an always rule for a caller outside Settings, only while it is still the rule
+ * the user was shown: an edit since is refused `KUBETAIL_CONFLICT`. A chat's composer
+ * lists its rules again, and a refusal reaches FailedWriteNotice.
+ */
+export function useAlwaysRuleRemove(): (rule: ShownRule) => Promise<unknown> {
+  const [, remove] = useMutation(RuleRemoveIfUnchangedMutation);
+  return useCallback(
+    ({ id, effect, accessLevel, principal, target, scope, service, operation, resource }: ShownRule) =>
+      remove(
+        { id, expected: { effect, accessLevel, principal, target, scope, service, operation, resource } },
+        chatGrantsContext,
+      ),
+    [remove],
+  );
+}
 
 // A number for each settings snapshot, in the order they arrive; 0 for none.
 const frameNumbers = new WeakMap<object, number>();

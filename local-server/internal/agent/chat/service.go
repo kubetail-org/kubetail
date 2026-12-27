@@ -149,9 +149,12 @@ func runsKey(id ChatID) string { return appdb.RunsKey(string(id)) }
 
 func grantsKey(id ChatID) string { return appdb.GrantsKey(string(id)) }
 
-// GrantChangeNotifications pings after each write or revoke of a chat's rules commits,
-// coalesced. The key is the whole news: re-read on each. Close it when done.
-type GrantChangeNotifications = *conflate.Receiver[string, struct{}]
+func ruleUsesKey(id ChatID) string { return appdb.RuleUsesKey(string(id)) }
+
+// ChangeNotifications pings after each commit that changes what its listener
+// reads, coalesced. The key is the whole news: re-read on each. Close it when
+// done.
+type ChangeNotifications = *conflate.Receiver[string, struct{}]
 
 // ClusterCards renders the cluster card: what the model is told about a chat's
 // cluster, the one section of a question's context block today. The text is what
@@ -284,7 +287,14 @@ type Service interface {
 	RemoveChatRule(ctx context.Context, chatID ChatID, id string) ([]permissions.Rule, error)
 	// ListenForGrantChanges notifies of each change to the chat's rules.
 	// Listen before the first read.
-	ListenForGrantChanges(chatID ChatID) GrantChangeNotifications
+	ListenForGrantChanges(chatID ChatID) ChangeNotifications
+	// GetPermissions is, per target, the allow rules that can apply to the
+	// chat's actions and those its actions used: ErrChatGone for a chat that
+	// is gone.
+	GetPermissions(ctx context.Context, chatID ChatID) ([]TargetPermissions, error)
+	// ListenForPermissionChanges notifies of each change GetPermissions can
+	// see. Listen before the first read.
+	ListenForPermissionChanges(chatID ChatID) ChangeNotifications
 
 	// RunMonitor takes one monitor run on the cluster, reading the server
 	// serverUID names and no other: a run of target over brief in the monitor's
@@ -826,6 +836,8 @@ func (s *service) send(ctx context.Context, chatID *ChatID, mode Mode, clusterID
 	if rewind != nil {
 		s.releaseRewind(*chatID, rewind)
 		s.dropStamps(*chatID)
+		// The deleted runs' approvals went by cascade, and their rule uses with them.
+		s.notify(ruleUsesKey(*chatID))
 	}
 
 	s.startTurn(t, assistant)
@@ -1150,8 +1162,9 @@ func (s *service) Delete(ctx context.Context, chatID ChatID) error {
 	s.dropStamps(chatID)
 	s.notify(messagesKey(chatID))
 	s.notifyRunMoved(chatID)
-	// The chat's folder grants went by cascade, which notifies no grant key.
+	// The chat's folder grants and rules went by cascade, which notifies no grant key.
 	s.notify(appdb.FolderGrantsKey(string(chatID)))
+	s.notify(grantsKey(chatID))
 	// The mirror removes a marked cluster's row only once its chats are gone, and
 	// this may have been the last: a row that went is its signal, whoever asked.
 	if deleted {
