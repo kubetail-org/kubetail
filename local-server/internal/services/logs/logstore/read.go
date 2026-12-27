@@ -77,11 +77,15 @@ func (r Reader) Lines(id int64, from, to Pos, each func(Line) bool) error {
 	return rows.Err()
 }
 
-// HasLine is whether the stream id holds a line past from and up to to, from the
-// older. It reads no message.
+// HasLine is whether the stream id holds a line past from and up to to, from excluded
+// and to kept, whichever of the two is the older. It reads no message.
 func (r Reader) HasLine(id int64, from, to Pos) (bool, error) {
+	stmt := stmtAnyLineForward
+	if from.Compare(to) > 0 {
+		stmt = stmtAnyLineBackward
+	}
 	var one int
-	err := r.st.QueryRow(r.ctx, stmtAnyLineForward, id, from.TS, from.Ord, to.TS, to.Ord).Scan(&one)
+	err := r.st.QueryRow(r.ctx, stmt, id, from.TS, from.Ord, to.TS, to.Ord).Scan(&one)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return false, nil

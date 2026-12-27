@@ -547,13 +547,6 @@ func TestAReaderPanicsWhereItsStepIsNotBuilt(t *testing.T) {
 			assert.PanicsWithValue(t, fmt.Sprintf("not implemented: step %d", tc.step), func() { _, _ = r.next(t.Context(), 1) })
 		})
 	}
-	t.Run("older", func(t *testing.T) {
-		t.Parallel()
-		file, row := readerFile(t)
-		r := web1Reader(file, row, &scriptedSyncer{cover: noDemand(t)}, logstore.Newest)
-		r.dir = logline.Older
-		assert.PanicsWithValue(t, "not implemented: step 7", func() { _, _ = r.next(t.Context(), 1) })
-	})
 }
 
 // web1Fill is a fill of web-1's lines at seconds from to upTo, both included.
@@ -1036,4 +1029,380 @@ func TestAReaderEndsPastAFinishedInstancesLastLine(t *testing.T) {
 			assert.Equal(t, stop{kind: stopEnd}, res.stop)
 		})
 	}
+}
+
+// web1OlderReader is web1Reader going older from at.
+func web1OlderReader(file *logstore.Store, row int64, s *scriptedSyncer, at logstore.Pos) *reader {
+	r := web1Reader(file, row, s, at)
+	r.dir = logline.Older
+	return r
+}
+
+// web1RecordsDown is web1Record of each second from down to downTo, both included,
+// newest first, as a reader going older hands them out.
+func web1RecordsDown(from, downTo int) []logline.Record {
+	var out []logline.Record
+	for n := from; n >= downTo; n-- {
+		out = append(out, web1Record(n))
+	}
+	return out
+}
+
+// pastLine is where a reader going older from second n, included, stands.
+func pastLine(n int) logstore.Pos { return posAt(time.Duration(n) * time.Second).Next() }
+
+// writesOlder writes the d.Want lines plus one of web-1 before d.At, none past d.Far,
+// as a backward read from d.At would, and ends Covered: a syncer reading a gap older.
+// It links up to the line the reader goes on from, marks a chunk that reaches
+// 10:00:00 at-beginning, and proves the range between its newest line and d.At.
+func writesOlder(t *testing.T, file *logstore.Store, row int64) func(logsync.Demand) (logsync.Outcome, error) {
+	return func(d logsync.Demand) (logsync.Outcome, error) {
+		var lines []logstore.Line
+		for _, l := range web1Lines(logstore.Oldest, nil) {
+			if l.Pos.Compare(d.At) < 0 && (d.Far == nil || l.Pos.Compare(*d.Far) >= 0) {
+				lines = append(lines, l)
+			}
+		}
+		lines = lines[max(len(lines)-(d.Want+1), 0):]
+		require.NotEmpty(t, lines, "a test's demand reads at least one line")
+		f := logstore.Fill{Stream: row, Lines: lines, AtBeginning: lines[0].Pos == web1Line(0).Pos}
+		if d.From != nil {
+			f.Next = &d.From.Pos
+		}
+		_, err := file.Write(t.Context(), []logstore.Fill{f}, false)
+		require.NoError(t, err)
+		o := logsync.Outcome{Ending: logsync.Covered}
+		if newest := lines[len(lines)-1].Pos.Next(); newest.Compare(d.At.Prev()) <= 0 {
+			o.Proved = []logsync.Proved{{From: newest, To: d.At.Prev()}}
+		}
+		return o, nil
+	}
+}
+
+// Going older from 10:00:59 for 10 lines over a file that holds them, a reader hands
+// out 10:00:59 to 10:00:50, newest first, with no demand.
+func TestAReaderGoingOlderReadsSavedLinesNewestFirst(t *testing.T) {
+	t.Parallel()
+	file, row := readerFile(t)
+	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 59)}, false)
+	require.NoError(t, err)
+	s := &scriptedSyncer{cover: noDemand(t)}
+
+	res, err := web1OlderReader(file, row, s, pastLine(59)).next(t.Context(), 10)
+	require.NoError(t, err)
+
+	assert.Equal(t, web1RecordsDown(59, 50), res.records)
+	assert.Equal(t, stop{kind: stopFull}, res.stop)
+	assert.Equal(t, new(logsync.PassedLineOf(web1Line(59))), res.first)
+	assert.Equal(t, new(logsync.PassedLineOf(web1Line(50))), res.last)
+	require.Len(t, res.chunks, 1)
+	assert.Equal(t, 1, s.walked)
+}
+
+// On an empty file, a reader going older from the end that wants 10 lines demands the
+// gap older, walks again across what the demand proved, and hands out 10:00:59 to
+// 10:00:50.
+func TestAReaderGoingOlderOnAnEmptyFileDemandsItsLines(t *testing.T) {
+	t.Parallel()
+	file, row := readerFile(t)
+	s := &scriptedSyncer{}
+	s.cover = writesOlder(t, file, row)
+
+	res, err := web1OlderReader(file, row, s, logstore.Newest).next(t.Context(), 10)
+	require.NoError(t, err)
+
+	assert.Equal(t, web1RecordsDown(59, 50), res.records)
+	assert.Equal(t, stop{kind: stopFull}, res.stop)
+	require.Len(t, s.demands, 1)
+	d := s.demands[0]
+	assert.Equal(t, logstore.Newest, d.At)
+	assert.Equal(t, logline.Older, d.Dir)
+	assert.Nil(t, d.From)
+	assert.Equal(t, 10, d.Want)
+	assert.Equal(t, 2, s.walked)
+}
+
+// A reader going older that reaches the oldest line the file holds demands the gap
+// below it from that line, and hands out the chunks its lines came from, oldest first.
+func TestAReaderGoingOlderDemandsFromTheLastLineItRead(t *testing.T) {
+	t.Parallel()
+	file, row := readerFile(t)
+	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 50, 59)}, false)
+	require.NoError(t, err)
+	s := &scriptedSyncer{}
+	s.cover = writesOlder(t, file, row)
+
+	res, err := web1OlderReader(file, row, s, pastLine(59)).next(t.Context(), 15)
+	require.NoError(t, err)
+
+	assert.Equal(t, web1RecordsDown(59, 45), res.records)
+	require.Len(t, s.demands, 1)
+	assert.Equal(t, posAt(50*time.Second), s.demands[0].At)
+	assert.Equal(t, new(logsync.PassedLineOf(web1Line(50))), s.demands[0].From)
+	assert.Equal(t, 5, s.demands[0].Want)
+	require.Len(t, res.chunks, 2)
+	assert.Equal(t, posAt(44*time.Second), res.chunks[0].From)
+	assert.Equal(t, posAt(50*time.Second), res.chunks[1].From)
+}
+
+// sinceBound is a page's far bound going older with an inclusive Since at d past
+// 10:00, as pageCursor.far gives it: before ordinal 0 of its moment, where no line is.
+func sinceBound(d time.Duration) *logstore.Pos {
+	return new(logline.StreamPos(logline.Bound{At: logline.MomentAt(at(d)), Inclusive: true}, logline.Cursor{}, logline.Newer))
+}
+
+// A reader going older with its far bound at 10:00:20 hands out nothing older than
+// 10:00:20, and stops Far. The demand carries the bound.
+func TestAReaderGoingOlderStopsAtItsFarBound(t *testing.T) {
+	t.Parallel()
+	file, row := readerFile(t)
+	s := &scriptedSyncer{}
+	// The syncer reads the whole log, so only the walk keeps the bound.
+	s.cover = func(d logsync.Demand) (logsync.Outcome, error) {
+		d.Far, d.Want = nil, 60
+		return writesOlder(t, file, row)(d)
+	}
+	r := web1OlderReader(file, row, s, logstore.Newest)
+	r.far = sinceBound(20 * time.Second)
+
+	res, err := r.next(t.Context(), 100)
+	require.NoError(t, err)
+
+	assert.Equal(t, web1RecordsDown(59, 20), res.records)
+	assert.Equal(t, stop{kind: stopFar}, res.stop)
+	require.Len(t, s.demands, 1)
+	assert.Equal(t, r.far, s.demands[0].Far)
+}
+
+// A reader going older over a span that begins at its far bound's moment stops Far at
+// the span's first line, whether or not the walk spent its budget there: the gap below
+// lies outside the window, and is neither demanded nor a cut.
+func TestAReaderGoingOlderStopsFarAtASpanThatBeginsAtItsBound(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		budget *walkBudget
+	}{
+		{"with budget left", nil},
+		// "line nn" is 7 bytes.
+		{"with the budget spent on its first line", budgetOf(70)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			file, row := readerFile(t)
+			_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 20, 29)}, false)
+			require.NoError(t, err)
+			r := web1OlderReader(file, row, &scriptedSyncer{cover: noDemand(t)}, pastLine(29))
+			r.far = sinceBound(20 * time.Second)
+			r.budget = tc.budget
+
+			res, err := r.next(t.Context(), 100)
+			require.NoError(t, err)
+
+			assert.Equal(t, web1RecordsDown(29, 20), res.records)
+			assert.Equal(t, stop{kind: stopFar}, res.stop)
+		})
+	}
+}
+
+// With a test that keeps only even seconds, a reader going older that wants 3 lines
+// hands out 10:00:58, 10:00:56 and 10:00:54, and reports the first and last line it
+// read, the way it reads.
+func TestAReaderGoingOlderHandsOutTheLinesItsTestKeeps(t *testing.T) {
+	t.Parallel()
+	file, row := readerFile(t)
+	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 59)}, false)
+	require.NoError(t, err)
+	r := web1OlderReader(file, row, &scriptedSyncer{cover: noDemand(t)}, pastLine(59))
+	r.keep = func(ts int64, _ string) bool { return time.Unix(0, ts).Second()%2 == 0 }
+
+	res, err := r.next(t.Context(), 3)
+	require.NoError(t, err)
+
+	assert.Equal(t, []logline.Record{web1Record(58), web1Record(56), web1Record(54)}, res.records)
+	assert.Equal(t, new(logsync.PassedLineOf(web1Line(59))), res.first)
+	assert.Equal(t, new(logsync.PassedLineOf(web1Line(54))), res.last)
+}
+
+// A reader going older does not cross an island's newer edge without a demand: over
+// 10:00:30 to 10:00:59 and an island of 10:00:00 to 10:00:19 linked to nothing, it
+// demands the gap between, then reads on into the island.
+func TestAReaderGoingOlderDoesNotCrossAnIslandsNewerEdge(t *testing.T) {
+	t.Parallel()
+	file, row := readerFile(t)
+	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 19), web1Fill(row, 30, 59)}, false)
+	require.NoError(t, err)
+	s := &scriptedSyncer{cover: func(d logsync.Demand) (logsync.Outcome, error) {
+		f := web1Fill(row, 20, 29)
+		f.Prev, f.Next = new(posAt(19*time.Second)), &d.From.Pos
+		_, err := file.Write(t.Context(), []logstore.Fill{f}, false)
+		require.NoError(t, err)
+		return logsync.Outcome{Ending: logsync.Covered}, nil
+	}}
+
+	res, err := web1OlderReader(file, row, s, pastLine(59)).next(t.Context(), 45)
+	require.NoError(t, err)
+
+	assert.Equal(t, web1RecordsDown(59, 15), res.records)
+	require.Len(t, s.demands, 1)
+	assert.Equal(t, posAt(30*time.Second), s.demands[0].At)
+}
+
+// A range a demand proved empty is crossed, going older, by the walk that follows it
+// alone: past it the reader demands again.
+func TestAReaderGoingOlderCrossesAProvedRangeOnce(t *testing.T) {
+	t.Parallel()
+	file, row := readerFile(t)
+	proved := logsync.Proved{From: posAt(50 * time.Second), To: logstore.Newest.Prev()}
+	s := &scriptedSyncer{}
+	s.cover = func(d logsync.Demand) (logsync.Outcome, error) {
+		if len(s.demands) == 1 {
+			return logsync.Outcome{Ending: logsync.Covered, Proved: []logsync.Proved{proved}}, nil
+		}
+		return writesOlder(t, file, row)(d)
+	}
+
+	res, err := web1OlderReader(file, row, s, logstore.Newest).next(t.Context(), 3)
+	require.NoError(t, err)
+
+	assert.Equal(t, web1RecordsDown(49, 47), res.records)
+	require.Len(t, s.demands, 2)
+	assert.Equal(t, proved.From, s.demands[1].At)
+}
+
+// Lines saved inside a proved range before a reader going older walks it are read,
+// not crossed.
+func TestAReaderGoingOlderReadsLinesSavedInsideAProvedRange(t *testing.T) {
+	t.Parallel()
+	file, row := readerFile(t)
+	s := &scriptedSyncer{cover: func(d logsync.Demand) (logsync.Outcome, error) {
+		// Another read saves 10:00:40 to 10:00:44 after this one proved the range empty.
+		_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 40, 44)}, false)
+		require.NoError(t, err)
+		return logsync.Outcome{Ending: logsync.Covered, Proved: []logsync.Proved{{From: posAt(30 * time.Second), To: d.At.Prev()}}}, nil
+	}}
+
+	res, err := web1OlderReader(file, row, s, logstore.Newest).next(t.Context(), 3)
+	require.NoError(t, err)
+
+	assert.Equal(t, web1RecordsDown(44, 42), res.records)
+	assert.Len(t, s.demands, 1)
+}
+
+// A walk going older that spends the page's byte budget stops Cut at its last line
+// where a saved line lies before its far bound, and Far where none does.
+func TestAReaderGoingOlderThatSpendsItsBudgetStopsCutOrFar(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		far  *logstore.Pos
+		want stop
+	}{
+		{"with no bound", nil, stop{kind: stopCut, edge: new(posAt(7 * time.Second))}},
+		{"a line before the bound", sinceBound(5 * time.Second), stop{kind: stopCut, edge: new(posAt(7 * time.Second))}},
+		{"no line before the bound", sinceBound(6*time.Second + time.Millisecond), stop{kind: stopFar}},
+		{"spent at the bound", sinceBound(7 * time.Second), stop{kind: stopFar}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			file, row := readerFile(t)
+			_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 9)}, false)
+			require.NoError(t, err)
+			r := web1OlderReader(file, row, &scriptedSyncer{cover: noDemand(t)}, pastLine(9))
+			r.far = tc.far
+			// "line n" is 6 bytes.
+			r.budget = budgetOf(18)
+
+			res, err := r.next(t.Context(), 10)
+			require.NoError(t, err)
+			assert.Equal(t, web1RecordsDown(9, 7), res.records)
+			assert.Equal(t, tc.want, res.stop)
+		})
+	}
+}
+
+// A walk going older that spends the page's byte budget at the oldest line the file
+// holds stops Cut at that line, with no demand: the gap below it may hold lines.
+func TestAReaderGoingOlderThatSpendsItsBudgetBeforeAGapStopsCut(t *testing.T) {
+	t.Parallel()
+	file, row := readerFile(t)
+	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 7, 9)}, false)
+	require.NoError(t, err)
+	r := web1OlderReader(file, row, &scriptedSyncer{cover: noDemand(t)}, pastLine(9))
+	// "line n" is 6 bytes.
+	r.budget = budgetOf(18)
+
+	res, err := r.next(t.Context(), 10)
+	require.NoError(t, err)
+
+	assert.Equal(t, web1RecordsDown(9, 7), res.records)
+	assert.Equal(t, stop{kind: stopCut, edge: new(posAt(7 * time.Second))}, res.stop)
+}
+
+// Going older, a lost gap newer than every span is crossed with no demand: no line can
+// carry its hole. The reader ends at the log's beginning, or where the file holds
+// nothing of an instance no request serves.
+func TestAReaderGoingOlderCrossesAndEndsAtLostGaps(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		fill   func(row int64) []logstore.Fill
+		served bool
+		want   []logline.Record
+	}{
+		{"past a finished instance's last line, to the log's beginning", func(row int64) []logstore.Fill {
+			f := web1Fill(row, 0, 9)
+			f.AtBeginning, f.AtEnd = true, true
+			return []logstore.Fill{f}
+		}, true, web1RecordsDown(9, 0)},
+		{"an instance no request serves, with nothing saved", nil, false, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			file, row := readerFile(t)
+			if tc.fill != nil {
+				_, err := file.Write(t.Context(), tc.fill(row), false)
+				require.NoError(t, err)
+			}
+			r := web1OlderReader(file, row, &scriptedSyncer{cover: noDemand(t)}, logstore.Newest)
+			if !tc.served {
+				r.st.current = "another"
+			}
+
+			res, err := r.next(t.Context(), 20)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, res.records)
+			assert.Equal(t, stop{kind: stopEnd}, res.stop)
+		})
+	}
+}
+
+// Going older on an instance no request serves, the lost gap newer than its saved
+// lines is crossed with no demand.
+func TestAReaderGoingOlderCrossesTheNewestGapOfAnInstanceNoRequestServes(t *testing.T) {
+	t.Parallel()
+	file, row := readerFile(t)
+	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 9)}, false)
+	require.NoError(t, err)
+	r := web1OlderReader(file, row, &scriptedSyncer{cover: noDemand(t)}, logstore.Newest)
+	r.st.current = "another"
+
+	res, err := r.next(t.Context(), 5)
+	require.NoError(t, err)
+
+	want := web1RecordsDown(9, 5)
+	for i := range want {
+		want[i].Stream.Previous = true
+	}
+	assert.Equal(t, want, res.records)
+	assert.Equal(t, stop{kind: stopFull}, res.stop)
+}
+
+// A reader going older reaches Oldest and ends there.
+func TestAReaderGoingOlderEndsAtOldest(t *testing.T) {
+	t.Parallel()
+	file, row := readerFile(t)
+	res, err := web1OlderReader(file, row, &scriptedSyncer{cover: noDemand(t)}, logstore.Oldest).next(t.Context(), 1)
+	require.NoError(t, err)
+	assert.Equal(t, stop{kind: stopEnd}, res.stop)
 }
