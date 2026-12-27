@@ -23,7 +23,9 @@ import type { ReactNode } from 'react';
 import { useMutation } from 'urql';
 
 import { ContextChips } from '@/components/chat/context-chips';
+import { ModePopover, OutsideModePopover, useClusterMode } from '@/components/chat/mode-popover';
 import { RefusalLine } from '@/components/chat/refusal-line';
+import { SandboxPopover } from '@/components/chat/sandbox-popover';
 import { ModelPicker } from '@/components/primitives/model-picker';
 import { PROSE_TEXT } from '@/components/primitives/text-entry';
 import { VisibleText } from '@/components/primitives/visible-text';
@@ -55,8 +57,6 @@ import type { SandboxSettings, SandboxSettingsPatch } from '@/lib/sandbox-settin
 import { AttachButton } from './attach-button';
 import { AttachmentNotes } from './attachment-notes';
 import { ChatGrants } from './grants';
-import { ModePopover, OutsideModePopover, useClusterMode } from './mode-popover';
-import { SandboxPopover } from './sandbox-popover';
 
 const ChatCancelMutation = graphql(`
   mutation ChatCancel($chatID: ChatID!) {

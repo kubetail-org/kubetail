@@ -12,6 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The chat's message box. The model picker, the sandbox and full network access
-// switches and the chat's grants are its own.
+// The chat's message box, with its attachments and the chat's grants. The sandbox
+// and mode popovers it draws are shared with a running task's card.
 export { ChatComposer } from './composer';

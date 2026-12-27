@@ -40,7 +40,7 @@ Until now every chat started sandboxed, and no control in the app drew its switc
   (`TestTheSandboxDefaultsWithoutASandbox`, `TestANewChatIgnoresItsDefaultWithoutASandbox`,
   `TestSandboxDefaultsSetRefusals`), and the composer draws no sandbox control.
 - **Every move outside confirms.** The chat's switch (`sandbox-switch.test.tsx`,
-  `sandbox-popover.test.tsx`), the message's toggle (`message-sandbox-switch.test.tsx`) and each
+  `sandbox-popover/popover.test.tsx`), the message's toggle (`message-sandbox-switch.test.tsx`) and each
   default, every cluster's on the status card (`sandbox-card.test.tsx`, `sandbox.test.tsx`) and every
   reset that lands outside included (`sandbox-new-chats.test.tsx`), open a
   dialog, and only its confirm calls the mutation or sets the toggle. Moving back in is immediate.

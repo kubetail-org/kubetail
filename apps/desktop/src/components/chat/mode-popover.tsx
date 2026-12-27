@@ -23,9 +23,9 @@ import { useState } from 'react';
 import type { PermissionMode } from '@/gql/graphql';
 import { MODES } from '@/lib/permission-modes';
 import { usePermissionModes } from '@/lib/permission-settings';
+import { RUNNING_WORK_KEEPS } from '@/lib/when-settings-apply';
 
 import { SettingsLink } from './settings-link';
-import { RUNNING_WORK_KEEPS } from './when-settings-apply';
 
 const labelOf = (mode: PermissionMode) => MODES.find((m) => m.value === mode)?.label;
 

@@ -1210,7 +1210,7 @@
       },
       "code": [
         {
-          "path": "src/components/chat/chat-composer/sandbox-popover.tsx",
+          "path": "src/components/chat/sandbox-popover/popover.tsx",
           "blob": "c642059bb813660f5e14be13e3ed78930c3fa45c"
         }
       ],
@@ -1262,7 +1262,7 @@
       },
       "code": [
         {
-          "path": "src/components/chat/chat-composer/mode-popover.tsx",
+          "path": "src/components/chat/mode-popover.tsx",
           "blob": "b90350fdc80c256b401dae6062ef81d03e71a9b5"
         }
       ],
@@ -2064,7 +2064,7 @@
       },
       "code": [
         {
-          "path": "src/components/chat/chat-composer/sandbox-popover.tsx",
+          "path": "src/components/chat/sandbox-popover/popover.tsx",
           "blob": "c642059bb813660f5e14be13e3ed78930c3fa45c"
         }
       ]

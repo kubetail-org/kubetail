@@ -87,7 +87,7 @@ read, write, edit or fetch and a sandboxed command's cluster or cloud action sta
   agents already working and that commands already approved or running keep their access; network's
   says it comes back with the sandbox (`sandbox-switch.test.tsx`, `full-network-switch.test.tsx`).
 - **The composer's button says what a command gets**: a lock with no network, a globe with it, and
-  *Sandbox disabled* outside (`sandbox-popover.test.tsx`).
+  *Sandbox disabled* outside (`sandbox-popover/popover.test.tsx`).
 - **Send waits for a set the user made**, so a message runs under it. A set that fails sends nothing
   (`composer.test.tsx`, `chat-sandbox-switch.test.tsx`).
 

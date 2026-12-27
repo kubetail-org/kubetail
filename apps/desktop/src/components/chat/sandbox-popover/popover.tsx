@@ -25,15 +25,15 @@ import { Container, Globe, Lock, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 
+import { SettingsLink } from '@/components/chat/settings-link';
 import type { SandboxState } from '@/lib/sandbox';
 import { useSandboxCloudAccess } from '@/lib/sandbox-cloud-access';
 import { CLOUD_CAPABILITIES } from '@/lib/sandbox-settings';
 import type { SandboxSettings, SandboxSettingsPatch } from '@/lib/sandbox-settings';
+import { APPLIES_FROM, RUNNING_WORK_KEEPS } from '@/lib/when-settings-apply';
 
 import { FullNetworkSwitch } from './full-network-switch';
 import { SandboxSwitch } from './sandbox-switch';
-import { SettingsLink } from './settings-link';
-import { APPLIES_FROM, RUNNING_WORK_KEEPS } from './when-settings-apply';
 
 /** What the button says while a change of the chat's sandbox is unconfirmed. */
 const UPDATING = {
@@ -161,7 +161,7 @@ function CloudRows({ sandbox: { enabled, capabilities }, locked, onSwitch }: Clo
   });
 }
 
-type SandboxPopoverProps = {
+export type SandboxPopoverProps = {
   /** The open chat's sandbox, or what a chat not yet started is created with. Undefined until it is known. */
   sandbox: SandboxSettings | undefined;
   /** Whether the stored sandbox may differ from `sandbox`: the button then says neither side. */

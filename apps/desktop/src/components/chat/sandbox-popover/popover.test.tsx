@@ -22,7 +22,7 @@ import { capabilitiesOf, sandboxStateOf } from '@/test-utils';
 const { cloud } = vi.hoisted(() => ({ cloud: { current: {} as SandboxCloudAccess } }));
 vi.mock('@/lib/sandbox-cloud-access', () => ({ useSandboxCloudAccess: () => cloud.current }));
 
-const { SandboxPopover } = await import('./sandbox-popover');
+const { SandboxPopover } = await import('./popover');
 
 // The popover's trigger, the first button drawn.
 const trigger = () => screen.getAllByRole('button')[0];

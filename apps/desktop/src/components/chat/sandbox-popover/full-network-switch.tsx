@@ -20,8 +20,7 @@ import { Switch } from '@kubetail/ui/elements/switch';
 import { useState } from 'react';
 
 import { Dialog } from '@/components/primitives/dialog';
-
-import { APPLIES_FROM, RUNNING_WORK_KEEPS } from './when-settings-apply';
+import { APPLIES_FROM, RUNNING_WORK_KEEPS } from '@/lib/when-settings-apply';
 
 type FullNetworkSwitchProps = {
   /** `SandboxSettings.capabilities.fullNetwork`, undefined until the chat is known. */
