@@ -176,10 +176,8 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
    - The read and its writes outlive the demand by `WriteGrace`. A demand cancelled
      inside a window stops the read once that window has ended and been written
      (case 12).
-   - `built.backward` is on in `seeded_test.go`. A burst after a long quiet stretch
-     sends many GETs going older while its windows close in on the burst, so the
-     seeded runs read under a quota with no GET limit (`settings.quota`) until step 9
-     builds a read cut at a limit.
+   - `built.backward` is on in `seeded_test.go`, and the seeded runs read under the
+     default quota.
    - Cases 4 to 13 pass. Case 4 runs through the service
      (`TestServicePagesBackOverABurstAfterADaysQuiet`).
 

@@ -27,7 +27,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/kubelet"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstest"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstore"
@@ -630,11 +629,11 @@ func TestAPageTakesASyncerForEachStream(t *testing.T) {
 	reg := closedRegistry(t, svc, f)
 
 	empty := &pageQuery{reg: reg}
-	require.NoError(t, empty.takeSyncers(t.Context(), nil, logsync.PageTries, kubelet.DefaultQuota))
+	require.NoError(t, empty.takeSyncers(t.Context(), nil, logsync.PageTries))
 	assert.Empty(t, empty.streams)
 
 	pq := &pageQuery{reg: reg, resolved: resolvedScope{streams: []stream{webStream}}}
-	assert.ErrorIs(t, pq.takeSyncers(t.Context(), nil, logsync.PageTries, kubelet.DefaultQuota), logstore.ErrClosed)
+	assert.ErrorIs(t, pq.takeSyncers(t.Context(), nil, logsync.PageTries), logstore.ErrClosed)
 }
 
 // A page takes its streams in G11's order of instances, whatever order the resolve
@@ -648,7 +647,7 @@ func TestAPageTakesItsStreamsInG11sOrder(t *testing.T) {
 
 	pq := &pageQuery{reg: reg, resolved: resolvedScope{streams: []stream{web2Stream, webStream}}}
 	defer pq.release()
-	require.NoError(t, pq.takeSyncers(t.Context(), nil, logsync.PageTries, kubelet.DefaultQuota))
+	require.NoError(t, pq.takeSyncers(t.Context(), nil, logsync.PageTries))
 	require.Len(t, pq.streams, 2)
 	assert.Equal(t, []stream{webStream, web2Stream}, []stream{pq.streams[0].stream, pq.streams[1].stream})
 	assert.Equal(t, []stream{web2Stream, webStream}, pq.resolved.streams, "the resolve keeps its own order")

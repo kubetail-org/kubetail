@@ -567,6 +567,84 @@ func TestABackwardReadEndsEachWindow(t *testing.T) {
 	require.NoError(t, r.Err)
 }
 
+// A backward read asks More after each window's end, before the GET that follows it:
+// a reader that answers once a window is written finds its last answer taken when the
+// next window ends. So it is off the log's end, in since's moment, in the log's first
+// moment, under until, and past a window stopped part way, which ends with no answer.
+func TestABackwardReadAsksMoreAfterEachWindowsEnd(t *testing.T) {
+	t.Parallel()
+	moment := func(n int) []string {
+		var lines []string
+		for i := range n {
+			lines = append(lines, logstest.Stamped(0, strconv.Itoa(i)))
+		}
+		return lines
+	}
+	for name, tc := range map[string]struct {
+		lines []string
+		opts  func(*Options)
+		ends  int
+	}{
+		"off the log's end": {lines: logstest.LineEvery(15), ends: 4},
+		"in since's moment": {
+			lines: append(moment(100), logstest.Stamped(time.Second, "later")),
+			opts: func(o *Options) {
+				o.Since = logline.Bound{At: lineAt(web.Key, 0, 90), Inclusive: false}
+			},
+			ends: 2,
+		},
+		"in the log's first moment": {lines: append(moment(25), logstest.Stamped(time.Second, "last")), ends: 2},
+		"under until": {
+			lines: logstest.LineEvery(10),
+			opts: func(o *Options) {
+				o.Batch, o.Until, o.Near = 2, to(5*time.Second), &Rate{Kept: 1, Bytes: 30}
+			},
+			ends: 2,
+		},
+		"past a stopped window": {
+			lines: moment(500),
+			opts:  func(o *Options) { o.Until = to(time.Minute) },
+			ends:  3,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newLogServer()
+			s.Add("prod/web/app", tc.lines...)
+			o := backwardOpts()
+			if tc.opts != nil {
+				tc.opts(&o)
+			}
+			answers := make(chan bool, 1)
+			o.More = func(ctx context.Context) bool {
+				select {
+				case ok := <-answers:
+					return ok
+				case <-ctx.Done():
+					return false
+				}
+			}
+
+			r := readBackward(t.Context(), s.Get, web, o)
+
+			ends := 0
+			for it := range r.Lines.Chan() {
+				if !it.WindowEnd {
+					continue
+				}
+				ends++
+				select {
+				case answers <- true:
+				default:
+					t.Errorf("window %d ended with the answer to the one before untaken", ends)
+				}
+			}
+			require.NoError(t, r.Err)
+			assert.Equal(t, tc.ends, ends)
+		})
+	}
+}
+
 // A backward read asks its check before every GET it sends, the probes for the log's
 // first line included.
 func TestABackwardReadChecksBeforeEveryGET(t *testing.T) {

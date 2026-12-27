@@ -51,8 +51,6 @@ type settings struct {
 	// pageTries are a page's tries of a failing read, and timing the syncers' waits.
 	pageTries logsync.Tries
 	timing    logsync.Timing
-	// quota is what one page's reads may spend.
-	quota kubelet.Quota
 	// walkBudget is the bytes one page's walks may read from the file.
 	walkBudget int64
 	// lookBytes is what one look for a hole may read.
@@ -93,7 +91,6 @@ func New(clusters cluster.Service, dir string, ret logstore.Retention) *Service 
 		set: settings{
 			pageTries:    logsync.PageTries,
 			timing:       timing,
-			quota:        kubelet.DefaultQuota,
 			walkBudget:   64 << 20,
 			lookBytes:    ret.LookBytes,
 			settle:       250 * time.Millisecond,

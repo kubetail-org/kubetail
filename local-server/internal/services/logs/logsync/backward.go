@@ -69,7 +69,8 @@ func (s *syncer) backward(ctx context.Context, h *Handle, d Demand, e edges) (Ou
 	}
 	// answers holds whether the read may send its next GET, given once a window is
 	// written. The read asks before any GET that follows a window, so the answer to
-	// the window before has always been taken: one is left only after the last.
+	// the window before has always been taken: one is left only after the last. A
+	// backend that did not ask would end with the read's context.
 	answers := make(chan bool, 1)
 	o := kubelet.Options{
 		Limits: h.caller.Limits,
@@ -122,7 +123,10 @@ func (s *syncer) backward(ctx context.Context, h *Handle, d Demand, e edges) (Ou
 				return Outcome{}, err
 			}
 			lines = nil
-			answers <- ctx.Err() == nil && b.kept <= d.Want
+			select {
+			case answers <- ctx.Err() == nil && b.kept <= d.Want:
+			case <-rctx.Done():
+			}
 		default:
 			lines = append(lines, lineOf(it))
 		}
