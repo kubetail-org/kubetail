@@ -131,8 +131,10 @@ type readerResult struct {
 //
 // A walk is one read transaction, so it sees one state of the file. It crosses from one
 // span to the next only through a link, a lost gap or a range the last demand proved,
-// and never passes a line it did not read. A walk that spends the byte budget stops Cut
-// at its last line.
+// and never passes a line it did not read. A walk that spends the page's byte budget,
+// which its readers share, stops Cut at its last line, unless it has reached its far
+// bound. It reads at least one line first, so a page whose budget another reader spent
+// still moves.
 //
 // Each walk first looks for the line it goes on from. Where a chunk marked replaced
 // begins at that line's timestamp, and the file holds no line at its position with its
@@ -215,10 +217,13 @@ func (r *reader) walkToStop(ctx context.Context, n int) (readerResult, error) {
 // walk reads one snapshot of the file, cov its coverage, from r.at into res. It stops
 // when res holds n records or the reader reaches its far bound, which set res.stop, or
 // at a gap it cannot cross, which it answers as the demand to send. The ranges the last
-// demand proved are crossed by this walk alone.
+// demand proved are crossed by this walk alone. Once a line spends the budget it reads
+// no more lines: it stops Cut at that line where a saved line or a gap lies before the
+// far bound, and crosses what the last demand proved to reach it.
 func (r *reader) walk(rd logstore.Reader, cov logstore.Coverage, n int, res *readerResult) (*logsync.Demand, error) {
 	proved := r.proved
 	r.proved = nil
+	spent := false
 	for {
 		if r.far != nil && r.at.Compare(*r.far) >= 0 {
 			res.stop = stop{kind: stopFar}
@@ -235,7 +240,25 @@ func (r *reader) walk(rd logstore.Reader, cov logstore.Coverage, n int, res *rea
 			if r.far != nil {
 				to = logstore.MinPos(to, *r.far)
 			}
-			if err := r.readTo(rd, to, n, res); err != nil {
+			if spent {
+				// The page has more where a saved line lies before the far bound: the
+				// span's last line, unless the bound cuts the span.
+				more := to == span.To
+				if !more {
+					var err error
+					if more, err = rd.HasLine(r.row, r.at, to); err != nil {
+						return nil, err
+					}
+				}
+				if more {
+					res.stop = stop{kind: stopCut, edge: new(res.last.Pos)}
+					return nil, nil
+				}
+				r.at = to
+				continue
+			}
+			var err error
+			if spent, err = r.readTo(rd, to, n, res); err != nil {
 				return nil, err
 			}
 			if len(res.records) >= n {
@@ -255,11 +278,22 @@ func (r *reader) walk(rd logstore.Reader, cov logstore.Coverage, n int, res *rea
 			}
 			continue
 		}
+		// A lost gap with no span past it ends the reader, spent or not: the instance
+		// gives no more lines, so none can carry its hole.
 		switch {
+		case g.Lost && g.Before == nil:
+			res.stop = stop{kind: stopEnd}
+			return nil, nil
 		case g.Lost:
 			panic("not implemented: step 11") // coverage:ignore step 11 builds lost gaps
 		case g.Tailed:
 			panic("not implemented: step 12") // coverage:ignore step 12 builds the follow
+		}
+		// A gap no demand proved may hold lines, which a walk that spent its budget
+		// leaves to the next page.
+		if spent {
+			res.stop = stop{kind: stopCut, edge: new(res.last.Pos)}
+			return nil, nil
 		}
 		d := logsync.Demand{At: r.at, Dir: r.dir, From: r.from, Want: n - len(res.records), Keep: r.keep}
 		if r.far != nil && (g.Before == nil || r.far.Compare(*g.Before) < 0) {
@@ -270,12 +304,13 @@ func (r *reader) walk(rd logstore.Reader, cov logstore.Coverage, n int, res *rea
 }
 
 // readTo reads the lines past r.at up to to, which one span holds, until res holds n
-// records. It adds each line the caller's test keeps to res, and moves the reader past
-// the lines it read: to to itself unless res filled first.
-func (r *reader) readTo(rd logstore.Reader, to logstore.Pos, n int, res *readerResult) error {
+// records or a line spends the walk's budget, which it answers. It adds each line the
+// caller's test keeps to res, and moves the reader past the lines it read: to to itself
+// where it stopped at neither.
+func (r *reader) readTo(rd logstore.Reader, to logstore.Pos, n int, res *readerResult) (bool, error) {
 	// Only the last line read needs a sum, so it is taken once the read ends.
 	var last logstore.Line
-	read := false
+	read, spent := false, false
 	err := rd.Lines(r.row, r.at, to, func(l logstore.Line) bool {
 		last, read = l, true
 		if res.first == nil {
@@ -285,19 +320,20 @@ func (r *reader) readTo(rd logstore.Reader, to logstore.Pos, n int, res *readerR
 			res.records = append(res.records, r.st.record(l))
 			res.passed = append(res.passed, passedLine(l))
 		}
-		return len(res.records) < n
+		spent = !r.budget.take(int64(len(l.Message)))
+		return len(res.records) < n && !spent
 	})
 	if err != nil {
-		return err
+		return false, err
 	}
 	if read {
 		r.at, r.from = last.Pos, new(passedLine(last))
 		res.last = r.from
 	}
-	if len(res.records) < n {
+	if len(res.records) < n && !spent {
 		r.at = to
 	}
-	return nil
+	return spent, nil
 }
 
 // passedLine is l as a reader passes it, with the sum of its message as the file
@@ -342,5 +378,10 @@ func spanAt(cov logstore.Coverage, p logstore.Pos) (logstore.Span, bool) {
 }
 
 // walkBudget is the bytes a page's walks may still read from the file, shared by its
-// readers.
+// readers. A nil budget is never spent.
 type walkBudget struct{ left atomic.Int64 }
+
+// take spends n bytes of b, and is whether any are left.
+func (b *walkBudget) take(n int64) bool {
+	return b == nil || b.left.Add(-n) > 0
+}

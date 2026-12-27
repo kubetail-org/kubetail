@@ -48,6 +48,7 @@ const (
 	stmtDropUnprovenChunks
 	stmtWalkForward
 	stmtWalkBackward
+	stmtAnyLineForward
 	stmtEvictLines
 	stmtSelectOverlapping
 	stmtEvictChunk
@@ -192,6 +193,11 @@ var statements = []sqlstmt.Statement{
 		SELECT ts_ns, ord, message FROM lines
 		WHERE stream_id = ?1 AND (ts_ns, ord) < (?2, ?3) AND (ts_ns, ord) >= (?4, ?5)
 		ORDER BY ts_ns DESC, ord DESC`),
+	// The position index alone answers it: no message is read.
+	stmtAnyLineForward: sqlstmt.OnReader(`
+		SELECT 1 FROM lines
+		WHERE stream_id = ?1 AND (ts_ns, ord) > (?2, ?3) AND (ts_ns, ord) <= (?4, ?5)
+		LIMIT 1`),
 	// One range of the position index, which the caller cuts around the lines other
 	// chunks claim.
 	stmtEvictLines: sqlstmt.OnWriter(`

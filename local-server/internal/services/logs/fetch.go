@@ -382,11 +382,12 @@ func (pq *pageQuery) readAll(ctx context.Context, readers []lineReader) ([]reade
 
 // cut is the page's lines: the readers' lines merged by time, cut at the nearest Cut
 // or Replaced stop, to the page size and to the byte caps, each message capped. at is
-// where the page ends, the farthest place any reader may go on from, nil when no stop,
-// size or cap cut it. Its notices name what is new on the page: a container cut by a
-// loud second, a previous log the node removed, an excluded instance, a first line
-// over the page's byte cap, and on the window's last page a hole no line carried.
-func (pq *pageQuery) cut() (records []logline.Record, at *logline.Cursor, notices []Notice) {
+// where the page ends in the merge, the farthest place any reader may go on from, nil
+// when no stop, size or cap cut it. Its notices name what is new on the page: a
+// container cut by a loud second, a previous log the node removed, an excluded
+// instance, a first line over the page's byte cap, and on the window's last page a
+// hole no line carried.
+func (pq *pageQuery) cut() (records []logline.Record, at *mergePlace, notices []Notice) {
 	for _, rr := range pq.readerResults {
 		if rr.stop.cause != nil {
 			panic("not implemented: step 8") // coverage:ignore step 8 builds a stop with a cause
@@ -402,13 +403,14 @@ func (pq *pageQuery) cut() (records []logline.Record, at *logline.Cursor, notice
 	}
 	records = mergeLines(runs, dir, pq.req.PageSize+1)
 	records, at = cutAtStops(records, pq.readerResults, dir)
+	ranks := ranksOf(pq.readerResults)
 	if len(records) > pq.req.PageSize {
 		records = records[:pq.req.PageSize]
-		at = new(logline.CursorOf(records[len(records)-1]))
+		at = new(mergePlaceOf(ranks, records[len(records)-1]))
 	}
 	kept, notices := capPage(records, pq.req.MaxMessageBytes, pq.req.MaxPageBytes, pq.req.ForModel)
 	if len(kept) < len(records) {
-		at = new(logline.CursorOf(kept[len(kept)-1]))
+		at = new(mergePlaceOf(ranks, kept[len(kept)-1]))
 	}
 	return kept, at, notices
 }
@@ -439,7 +441,7 @@ func (pq *pageQuery) stamp(ctx context.Context, records []logline.Record) {
 
 // nextCursors is the page's place after its readers' results and records, the lines
 // the page shows (pageCursor.nextCursors).
-func (pq *pageQuery) nextCursors(records []logline.Record, cut *logline.Cursor, viewMoved bool, now time.Time) Page {
+func (pq *pageQuery) nextCursors(records []logline.Record, cut *mergePlace, viewMoved bool, now time.Time) Page {
 	return pq.cursor.nextCursors(pq.readerResults, records, cut, viewMoved, now)
 }
 
