@@ -17,7 +17,6 @@ package logs
 //lint:file-ignore U1000 the engine's skeleton: a body not built yet is what calls this
 
 import (
-	"cmp"
 	"slices"
 	"time"
 
@@ -146,7 +145,7 @@ func (c pageCursor) far() *logstore.Pos {
 // instance's first line the cut left out, else the result's own where it lies before
 // the cut. A hole past the cut is the next page's to find. A position of an instance
 // the view no longer reads, and an exclusion of one, is dropped.
-func (c pageCursor) nextCursors(readerResults []readerResult, records []logline.Record, cut *logline.Cursor, viewMoved bool, now time.Time) Page {
+func (c pageCursor) nextCursors(readerResults []readerResult, records []logline.Record, cut *mergePlace, viewMoved bool, now time.Time) Page {
 	if c.dir == logline.Older {
 		panic("not implemented: step 7") // coverage:ignore step 7 builds pages from the end
 	}
@@ -183,7 +182,7 @@ func (c pageCursor) cursorBefore(readerResults []readerResult) pageCursor {
 
 // cursorAfter is the cursor a page read newer hands on as its Next, and whether it
 // hands one on (nextCursors).
-func (c pageCursor) cursorAfter(readerResults []readerResult, records []logline.Record, cut *logline.Cursor, viewMoved bool, now time.Time) (pageCursor, bool) {
+func (c pageCursor) cursorAfter(readerResults []readerResult, records []logline.Record, cut *mergePlace, viewMoved bool, now time.Time) (pageCursor, bool) {
 	readToEnd := !slices.ContainsFunc(readerResults, func(rr readerResult) bool {
 		return rr.stop.kind != stopFar && rr.stop.kind != stopEnd
 	})
@@ -204,34 +203,25 @@ func (c pageCursor) cursorAfter(readerResults []readerResult, records []logline.
 
 // positionsAfter is where each instance the page read goes on from, going newer
 // (nextCursors), and whether any passed a line.
-func (c pageCursor) positionsAfter(readerResults []readerResult, records []logline.Record, cut *logline.Cursor) (map[instanceKey]position, bool) {
+func (c pageCursor) positionsAfter(readerResults []readerResult, records []logline.Record, cut *mergePlace) (map[instanceKey]position, bool) {
 	shown := countByInstance(records)
-	// within is whether a line lies at or before the cut, as the merge orders lines: by
-	// timestamp, then by instance in the readers' order, then by ordinal. Nil when
-	// nothing cut the page. logline.CompareCursors ranks the ordinal before the
-	// instance, so it would misplace two instances of one container at one timestamp.
-	var within func(rank int, p logstore.Pos) bool
-	if cut != nil {
-		cutKey := instanceKey{ContainerKey: cut.ContainerKey, ContainerID: cut.ContainerID}
-		cutRank := slices.IndexFunc(readerResults, func(rr readerResult) bool { return keyOf(rr.st) == cutKey })
-		cutTS := cut.Timestamp.UnixNano()
-		within = func(rank int, p logstore.Pos) bool {
-			return cmp.Or(cmp.Compare(p.TS, cutTS), cmp.Compare(rank, cutRank), cmp.Compare(p.Ord, cut.Ordinal)) <= 0
-		}
-	}
 	out := map[instanceKey]position{}
 	moved := false
 	for rank, rr := range readerResults {
-		if rr.stop.edge != nil {
-			panic("not implemented: step 6") // coverage:ignore step 6 builds going on from a stop's edge
+		// The one edge built is a walk's last line, where the walk's budget stopped it:
+		// the reader goes on from that line as from any other.
+		if rr.stop.edge != nil && (rr.last == nil || *rr.stop.edge != rr.last.Pos) {
+			panic("not implemented: step 9") // coverage:ignore step 9 builds a stop whose edge is no line
 		}
 		if rr.hole != nil || rr.replaced {
 			panic("not implemented: step 11") // coverage:ignore step 11 builds holes and replaced timestamps
 		}
 		key := keyOf(rr.st)
 		var withinCut func(logstore.Pos) bool
-		if within != nil {
-			withinCut = func(p logstore.Pos) bool { return within(rank, p) }
+		if cut != nil {
+			withinCut = func(p logstore.Pos) bool {
+				return compareMergePlaces(mergePlace{rank: rank, pos: p}, *cut) <= 0
+			}
 		}
 		passed := lastPassed(rr, shown[key], withinCut)
 		if passed == nil {
