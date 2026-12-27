@@ -63,7 +63,7 @@ func profileTool(t *testing.T, kind, rc string) *Tool {
 	case "zsh":
 		require.NoError(t, os.WriteFile(filepath.Join(home, ".zshrc"), []byte(rc), 0o600))
 	}
-	tl, ok := New(t.Context(), Paths{ShellDir: t.TempDir()}, rundir.Paths{TmpDir: t.TempDir()}, 0, nil, nil, nil, nil, nil, Cloud{})
+	tl, ok := New(t.Context(), Paths{ShellDir: t.TempDir()}, rundir.Paths{TmpDir: t.TempDir()}, 0, nil, nil, nil, nil, nil, Cloud{}, 0o022)
 	require.True(t, ok)
 	require.Equal(t, kind, tl.kind)
 	tl.home = t.TempDir()
@@ -98,6 +98,38 @@ func TestTheSnapshotHoldsTheProfile(t *testing.T) {
 			assert.True(t, strings.Contains(snap, "/opt/kubetail-test/bin"), "missing %q", "/opt/kubetail-test/bin")
 			assert.False(t, strings.Contains(snap, "welcome"), "holds %q", "welcome")
 		})
+	}
+}
+
+// A profile's umask holds for a command, as in the user's terminal. The login
+// shell starts under the umask Local-Server started with, not its owner-only
+// one, so a profile that sets none keeps that, and one that adjusts it (g+w)
+// starts from it.
+func TestACommandRunsUnderTheProfilesUmask(t *testing.T) {
+	// syscall.Umask changes the process's umask, and profileTool sets its
+	// environment, so this test stays serial.
+	prev := syscall.Umask(0o077)
+	t.Cleanup(func() { syscall.Umask(prev) })
+
+	rt := testRuntime(t)
+	for _, kind := range shells {
+		for _, tc := range []struct {
+			name, rc  string
+			file, dir os.FileMode
+		}{
+			{"none", "", 0o644, 0o755},
+			{"private", "umask 077\n", 0o600, 0o700},
+			{"adjusted", "umask g+w\n", 0o664, 0o775},
+			{"shadowed", "umask 027\numask() { echo 0; }\nalias umask='echo 0'\n", 0o640, 0o750},
+		} {
+			t.Run(kind+" "+tc.name, func(t *testing.T) {
+				tl := profileTool(t, kind, tc.rc)
+				snapshotOf(t, tl)
+				file, dir := madeModes(t, tl, rt)
+				assert.Equal(t, tc.file, file)
+				assert.Equal(t, tc.dir, dir)
+			})
+		}
 	}
 }
 
@@ -561,7 +593,7 @@ func TestTheSnapshotIsInItsShellDirectory(t *testing.T) {
 	// t.Setenv sets the process's environment, so this test stays serial.
 	t.Setenv("SHELL", "")
 	shell := filepath.Join(t.TempDir(), "shell")
-	tl, ok := New(t.Context(), Paths{ShellDir: shell}, rundir.Paths{}, 0, nil, nil, nil, nil, nil, Cloud{})
+	tl, ok := New(t.Context(), Paths{ShellDir: shell}, rundir.Paths{}, 0, nil, nil, nil, nil, nil, Cloud{}, 0o022)
 	if !ok {
 		t.Skip("no bash found on this machine")
 	}

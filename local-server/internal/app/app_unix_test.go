@@ -95,7 +95,7 @@ func TestBashIsOfferedWithTheSandbox(t *testing.T) {
 	withBash := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(withBash, "bash"), []byte("#!/bin/sh\n"), 0o755))
 	t.Setenv("PATH", withBash)
-	shell, found := bash.New(t.Context(), bash.Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, sb, nil, nil, nil, nil, bash.Cloud{})
+	shell, found := bash.New(t.Context(), bash.Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, sb, nil, nil, nil, nil, bash.Cloud{}, 0o022)
 	require.True(t, found)
 
 	var schema struct {
@@ -115,7 +115,7 @@ func TestBashIsOfferedWhenItIsFound(t *testing.T) {
 	withBash := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(withBash, "bash"), []byte("#!/bin/sh\n"), 0o755))
 	t.Setenv("PATH", withBash)
-	shell, found := bash.New(t.Context(), bash.Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, nil, nil, nil, nil, bash.Cloud{})
+	shell, found := bash.New(t.Context(), bash.Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, nil, nil, nil, nil, bash.Cloud{}, 0o022)
 	require.True(t, found)
 	box, err := chatTools(toolDeps{shell: shell, fenced: []string{t.TempDir()}, umask: 0o022})
 	require.NoError(t, err)
@@ -134,7 +134,7 @@ func TestEveryGatedToolCanBeShown(t *testing.T) {
 	withBash := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(withBash, "bash"), []byte("#!/bin/sh\n"), 0o755))
 	t.Setenv("PATH", withBash)
-	shell, found := bash.New(t.Context(), bash.Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, nil, nil, nil, nil, bash.Cloud{})
+	shell, found := bash.New(t.Context(), bash.Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, nil, nil, nil, nil, bash.Cloud{}, 0o022)
 	require.True(t, found)
 
 	box, err := chatTools(toolDeps{shell: shell, fenced: []string{t.TempDir()}, umask: 0o022})

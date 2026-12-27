@@ -227,7 +227,7 @@ must reproduce. A row's **Residual** is what its protection leaves open.
 | [Cloud platforms and GitHub](security-model/cloud-platforms.md) | 42 | 0 | 0 | 30 | 0 | 0 |
 | [Cluster data and the caches](security-model/cluster-data.md) | 6 | 3 | 0 | 3 | 3 | 0 |
 | [The cluster proxy and permissions](security-model/cluster-proxy.md) | 56 | 0 | 0 | 2 | 0 | 0 |
-| [Commands and the approval request](security-model/commands.md) | 50 | 0 | 0 | 45 | 0 | 0 |
+| [Commands and the approval request](security-model/commands.md) | 51 | 0 | 0 | 45 | 0 | 0 |
 | [Sign-in, connectors and stored credentials](security-model/credentials.md) | 19 | 12 | 1 | 4 | 0 | 0 |
 | [The file and web tools](security-model/file-tools.md) | 57 | 0 | 0 | 0 | 0 | 0 |
 | [Kubetail's folders and links](security-model/folders.md) | 31 | 0 | 0 | 3 | 0 | 0 |
@@ -242,7 +242,7 @@ must reproduce. A row's **Residual** is what its protection leaves open.
 | [The sandbox: environment, PATH and processes](security-model/sandbox-process.md) | 26 | 0 | 0 | 15 | 0 | 0 |
 | [Supply chain, release and updates](security-model/supply-chain.md) | 16 | 5 | 10 | 9 | 2 | 0 |
 | [The webview and the windows](security-model/webview.md) | 20 | 0 | 0 | 3 | 0 | 0 |
-| **All** | 476 | 22 | 14 | 157 | 5 | 14 |
+| **All** | 477 | 22 | 14 | 157 | 5 | 14 |
 <!-- index:stop -->
 
 `make lint-desktop` checks every row against the code: each cited test and file exists,

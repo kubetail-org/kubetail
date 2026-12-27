@@ -48,7 +48,7 @@ func (t *Tool) runTask(ctx context.Context, rt tools.Runtime, in input, boxer sa
 	}
 	s := spec{
 		shell: t.shell, trusted: t.trusted, dir: cwd, scripts: t.scripts, env: slices.Concat(a.Env, t.env),
-		command: wrapper(t.kind, snapshot, in.Command),
+		command: wrapper(t.umask, t.kind, snapshot, in.Command),
 		capture: tools.TaskOutputLimit, killGrace: killGrace, pipeGrace: pipeGrace,
 	}
 	// Spelled out rather than passed through: a nil *task is not a nil Task.

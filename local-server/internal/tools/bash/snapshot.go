@@ -65,15 +65,17 @@ func dumpCommand(kind string) string {
 // in the one the profile may have cd'd to, so a relative entry is prefixed
 // with the dump's own cwd; a leading ~ passes through, an empty entry is
 // dropped, and a PATH left empty is not exported at all.
+// The umask is the profile's, or the one the shell started under (launchDump).
 func dumpBody(kind string) string {
 	lines := []string{
 		`builtin printf '\000kubetail_snapshot_start\000'`,
 		`kubetail_p= kubetail_s= kubetail_r=$PATH:`,
 		`while [[ -n $kubetail_r ]]; do kubetail_e=${kubetail_r%%:*} kubetail_r=${kubetail_r#*:}; case $kubetail_e in ('') ;; ('~'*|/*) kubetail_p+=$kubetail_s$kubetail_e kubetail_s=: ;; (*) case $PWD in (/*) kubetail_p+=$kubetail_s${PWD%/}/$kubetail_e ;; (*) kubetail_p+=$kubetail_s$kubetail_e ;; esac; kubetail_s=: ;; esac; done`,
+		`builtin printf '%s\n' 'unalias -a'`,
+		`builtin printf 'builtin umask %s\n' "$(builtin umask)"`,
 	}
 	if kind == "zsh" {
 		lines = append(lines,
-			`builtin printf '%s\n' 'unalias -a'`,
 			// The options that say how this shell was started are its own, and
 			// noaliases is the dump's. monitor above all: replayed, it moves a
 			// command's background jobs out of its process group. Under
@@ -88,7 +90,6 @@ func dumpBody(kind string) string {
 		)
 	} else {
 		lines = append(lines,
-			`builtin printf '%s\n' 'unalias -a'`,
 			// login_shell and restricted_shell are read-only.
 			`builtin shopt -p | while IFS= builtin read -r l; do case $l in (*' login_shell'|*' restricted_shell') ;; (*) builtin printf '%s\n' "$l" ;; esac; done`,
 			`builtin printf '%s\n' 'shopt -s expand_aliases'`,

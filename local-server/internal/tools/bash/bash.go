@@ -28,6 +28,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"math"
 	"os"
@@ -171,6 +172,9 @@ type Tool struct {
 	// userEnv is the user's variables; nil for none. A sandboxed run reads
 	// them at its start, a command outside the sandbox at its approval.
 	userEnv UserEnv
+	// umask is the one Local-Server started with, which wrapper sets; unused on
+	// Windows.
+	umask fs.FileMode
 
 	// The profile snapshot every command outside the sandbox sources: its
 	// path, "" while there is none, and ready, closed once it is written or
@@ -265,7 +269,9 @@ const findShellTimeout = 10 * time.Second
 // service, which a sandboxed run reads the chat's cluster through. pathList is the
 // user's PATH setting expanded, which a sandboxed run reads at its start, since
 // a save or a read of the shell changes it while the tool lives; nil for none. userEnv is the user's variables; nil for none.
-func New(ctx context.Context, paths Paths, runs rundir.Paths, hostPID int, boxer *sandbox.Sandbox, trusted func(shell string) bool, clusterSvc cluster.Service, pathList func(context.Context) (settings.RunPath, error), userEnv UserEnv, cloud Cloud) (t *Tool, ok bool) {
+// umask is the one Local-Server started with, which every command runs under
+// unless the profile sets its own.
+func New(ctx context.Context, paths Paths, runs rundir.Paths, hostPID int, boxer *sandbox.Sandbox, trusted func(shell string) bool, clusterSvc cluster.Service, pathList func(context.Context) (settings.RunPath, error), userEnv UserEnv, cloud Cloud, umask fs.FileMode) (t *Tool, ok bool) {
 	// Finding the shell reads folders a stalled mount can hang.
 	type found struct {
 		shell, kind string
@@ -283,7 +289,7 @@ func New(ctx context.Context, paths Paths, runs rundir.Paths, hostPID int, boxer
 	if !f.ok {
 		return nil, false
 	}
-	t, ok = newTool(ctx, f.shell, f.kind, paths, runs, hostPID, boxer, clusterSvc, pathList, userEnv, cloud)
+	t, ok = newTool(ctx, f.shell, f.kind, paths, runs, hostPID, boxer, clusterSvc, pathList, userEnv, cloud, umask)
 	if ok {
 		t.trusted = trusted
 	}
@@ -292,7 +298,7 @@ func New(ctx context.Context, paths Paths, runs rundir.Paths, hostPID int, boxer
 
 // newTool is New over a shell already found, so a test can name one without
 // setting $SHELL on the process.
-func newTool(ctx context.Context, shell, kind string, paths Paths, runs rundir.Paths, hostPID int, boxer *sandbox.Sandbox, clusterSvc cluster.Service, pathList func(context.Context) (settings.RunPath, error), userEnv UserEnv, cloud Cloud) (t *Tool, ok bool) {
+func newTool(ctx context.Context, shell, kind string, paths Paths, runs rundir.Paths, hostPID int, boxer *sandbox.Sandbox, clusterSvc cluster.Service, pathList func(context.Context) (settings.RunPath, error), userEnv UserEnv, cloud Cloud, umask fs.FileMode) (t *Tool, ok bool) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil, false
@@ -317,6 +323,7 @@ func newTool(ctx context.Context, shell, kind string, paths Paths, runs rundir.P
 		links:       paths.Links,
 		pathList:    pathList,
 		userEnv:     userEnv,
+		umask:       umask,
 		snapTimeout: snapshotTimeout,
 		snapLimit:   snapshotLimit,
 		probe:       newExecutableProbe(),
@@ -897,7 +904,7 @@ func (t *Tool) runCall(ctx context.Context, in input, rt tools.Runtime, boxer sa
 	}
 	s := spec{
 		shell: t.shell, trusted: t.trusted, dir: cwd, scripts: t.scripts, env: slices.Concat(a.Env, t.env),
-		command: wrapper(t.kind, snapshot, in.Command),
+		command: wrapper(t.umask, t.kind, snapshot, in.Command),
 		capture: tools.FileLimit, timeout: in.Timeout, killGrace: killGrace, pipeGrace: pipeGrace,
 		hooks: hooks{after: t.after},
 	}

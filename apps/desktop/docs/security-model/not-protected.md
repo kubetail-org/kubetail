@@ -96,7 +96,8 @@ Every row of the model that no test enforces, and every residual an enforced row
 - [CMD-58](commands.md#cmd-58), By decision. The proxy's reads go with the user's own credentials, which the command never holds.
 - [CMD-59](commands.md#cmd-59), By decision. The proxy's grant dies with the run.
 - [CMD-60](commands.md#cmd-60), By decision. The proxy's server bounds headers and idle connections.
-- [CMD-61](commands.md#cmd-61), By decision. A command outside the sandbox runs in the user's shell after a snapshot of their login profile: its functions, options, regular aliases and `PATH`. A command's meaning follows the user's own definitions, as in their terminal.
+- [CMD-61](commands.md#cmd-61), By decision. A command outside the sandbox runs in the user's shell after a snapshot of their login profile: its functions, options, regular aliases, umask and `PATH`. A command's meaning follows the user's own definitions, as in their terminal.
+- [CMD-94](commands.md#cmd-94), residual. A sandboxed command, and one whose snapshot could not be taken, does not see a stricter umask the profile sets. Windows sets none.
 - [CMD-62](commands.md#cmd-62), By decision. The command is quoted whole into a fixed wrapper, so the approved text is still the command.
 - [CMD-63](commands.md#cmd-63), By decision. The snapshot leaves out global and suffix aliases and the startup options, `monitor` among them. Nothing the snapshot replays takes a command's children out of its group.
 - [CMD-64](commands.md#cmd-64), By decision. The profile's names cannot steer the snapshot's dump.
