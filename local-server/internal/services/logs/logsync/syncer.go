@@ -215,7 +215,7 @@ type Handle struct {
 
 // Cover reads what d asks for and answers how it ended. Only a failure of the file, a
 // fatal answer or ctx's end is an error. A demand whose ctx ends stops its read at the
-// batch it is in, and what it read is written. A read is never handed from one demand
+// line it is on, and what it read is written. A read is never handed from one demand
 // to the next.
 //
 // Every write is held (Store.WriteHeld) from its commit until the caller's Walked, so

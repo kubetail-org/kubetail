@@ -21,8 +21,8 @@ Every example uses `web-1`, with a line every second from 10:00:00 to 10:00:59.
 | --- | --- | --- |
 | Reader | `reader.go` | A walk over several spans and gaps. `Proved`. The byte budget. The stamp, up to the cut |
 | Fetch | `merge.go` | The cut at a reader's stop (`cutAtStops`) |
-| Syncer | `syncer.go` | The queue. Looking at the file again before a read. A demand's cancel |
-| Syncer | `forward.go` | The links down and up to the chunks around a gap |
+| Syncer | `syncer.go` | The queue. Looking at the file again before a read |
+| Syncer | `forward.go` | A demand's cancel. The links down and up to the chunks around a gap |
 
 ## Design
 
@@ -80,7 +80,7 @@ Example: the file holds 10:00:00 to 10:00:09 and 10:00:30 to 10:00:39. A demand 
 
 Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 
-1. **The walk over gaps, and the stamp.** Tested over files a test writes. Status: In review
+1. **The walk over gaps, and the stamp.** Tested over files a test writes. Status: Done
    ([#2870](https://github.com/kubetail-org/kubetail/pull/2870)).
 
    - A walk counts the message of each line it reads against the page's budget, which
@@ -103,7 +103,17 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
      (step 11) and a cut going older (step 7).
    - A page over saved lines through the service needs task 3: a demand beside saved
      lines panics until then. Cases 1, 2, 4 and 5, and step 5's cases 10 to 15, wait for it.
-2. **The queue and the cancel.** Status: Planned.
+2. **The queue and the cancel.** Status: In review
+   ([#2873](https://github.com/kubetail-org/kubetail/pull/2873)).
+
+   - Step 4 built the queue: one demand at a time, the file read again before each read.
+     This task adds the cancel and the tests of cases 13 to 15.
+   - A demand whose context ends stops its read at the line it is on. Its writes, and the
+     locate before each, outlive the demand by `Timing.WriteGrace`, so the batch it was in
+     is written, and the rest of the gap stays a live gap. The demand still ends with the
+     context's error. A write still running when the grace runs out fails the demand, so
+     a stalled locate cannot hold up the registry's close.
+   - A registry that closes ends a read the same way, and closes the file after.
 3. **The links.** Moves the joined cases of `kubelet/continuity_test.go` onto the syncer's own
    read. Status: Planned.
 
@@ -153,7 +163,8 @@ step 11's panic there (`TestLinesAtOneMomentArePagedOneAtATime`).
 12. With 10:00:00 to 10:00:09 and 10:00:30 to 10:00:39 saved, a demand going newer from 10:00:09
     leaves one span from 10:00:00 to 10:00:39.
 13. Two demands for the same gap, sent at once: the backend sees one read, and both end Covered.
-14. A demand cancelled after its first batch leaves that batch saved and the rest a live gap.
+14. A demand cancelled after its first batch leaves that batch and the lines of the batch it
+    was in saved, and the rest a live gap.
 15. Two demands never run at once: with one read held open, the second waits.
 
 ## What still panics

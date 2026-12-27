@@ -16,6 +16,8 @@ package logsync
 
 import (
 	"context"
+	"errors"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -138,6 +140,205 @@ func TestADemandWhoseGapWasFilledSendsNoRequest(t *testing.T) {
 
 	assert.Equal(t, Outcome{Ending: Covered}, o)
 	assert.Len(t, b.Requests(), 1)
+}
+
+// Two demands for one gap, sent at once, run one after the other: the second waits
+// while the first's read is held open, then finds the gap filled and sends no request.
+func TestTwoDemandsForOneGapShareOneRead(t *testing.T) {
+	t.Parallel()
+	reg, row := testRegistry(t, noJanitor, servesWeb1)
+	b := web1Backend()
+	hold := make(chan struct{})
+	b.Script(logstest.Answer{Hold: hold})
+	d := Demand{At: from(10), Far: upTo(19), Want: 100, Keep: keepAll}
+	cover := func(h *Handle) <-chan Outcome {
+		done := make(chan Outcome, 1)
+		go func() {
+			o, err := h.Cover(t.Context(), d)
+			assert.NoError(t, err)
+			done <- o
+		}()
+		return done
+	}
+
+	first := cover(handleOn(t, reg, row, b))
+	require.Eventually(t, func() bool { return len(b.Requests()) == 1 }, testutil.Timeout, time.Millisecond)
+	second := cover(handleOn(t, reg, row, b))
+	// A bounded wait for what must not happen: the second demand reads beside the
+	// held one.
+	testutil.NoRecv(t, second, 50*time.Millisecond, "the second demand, while the first's read is held")
+	assert.Len(t, b.Requests(), 1)
+
+	close(hold)
+	assert.Equal(t, Covered, testutil.Recv(t, first, "the first demand's end").Ending)
+	assert.Equal(t, Outcome{Ending: Covered}, testutil.Recv(t, second, "the second demand's end"))
+	assert.Len(t, b.Requests(), 1)
+}
+
+// A demand cancelled after its first batch leaves the lines its read received saved,
+// and the rest of its gap a live gap.
+func TestACancelledDemandLeavesWhatItReadSaved(t *testing.T) {
+	t.Parallel()
+	ret := noJanitor
+	ret.WriteBatch = 3
+	reg, row := testRegistry(t, ret, servesWeb1)
+	ctx, cancel := context.WithCancel(t.Context())
+	keep := func(ts int64, _ string) bool {
+		if ts == posAt(14).TS {
+			cancel()
+		}
+		return true
+	}
+
+	_, err := handleOn(t, reg, row, web1Backend()).Cover(ctx, Demand{At: from(10), Far: upTo(19), Want: 100, Keep: keep})
+
+	assert.ErrorIs(t, err, context.Canceled)
+	chunks, lines := saved(t, reg, row)
+	assert.Equal(t, web1Lines(10, 14), lines, "the first batch and the one it was in")
+	gap, ok := logstore.CoverageOf(chunks, true, nil).GapAt(posAt(15))
+	require.True(t, ok)
+	assert.True(t, gap.Live())
+	assert.Nil(t, gap.Before)
+}
+
+// A demand cancelled while its read waits for the kubelet's next line leaves the lines
+// the read received saved.
+func TestADemandCancelledWhileItsReadWaitsLeavesWhatItReadSaved(t *testing.T) {
+	t.Parallel()
+	reg, row := testRegistry(t, noJanitor, servesWeb1)
+	h, err := reg.Syncer(row, web1, Caller{Backend: kubelet.New(stallAfter(web1Backend().Get, 5))})
+	require.NoError(t, err)
+	t.Cleanup(h.Release)
+	ctx, cancel := context.WithCancel(t.Context())
+	received := make(chan struct{})
+	keep := func(ts int64, _ string) bool {
+		if ts == posAt(14).TS {
+			close(received)
+		}
+		return true
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := h.Cover(ctx, Demand{At: from(10), Far: upTo(19), Want: 100, Keep: keep})
+		done <- err
+	}()
+
+	testutil.RecvClosed(t, received, "the read's fifth line")
+	cancel()
+
+	assert.ErrorIs(t, testutil.Recv(t, done, "the demand's end"), context.Canceled)
+	_, lines := saved(t, reg, row)
+	assert.Equal(t, web1Lines(10, 14), lines)
+}
+
+// A registry that closes under a read writes what the read received before it closes
+// the file.
+func TestARegistryThatClosesWritesWhatItsReadReceived(t *testing.T) {
+	t.Parallel()
+	files := testFiles(t, noJanitor)
+	file, row := web1File(t, files)
+	reg := NewRegistry(file, servesWeb1, nil, DefaultTiming)
+	h, err := reg.Syncer(row, web1, Caller{Backend: kubelet.New(stallAfter(web1Backend().Get, 5))})
+	require.NoError(t, err)
+	t.Cleanup(h.Release)
+	received := make(chan struct{})
+	keep := func(ts int64, _ string) bool {
+		if ts == posAt(14).TS {
+			close(received)
+		}
+		return true
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := h.Cover(t.Context(), Demand{At: from(10), Far: upTo(19), Want: 100, Keep: keep})
+		done <- err
+	}()
+
+	testutil.RecvClosed(t, received, "the read's fifth line")
+	require.NoError(t, reg.Close())
+
+	assert.ErrorIs(t, testutil.Recv(t, done, "the demand's end"), context.Canceled)
+	again, _ := web1File(t, files)
+	after := NewRegistry(again, servesWeb1, nil, DefaultTiming)
+	t.Cleanup(func() { assert.NoError(t, after.Close()) })
+	_, lines := saved(t, after, row)
+	assert.Equal(t, web1Lines(10, 14), lines)
+}
+
+// A cancelled demand whose last batch fails to write ends with that failure.
+func TestACancelledDemandFailsWhenItsLastWriteFails(t *testing.T) {
+	t.Parallel()
+	errMirror := errors.New("mirror closed")
+	var failing atomic.Bool
+	locate := func(context.Context, Instance) (kubelet.Log, bool, error) {
+		if failing.Load() {
+			return kubelet.Log{}, false, errMirror
+		}
+		return web1Log, true, nil
+	}
+	reg, row := testRegistry(t, noJanitor, locate)
+	ctx, cancel := context.WithCancel(t.Context())
+	keep := func(int64, string) bool {
+		failing.Store(true)
+		cancel()
+		return true
+	}
+
+	_, err := handleOn(t, reg, row, web1Backend()).Cover(ctx, Demand{At: from(10), Far: upTo(19), Want: 100, Keep: keep})
+
+	assert.ErrorIs(t, err, errMirror)
+}
+
+// A demand cancelled during its read's last write ends with the context's error, and
+// what the read received is saved.
+func TestADemandCancelledDuringItsLastWriteEndsWithTheContext(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(t.Context())
+	calls := 0
+	// The first locate is before the GET, the second before the read's one write.
+	locate := func(context.Context, Instance) (kubelet.Log, bool, error) {
+		if calls++; calls == 2 {
+			cancel()
+		}
+		return web1Log, true, nil
+	}
+	reg, row := testRegistry(t, noJanitor, locate)
+
+	_, err := handleOn(t, reg, row, web1Backend()).Cover(ctx, Demand{At: from(10), Far: upTo(19), Want: 100, Keep: keepAll})
+
+	assert.ErrorIs(t, err, context.Canceled)
+	assert.Equal(t, 2, calls)
+	_, lines := saved(t, reg, row)
+	assert.Equal(t, web1Lines(10, 19), lines)
+}
+
+// A write still running WriteGrace after its demand ended fails the demand, so a
+// stalled locate cannot hold up the registry's close.
+func TestAWriteThatOutlivesItsDemandByTheGraceFails(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(t.Context())
+	calls := 0
+	// The first locate is before the GET; the second, before the read's one write,
+	// stalls until its context ends.
+	locate := func(ctx context.Context, _ Instance) (kubelet.Log, bool, error) {
+		if calls++; calls == 2 {
+			cancel()
+			<-ctx.Done()
+			return kubelet.Log{}, false, ctx.Err()
+		}
+		return web1Log, true, nil
+	}
+	file, row := testFile(t, noJanitor)
+	timing := DefaultTiming
+	timing.WriteGrace = time.Millisecond
+	reg := NewRegistry(file, locate, nil, timing)
+	t.Cleanup(func() { _ = reg.Close() })
+
+	_, err := handleOn(t, reg, row, web1Backend()).Cover(ctx, Demand{At: from(10), Far: upTo(19), Want: 100, Keep: keepAll})
+
+	assert.ErrorIs(t, err, errWriteGraceSpent)
+	_, lines := saved(t, reg, row)
+	assert.Empty(t, lines)
 }
 
 // A demand whose gap another demand's read filled holds the span that filled it until

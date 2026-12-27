@@ -46,6 +46,8 @@ import (
 //   - A read that went on from a saved line and began past that line's second proves
 //     the line rotated away: it writes an at-beginning chunk, linked to nothing.
 //   - A finished instance read to its last line marks its newest chunk at-end.
+//   - A demand whose ctx ends stops the read at the line it is on. What the read
+//     received is written, and the rest of the gap stays a live gap.
 //
 // The read also stops once it has written d.Want lines that d.Keep keeps: the rest of
 // the gap stays a live gap.
@@ -67,6 +69,10 @@ func (s *syncer) forward(ctx context.Context, h *Handle, d Demand, gap logstore.
 	r := h.caller.Backend.Forward(ctx, log, o)
 	defer drain(r)
 
+	// A write, and the locate before it, outlives the demand by WriteGrace: what the
+	// read received is written though the demand ends meanwhile.
+	wctx, stop := outlive(ctx, s.reg.timing.WriteGrace)
+	defer stop()
 	b := &batcher{
 		s: s, h: h, log: log, ret: s.reg.file.Retention(),
 		// A read with no lower bound starts at the log's first line.
@@ -75,7 +81,7 @@ func (s *syncer) forward(ctx context.Context, h *Handle, d Demand, gap logstore.
 	kept, filled := 0, false
 	for it := range r.Lines.Chan() {
 		l := logstore.Line{TS: it.Timestamp.UnixNano(), Ord: it.Ordinal, Message: it.Message}
-		if err := b.add(ctx, l); err != nil {
+		if err := b.add(wctx, l); err != nil {
 			return Outcome{}, err
 		}
 		if d.Keep(l.TS, l.Message) {
@@ -85,11 +91,20 @@ func (s *syncer) forward(ctx context.Context, h *Handle, d Demand, gap logstore.
 			filled = true
 			break
 		}
+		// The read's own stop races its next line.
+		if ctx.Err() != nil {
+			break
+		}
 	}
 	// The read's ending is set once its lines close.
 	drain(r)
-	if err := ctx.Err(); err != nil {
-		return Outcome{}, err
+	if ctx.Err() != nil {
+		// The rest of the gap stays a live gap: the next demand reads it from the
+		// file's new edge.
+		if err := b.flush(wctx, false); err != nil {
+			return Outcome{}, err
+		}
+		return Outcome{}, ctx.Err()
 	}
 	if err := kubelet.FatalError(r.Err); err != nil {
 		return Outcome{}, err
@@ -101,7 +116,12 @@ func (s *syncer) forward(ctx context.Context, h *Handle, d Demand, gap logstore.
 	case r.Short:
 		panic("not implemented: step 9") // coverage:ignore step 9 builds a read cut at a limit
 	}
-	if err := b.flush(ctx, !filled && r.AtEnd); err != nil {
+	if err := b.flush(wctx, !filled && r.AtEnd); err != nil {
+		return Outcome{}, err
+	}
+	// A demand that ended during the write ends with its context's error, though the
+	// write went through.
+	if err := ctx.Err(); err != nil {
 		return Outcome{}, err
 	}
 	out := Outcome{Ending: Covered}
@@ -166,6 +186,9 @@ func (b *batcher) flush(ctx context.Context, atEnd bool) error {
 	}
 	b.fill.AtEnd = atEnd
 	if err := b.s.write(ctx, b.h, b.log, b.fill); err != nil {
+		if cause := context.Cause(ctx); errors.Is(cause, errWriteGraceSpent) {
+			return cause
+		}
 		return err
 	}
 	if b.first == nil {
@@ -174,6 +197,26 @@ func (b *batcher) flush(ctx context.Context, atEnd bool) error {
 	b.last = new(b.fill.Lines[n-1].Pos)
 	b.fill, b.bytes = logstore.Fill{Stream: b.s.row, Prev: b.last, Merge: true}, 0
 	return nil
+}
+
+// errWriteGraceSpent is a write still running WriteGrace after its demand ended.
+var errWriteGraceSpent = errors.New("logsync: a write outlived its demand by the write grace")
+
+// outlive is a context with ctx's values that ends grace after ctx ends, not with it.
+// The caller owes stop.
+func outlive(ctx context.Context, grace time.Duration) (out context.Context, stop func()) {
+	out, cancel := context.WithCancelCause(context.WithoutCancel(ctx))
+	stopAfter := context.AfterFunc(ctx, func() {
+		select {
+		case <-time.After(grace):
+			cancel(errWriteGraceSpent)
+		case <-out.Done():
+		}
+	})
+	return out, func() {
+		stopAfter()
+		cancel(nil)
+	}
 }
 
 // locateServed is how the kubelet serves the syncer's instance now.
