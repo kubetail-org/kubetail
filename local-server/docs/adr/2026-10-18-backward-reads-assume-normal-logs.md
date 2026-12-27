@@ -3,6 +3,7 @@ title: Backward log reads assume normal logs, and stop clearly where normal ends
 date: 2026-10-18
 scope: local-server
 status: Accepted
+amended_by: [Step past a dense second before halving toward the point](2026-12-27-step-past-a-dense-second-before-halving.md)
 ---
 
 # Backward log reads assume normal logs, and stop clearly where normal ends

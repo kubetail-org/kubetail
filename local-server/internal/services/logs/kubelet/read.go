@@ -426,8 +426,9 @@ func (r *reader) backwardUntil(first time.Time) error {
 // for the ones it still misses. Each window that leaves the read short is followed
 // by an older one sized from its own rate, unless the stream has reached a limit. A
 // window far busier than it was sized for is stopped part way and replaced
-// (replace); dense is the newest second a window was stopped in first, before which
-// no window starts until one from it completes.
+// (replace). dense is the newest second a window was stopped in, which no window
+// crosses until the one-second window has read it; searching is whether the window
+// being read looks for the end of the dense seconds past it.
 func (r *reader) timeWindows(first time.Time, end logline.Bound, endAt time.Time, reach time.Duration, kept int64) error {
 	l := r.o.Limits
 	if l.reached() {
@@ -436,10 +437,17 @@ func (r *reader) timeWindows(first time.Time, end logline.Bound, endAt time.Time
 	target := l.take()
 	start := startOf(endAt, reach, first)
 	var dense time.Time
+	searching := false
 	for {
-		if start.Before(dense) {
-			// Widening would cross the dense second again.
-			start = dense
+		if after := dense.Add(time.Second); !dense.IsZero() && start.Before(after) {
+			// The window would cross the dense second: it starts at the second after, or
+			// once the read has every line from there, it is the one-second window.
+			switch {
+			case after.Before(endAt):
+				start, searching = after, true
+			case start.Before(dense):
+				start = dense
+			}
 		}
 		w, stop, err := r.timeWindow(start, end, endAt, target)
 		switch {
@@ -451,14 +459,16 @@ func (r *reader) timeWindows(first time.Time, end logline.Bound, endAt time.Time
 			if !r.cutWindow() { // coverage:ignore only a cancel landing while the window's cut waits to be taken reaches it
 				return nil
 			}
-			start, dense = r.replace(start, endAt, stop, first, dense)
+			start, dense = r.replace(endAt, stop, first, dense, searching)
+			searching = true
 			target = l.take()
 			continue
 		}
 		if !r.endWindow(start) { // coverage:ignore only a cancel landing while the window's end waits to be taken reaches it
 			return nil
 		}
-		if start.Equal(dense) {
+		searching = false
+		if !start.After(dense) {
 			dense = time.Time{}
 		}
 		if start.Equal(first) {
@@ -504,28 +514,22 @@ func oneSecond(endAt, first time.Time) time.Time {
 	return first
 }
 
-// replace is the start of the window that replaces one from start to endAt stopped
-// in the second stop, and the newest dense second. Stopped in a middle second, it is
-// the window from the second after; in its last second, or once the stream has
-// reached a limit, the one-second window, which reads that second whole or stops
-// the stream. Stopped in its first second, which shows that second dense and the
-// stretch's newest second between it and endAt, it is halved toward endAt.
-func (r *reader) replace(start, endAt, stop, first, dense time.Time) (time.Time, time.Time) {
+// replace is the start of the window that replaces one ending at endAt stopped in the
+// second stop, and the newest dense second. In its last second, or once the stream
+// has reached a limit, it is the one-second window, which reads that second whole or
+// stops the stream. Else stop is dense, and the window starts past it: at the second
+// after, since a dense second most often stands alone, or while searching, when the
+// dense seconds run on, halfway to endAt.
+func (r *reader) replace(endAt, stop, first, dense time.Time, searching bool) (time.Time, time.Time) {
 	last := oneSecond(endAt, first)
-	switch {
-	case r.o.Limits.reached(), !stop.Before(last):
+	if r.o.Limits.reached() || !stop.Before(last) {
 		return last, dense
-	case stop.After(start):
-		return stop.Add(time.Second), dense
 	}
-	half := endAt.Add(-endAt.Sub(start) / 2).Truncate(time.Second)
-	switch {
-	case !half.After(start):
-		half = start.Truncate(time.Second).Add(time.Second)
-	case half.After(last): // coverage:ignore from a second's top or the first line, a halved window never starts past the one-second window
-		half = last
+	after := stop.Add(time.Second)
+	if half := stop.Add(endAt.Sub(stop) / 2).Truncate(time.Second); searching && half.After(after) {
+		return half, stop
 	}
-	return half, stop
+	return after, stop
 }
 
 // widen is the reach of the window older than w, which covered d and left the read
