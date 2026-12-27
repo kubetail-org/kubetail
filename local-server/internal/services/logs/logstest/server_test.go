@@ -458,6 +458,45 @@ func TestServeHTTPFollowsUntilEnd(t *testing.T) {
 	assert.Equal(t, 2, s.FollowsClosed(webKey))
 }
 
+// heldWriter is a response whose first Write closes writing, then waits for
+// release.
+type heldWriter struct {
+	*httptest.ResponseRecorder
+	writing, release chan struct{}
+}
+
+func (w *heldWriter) Write(b []byte) (int, error) {
+	if w.writing != nil {
+		close(w.writing)
+		w.writing = nil
+		<-w.release
+	}
+	return w.ResponseRecorder.Write(b)
+}
+
+// A follow counts as opened before it writes its first line, so a test that waits
+// for every follow to close cannot pass while one is still being served.
+func TestServeHTTPCountsAFollowOpenBeforeItsFirstLine(t *testing.T) {
+	t.Parallel()
+	s := newServer()
+	s.Add(webKey, LineEvery(1)...)
+	w := &heldWriter{ResponseRecorder: httptest.NewRecorder(), writing: make(chan struct{}), release: make(chan struct{})}
+	writing := w.writing
+	served := make(chan struct{})
+	go func() {
+		defer close(served)
+		s.ServeHTTP(w, httptest.NewRequest(http.MethodGet, webPath+"?"+query("follow=true").Encode(), nil))
+	}()
+
+	testutil.Wait(t, writing, "the first write")
+	assert.Equal(t, 1, s.FollowsOpened(webKey))
+	assert.Zero(t, s.FollowsClosed(webKey))
+	s.End(webKey)
+	close(w.release)
+	testutil.Wait(t, served, "the follow to end")
+	assert.Equal(t, 1, s.FollowsClosed(webKey))
+}
+
 // A follow the client leaves closes.
 func TestServeHTTPFollowEndsWithItsClient(t *testing.T) {
 	t.Parallel()
