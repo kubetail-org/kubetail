@@ -153,7 +153,8 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
      syncer, seeded.
 4. **The seeded runs against the service.** A pager over the service for the generator's
    worlds, `checkStableTraversal` through it, and `TestTheFileKeepsItsInvariant` over
-   random forward pages and evictions (case 5). Status: In review.
+   random forward pages and evictions (case 5). Status: In review
+   ([#2880](https://github.com/kubetail-org/kubetail/pull/2880)).
 
    - `servicePager` builds a mirror and a `logstest.Server` from a world, and its first
      page reads the world's containers. `built` is what the seeded runs against it
