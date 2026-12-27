@@ -53,6 +53,11 @@ padding after?
   line at or past it is padding.
 - **With an open `Since` there is no padding before it**, and the first page says so
   (`empty-padding`).
+- **A window's edge reaches each reader as its far bound** (`pageCursor.far`). A reader reads its
+  far bound included, and a `logline.StreamPos` excluded: the two agree only for an inclusive
+  moment, the one shape the window gives now. An edge of another shape, an exclusive moment or a
+  line, first settles one contract for `reader.far` and `logsync.Demand.Far`. Otherwise the walk
+  reads one place too many, and going older demands a gap outside the window or stops Cut there.
 
 ### 2. The grep and the padding
 
