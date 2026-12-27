@@ -42,6 +42,15 @@ retired crates stay in the graph whatever we do. `src-tauri` also depends on zbu
 the Linux wake sources in `wake/linux.rs`; moving it to 6 alone would put two zbus majors in the
 Linux build and clear nothing, so it moves with the plugins.
 
+**zbus 5.19.0, [RUSTSEC-2026-0724](https://rustsec.org/advisories/RUSTSEC-2026-0724)** (added
+2026-12-27) — a message with an unknown header field stops the connection reading, so one message
+can cut a program off from its bus. Only zbus 6.9.0 is patched, and there is no zbus 5 fix. Our own
+zbus, on the system bus in `wake/linux.rs`, requires 6.9. zbus 5 stays for
+`tauri-plugin-notification` 2.8.1, `tauri-plugin-opener` 2.7.3 and `tauri-plugin-single-instance`
+2.5.5, and each connects only to the session bus. The session bus admits only the user's own
+processes, which can already stop the app. `ignore` is per ID, so the entry also hides the notice
+against zbus 6; the `6.9` floor in `Cargo.toml` keeps our own copy patched.
+
 **chrono 0.4, [RUSTSEC-2026-0543](https://rustsec.org/advisories/RUSTSEC-2026-0543)** (added
 2026-11-17) — unmaintained; no defect is claimed. Nothing in any build compiles it
 (`cargo tree -i chrono --target all -e all` prints nothing), yet it stays in `Cargo.lock`:
@@ -57,7 +66,7 @@ GTK/WebKitGTK stack, so the first two groups do not compile into the macOS or Wi
 
 ## Decision
 
-Accept all seventeen, and the three zbus notices and the chrono notice with them, and make the acceptance a thing CI enforces rather than a thing a reviewer
+Accept all seventeen, and the zbus notices and the chrono notice with them, and make the acceptance a thing CI enforces rather than a thing a reviewer
 remembers. `src-tauri/.cargo/audit.toml` lists them with a reason each, and CI runs
 `cargo audit --deny unsound --deny unmaintained`, so a *new* advisory fails the build while these
 stay recorded and visible.
@@ -109,7 +118,7 @@ this narrows what they miss rather than adding a protection.
 for the cost of a `cargo update`; check on each Tauri bump. Or `serde_with` stops naming chrono, or
 Cargo stops locking an optional dependency only a weak feature names, which retires the chrono
 entry. Or `tauri-plugin-opener` and `tauri-plugin-single-instance` both
-publish on zbus 6, which retires the three zbus entries: bump them, move our own `zbus` to 6 and
+publish on zbus 6, which retires the three zbus entries and RUSTSEC-2026-0724: bump them, move our own `zbus` to 6 and
 port `wake/linux.rs` in the same change. Or Tauri's Linux backend moves off
 GTK 3, which retires the other eleven — not close: `wry` and `tao` still pin `gtk = "0.18"` and
 `webkit2gtk = "=2.0.2"` on their `dev` branches. Also when `soup3` becomes inspectable, which closes the one gap in the glib call-graph
