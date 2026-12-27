@@ -140,8 +140,8 @@ owns the log store and is the cluster service's `CacheFileOwner`.
   no edge is an internal error in `mergePage` unless the connection's retirement cut it
   (`errReplaced`). A read that fails part way on a transient failure
   (`streamFill.shortErr`) is such a stop, and the page names its stream.
-- **A change to a read path answers to `TestPagesJoinWithoutLossOrRepeat` and
-  `TestTheFileKeepsItsInvariant`** (seeded; fewer seeds under `-short`).
+- **A change to a read path answers to `TestServicePagesJoinWithoutLossOrRepeat` and
+  `TestTheFileKeepsItsInvariant`** (seeded, over `built`).
 - **A read that reaches its backend's beginning never links** (`rotatedAway`, shared by the filler
   and the tailer): it writes an `at_beginning` chunk with no link, so the hole is a lost gap. →
   [ADR: a head read never links](../../../docs/adr/2026-10-17-a-head-read-never-links.md).

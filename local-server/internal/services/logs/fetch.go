@@ -47,7 +47,7 @@ func (s *Service) Fetch(ctx context.Context, id cluster.ClusterID, req FetchRequ
 		return FetchResponse{}, err
 	}
 	// 2. Decode or build the cursor.
-	now := time.Now()
+	now := s.set.now()
 	spec, err := pageSpecOf(req, now)
 	if err != nil {
 		return FetchResponse{}, err
