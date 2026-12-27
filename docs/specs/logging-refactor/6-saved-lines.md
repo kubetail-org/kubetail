@@ -103,7 +103,7 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
      (step 11) and a cut going older (step 7).
    - A page over saved lines through the service needs task 3: a demand beside saved
      lines panics until then. Cases 1, 2, 4 and 5, and step 5's cases 10 to 15, wait for it.
-2. **The queue and the cancel.** Status: In review
+2. **The queue and the cancel.** Status: Done
    ([#2873](https://github.com/kubetail-org/kubetail/pull/2873)).
 
    - Step 4 built the queue: one demand at a time, the file read again before each read.
@@ -115,7 +115,45 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
      a stalled locate cannot hold up the registry's close.
    - A registry that closes ends a read the same way, and closes the file after.
 3. **The links.** Moves the joined cases of `kubelet/continuity_test.go` onto the syncer's own
-   read. Status: Planned.
+   read. Status: In review
+   ([#2876](https://github.com/kubetail-org/kubetail/pull/2876)).
+
+   - A demand that stands at the line it goes on from reads from that line's second, the
+     line included, and joins it when the read returns a line at its position with the
+     message the file holds, or the reader's sum (`PassedLine.Sum`), or with neither, by
+     position alone. Joined, where the file holds the line, the first batch merges into
+     its chunk. A demand that stands past its line, across a range proved empty, reads from
+     where it stands and links nothing down.
+   - A demand whose range reaches the chunk past the gap reads up to that chunk's first
+     line, included, and links up when the read returns it with the message the file
+     holds. A read that wrote no line links the line it went on from to that chunk, or
+     from the log's first line marks that chunk at-beginning.
+   - The gap and the lines at its edges come from one read of the file. A chunk the
+     janitor evicts during the read leaves a link that writes nothing. The read still
+     proves every range it served no line in, a range a link records included, so the
+     caller's walk crosses it rather than demanding its place again.
+   - A demand carries its reader's far bound even past the gap's edge, and the read
+     stops at the nearer of the two: the chunk past the gap may be evicted while the
+     demand waits.
+   - A finished instance's read that returns only the line it went on from marks that
+     line's chunk at-end and proves the range past it.
+   - A read that does not join, at either end, panics until step 11, as does a read whose
+     line the kubelet no longer serves.
+   - A lost gap with no span before it, on an instance a request serves, lies before the
+     log's beginning (`Gap.BeforeBeginning`). A walk crosses it with no demand and no
+     hole, and a demand that finds its gap became one ends Covered with no request,
+     holding the span past it and proving the gap: the chunk marked at-beginning can
+     be another span's, which the janitor may evict before the caller walks.
+     A first page from the log's first line meets it, as does a continuation's reader
+     with no position.
+   - Step 5's cases 10 to 15 and this step's cases 1 and 2 pass through the service.
+     The case of `continuity_test.go` where a rotation inside a timestamp meets a
+     message the file holds does not join, and stays there for step 11.
+   - `TestRandomDemandsOverSavedSpansLeaveOneSpan` walks random saved spans through the
+     syncer, seeded.
+4. **The seeded runs against the service.** A pager over the service for the generator's
+   worlds, `checkStableTraversal` through it, and `TestTheFileKeepsItsInvariant` over
+   random forward pages and evictions (case 5). Status: Planned.
 
 Task 1 builds `cutAtStops` for an edge that is a line of the reader that stopped, which is
 the only edge this step makes. An edge with no line comes with step 9's Cut outcome, and that

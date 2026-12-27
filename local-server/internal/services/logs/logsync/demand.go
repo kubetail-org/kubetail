@@ -15,6 +15,8 @@
 package logsync
 
 import (
+	"hash/crc32"
+
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstore"
 )
@@ -28,6 +30,15 @@ type PassedLine struct {
 	HasSum bool
 }
 
+// PassedLineOf is l as a reader passes it, with the sum of its message as the file
+// stores it.
+func PassedLineOf(l logstore.Line) PassedLine {
+	return PassedLine{Pos: l.Pos, Sum: sum(l.Message), HasSum: true}
+}
+
+// sum is the checksum a PassedLine carries of message.
+func sum(message string) uint32 { return crc32.ChecksumIEEE([]byte(message)) }
+
 // Demand asks a syncer to read one gap of its instance's log: "read this gap, from
 // here, this way".
 type Demand struct {
@@ -37,8 +48,8 @@ type Demand struct {
 	// From is the line the reader goes on from, nil when it started at no line. A read
 	// joins by its sum where the file no longer holds the line.
 	From *PassedLine
-	// Far is the reader's far bound when its range ends inside the gap, nil with none.
-	// A read never asks for a line past it.
+	// Far is the reader's far bound, nil with none. A read never asks for a line past
+	// it, though the chunk that ended the reader's gap may be gone when the read runs.
 	Far *logstore.Pos
 	// Want is the kept lines the reader still needs, and Keep its test of a line: a
 	// backward read sizes its windows from them, and reads on until the file holds
@@ -89,3 +100,11 @@ type Outcome struct {
 // Proved is a range of an instance's log a read proved holds no line, From and To
 // both included. No chunk records it: a chunk starts and ends at a line.
 type Proved struct{ From, To logstore.Pos }
+
+// prove adds the range from from to to, both included, to what o's read proved empty.
+// A range that holds no place adds nothing.
+func (o *Outcome) prove(from, to logstore.Pos) {
+	if from.Compare(to) <= 0 {
+		o.Proved = append(o.Proved, Proved{From: from, To: to})
+	}
+}
