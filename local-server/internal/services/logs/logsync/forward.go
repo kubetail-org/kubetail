@@ -73,14 +73,14 @@ func (s *syncer) forward(ctx context.Context, h *Handle, d Demand, e edges) (Out
 	}
 	o := kubelet.Options{Limits: h.caller.Limits}
 	switch {
-	case e.down != nil:
-		o.Since = logline.Bound{At: cursorAt(log, e.down.Pos), Inclusive: true}
+	case e.from != nil:
+		o.Since = logline.Bound{At: cursorAt(log, e.from.Pos), Inclusive: true}
 	case d.At != logstore.Oldest:
 		o.Since = logline.Bound{At: cursorAt(log, d.At)}
 	}
 	switch {
-	case e.up != nil:
-		o.Until = logline.Bound{At: cursorAt(log, e.up.Pos), Inclusive: true}
+	case e.past != nil:
+		o.Until = logline.Bound{At: cursorAt(log, e.past.Pos), Inclusive: true}
 	case d.Far != nil:
 		o.Until = logline.Bound{At: cursorAt(log, *d.Far), Inclusive: true}
 	}
@@ -97,15 +97,15 @@ func (s *syncer) forward(ctx context.Context, h *Handle, d Demand, e edges) (Out
 		fill: logstore.Fill{Stream: s.row, AtBeginning: d.At == logstore.Oldest},
 	}
 	if e.held != nil {
-		// The read went on from down's second, so it returned down's moment whole.
-		b.fill.Prev, b.fill.Merge = &e.down.Pos, true
+		// The read went on from from's second, so it returned that moment whole.
+		b.fill.Prev, b.fill.Merge = &e.from.Pos, true
 	}
 	lines := r.Lines.Chan()
-	// The lower bound makes down the read's first line.
-	joined := e.down == nil
+	// The lower bound makes from the read's first line.
+	joined := e.from == nil
 	if !joined {
 		if it, ok := <-lines; ok {
-			if l := lineOf(it); l.Pos != e.down.Pos || !e.joinsDown(l) {
+			if l := lineOf(it); l.Pos != e.from.Pos || !e.joinsFrom(l) {
 				panic("not implemented: step 11") // coverage:ignore step 11 builds a read that does not join
 			}
 			joined = true
@@ -114,9 +114,9 @@ func (s *syncer) forward(ctx context.Context, h *Handle, d Demand, e edges) (Out
 	kept, reached, filled := 0, false, false
 	for it := range lines {
 		l := lineOf(it)
-		// The upper bound makes up the read's last line.
-		if e.up != nil && l.Pos == e.up.Pos {
-			if l.Message != e.up.Message {
+		// The upper bound makes past the read's last line.
+		if e.past != nil && l.Pos == e.past.Pos {
+			if !e.joinsPast(l) {
 				panic("not implemented: step 11") // coverage:ignore step 11 builds a read that does not join
 			}
 			reached = true
@@ -158,11 +158,11 @@ func (s *syncer) forward(ctx context.Context, h *Handle, d Demand, e edges) (Out
 		panic("not implemented: step 9") // coverage:ignore step 9 builds a read cut at a limit
 	case !joined:
 		panic("not implemented: step 11") // coverage:ignore step 11 builds a read whose line is gone
-	case e.up != nil && !reached:
+	case e.past != nil && !reached:
 		panic("not implemented: step 11") // coverage:ignore step 11 builds a log that no longer serves the chunk past the gap
 	}
 	if reached {
-		b.fill.Next = &e.up.Pos
+		b.fill.Next = &e.past.Pos
 	}
 	atEnd := !filled && r.AtEnd
 	if err := b.flush(wctx, atEnd); err != nil {
@@ -188,7 +188,7 @@ func (s *syncer) forward(ctx context.Context, h *Handle, d Demand, e edges) (Out
 	switch {
 	case filled:
 	case reached:
-		out.prove(past, e.up.Pos.Prev())
+		out.prove(past, e.past.Pos.Prev())
 	case d.Far != nil:
 		out.prove(past, *d.Far)
 	case atEnd:
@@ -208,13 +208,14 @@ func lineOf(it kubelet.Item) logstore.Line {
 // edges is the saved lines at the two edges of a gap that a read of it for a demand
 // joins.
 type edges struct {
-	// down is the line the demand goes on from, nil when it stands at no line. held
+	// from is the line the demand goes on from, nil when it stands at no line. held
 	// is that line as the file holds it, nil when the file holds it no longer.
-	down *PassedLine
+	from *PassedLine
 	held *logstore.Line
-	// up is the first line of the chunk past the gap, nil when the demand's range ends
-	// before it or no chunk is there.
-	up *logstore.Line
+	// past is the line of the chunk past the gap that the read meets first, in the
+	// demand's direction: newer, that chunk's first line; older, its last. Nil when
+	// the demand's range ends before it or no chunk is there.
+	past *logstore.Line
 }
 
 // edgesOf is the edges of gap, which d stands in, as rd holds row.
@@ -222,11 +223,20 @@ func edgesOf(rd logstore.Reader, row int64, d Demand, gap logstore.Gap) (edges, 
 	var e edges
 	var err error
 	if d.From != nil && d.From.Pos == d.At {
-		e.down = d.From
+		e.from = d.From
 		e.held, err = lineAt(rd, row, d.At)
 	}
-	if err == nil && !gap.Newest() && (d.Far == nil || gap.Before.Compare(*d.Far) <= 0) {
-		e.up, err = lineAt(rd, row, *gap.Before)
+	// past is the place of the chunk's line past the gap, nil with none in d's range.
+	var past *logstore.Pos
+	older := d.Dir == logline.Older
+	switch {
+	case older && gap.After != nil && (d.Far == nil || d.Far.Compare(*gap.After) <= 0):
+		past = gap.After
+	case !older && !gap.Newest() && (d.Far == nil || gap.Before.Compare(*d.Far) <= 0):
+		past = gap.Before
+	}
+	if err == nil && past != nil {
+		e.past, err = lineAt(rd, row, *past)
 	}
 	return e, err
 }
@@ -241,17 +251,21 @@ func lineAt(rd logstore.Reader, row int64, p logstore.Pos) (*logstore.Line, erro
 	return found, err
 }
 
-// joinsDown is whether l, a line at down's position, is down: it has the message the
+// joinsFrom is whether l, a line at from's position, is from: it has the message the
 // file holds, else the reader's sum, else any message.
-func (e edges) joinsDown(l logstore.Line) bool {
+func (e edges) joinsFrom(l logstore.Line) bool {
 	switch {
 	case e.held != nil:
 		return l.Message == e.held.Message
-	case e.down.HasSum:
-		return sum(l.Message) == e.down.Sum
+	case e.from.HasSum:
+		return sum(l.Message) == e.from.Sum
 	}
 	return true
 }
+
+// joinsPast is whether l, a line at past's position, is past: it has the message the
+// file holds.
+func (e edges) joinsPast(l logstore.Line) bool { return l.Message == e.past.Message }
 
 // batcher writes one read's lines a batch at a time, each batch going on with the
 // chunk the one before ended.
@@ -281,15 +295,12 @@ func (b *batcher) add(ctx context.Context, l logstore.Line) error {
 	return nil
 }
 
-// flush writes the batch if it holds a line, marked at-end when atEnd. One with no
-// line is written for what it tells of the lines around the gap: the line below
-// linked to the chunk past it, the log beginning at that chunk, or the instance
-// ending at the line below.
+// flush writes the batch if it is worth a write (worthWriting), marked at-end when
+// atEnd.
 func (b *batcher) flush(ctx context.Context, atEnd bool) error {
 	b.fill.AtEnd = atEnd
-	f := b.fill
-	n := len(f.Lines)
-	if n == 0 && !(f.Next != nil && (f.Prev != nil || f.AtBeginning) || f.AtEnd && f.Prev != nil) {
+	n := len(b.fill.Lines)
+	if !worthWriting(b.fill) {
 		return nil
 	}
 	if err := b.s.write(ctx, b.h, b.log, b.fill); err != nil {
@@ -307,6 +318,16 @@ func (b *batcher) flush(ctx context.Context, atEnd bool) error {
 	b.last = new(b.fill.Lines[n-1].Pos)
 	b.fill, b.bytes = logstore.Fill{Stream: b.s.row, Prev: b.last, Merge: true}, 0
 	return nil
+}
+
+// worthWriting is whether f changes the file. It holds a line, or with none it says
+// one of three things of the lines at its gap's edges:
+//
+//   - the line below links to the chunk above;
+//   - the log begins at the chunk above;
+//   - the instance ends at the line below.
+func worthWriting(f logstore.Fill) bool {
+	return len(f.Lines) > 0 || f.Next != nil && (f.Prev != nil || f.AtBeginning) || f.AtEnd && f.Prev != nil
 }
 
 // errWriteGraceSpent is a write still running WriteGrace after its demand ended.
@@ -341,15 +362,31 @@ func (s *syncer) locateServed(ctx context.Context) (kubelet.Log, error) {
 	return log, nil
 }
 
+// errMoved is a read whose instance the mirror no longer shows where the read asked
+// for it.
+var errMoved = errors.New("logsync: the instance's log moved")
+
+// servesAsRead is nil while the mirror shows the syncer's instance where read asked
+// for it, errMoved once it does not.
+func (s *syncer) servesAsRead(ctx context.Context, read kubelet.Log) error {
+	log, ok, err := s.reg.locate(ctx, s.inst)
+	switch {
+	case err != nil:
+		return err
+	case !ok || log.Key != read.Key || log.Previous != read.Previous:
+		return errMoved
+	}
+	return nil
+}
+
 // write files f, held for h, once the mirror shows the instance's log where the read
 // asked for it.
 func (s *syncer) write(ctx context.Context, h *Handle, read kubelet.Log, f logstore.Fill) error {
-	log, err := s.locateServed(ctx)
-	if err != nil {
-		return err
-	}
-	if log.Key != read.Key || log.Previous != read.Previous {
+	switch err := s.servesAsRead(ctx, read); {
+	case errors.Is(err, errMoved):
 		panic("not implemented: step 11") // coverage:ignore step 11 builds a read whose log moved
+	case err != nil:
+		return err
 	}
 	w, release, err := s.reg.file.WriteHeld(ctx, []logstore.Fill{f})
 	if err != nil {
