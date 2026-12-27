@@ -142,6 +142,35 @@ func TestADemandWhoseGapWasFilledSendsNoRequest(t *testing.T) {
 	assert.Len(t, b.Requests(), 1)
 }
 
+// A demand below a chunk that another read found to begin the log ends Covered with
+// no request, proves the lost gap before it, and holds that chunk until its caller
+// walks: the walk crosses the gap to the chunk.
+func TestADemandBeforeTheLogsBeginningSendsNoRequest(t *testing.T) {
+	t.Parallel()
+	ret := noJanitor
+	ret.Bytes = 0
+	file, row := testFile(t, ret)
+	reg := NewRegistry(file, servesWeb1, nil, DefaultTiming)
+	t.Cleanup(func() { _ = reg.Close() })
+	_, err := file.Write(t.Context(), []logstore.Fill{{Stream: row, Lines: web1Lines(10, 12), AtBeginning: true}}, false)
+	require.NoError(t, err)
+	b := web1Backend()
+	h := handleOn(t, reg, row, b)
+
+	o, err := h.Cover(t.Context(), Demand{At: from(5), Want: 100, Keep: keepAll})
+	require.NoError(t, err)
+
+	assert.Equal(t, Outcome{Ending: Covered, Proved: []Proved{{From: from(5).Next(), To: posAt(10).Prev()}}}, o)
+	assert.Empty(t, b.Requests())
+	require.NoError(t, file.Sweep(t.Context()))
+	chunks, _ := saved(t, reg, row)
+	assert.Len(t, chunks, 1)
+	h.Walked()
+	require.NoError(t, file.Sweep(t.Context()))
+	chunks, _ = saved(t, reg, row)
+	assert.Empty(t, chunks)
+}
+
 // Two demands for one gap, sent at once, run one after the other: the second waits
 // while the first's read is held open, then finds the gap filled and sends no request.
 func TestTwoDemandsForOneGapShareOneRead(t *testing.T) {
