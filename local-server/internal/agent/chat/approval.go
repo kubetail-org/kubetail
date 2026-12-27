@@ -140,7 +140,7 @@ func (j *runJournal) waitDecision(ctx context.Context, w *waiter) (decision, err
 // has landed.
 func (j *runJournal) endApproval(ctx context.Context, w *waiter, a *approval, d decision) error {
 	ended := *a
-	ended.Status, ended.Duration, ended.Reason, ended.DecidedAt = d.status, d.duration, d.reason, nullMillis(normalizeTime(j.s.now()))
+	ended.Status, ended.Duration, ended.Reason, ended.RuleID, ended.DecidedAt = d.status, d.duration, d.reason, d.ruleID, nullMillis(normalizeTime(j.s.now()))
 	wctx := context.WithoutCancel(ctx)
 	err := j.s.store.InTx(wctx, func(st stmts) error {
 		if ended.Status == ApprovalApproved {
@@ -162,6 +162,9 @@ func (j *runJournal) endApproval(ctx context.Context, w *waiter, a *approval, d 
 	*a = ended
 	j.publish(StatusStreaming)
 	j.s.notifyRunMoved(j.chatID)
+	if ended.RuleID != "" {
+		j.s.notify(ruleUsesKey(j.chatID))
+	}
 	return nil
 }
 
@@ -180,18 +183,18 @@ func (a actionAsker) Ask(ctx context.Context, r tools.ActionRequest) (tools.Answ
 	return a.j.askAction(ctx, r)
 }
 
-func (a actionAsker) Record(ctx context.Context, r tools.ActionRequest, d permissions.Decision, reason string) error {
-	return a.j.recordAction(ctx, r, d, reason)
+func (a actionAsker) Record(ctx context.Context, r tools.ActionRequest, v permissions.Verdict, reason string) error {
+	return a.j.recordAction(ctx, r, v, reason)
 }
 
 // recordAction records an action of a sandboxed command the policy decided
 // with nobody asked, against the call the run has open, as askAction records
 // one the user decided: written already decided, so nothing waits and the run
 // stays running.
-func (j *runJournal) recordAction(ctx context.Context, r tools.ActionRequest, d permissions.Decision, reason string) error {
+func (j *runJournal) recordAction(ctx context.Context, r tools.ActionRequest, v permissions.Verdict, reason string) error {
 	s := j.s
 	var status ApprovalStatus
-	switch d {
+	switch v.Outcome() {
 	case permissions.Allowed:
 		status = ApprovalAllowed
 	case permissions.Denied:
@@ -208,11 +211,14 @@ func (j *runJournal) recordAction(ctx context.Context, r tools.ActionRequest, d 
 	now := normalizeTime(s.now())
 	a := &approval{
 		ID: newApprovalID(), ToolCallID: call.ID, Status: status, CreatedAt: now,
-		DecidedAt: nullMillis(now), Request: &r, Reason: reason,
+		DecidedAt: nullMillis(now), Request: &r, Reason: reason, RuleID: v.RuleID,
 	}
 	wctx := context.WithoutCancel(ctx)
 	if err := s.store.InTx(wctx, func(st stmts) error { return upsertApproval(wctx, st, *a) }); err != nil {
 		return err
+	}
+	if a.RuleID != "" {
+		s.notify(ruleUsesKey(j.chatID))
 	}
 	call.SandboxActions = append(call.SandboxActions, a)
 	if j.asking {
@@ -286,7 +292,8 @@ func (j *runJournal) closeAction(ctx context.Context, w *waiter, a *approval, d 
 	j.asking = false
 	err := j.endApproval(ctx, w, a, d)
 	if err != nil {
-		a.Status, a.Duration, a.Reason, a.DecidedAt = d.status, d.duration, d.reason, nullMillis(normalizeTime(j.s.now()))
+		a.Status, a.Duration, a.Reason, a.RuleID, a.DecidedAt = d.status, d.duration, d.reason, d.ruleID, nullMillis(normalizeTime(j.s.now()))
+		j.unrecordedRuleUse = j.unrecordedRuleUse || d.ruleID != ""
 		j.publish(StatusStreaming)
 		j.s.notifyRunMoved(j.chatID)
 	}
@@ -314,11 +321,13 @@ const (
 )
 
 // decision is how a wait ended: the status the approval records, for an
-// approval how long it holds, and for an answer the policy refused, why.
+// approval how long it holds and the rule the action runs under, and for an
+// answer the policy refused, why.
 type decision struct {
 	status   ApprovalStatus
 	duration permissions.Duration
 	reason   string
+	ruleID   string
 }
 
 // durationOf is how long each approving answer holds.
@@ -451,16 +460,20 @@ func (s *service) confirmAnswer(ctx context.Context, w *waiter, d ApprovalDecisi
 			refused, reason = true, "it can now be approved only once: "+why
 			return nil
 		case v.Effect == permissions.Allow:
-			out.duration = permissions.DurationOnce
+			out.duration, out.ruleID = permissions.DurationOnce, v.RuleID
 			return nil
 		}
+		// The rule written, or the same one held already, counts this
+		// approval as its first use.
+		var written permissions.Rule
 		var err error
 		switch d {
 		case DecisionChat:
-			_, wroteChat, err = s.addRuleIn(ctx, st, w.chatID, rule)
+			written, wroteChat, err = s.addRuleIn(ctx, st, w.chatID, rule)
 		case DecisionAlways:
-			_, wroteAlways, err = s.settings.AddRuleOn(ctx, st.Tx(), rule)
+			written, wroteAlways, err = s.settings.AddRuleOn(ctx, st.Tx(), rule)
 		}
+		out.ruleID = written.ID
 		return err
 	})
 	if err != nil {

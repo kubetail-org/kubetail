@@ -320,6 +320,9 @@ type Verdict struct {
 	Effect Effect
 	// Grantable is an Ask an answer may write a rule for.
 	Grantable bool
+	// RuleID is the allow rule an Allow runs under; "" for one a mode allowed
+	// and for any other effect.
+	RuleID string
 }
 
 // Outcome is what the proxies do with v: an allow runs, an ask is put to the
@@ -409,7 +412,7 @@ func (p Policy) verdict(act Action) (Verdict, string) {
 		return Verdict{Effect: Ask}, "it always asks"
 	}
 	if r, ok := p.first(Allow, act); ok {
-		return Verdict{Effect: Allow}, "a rule allows it: " + r.Line(act.AccountName)
+		return Verdict{Effect: Allow, RuleID: r.ID}, "a rule allows it: " + r.Line(act.AccountName)
 	}
 	if mode == Allow {
 		return Verdict{Effect: Allow}, string(p.Mode) + " mode"
@@ -534,11 +537,8 @@ func (r Rule) what() string {
 		parts = append(parts, "writes")
 	}
 	parts = append(parts, "of")
-	switch {
-	case r.Service == "" && (r.Target == string(Kubernetes) || r.Target == "*"):
-		parts = append(parts, "core")
-	case r.Service != "*":
-		parts = append(parts, fieldWords(r.Service))
+	if r.Service != "*" {
+		parts = append(parts, r.serviceWords())
 	}
 	switch {
 	case r.Resource != "*":
@@ -554,11 +554,7 @@ func (r Rule) what() string {
 // where is the line's place: its target, its account and the rest of its
 // scope.
 func (r Rule) where(account string) string {
-	segs := strings.Split(r.Scope, "/")
-	below := false
-	if last := len(segs) - 1; segs[last] == "**" {
-		segs, below = segs[:last], true
-	}
+	segs, below := scopeSegments(r.Scope)
 	target := Target(r.Target)
 	if len(segs) == 0 || len(segs) == 1 && segs[0] == "*" {
 		switch {
@@ -600,6 +596,102 @@ func (r Rule) where(account string) string {
 		return "anywhere in " + where
 	}
 	return "in " + where
+}
+
+// labelVerbs lead a label: what a rule of each level lets an agent do.
+var labelVerbs = map[AccessLevel]string{
+	Read:          "Read",
+	DataRead:      "Read data",
+	Write:         "Write",
+	AccessControl: "Change access control",
+	Destructive:   "Make destructive changes",
+	Reach:         "Reach",
+}
+
+// Label is an allow rule as what it lets an agent do, for a list grouped by
+// target, so it names no target and no effect: <what> [by <principal>]
+// <where>, as "Write in default", "Write deployments in default" or "Write in
+// 123456789012 / eu-west-1". A Kubernetes rule's account, the cluster the list
+// is about, is left out; a cloud rule's is drawn as it is stored, and a GitHub
+// owner and repository as GitHub spells them, "kubetail-org/kubetail".
+func (r Rule) Label() string {
+	label := r.labelWhat()
+	if r.Principal != "*" {
+		label += " by " + fieldWords(r.Principal)
+	}
+	return label + " " + r.labelWhere()
+}
+
+// labelWhat is the label's verb, then what the rule names of its level: every
+// field it restricts, so two rules that match apart read apart.
+func (r Rule) labelWhat() string {
+	kubeSecrets := r.AccessLevel == DataRead && r.Target == string(Kubernetes)
+	verb := labelVerbs[r.AccessLevel]
+	if kubeSecrets {
+		verb = "Read Secrets"
+	}
+	parts := []string{verb}
+	switch {
+	// The verb names the one resource a data read on a cluster reaches.
+	case kubeSecrets && r.Resource == "secrets" && (r.Service == "" || r.Service == "*"):
+	case r.Resource != "*" && r.Service != "*":
+		parts = append(parts, fieldWords(r.Resource), "("+r.serviceWords()+")")
+	case r.Resource != "*":
+		parts = append(parts, fieldWords(r.Resource))
+	case r.Service != "*":
+		parts = append(parts, r.serviceWords(), "resources")
+	}
+	if r.Operation != "*" {
+		parts = append(parts, "with", fieldWords(r.Operation))
+	}
+	return strings.Join(parts, " ")
+}
+
+// serviceWords is the rule's service in words; the empty one is Kubernetes's
+// core group.
+func (r Rule) serviceWords() string {
+	if r.Service == "" && (r.Target == string(Kubernetes) || r.Target == "*") {
+		return "core"
+	}
+	return fieldWords(r.Service)
+}
+
+// labelWhere is the label's place: the scope, without its account on
+// Kubernetes. A stored allow rule names its account, so it is drawn as written.
+func (r Rule) labelWhere() string {
+	segs, below := scopeSegments(r.Scope)
+	if r.Target == string(Kubernetes) && len(segs) > 0 {
+		segs = segs[1:]
+	}
+	words := make([]string, len(segs))
+	for i, s := range segs {
+		words[i] = fieldWords(s)
+	}
+	sep := " / "
+	if r.Target == string(GitHub) {
+		sep = "/"
+	}
+	where := strings.Join(words, sep)
+	switch {
+	// A cluster's own scope holds the objects in no namespace.
+	case where == "" && !below && r.Target == string(Kubernetes):
+		return "at cluster scope"
+	case where == "":
+		return "anywhere"
+	case below:
+		return "anywhere in " + where
+	}
+	return "in " + where
+}
+
+// scopeSegments is scope's segments, and whether a last ** reaches every scope
+// below them.
+func scopeSegments(scope string) (segs []string, below bool) {
+	segs = strings.Split(scope, "/")
+	if last := len(segs) - 1; segs[last] == "**" {
+		return segs[:last], true
+	}
+	return segs, false
 }
 
 // fieldWords draws one pattern field of a line. Name characters alone are

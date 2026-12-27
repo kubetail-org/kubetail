@@ -2474,6 +2474,33 @@ type PermissionAction {
   chatRule: String!
 }
 
+"Where a rule lives: `Chat`, the chat's own; `Always`, every chat's."
+enum PermissionRulePlace {
+  Chat
+  Always
+}
+
+"An allow rule at least one of a chat's actions ran under, and how many."
+type ChatPermissionRuleUse {
+  rule: PermissionRule!
+  place: PermissionRulePlace!
+  "The chat's actions that ran under the rule: allowed unasked, or approved by the answer that wrote it or while it allowed them. An edit keeps the rule's id, so its uses too."
+  uses: Int!
+  "What the rule lets an agent do, in Local-Server's words, without its target and, on Kubernetes, without its cluster: `Write in default`, `Read Secrets in payments`, `Write in 123456789012 / eu-west-1`. User text."
+  label: String!
+}
+
+"One target's allow rules as a chat used them. An allow rule applies when it is the chat's own or an always rule and, on Kubernetes, its scope's first segment matches the chat's cluster; on a cloud platform, whatever its account."
+type ChatPermissionTarget {
+  target: PermissionTarget!
+  "The allow rules that apply, used or not. Zero when none does."
+  applicable: Int!
+  "The applicable rules no action of the chat used."
+  unused: Int!
+  "Each applicable rule the chat's actions used, in the order the rules were written."
+  used: [ChatPermissionRuleUse!]!
+}
+
 "A cloud platform's switch in Settings, which caps every run: off, no sandboxed command reaches the platform, whatever its run's capability says."
 type CloudAccess {
   target: PermissionTarget!
@@ -3454,8 +3481,8 @@ type Mutation {
   "Edit an always rule, keeping its id and its place. Refused as `permissionRuleAdd` refuses the rule, and `KUBETAIL_VALIDATION_ERROR` for an unknown id. An edit into a rule held already removes the edited one. A change that took whose answer could not be read after is `KUBETAIL_SAVED_UNREAD`."
   permissionRuleUpdate(id: String!, input: PermissionRuleInput!): PermissionSettings!
 
-  "Remove an always rule. Refused `KUBETAIL_VALIDATION_ERROR` for an unknown id. A change that took whose answer could not be read after is `KUBETAIL_SAVED_UNREAD`."
-  permissionRuleRemove(id: String!): PermissionSettings!
+  "Remove an always rule. With `expected`, the rule the user was shown, it is removed only while it is still that rule, else refused `KUBETAIL_CONFLICT`. Refused `KUBETAIL_VALIDATION_ERROR` for an unknown id. A change that took whose answer could not be read after is `KUBETAIL_SAVED_UNREAD`."
+  permissionRuleRemove(id: String!, expected: PermissionRuleInput): PermissionSettings!
 
   "Removes one of the chat's rules by id, and answers the rules left. Refused `KUBETAIL_RECORD_NOT_FOUND` for a chat or an id that is gone."
   chatPermissionRuleRemove(chatID: ChatID!, id: String!): [PermissionRule!]!
@@ -3673,6 +3700,9 @@ type Subscription {
   # --- Permissions ---
   "A state watch of the permission modes and rules, as Settings shows them: the value on subscribe, then a fresh value on each write of a mode, an always rule or a cluster that changes it. A read that fails ends the watch with its reason."
   permissionSettingsStateWatch: PermissionSettings!
+
+  "A state watch of the allow rules a chat's actions used, one entry per target in a fixed order (Kubernetes, GitHub, AWS, GCP, Azure), whatever this build or the switches offer: the value on subscribe, then a fresh value on each write or removal of the chat's rules or an always rule, and each action a rule allows. A chat that is gone is `KUBETAIL_RECORD_NOT_FOUND`; a read that fails ends the watch with its reason."
+  chatPermissionsStateWatch(chatID: ChatID!): [ChatPermissionTarget!]!
 
   # --- Sandbox ---
   "A state watch of the executable probe: whether one runs, and the report as the last one left it, a fresh value on each start, each end and each change to the registered executables. A read of the registered executables that fails ends the watch with its reason."

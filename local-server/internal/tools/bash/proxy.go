@@ -77,8 +77,8 @@ func (a runtimeAsker) Ask(ctx context.Context, r kubeproxy.Request) (permissions
 	return a.a.Ask(ctx, requestOf(r))
 }
 
-func (a runtimeAsker) Record(ctx context.Context, r kubeproxy.Request, d permissions.Decision, reason string) error {
-	return a.a.Record(ctx, requestOf(r), d, reason)
+func (a runtimeAsker) Record(ctx context.Context, r kubeproxy.Request, v permissions.Verdict, reason string) error {
+	return a.a.Record(ctx, requestOf(r), v, reason)
 }
 
 // requestOf is a grant's request as the runtime's asker takes it.

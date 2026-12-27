@@ -104,6 +104,16 @@ func TestTheChatListAndTheStartupSweepsAreServedByIndexes(t *testing.T) {
 	}
 }
 
+// The read of a chat's rule uses runs after each action a rule decides, so it
+// reaches the chat's approvals by index and scans no table.
+func TestTheRuleUsesReadScansNoTable(t *testing.T) {
+	t.Parallel()
+
+	plan := queryPlan(t, appdbtest.Open(t).Read.DB, statements[stmtSelectRuleUses].Text, "")
+	assert.Contains(t, plan, "INDEX agent_runs_chat")
+	assert.NotContains(t, plan, "SCAN")
+}
+
 // queryPlan is SQLite's plan for q with args bound, its steps' details joined by lines.
 func queryPlan(t *testing.T, db *sql.DB, q string, args ...any) string {
 	t.Helper()

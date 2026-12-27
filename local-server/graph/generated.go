@@ -173,6 +173,20 @@ type ComplexityRoot struct {
 		ProviderID func(childComplexity int) int
 	}
 
+	ChatPermissionRuleUse struct {
+		Label func(childComplexity int) int
+		Place func(childComplexity int) int
+		Rule  func(childComplexity int) int
+		Uses  func(childComplexity int) int
+	}
+
+	ChatPermissionTarget struct {
+		Applicable func(childComplexity int) int
+		Target     func(childComplexity int) int
+		Unused     func(childComplexity int) int
+		Used       func(childComplexity int) int
+	}
+
 	ChatRun struct {
 		Active           func(childComplexity int) int
 		ChatID           func(childComplexity int) int
@@ -1039,7 +1053,7 @@ type ComplexityRoot struct {
 		PermissionModeClear             func(childComplexity int, target permissions.Target, account string) int
 		PermissionModeSet               func(childComplexity int, target permissions.Target, account string, mode permissions.Mode) int
 		PermissionRuleAdd               func(childComplexity int, input model.PermissionRuleInput) int
-		PermissionRuleRemove            func(childComplexity int, id string) int
+		PermissionRuleRemove            func(childComplexity int, id string, expected *model.PermissionRuleInput) int
 		PermissionRuleUpdate            func(childComplexity int, id string, input model.PermissionRuleInput) int
 		SandboxCloudAccessSet           func(childComplexity int, target permissions.Target, enabled bool) int
 		SandboxConsoleRun               func(childComplexity int, command string, clusterID *apimeta.ClusterID, fullNetwork bool) int
@@ -1318,6 +1332,7 @@ type ComplexityRoot struct {
 		ChatCollectionWatch                    func(childComplexity int) int
 		ChatGPTConnectionStateWatch            func(childComplexity int) int
 		ChatMessageCollectionWatch             func(childComplexity int, chatID apimeta.ChatID) int
+		ChatPermissionsStateWatch              func(childComplexity int, chatID apimeta.ChatID) int
 		ChatRunCollectionWatch                 func(childComplexity int, chatID apimeta.ChatID) int
 		ClusterCacheCollectionWatch            func(childComplexity int) int
 		ClusterCacheHealthKeyedStateWatch      func(childComplexity int) int
@@ -1602,7 +1617,7 @@ type MutationResolver interface {
 	PermissionModeClear(ctx context.Context, target permissions.Target, account string) (*model.PermissionSettings, error)
 	PermissionRuleAdd(ctx context.Context, input model.PermissionRuleInput) (*model.PermissionSettings, error)
 	PermissionRuleUpdate(ctx context.Context, id string, input model.PermissionRuleInput) (*model.PermissionSettings, error)
-	PermissionRuleRemove(ctx context.Context, id string) (*model.PermissionSettings, error)
+	PermissionRuleRemove(ctx context.Context, id string, expected *model.PermissionRuleInput) (*model.PermissionSettings, error)
 	ChatPermissionRuleRemove(ctx context.Context, chatID apimeta.ChatID, id string) ([]*permissions.Rule, error)
 	FolderGrant(ctx context.Context, path string, access foldercheck.Access, clusterID *apimeta.ClusterID) (*model.FolderGrant, error)
 	FolderRevoke(ctx context.Context, id string, clusterID *apimeta.ClusterID) (bool, error)
@@ -1696,6 +1711,7 @@ type SubscriptionResolver interface {
 	LogsTail(ctx context.Context, id apimeta.ClusterID, request model.LogsTailInput) (<-chan *model.LogsTailFrame, error)
 	LogsStreamCollectionWatch(ctx context.Context, id apimeta.ClusterID, scope logs.Scope) (<-chan *logs.StreamCollectionWatchFrame, error)
 	PermissionSettingsStateWatch(ctx context.Context) (<-chan *model.PermissionSettings, error)
+	ChatPermissionsStateWatch(ctx context.Context, chatID apimeta.ChatID) (<-chan []*chat.TargetPermissions, error)
 	SandboxExecutablesStateWatch(ctx context.Context) (<-chan *model.SandboxExecutablesReport, error)
 	FolderGrantsStateWatch(ctx context.Context, chatID *apimeta.ChatID, clusterID *apimeta.ClusterID) (<-chan *model.FolderGrants, error)
 	FolderBoundariesStateWatch(ctx context.Context) (<-chan *model.FolderBoundaries, error)
@@ -2085,6 +2101,56 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.ChatModel.ProviderID(childComplexity), true
+
+	case "ChatPermissionRuleUse.label":
+		if e.ComplexityRoot.ChatPermissionRuleUse.Label == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ChatPermissionRuleUse.Label(childComplexity), true
+	case "ChatPermissionRuleUse.place":
+		if e.ComplexityRoot.ChatPermissionRuleUse.Place == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ChatPermissionRuleUse.Place(childComplexity), true
+	case "ChatPermissionRuleUse.rule":
+		if e.ComplexityRoot.ChatPermissionRuleUse.Rule == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ChatPermissionRuleUse.Rule(childComplexity), true
+	case "ChatPermissionRuleUse.uses":
+		if e.ComplexityRoot.ChatPermissionRuleUse.Uses == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ChatPermissionRuleUse.Uses(childComplexity), true
+
+	case "ChatPermissionTarget.applicable":
+		if e.ComplexityRoot.ChatPermissionTarget.Applicable == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ChatPermissionTarget.Applicable(childComplexity), true
+	case "ChatPermissionTarget.target":
+		if e.ComplexityRoot.ChatPermissionTarget.Target == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ChatPermissionTarget.Target(childComplexity), true
+	case "ChatPermissionTarget.unused":
+		if e.ComplexityRoot.ChatPermissionTarget.Unused == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ChatPermissionTarget.Unused(childComplexity), true
+	case "ChatPermissionTarget.used":
+		if e.ComplexityRoot.ChatPermissionTarget.Used == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ChatPermissionTarget.Used(childComplexity), true
 
 	case "ChatRun.active":
 		if e.ComplexityRoot.ChatRun.Active == nil {
@@ -5851,7 +5917,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Mutation.PermissionRuleRemove(childComplexity, args["id"].(string)), true
+		return e.ComplexityRoot.Mutation.PermissionRuleRemove(childComplexity, args["id"].(string), args["expected"].(*model.PermissionRuleInput)), true
 	case "Mutation.permissionRuleUpdate":
 		if e.ComplexityRoot.Mutation.PermissionRuleUpdate == nil {
 			break
@@ -7031,6 +7097,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Subscription.ChatMessageCollectionWatch(childComplexity, args["chatID"].(apimeta.ChatID)), true
+	case "Subscription.chatPermissionsStateWatch":
+		if e.ComplexityRoot.Subscription.ChatPermissionsStateWatch == nil {
+			break
+		}
+
+		args, err := ec.field_Subscription_chatPermissionsStateWatch_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Subscription.ChatPermissionsStateWatch(childComplexity, args["chatID"].(apimeta.ChatID)), true
 	case "Subscription.chatRunCollectionWatch":
 		if e.ComplexityRoot.Subscription.ChatRunCollectionWatch == nil {
 			break
@@ -7995,6 +8072,34 @@ func (ec *executionContext) childFields_ChatModel(ctx context.Context, field gra
 		return ec.fieldContext_ChatModel_effort(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type ChatModel", field.Name)
+}
+
+func (ec *executionContext) childFields_ChatPermissionRuleUse(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "rule":
+		return ec.fieldContext_ChatPermissionRuleUse_rule(ctx, field)
+	case "place":
+		return ec.fieldContext_ChatPermissionRuleUse_place(ctx, field)
+	case "uses":
+		return ec.fieldContext_ChatPermissionRuleUse_uses(ctx, field)
+	case "label":
+		return ec.fieldContext_ChatPermissionRuleUse_label(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type ChatPermissionRuleUse", field.Name)
+}
+
+func (ec *executionContext) childFields_ChatPermissionTarget(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "target":
+		return ec.fieldContext_ChatPermissionTarget_target(ctx, field)
+	case "applicable":
+		return ec.fieldContext_ChatPermissionTarget_applicable(ctx, field)
+	case "unused":
+		return ec.fieldContext_ChatPermissionTarget_unused(ctx, field)
+	case "used":
+		return ec.fieldContext_ChatPermissionTarget_used(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type ChatPermissionTarget", field.Name)
 }
 
 func (ec *executionContext) childFields_ChatRun(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -11510,6 +11615,14 @@ func (ec *executionContext) field_Mutation_permissionRuleRemove_args(ctx context
 		return nil, err
 	}
 	args["id"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "expected",
+		func(ctx context.Context, v any) (*model.PermissionRuleInput, error) {
+			return ec.unmarshalOPermissionRuleInput2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋgraphᚋmodelᚐPermissionRuleInput(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["expected"] = arg1
 	return args, nil
 }
 
@@ -11888,6 +12001,20 @@ func (ec *executionContext) field_Query_permissionRuleList_args(ctx context.Cont
 }
 
 func (ec *executionContext) field_Subscription_chatMessageCollectionWatch_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "chatID",
+		func(ctx context.Context, v any) (apimeta.ChatID, error) {
+			return ec.unmarshalNChatID2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋlibᚋapimetaᚐChatID(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["chatID"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Subscription_chatPermissionsStateWatch_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
 	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "chatID",
@@ -13792,6 +13919,208 @@ func (ec *executionContext) _ChatModel_effort(ctx context.Context, field graphql
 }
 func (ec *executionContext) fieldContext_ChatModel_effort(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("ChatModel", field, false, false, "String")
+}
+
+func (ec *executionContext) _ChatPermissionRuleUse_rule(ctx context.Context, field graphql.CollectedField, obj *chat.RuleUse) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ChatPermissionRuleUse_rule(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Rule, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v permissions.Rule) graphql.Marshaler {
+			return ec.marshalNPermissionRule2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋrunᚋpermissionsᚐRule(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ChatPermissionRuleUse_rule(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ChatPermissionRuleUse",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_PermissionRule(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _ChatPermissionRuleUse_place(ctx context.Context, field graphql.CollectedField, obj *chat.RuleUse) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ChatPermissionRuleUse_place(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Place, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v chat.RulePlace) graphql.Marshaler {
+			return ec.marshalNPermissionRulePlace2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐRulePlace(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ChatPermissionRuleUse_place(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ChatPermissionRuleUse", field, false, false, "PermissionRulePlace")
+}
+
+func (ec *executionContext) _ChatPermissionRuleUse_uses(ctx context.Context, field graphql.CollectedField, obj *chat.RuleUse) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ChatPermissionRuleUse_uses(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Uses, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ChatPermissionRuleUse_uses(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ChatPermissionRuleUse", field, false, false, "Int")
+}
+
+func (ec *executionContext) _ChatPermissionRuleUse_label(ctx context.Context, field graphql.CollectedField, obj *chat.RuleUse) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ChatPermissionRuleUse_label(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Label(), nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ChatPermissionRuleUse_label(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ChatPermissionRuleUse", field, true, false, "String")
+}
+
+func (ec *executionContext) _ChatPermissionTarget_target(ctx context.Context, field graphql.CollectedField, obj *chat.TargetPermissions) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ChatPermissionTarget_target(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Target, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v permissions.Target) graphql.Marshaler {
+			return ec.marshalNPermissionTarget2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋrunᚋpermissionsᚐTarget(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ChatPermissionTarget_target(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ChatPermissionTarget", field, false, false, "PermissionTarget")
+}
+
+func (ec *executionContext) _ChatPermissionTarget_applicable(ctx context.Context, field graphql.CollectedField, obj *chat.TargetPermissions) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ChatPermissionTarget_applicable(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Applicable, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ChatPermissionTarget_applicable(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ChatPermissionTarget", field, false, false, "Int")
+}
+
+func (ec *executionContext) _ChatPermissionTarget_unused(ctx context.Context, field graphql.CollectedField, obj *chat.TargetPermissions) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ChatPermissionTarget_unused(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Unused(), nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ChatPermissionTarget_unused(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ChatPermissionTarget", field, true, false, "Int")
+}
+
+func (ec *executionContext) _ChatPermissionTarget_used(ctx context.Context, field graphql.CollectedField, obj *chat.TargetPermissions) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ChatPermissionTarget_used(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Used, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []chat.RuleUse) graphql.Marshaler {
+			return ec.marshalNChatPermissionRuleUse2ᚕgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐRuleUseᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ChatPermissionTarget_used(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ChatPermissionTarget",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ChatPermissionRuleUse(ctx, field)
+		},
+	}
+	return fc, nil
 }
 
 func (ec *executionContext) _ChatRun_id(ctx context.Context, field graphql.CollectedField, obj *chat.ChatRun) (ret graphql.Marshaler) {
@@ -28609,7 +28938,7 @@ func (ec *executionContext) _Mutation_permissionRuleRemove(ctx context.Context, 
 		},
 		func(ctx context.Context) (any, error) {
 			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Mutation().PermissionRuleRemove(ctx, fc.Args["id"].(string))
+			return ec.Resolvers.Mutation().PermissionRuleRemove(ctx, fc.Args["id"].(string), fc.Args["expected"].(*model.PermissionRuleInput))
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v *model.PermissionSettings) graphql.Marshaler {
@@ -34458,6 +34787,50 @@ func (ec *executionContext) fieldContext_Subscription_permissionSettingsStateWat
 	return fc, nil
 }
 
+func (ec *executionContext) _Subscription_chatPermissionsStateWatch(ctx context.Context, field graphql.CollectedField) (ret func(ctx context.Context) graphql.Marshaler) {
+	return graphql.ResolveFieldStream(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Subscription_chatPermissionsStateWatch(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Subscription().ChatPermissionsStateWatch(ctx, fc.Args["chatID"].(apimeta.ChatID))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*chat.TargetPermissions) graphql.Marshaler {
+			return ec.marshalNChatPermissionTarget2ᚕᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐTargetPermissionsᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Subscription_chatPermissionsStateWatch(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Subscription",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ChatPermissionTarget(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Subscription_chatPermissionsStateWatch_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Subscription_sandboxExecutablesStateWatch(ctx context.Context, field graphql.CollectedField) (ret func(ctx context.Context) graphql.Marshaler) {
 	return graphql.ResolveFieldStream(
 		ctx,
@@ -39417,6 +39790,102 @@ func (ec *executionContext) _ChatModel(ctx context.Context, sel ast.SelectionSet
 			}
 		case "effort":
 			out.Values[i] = ec._ChatModel_effort(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var chatPermissionRuleUseImplementors = []string{"ChatPermissionRuleUse"}
+
+func (ec *executionContext) _ChatPermissionRuleUse(ctx context.Context, sel ast.SelectionSet, obj *chat.RuleUse) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, chatPermissionRuleUseImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("ChatPermissionRuleUse")
+		case "rule":
+			out.Values[i] = ec._ChatPermissionRuleUse_rule(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "place":
+			out.Values[i] = ec._ChatPermissionRuleUse_place(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "uses":
+			out.Values[i] = ec._ChatPermissionRuleUse_uses(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "label":
+			out.Values[i] = ec._ChatPermissionRuleUse_label(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var chatPermissionTargetImplementors = []string{"ChatPermissionTarget"}
+
+func (ec *executionContext) _ChatPermissionTarget(ctx context.Context, sel ast.SelectionSet, obj *chat.TargetPermissions) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, chatPermissionTargetImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("ChatPermissionTarget")
+		case "target":
+			out.Values[i] = ec._ChatPermissionTarget_target(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "applicable":
+			out.Values[i] = ec._ChatPermissionTarget_applicable(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "unused":
+			out.Values[i] = ec._ChatPermissionTarget_unused(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "used":
+			out.Values[i] = ec._ChatPermissionTarget_used(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -47217,6 +47686,8 @@ func (ec *executionContext) _Subscription(ctx context.Context, sel ast.Selection
 		return ec._Subscription_logsStreamCollectionWatch(ctx, fields[0])
 	case "permissionSettingsStateWatch":
 		return ec._Subscription_permissionSettingsStateWatch(ctx, fields[0])
+	case "chatPermissionsStateWatch":
+		return ec._Subscription_chatPermissionsStateWatch(ctx, fields[0])
 	case "sandboxExecutablesStateWatch":
 		return ec._Subscription_sandboxExecutablesStateWatch(ctx, fields[0])
 	case "folderGrantsStateWatch":
@@ -48446,6 +48917,50 @@ func (ec *executionContext) marshalNChatModel2ᚖgithubᚗcomᚋkubetailᚑorg�
 		return graphql.Null
 	}
 	return ec._ChatModel(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNChatPermissionRuleUse2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐRuleUse(ctx context.Context, sel ast.SelectionSet, v chat.RuleUse) graphql.Marshaler {
+	return ec._ChatPermissionRuleUse(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNChatPermissionRuleUse2ᚕgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐRuleUseᚄ(ctx context.Context, sel ast.SelectionSet, v []chat.RuleUse) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNChatPermissionRuleUse2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐRuleUse(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNChatPermissionTarget2ᚕᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐTargetPermissionsᚄ(ctx context.Context, sel ast.SelectionSet, v []*chat.TargetPermissions) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNChatPermissionTarget2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐTargetPermissions(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNChatPermissionTarget2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐTargetPermissions(ctx context.Context, sel ast.SelectionSet, v *chat.TargetPermissions) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "ChatPermissionTarget!")
+		return graphql.Null
+	}
+	return ec._ChatPermissionTarget(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalNChatRun2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐChatRun(ctx context.Context, sel ast.SelectionSet, v *chat.ChatRun) graphql.Marshaler {
@@ -50460,6 +50975,10 @@ var (
 	}
 )
 
+func (ec *executionContext) marshalNPermissionRule2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋrunᚋpermissionsᚐRule(ctx context.Context, sel ast.SelectionSet, v permissions.Rule) graphql.Marshaler {
+	return ec._PermissionRule(ctx, sel, &v)
+}
+
 func (ec *executionContext) marshalNPermissionRule2ᚕᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋrunᚋpermissionsᚐRuleᚄ(ctx context.Context, sel ast.SelectionSet, v []*permissions.Rule) graphql.Marshaler {
 	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
 		fc := graphql.GetFieldContext(ctx)
@@ -50488,6 +51007,32 @@ func (ec *executionContext) unmarshalNPermissionRuleInput2githubᚗcomᚋkubetai
 	res, err := ec.unmarshalInputPermissionRuleInput(ctx, v)
 	return res, graphql.ErrorOnPath(ctx, err)
 }
+
+func (ec *executionContext) unmarshalNPermissionRulePlace2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐRulePlace(ctx context.Context, v any) (chat.RulePlace, error) {
+	tmp, err := graphql.UnmarshalString(v)
+	res := unmarshalNPermissionRulePlace2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐRulePlace[tmp]
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNPermissionRulePlace2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐRulePlace(ctx context.Context, sel ast.SelectionSet, v chat.RulePlace) graphql.Marshaler {
+	_ = sel
+	res := graphql.MarshalString(marshalNPermissionRulePlace2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐRulePlace[v])
+	if res == graphql.Null {
+		graphql.AddInvalidNullFromMarshaler(ctx, "PermissionRulePlace!")
+	}
+	return res
+}
+
+var (
+	unmarshalNPermissionRulePlace2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐRulePlace = map[string]chat.RulePlace{
+		"Chat":   chat.PlaceChat,
+		"Always": chat.PlaceAlways,
+	}
+	marshalNPermissionRulePlace2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐRulePlace = map[chat.RulePlace]string{
+		chat.PlaceChat:   "Chat",
+		chat.PlaceAlways: "Always",
+	}
+)
 
 func (ec *executionContext) marshalNPermissionSettings2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋgraphᚋmodelᚐPermissionSettings(ctx context.Context, sel ast.SelectionSet, v *model.PermissionSettings) graphql.Marshaler {
 	if v == nil {
@@ -52359,6 +52904,14 @@ var (
 		permissions.Console:  "Console",
 	}
 )
+
+func (ec *executionContext) unmarshalOPermissionRuleInput2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋgraphᚋmodelᚐPermissionRuleInput(ctx context.Context, v any) (*model.PermissionRuleInput, error) {
+	if v == nil {
+		return nil, nil
+	}
+	res, err := ec.unmarshalInputPermissionRuleInput(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
 
 func (ec *executionContext) unmarshalOPermissionTarget2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋrunᚋpermissionsᚐTarget(ctx context.Context, v any) (*permissions.Target, error) {
 	if v == nil {

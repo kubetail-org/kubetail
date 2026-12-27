@@ -1132,6 +1132,18 @@ models:
       line:
         resolver: true
 
+  ChatPermissionTarget:
+    model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.TargetPermissions
+  ChatPermissionRuleUse:
+    model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.RuleUse
+  PermissionRulePlace:
+    model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.RulePlace
+    enum_values:
+      Chat:
+        value: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.PlaceChat
+      Always:
+        value: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.PlaceAlways
+
   # --- Kubetail account ---
   # The state binds to connectors.State, which holds no token; both fields are
   # derived from its phase, so each has a resolver.

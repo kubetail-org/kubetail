@@ -117,6 +117,17 @@ type runJournal struct {
 	journalMu sync.Mutex
 	askMu     sync.Mutex
 	asking    bool
+	// unrecordedRuleUse, under journalMu, is a decision under a rule whose own
+	// write failed: the settle records it, and pings the chat's rule uses then.
+	unrecordedRuleUse bool
+}
+
+// settlesRuleUse reports whether the run's settle records a rule's use that its
+// decision's write did not.
+func (j *runJournal) settlesRuleUse() bool {
+	j.journalMu.Lock()
+	defer j.journalMu.Unlock()
+	return j.unrecordedRuleUse
 }
 
 // isTurns reports whether this is the turn's own run rather than a subagent's.
@@ -217,6 +228,9 @@ func (s *service) runTurn(t *turn) {
 	s.releaseTurn(t)
 	s.notify(messagesKey(t.chatID))
 	s.notifyRunMoved(t.chatID)
+	if t.landed && t.settlesRuleUse() {
+		s.notify(ruleUsesKey(t.chatID))
+	}
 	// A cancelled or failed turn does not: a Cancel stops the chat.
 	if t.succeeded {
 		s.kick(t.chatID)

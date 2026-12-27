@@ -262,6 +262,7 @@ func (c *subagent) end(by string, at time.Time) taskEnd {
 	end := taskEnd{Status: taskFailed, At: at}
 	end.Run = func(ctx context.Context, st stmts) error { return c.writeRun(ctx, st, at) }
 	end.Rows = func(ctx context.Context, st stmts) error { return c.writeRows(ctx, st, at) }
+	end.RecordsRuleUse = c.settlesRuleUse()
 	switch {
 	case c.status == RunCancelled:
 		end.Status, end.StoppedBy, end.Notified = taskStopped, by, by == stoppedByModel

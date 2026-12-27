@@ -116,8 +116,8 @@ func (a *asker) Ask(_ context.Context, r runproxy.Request) (permissions.Answer, 
 	return permissions.Answer{Approved: a.approve, Duration: cmp.Or(a.duration, permissions.DurationOnce)}, nil
 }
 
-func (a *asker) Record(_ context.Context, r runproxy.Request, d permissions.Decision, reason string) error {
-	a.recorded <- record{r, d, reason}
+func (a *asker) Record(_ context.Context, r runproxy.Request, d permissions.Verdict, reason string) error {
+	a.recorded <- record{r, d.Outcome(), reason}
 	return nil
 }
 

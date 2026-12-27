@@ -30,6 +30,7 @@ import type { PermissionMode, PermissionModeSource, PermissionTarget } from '@/g
 import { CLOUD_PLATFORM_NAMES } from '@/lib/chats';
 import { displayName, useClusters } from '@/lib/clusters';
 import type { Cluster } from '@/lib/clusters';
+import { useDialogHost } from '@/lib/dialog';
 import { MODES } from '@/lib/permission-modes';
 import { usePermissionSettings } from '@/lib/permission-settings';
 import type { AccountMode, PermissionSettings as Permissions, TargetModes } from '@/lib/permission-settings';
@@ -73,8 +74,10 @@ export function PermissionSettings() {
 function PermissionPane() {
   const { clusters, authoritative } = useClusters();
   const offered = clusters ?? [];
-  // The cluster the rules are kept to, '' for every rule.
-  const [picked, setPicked] = useState('');
+  // The cluster the rules are kept to, '' for every rule: at first the one the dialog
+  // was opened on (a chat's Context panel), if any.
+  const host = useDialogHost();
+  const [picked, setPicked] = useState(() => host?.settingsClusterId ?? '');
   const permissions = usePermissionSettings(picked || null);
   const { platforms } = useSandboxCloudAccess();
   const { settings, error, readError, retry } = permissions;

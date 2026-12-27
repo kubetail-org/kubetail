@@ -729,7 +729,7 @@ type Answer = permissions.Answer
 // call, with the reason in the user's words.
 type ActionAsker interface {
 	Ask(ctx context.Context, r ActionRequest) (Answer, error)
-	Record(ctx context.Context, r ActionRequest, d permissions.Decision, reason string) error
+	Record(ctx context.Context, r ActionRequest, v permissions.Verdict, reason string) error
 }
 
 // Runtime is what a tool gets of the chat its call runs in. chat sets every

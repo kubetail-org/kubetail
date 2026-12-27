@@ -85,7 +85,7 @@ type Detail struct {
 // words.
 type Asker interface {
 	Ask(ctx context.Context, r Request) (permissions.Answer, error)
-	Record(ctx context.Context, r Request, d permissions.Decision, reason string) error
+	Record(ctx context.Context, r Request, v permissions.Verdict, reason string) error
 }
 
 // Outcome is how Decide ended.
@@ -143,14 +143,14 @@ func (g *Grant) Decide(ctx context.Context, req Request, forward func() error) O
 	unlock := sync.OnceFunc(func() { g.lock.Release(1) })
 	defer unlock()
 	v, reason := g.policy(ctx, req.Action).Authorize(req.Action)
-	switch d := v.Outcome(); d {
+	switch v.Outcome() {
 	case permissions.Allowed:
-		if err := g.asker.Record(ctx, req, d, reason); err != nil {
+		if err := g.asker.Record(ctx, req, v, reason); err != nil {
 			slog.Warn("an allowed cloud platform request was not recorded", "err", err)
 			return refused(http.StatusForbidden, refusedUnrecorded)
 		}
 	case permissions.Denied:
-		if err := g.asker.Record(ctx, req, d, reason); err != nil {
+		if err := g.asker.Record(ctx, req, v, reason); err != nil {
 			slog.Warn("a refused cloud platform request was not recorded", "err", err)
 			return refused(http.StatusForbidden, refusedUnrecorded)
 		}

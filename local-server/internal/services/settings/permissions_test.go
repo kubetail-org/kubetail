@@ -268,6 +268,25 @@ func TestAlwaysRulesAreAddedOnceAndRemoved(t *testing.T) {
 	assert.ErrorIs(t, s.RemoveRule(ctx, deny.ID), ErrNoRule)
 }
 
+// A removal conditioned on the rule its caller read removes it only while the
+// rule is still that, so a confirm never removes an edit it did not show.
+func TestARuleIsRemovedIfUnchangedOnly(t *testing.T) {
+	t.Parallel()
+	s, _ := storeWithClusters(t)
+	ctx := t.Context()
+	seen, err := s.AddRule(ctx, rule("dev/team-a"))
+	require.NoError(t, err)
+	edited, err := s.UpdateRule(ctx, seen.ID, rule("dev/team-b"))
+	require.NoError(t, err)
+
+	assert.ErrorIs(t, s.RemoveRuleIfUnchanged(ctx, seen), ErrRuleChanged)
+	assert.Equal(t, []permissions.Rule{edited}, rules(t, s), "the edit stays")
+
+	require.NoError(t, s.RemoveRuleIfUnchanged(ctx, edited))
+	assert.Empty(t, rules(t, s))
+	assert.ErrorIs(t, s.RemoveRuleIfUnchanged(ctx, edited), ErrNoRule)
+}
+
 // AddRuleOn writes in its caller's transaction, which commits or drops it, and
 // answers whether it wrote: a rule already held writes nothing, and a rule
 // Kubetail cannot apply is refused.
@@ -596,6 +615,7 @@ func TestARulesReadThatFailsIsAnError(t *testing.T) {
 	assert.Error(t, err)
 	_, err = s.UpdateRule(t.Context(), "r1", rule("dev"))
 	assert.Error(t, err)
+	assert.Error(t, s.RemoveRuleIfUnchanged(t.Context(), rule("dev")))
 }
 
 // Each write of the modes or the always rules pings once it commits; a

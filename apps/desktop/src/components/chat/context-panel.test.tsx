@@ -54,6 +54,14 @@ vi.mock('@/lib/memories', () => ({
   },
 }));
 
+vi.mock('./context-panel-permissions', () => ({
+  ContextPanelPermissions: ({ chatID, clusterID }: { chatID: string; clusterID: string | undefined }) => (
+    <p>
+      Permissions of {chatID} on {clusterID}
+    </p>
+  ),
+}));
+
 const { ContextPanel } = await import('./context-panel');
 
 const memoryRow = () => screen.getByRole('button', { name: /^Memory/ });
@@ -179,6 +187,28 @@ describe('ContextPanel', () => {
     state.clusterPhase = clusterPhase;
     render(<ContextPanel />);
     expect(screen.queryByRole('button', { name: /Instructions|Memory/ })).not.toBeInTheDocument();
+  });
+
+  // The sidebar does not scroll, so the panel scrolls its own rows into reach.
+  it('scrolls its own content', () => {
+    render(<ContextPanel />);
+    expect(screen.getByRole('region', { name: 'Context' })).toHaveClass('overflow-y-auto');
+  });
+
+  it('shows the permissions of an open chat drawn on the window’s cluster', () => {
+    render(<ContextPanel />);
+    expect(screen.getByText('Permissions of chat-1 on cluster-a')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['a chat not yet started', undefined, 'cluster-a'],
+    ['a chat its pane does not draw', 'chat-1', null],
+    ['a chat of another cluster', 'chat-1', 'cluster-b'],
+  ])('shows no permissions for %s', (_, chatId, drawnIn) => {
+    state.params = { chatId };
+    state.drawnIn = drawnIn;
+    render(<ContextPanel />);
+    expect(screen.queryByText(/^Permissions of/)).not.toBeInTheDocument();
   });
 
   it('on a chat not yet started, reads the window’s cluster and names the workspace a new chat', () => {

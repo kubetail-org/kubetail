@@ -102,7 +102,7 @@ type Request struct {
 // asker could not write; reason is the decision in the user's words.
 type Asker interface {
 	Ask(ctx context.Context, r Request) (permissions.Answer, error)
-	Record(ctx context.Context, r Request, d permissions.Decision, reason string) error
+	Record(ctx context.Context, r Request, v permissions.Verdict, reason string) error
 }
 
 // serveWrite decides a write the policy passed: forwards it when the policy
@@ -162,9 +162,9 @@ func (g *Grant) serveWrite(w http.ResponseWriter, r *http.Request, p apiPath) {
 	}
 	v, reason := g.policy(r.Context()).Authorize(act)
 	req := newRequest(act, v, &write)
-	switch d := v.Outcome(); d {
+	switch v.Outcome() {
 	case permissions.Allowed:
-		if err := g.asker.Record(r.Context(), req, d, reason); err != nil {
+		if err := g.asker.Record(r.Context(), req, v, reason); err != nil {
 			writeStatus(w, http.StatusForbidden, string(refusedUnrecorded))
 			return
 		}
@@ -172,7 +172,7 @@ func (g *Grant) serveWrite(w http.ResponseWriter, r *http.Request, p apiPath) {
 		return
 	case permissions.Denied:
 		// Nothing runs either way, so the refusal does not wait on the record.
-		if err := g.asker.Record(r.Context(), req, d, reason); err != nil {
+		if err := g.asker.Record(r.Context(), req, v, reason); err != nil {
 			slog.Warn("a refused cluster write was not recorded", "err", err)
 		}
 		writeStatus(w, http.StatusForbidden, "kubetail: "+act.Summary+" is not allowed: "+reason)

@@ -146,8 +146,8 @@ func (a *asker) Ask(ctx context.Context, r runproxy.Request) (permissions.Answer
 	}
 }
 
-func (a *asker) Record(_ context.Context, r runproxy.Request, d permissions.Decision, reason string) error {
-	a.records <- record{r, d, reason}
+func (a *asker) Record(_ context.Context, r runproxy.Request, d permissions.Verdict, reason string) error {
+	a.records <- record{r, d.Outcome(), reason}
 	return nil
 }
 

@@ -295,7 +295,7 @@ func orderedTable(p Policy, act Action) (Verdict, string) {
 		return Verdict{Effect: Ask}, "it always asks"
 	}
 	if r, ok := matching(Allow); ok {
-		return Verdict{Effect: Allow}, "a rule allows it: " + r.Line(act.AccountName)
+		return Verdict{Effect: Allow, RuleID: r.ID}, "a rule allows it: " + r.Line(act.AccountName)
 	}
 	if mode == Allow {
 		return Verdict{Effect: Allow}, string(p.Mode) + " mode"
@@ -592,6 +592,70 @@ func TestASubagentIsNeverWiderThanItsParent(t *testing.T) {
 	v, why := Policy{Mode: ModeAuto, Rules: []Rule{deny}}.Authorize(act)
 	assert.Equal(t, Verdict{Effect: Deny}, v)
 	assert.Equal(t, "a rule denies it: Deny writes by chat everywhere", why)
+}
+
+func TestAVerdictNamesTheRuleThatDecidedIt(t *testing.T) {
+	t.Parallel()
+	allow := rule(Allow, Write)
+	for _, principal := range []Principal{Chat, Subagent} {
+		act := patch(Write)
+		act.Principal = principal
+		v, _ := Policy{Mode: ModeManual, Rules: []Rule{allow}}.Authorize(act)
+		assert.Equal(t, Verdict{Effect: Allow, RuleID: "allow"}, v, principal)
+	}
+	// A mode decides with no rule.
+	v, _ := Policy{Mode: ModeAuto, Rules: []Rule{allow}}.Authorize(patch(DataRead))
+	assert.Equal(t, Verdict{Effect: Allow}, v)
+	v, _ = Policy{Mode: ModeManual}.Authorize(patch(Write))
+	assert.Empty(t, v.RuleID)
+	// A rule that denies or asks is not one an action runs under.
+	v, _ = Policy{Mode: ModeAuto, Rules: []Rule{rule(Deny, Write)}}.Authorize(patch(Write))
+	assert.Equal(t, Verdict{Effect: Deny}, v)
+	v, _ = Policy{Mode: ModeAuto, Rules: []Rule{rule(Ask, Write)}}.Authorize(patch(Write))
+	assert.Equal(t, Verdict{Effect: Ask}, v)
+}
+
+func TestTheLabelOfARule(t *testing.T) {
+	t.Parallel()
+	r := func(l AccessLevel, target, scope string, edit func(*Rule)) Rule {
+		x := Rule{Effect: Allow, AccessLevel: l, Principal: "*", Target: target, Scope: scope, Service: "*", Operation: "*", Resource: "*"}
+		if edit != nil {
+			edit(&x)
+		}
+		return x
+	}
+	for _, c := range []struct {
+		want string
+		rule Rule
+	}{
+		{"Write in default", r(Write, "kubernetes", "c1/default", nil)},
+		{"Read Secrets in payments", r(DataRead, "kubernetes", "c1/payments", nil)},
+		{"Write in kubetail-org/kubetail", r(Write, "github", "kubetail-org/kubetail", nil)},
+		{"Write in 123456789012 / eu-west-1", r(Write, "aws", "123456789012/eu-west-1", nil)},
+		{"Write deployments in default", r(Write, "kubernetes", "c1/default", func(x *Rule) { x.Resource = "deployments" })},
+		{"Read Secrets anywhere", r(DataRead, "kubernetes", "c1/**", func(x *Rule) { x.Service, x.Resource = "", "secrets" })},
+		{"Write anywhere in default", r(Write, "kubernetes", "c1/default/**", nil)},
+		{"Write anywhere", r(Write, "kubernetes", "c1/**", nil)},
+		{"Write at cluster scope", r(Write, "kubernetes", "c1", nil)},
+		{"Write core resources anywhere", r(Write, "kubernetes", "c1/**", func(x *Rule) { x.Service = "" })},
+		{"Write deployments (apps) in default", r(Write, "kubernetes", "c1/default", func(x *Rule) { x.Service, x.Resource = "apps", "deployments" })},
+		{"Write pods (core) in default", r(Write, "kubernetes", "c1/default", func(x *Rule) { x.Service, x.Resource = "", "pods" })},
+		{"Read Secrets with get in payments", r(DataRead, "kubernetes", "c1/payments", func(x *Rule) { x.Service, x.Resource, x.Operation = "", "secrets", "get" })},
+		{"Read Secrets with list in payments", r(DataRead, "kubernetes", "c1/payments", func(x *Rule) { x.Operation = "list" })},
+		{"Write apps resources in default", r(Write, "kubernetes", "c1/default", func(x *Rule) { x.Service = "apps" })},
+		{"Write deployments with patch in default", r(Write, "kubernetes", "c1/default", func(x *Rule) { x.Operation, x.Resource = "patch", "deployments" })},
+		{"Read data in my-project", r(DataRead, "gcp", "my-project", nil)},
+		{"Change access control in sub-1 / rg", r(AccessControl, "azure", "sub-1/rg", nil)},
+		{"Make destructive changes in 123456789012", r(Destructive, "aws", "123456789012", nil)},
+		{"Reach anywhere in 123456789012", r(Reach, "aws", "123456789012/**", nil)},
+		{"Write anywhere", r(Write, "aws", "**", nil)},
+		{`Write "my pods" in default`, r(Write, "kubernetes", "c1/default", func(x *Rule) { x.Resource = Literal("my pods") })},
+		{"Write git-receive-pack (git) in kubetail-org", r(Write, "github", "kubetail-org", func(x *Rule) { x.Service, x.Resource = "git", "git-receive-pack" })},
+		{"Write buckets in 123456789012", r(Write, "aws", "123456789012", func(x *Rule) { x.Resource = "buckets" })},
+		{"Write by subagent in default", r(Write, "kubernetes", "c1/default", func(x *Rule) { x.Principal = "subagent" })},
+	} {
+		assert.Equal(t, c.want, c.rule.Label())
+	}
 }
 
 func TestADryRunIsNotGrantable(t *testing.T) {

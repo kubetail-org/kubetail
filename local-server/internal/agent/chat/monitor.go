@@ -285,8 +285,8 @@ func (a monitorAsker) Ask(context.Context, tools.ActionRequest) (tools.Answer, e
 	return tools.Answer{}, errMonitorAsked
 }
 
-func (a monitorAsker) Record(ctx context.Context, r tools.ActionRequest, d permissions.Decision, reason string) error {
-	return a.j.recordAction(ctx, r, d, reason)
+func (a monitorAsker) Record(ctx context.Context, r tools.ActionRequest, v permissions.Verdict, reason string) error {
+	return a.j.recordAction(ctx, r, v, reason)
 }
 
 // errNoMonitorTask is a background start in a monitor run.

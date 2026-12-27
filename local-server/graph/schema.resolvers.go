@@ -947,8 +947,13 @@ func (r *mutationResolver) PermissionRuleUpdate(ctx context.Context, id string, 
 }
 
 // PermissionRuleRemove is the resolver for the permissionRuleRemove field.
-func (r *mutationResolver) PermissionRuleRemove(ctx context.Context, id string) (*model.PermissionSettings, error) {
-	return r.permissionsAfter(ctx, r.Settings.RemoveRule(ctx, id))
+func (r *mutationResolver) PermissionRuleRemove(ctx context.Context, id string, expected *model.PermissionRuleInput) (*model.PermissionSettings, error) {
+	if expected == nil {
+		return r.permissionsAfter(ctx, r.Settings.RemoveRule(ctx, id))
+	}
+	seen := ruleOf(*expected)
+	seen.ID = id
+	return r.permissionsAfter(ctx, r.Settings.RemoveRuleIfUnchanged(ctx, seen))
 }
 
 // ChatPermissionRuleRemove is the resolver for the chatPermissionRuleRemove field.
@@ -1685,6 +1690,55 @@ func (r *subscriptionResolver) PermissionSettingsStateWatch(ctx context.Context)
 				if !ok { // coverage:ignore only the database closing under a subscriber
 					return
 				}
+			}
+		}
+	}()
+	return out, nil
+}
+
+// ChatPermissionsStateWatch is the resolver for the chatPermissionsStateWatch field:
+// the rules the chat's actions used, read once, then again on each change to
+// the chat's rules, the always rules or a use. A chat that is gone refuses the
+// subscribe; a read that fails later ends the watch with its reason.
+func (r *subscriptionResolver) ChatPermissionsStateWatch(ctx context.Context, chatID apimeta.ChatID) (<-chan []*chat.TargetPermissions, error) {
+	// Subscribed before the first read, so a write between the two is not
+	// missed. The first read is made here, not in the loop, so its error
+	// refuses the subscribe.
+	changes := r.ChatSvc.ListenForPermissionChanges(chatID)
+	first, err := r.ChatSvc.GetPermissions(ctx, chatID)
+	if err != nil {
+		changes.Close()
+		return nil, chatErr(err)
+	}
+	out := make(chan []*chat.TargetPermissions)
+	go func() {
+		defer close(out)
+		defer changes.Close()
+		changesC := changes.Chan()
+		uses := first
+		var sent []chat.TargetPermissions
+		for {
+			// A rule's write or removal elsewhere can leave the chat's answer as
+			// it was.
+			if !reflect.DeepEqual(uses, sent) {
+				select {
+				case out <- ptrSlice(uses):
+					sent = uses
+				case <-ctx.Done(): // coverage:ignore only the subscriber leaving while a value is in flight
+					return
+				}
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case _, ok := <-changesC:
+				if !ok { // coverage:ignore only the database closing under a subscriber
+					return
+				}
+			}
+			if uses, err = r.ChatSvc.GetPermissions(ctx, chatID); err != nil {
+				recordSubscriptionFailure(ctx, fmt.Errorf("read the chat's permissions: %w", chatErr(err)))
+				return
 			}
 		}
 	}()

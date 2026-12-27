@@ -140,8 +140,8 @@ func (a *fakeAsker) Ask(ctx context.Context, r runproxy.Request) (permissions.An
 	}
 }
 
-func (a *fakeAsker) Record(_ context.Context, r runproxy.Request, d permissions.Decision, reason string) error {
-	a.recorded <- record{r, d, reason}
+func (a *fakeAsker) Record(_ context.Context, r runproxy.Request, d permissions.Verdict, reason string) error {
+	a.recorded <- record{r, d.Outcome(), reason}
 	return nil
 }
 

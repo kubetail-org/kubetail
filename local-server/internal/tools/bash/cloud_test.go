@@ -194,7 +194,7 @@ func (a *answeringAsker) Ask(ctx context.Context, r tools.ActionRequest) (tools.
 	}
 }
 
-func (a *answeringAsker) Record(context.Context, tools.ActionRequest, permissions.Decision, string) error {
+func (a *answeringAsker) Record(context.Context, tools.ActionRequest, permissions.Verdict, string) error {
 	a.recorded.Add(1)
 	return nil
 }
@@ -271,7 +271,7 @@ func TestACloudRequestReachesTheAskerWhole(t *testing.T) {
 		},
 	}, got)
 
-	require.NoError(t, cloudAsker{a}.Record(t.Context(), req, permissions.Denied, "no"))
+	require.NoError(t, cloudAsker{a}.Record(t.Context(), req, permissions.Verdict{Effect: permissions.Deny}, "no"))
 	assert.Equal(t, int32(1), a.recorded.Load())
 }
 

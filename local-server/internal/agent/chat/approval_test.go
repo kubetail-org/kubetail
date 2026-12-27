@@ -1437,9 +1437,9 @@ var allowedPatch = tools.ActionRequest{
 }
 
 func (r recorderTool) Run(ctx context.Context, rt tools.Runtime, _ json.RawMessage) (string, bool) {
-	err := rt.ActionAsker.Record(ctx, allowedPatch, permissions.Allowed, "auto mode")
+	err := rt.ActionAsker.Record(ctx, allowedPatch, permissions.Verdict{Effect: permissions.Allow}, "auto mode")
 	if err == nil {
-		err = rt.ActionAsker.Record(ctx, deleteX, permissions.Denied, "this cluster is read-only")
+		err = rt.ActionAsker.Record(ctx, deleteX, permissions.Verdict{Effect: permissions.Deny}, "this cluster is read-only")
 	}
 	<-r.hold
 	if err != nil {
@@ -1483,7 +1483,7 @@ func TestARecordWithNoRunningCallIsRefused(t *testing.T) {
 
 	j := &runJournal{s: newTestService(t)}
 
-	err := j.recordAction(t.Context(), deleteX, permissions.Allowed, "auto mode")
+	err := j.recordAction(t.Context(), deleteX, permissions.Verdict{Effect: permissions.Allow}, "auto mode")
 
 	assert.ErrorIs(t, err, errNoRunningCall)
 }
@@ -1495,7 +1495,7 @@ func TestARecordOfAPromptIsRefused(t *testing.T) {
 
 	j := &runJournal{s: newTestService(t), openTool: &toolCallEntry{}}
 
-	err := j.recordAction(t.Context(), deleteX, permissions.Prompted, "manual mode")
+	err := j.recordAction(t.Context(), deleteX, permissions.Verdict{Effect: permissions.Ask}, "manual mode")
 
 	assert.ErrorIs(t, err, errNotRecorded)
 	assert.Empty(t, approvalRows(t, j.s.db))
@@ -1511,7 +1511,7 @@ func TestARecordTheStoreRefusesIsNotCarried(t *testing.T) {
 	call := &toolCallEntry{ID: ToolCallID(appdb.NewID())}
 	j := &runJournal{s: s, openTool: call}
 
-	err := j.recordAction(t.Context(), deleteX, permissions.Allowed, "auto mode")
+	err := j.recordAction(t.Context(), deleteX, permissions.Verdict{Effect: permissions.Allow}, "auto mode")
 
 	assert.ErrorContains(t, err, "refused")
 	assert.Empty(t, call.SandboxActions)
@@ -1622,7 +1622,7 @@ func (w twoRequestsTool) Run(ctx context.Context, rt tools.Runtime, _ json.RawMe
 	}
 	go func() {
 		if w.record {
-			w.done <- rt.ActionAsker.Record(ctx, next, permissions.Allowed, "auto mode")
+			w.done <- rt.ActionAsker.Record(ctx, next, permissions.Verdict{Effect: permissions.Allow}, "auto mode")
 			return
 		}
 		_, err := rt.ActionAsker.Ask(ctx, next)
