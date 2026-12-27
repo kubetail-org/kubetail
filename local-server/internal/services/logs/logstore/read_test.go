@@ -54,7 +54,7 @@ func TestAReadWalksLinesInPositionOrder(t *testing.T) {
 }
 
 // A look for a line past one position and up to another finds one only inside the
-// range.
+// range, whichever of the two is the older.
 func TestALookForALineFindsOneInsideItsRange(t *testing.T) {
 	t.Parallel()
 	s := newTestStore(t)
@@ -74,6 +74,10 @@ func TestALookForALineFindsOneInsideItsRange(t *testing.T) {
 	assert.False(t, has(at(1, 0), at(2, 0)))
 	assert.False(t, has(at(3, 0), Newest))
 	assert.True(t, has(Oldest, at(1, 0)))
+	assert.True(t, has(at(3, 0), at(1, 0)))
+	assert.False(t, has(at(3, 0), at(2, 0)))
+	assert.False(t, has(at(1, 0), Oldest))
+	assert.True(t, has(Newest, at(3, 0)))
 
 	alter(t, s, `DROP TABLE lines`)
 	err := s.Read(t.Context(), func(r Reader) error {

@@ -49,6 +49,7 @@ const (
 	stmtWalkForward
 	stmtWalkBackward
 	stmtAnyLineForward
+	stmtAnyLineBackward
 	stmtEvictLines
 	stmtSelectOverlapping
 	stmtEvictChunk
@@ -197,6 +198,10 @@ var statements = []sqlstmt.Statement{
 	stmtAnyLineForward: sqlstmt.OnReader(`
 		SELECT 1 FROM lines
 		WHERE stream_id = ?1 AND (ts_ns, ord) > (?2, ?3) AND (ts_ns, ord) <= (?4, ?5)
+		LIMIT 1`),
+	stmtAnyLineBackward: sqlstmt.OnReader(`
+		SELECT 1 FROM lines
+		WHERE stream_id = ?1 AND (ts_ns, ord) < (?2, ?3) AND (ts_ns, ord) >= (?4, ?5)
 		LIMIT 1`),
 	// One range of the position index, which the caller cuts around the lines other
 	// chunks claim.

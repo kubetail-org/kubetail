@@ -82,7 +82,7 @@ With a grep that matches few lines, a page needs many windows to find its lines.
 Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 
 1. **`PageFromLast` and `Prev`.** The page and its positions, over a reader that panics going
-   older. Status: In review
+   older. Status: Done
    ([#2889](https://github.com/kubetail-org/kubetail/pull/2889)).
 
    - Going older, each instance goes on from the cut as the merge orders it (G11). A reader
@@ -101,8 +101,27 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
      the first line its reader read. A first page read older has no `Next`.
    - The newest page of a live window read older still panics (step 12's `Follow`).
    - Cases 1 to 3, and G18's example from both ends, pass over readers a test scripts
-     (`sliceReader`). Through the service they wait for task 2.
-2. **The reader going older.** Tested over files a test writes. Status: Planned.
+     (`sliceReader`). Through the service they wait for task 3.
+2. **The reader going older.** Tested over files a test writes. Status: In review
+   ([#2890](https://github.com/kubetail-org/kubetail/pull/2890)).
+
+   - One walk reads either way: it steps, bounds and crosses a proved range by the
+     reader's direction, and reads a span from its newer end going older. Its lines
+     come newest first, and `first` and `last` are the first and last it read that way.
+   - A walk stops Far once its next place passes its far bound. Going older, an
+     inclusive `Since` sits before ordinal 0 of its moment, where no line is, so a walk
+     at the moment's first line never stands at it: without this it would demand the
+     gap below, outside the window, or stop Cut there.
+   - A hole belongs to the later of the two lines it lies between (G21). So going
+     older, the lost gap newer than every span is crossed with no demand and no hole:
+     past a finished instance's last line, or on an instance no request serves. The
+     lost gap before the log's beginning ends the reader, as does an empty file of an
+     instance no request serves. A lost gap still panics where a line the reader
+     already gave would owe its hole: between two spans, or below the oldest span of
+     an instance no request serves (step 11).
+   - Cases 6 and 7 pass over files a test writes, with a syncer the test scripts
+     (`writesOlder`). Through the service a demand going older still panics, until
+     task 3.
 3. **One window off the end.** The syncer's first backward window. Status: Planned.
 4. **Windows of time.** Links, islands, the empty window, the stop between windows.
    Status: Planned.

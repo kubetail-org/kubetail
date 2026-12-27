@@ -50,9 +50,14 @@ type reader struct {
 	// st is the instance read, which names each record, and row its row in the file.
 	st  stream
 	row int64
+	// at is where the reader stands. Either way it reads, its next line is the first
+	// past at, and never the one at at.
 	at  logstore.Pos
 	dir logline.Direction
-	// far is the caller's far bound, nil for none.
+	// far is the caller's far bound, nil for none: the last place the reader may read,
+	// included. A logline.StreamPos is a place a read starts strictly past, so the two
+	// agree only for an inclusive moment, whose bound sits at an ordinal no line holds.
+	// Every bound a page gives is one (pageCursor.far).
 	far  *logstore.Pos
 	keep func(ts int64, message string) bool
 	// from is the line the reader goes on from, nil when it starts at no line.
@@ -146,9 +151,6 @@ type readerResult struct {
 // the walk reads (holeBefore, G21). A replaced timestamp's is its oldest line's. Going
 // older the reader meets that line last, and owes the hole until it gives it.
 func (r *reader) next(ctx context.Context, n int) (readerResult, error) {
-	if r.dir == logline.Older {
-		panic("not implemented: step 7")
-	}
 	if r.hole != nil {
 		panic("not implemented: step 11") // coverage:ignore step 11 builds holes
 	}
@@ -213,36 +215,42 @@ func (r *reader) walkToStop(ctx context.Context, n int) (readerResult, error) {
 	}
 }
 
-// walk reads one snapshot of the file, cov its coverage, from r.at into res. It stops
-// when res holds n records or the reader reaches its far bound, which set res.stop, or
-// at a gap it cannot cross, which it answers as the demand to send. The ranges the last
-// demand proved are crossed by this walk alone. Once a line spends the budget it reads
-// no more lines: it stops Cut at that line where a saved line or a gap lies before the
-// far bound, and crosses what the last demand proved to reach it.
+// walk reads one snapshot of the file, cov its coverage, from r.at into res, the way
+// r reads. It stops when res holds n records or the reader reaches its far bound, which
+// set res.stop, or at a gap it cannot cross, which it answers as the demand to send.
+// The ranges the last demand proved are crossed by this walk alone. Once a line spends
+// the budget it reads no more lines: it stops Cut at that line where a saved line or a
+// gap lies before the far bound, and crosses what the last demand proved to reach it.
 func (r *reader) walk(rd logstore.Reader, cov logstore.Coverage, n int, res *readerResult) (*logsync.Demand, error) {
 	proved := r.proved
 	r.proved = nil
 	spent := false
 	for {
-		if r.far != nil && r.at.Compare(*r.far) >= 0 {
-			res.stop = stop{kind: stopFar}
-			return nil, nil
-		}
-		// No line lies past Newest, and its Next wraps to the oldest moment.
-		if r.at == logstore.Newest {
+		// No line lies past the end, and a step from it leads nowhere: Newest's Next
+		// wraps to the oldest moment, and Oldest's Prev is Oldest.
+		if r.at == endIn(r.dir) {
 			res.stop = stop{kind: stopEnd}
 			return nil, nil
 		}
-		next := r.at.Next()
+		next := stepIn(r.dir, r.at)
+		// The walk stops once its next place passes the bound, not once it stands at
+		// it: a bound that reads every line of its moment going older sits before
+		// ordinal 0, where no line is, so a walk at the moment's first line never
+		// stands at it.
+		if r.far != nil && comparePosIn(r.dir, next, *r.far) > 0 {
+			res.stop = stop{kind: stopFar}
+			return nil, nil
+		}
 		if span, ok := spanAt(cov, next); ok {
-			to := span.To
+			spanEnd := farEndIn(r.dir, span)
+			to := spanEnd
 			if r.far != nil {
-				to = logstore.MinPos(to, *r.far)
+				to = nearerIn(r.dir, to, *r.far)
 			}
 			if spent {
 				// The page has more where a saved line lies before the far bound: the
 				// span's last line, unless the bound cuts the span.
-				more := to == span.To
+				more := to == spanEnd
 				if !more {
 					var err error
 					if more, err = rd.HasLine(r.row, r.at, to); err != nil {
@@ -271,25 +279,19 @@ func (r *reader) walk(rd logstore.Reader, cov logstore.Coverage, n int, res *rea
 		if p, ok := provedAt(proved, next); ok {
 			// Another read may have saved lines inside the range since it was proved:
 			// the crossing stops before them.
-			r.at = p.To
-			if g.Before != nil {
-				r.at = logstore.MinPos(r.at, g.Before.Prev())
-			}
+			r.at = r.crossProved(p, g)
 			continue
 		}
-		// A lost gap with no span past it ends the reader, spent or not: the instance
-		// gives no more lines, so none can carry its hole. One before the log's
-		// beginning is crossed with no hole: the walk has passed no line.
-		switch {
-		case g.Lost && g.Before == nil:
-			res.stop = stop{kind: stopEnd}
-			return nil, nil
-		case g.BeforeBeginning:
-			r.at = g.Before.Prev()
+		if g.Lost {
+			to, ok := r.crossLost(g)
+			if !ok {
+				res.stop = stop{kind: stopEnd}
+				return nil, nil
+			}
+			r.at = to
 			continue
-		case g.Lost:
-			panic("not implemented: step 11") // coverage:ignore step 11 builds lost gaps
-		case g.Tailed:
+		}
+		if g.Tailed {
 			panic("not implemented: step 12") // coverage:ignore step 12 builds the follow
 		}
 		// A gap no demand proved may hold lines, which a walk that spent its budget
@@ -303,10 +305,57 @@ func (r *reader) walk(rd logstore.Reader, cov logstore.Coverage, n int, res *rea
 	}
 }
 
-// readTo reads the lines past r.at up to to, which one span holds, until res holds n
-// records or a line spends the walk's budget, which it answers. It adds each line the
-// caller's test keeps to res, and moves the reader past the lines it read: to to itself
-// where it stopped at neither.
+// crossLost is the place past g, a lost gap at a walk's next place, which the walk
+// crosses to with no hole. It is false where g ends the reader, spent or not. A hole
+// belongs to the later of the two lines it lies between (G21).
+//
+// Going newer, a gap with no span past it ends the reader: the instance gives no more
+// lines, so none can carry its hole. One before the log's beginning is crossed: the
+// walk has passed no line.
+//
+// Going older, the gap newer than every span is crossed: no newer line is there to
+// carry its hole, and older lines may follow. A gap with no span older ends the
+// reader where it lies before the log's beginning, or where the file holds no line
+// of the instance.
+func (r *reader) crossLost(g logstore.Gap) (logstore.Pos, bool) {
+	if r.dir == logline.Older {
+		switch {
+		case g.After == nil && (g.BeforeBeginning || g.Before == nil):
+			return logstore.Pos{}, false
+		case g.Before == nil:
+			return g.After.Next(), true
+		}
+	} else {
+		switch {
+		case g.Before == nil:
+			return logstore.Pos{}, false
+		case g.BeforeBeginning:
+			return g.Before.Prev(), true
+		}
+	}
+	panic("not implemented: step 11") // coverage:ignore step 11 builds lost gaps
+}
+
+// crossProved is where a walk stands once it has crossed p, a range the last demand
+// proved empty, inside g: p's far end, or the place before the span past g where a
+// read saved lines there since.
+func (r *reader) crossProved(p logsync.Proved, g logstore.Gap) logstore.Pos {
+	if r.dir == logline.Older {
+		if g.After != nil {
+			return logstore.MaxPos(p.From, g.After.Next())
+		}
+		return p.From
+	}
+	if g.Before != nil {
+		return logstore.MinPos(p.To, g.Before.Prev())
+	}
+	return p.To
+}
+
+// readTo reads the lines past r.at up to to, the way r reads, which one span holds,
+// until res holds n records or a line spends the walk's budget, which it answers. It
+// adds each line the caller's test keeps to res, and moves the reader past the lines it
+// read: to to itself where it stopped at neither.
 func (r *reader) readTo(rd logstore.Reader, to logstore.Pos, n int, res *readerResult) (bool, error) {
 	// Only the last line read needs a sum, so it is taken once the read ends.
 	var last logstore.Line
@@ -358,6 +407,46 @@ func provedAt(proved []logsync.Proved, p logstore.Pos) (logsync.Proved, bool) {
 		return logsync.Proved{}, false
 	}
 	return proved[i], true
+}
+
+// comparePosIn orders two places as a read going dir meets them.
+func comparePosIn(dir logline.Direction, a, b logstore.Pos) int {
+	if dir == logline.Older {
+		return b.Compare(a)
+	}
+	return a.Compare(b)
+}
+
+// nearerIn is the one of a and b a read going dir meets first.
+func nearerIn(dir logline.Direction, a, b logstore.Pos) logstore.Pos {
+	if comparePosIn(dir, a, b) <= 0 {
+		return a
+	}
+	return b
+}
+
+// stepIn is the first place past p for a read going dir.
+func stepIn(dir logline.Direction, p logstore.Pos) logstore.Pos {
+	if dir == logline.Older {
+		return p.Prev()
+	}
+	return p.Next()
+}
+
+// endIn is the place past every line for a read going dir.
+func endIn(dir logline.Direction) logstore.Pos {
+	if dir == logline.Older {
+		return logstore.Oldest
+	}
+	return logstore.Newest
+}
+
+// farEndIn is the end of s a read going dir meets last.
+func farEndIn(dir logline.Direction, s logstore.Span) logstore.Pos {
+	if dir == logline.Older {
+		return s.From
+	}
+	return s.To
 }
 
 // spanAt is the span of cov that holds p, false with none.
