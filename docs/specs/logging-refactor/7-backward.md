@@ -122,7 +122,7 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
    - Cases 6 and 7 pass over files a test writes, with a syncer the test scripts
      (`writesOlder`). Through the service a demand going older still panics, until
      task 3.
-3. **One window off the end.** The syncer's first backward window. Status: In review
+3. **One window off the end.** The syncer's first backward window. Status: Done
    ([#2891](https://github.com/kubetail-org/kubetail/pull/2891)).
 
    - A demand going older reads one window, whichever kind the kubelet reads first:
@@ -161,16 +161,27 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
      the log's end, where a window holds no line.
    - `graph/logs_fetch_test.go` passes, and loses its `pending` tag.
 4. **Windows of time.** Links, islands, the empty window, the stop between windows.
-   Status: Planned.
+   Status: In review.
 
-   - Still panics after task 3: a window cut part way (`WindowCut`), and an empty
-     window that does not end the read.
-   - The first window of time is sized from `defaultReach`: `Options.Near`, the rate
-     of the saved lines above the gap, is this task's.
-   - The read goes on, window by window, until the file holds `Want` kept lines plus
-     one, and a cancel waits for the window to end (case 12). Task 3's read writes
-     nothing once its context ends.
-   - Turn on `built.backward` in `seeded_test.go`.
+   - A demand going older reads window by window. Each window is written when it
+     completes, linked up to the window newer than it, or to the line the demand goes
+     on from. An empty window writes nothing, and the window older than it links up
+     over it. A window cut part way is an island, linked to nothing.
+   - The read is asked before each GET after a window (`Options.More`), and goes on
+     until the completed windows hold `Want` kept lines plus one, or the gap ends.
+   - A whole read links down from the window that reached the chunk below the gap, or
+     marks the oldest chunk at-beginning once the read ends.
+   - The first window of time is sized from `Options.Near`, the rate of the saved lines
+     above the gap (`rateAbove`, read with the gap's edges), else `defaultReach`.
+   - The read and its writes outlive the demand by `WriteGrace`. A demand cancelled
+     inside a window stops the read once that window has ended and been written
+     (case 12).
+   - `built.backward` is on in `seeded_test.go`. A burst after a long quiet stretch
+     sends many GETs going older while its windows close in on the burst, so the
+     seeded runs read under a quota with no GET limit (`settings.quota`) until step 9
+     builds a read cut at a limit.
+   - Cases 4 to 13 pass. Case 4 runs through the service
+     (`TestServicePagesBackOverABurstAfterADaysQuiet`).
 
 ## Acceptance cases
 

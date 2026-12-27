@@ -122,6 +122,9 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 3. **Spend and cut.** The syncer spends a demand's limits and ends Cut with an edge, at a limit
    or at a loud second. Status: Planned.
 
+   - The seeded runs read under a quota with no GET limit (`newServicePager`), set in step 7.
+     This task gives them the default quota back, then small limits (case 8).
+
 ## Acceptance cases
 
 **The page**

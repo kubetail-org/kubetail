@@ -16,6 +16,7 @@ package logs
 
 import (
 	"context"
+	"math"
 	"slices"
 	"testing"
 	"time"
@@ -70,6 +71,9 @@ func newServicePager(t testing.TB, w world, now time.Time) *servicePager {
 	}
 	svc, f := serviceOver(t, newMirror(t, objects...), kubelet)
 	svc.set.now = func() time.Time { return now }
+	// A read that sends its GETs is cut (step 9), which a burst after a long quiet
+	// stretch does going older, while its windows close in on the burst.
+	svc.set.quota.Gets = math.MaxInt
 	return &servicePager{svc: svc, f: f, kubelet: kubelet, sources: sources}
 }
 

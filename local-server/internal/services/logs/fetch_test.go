@@ -27,6 +27,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/kubelet"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstest"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstore"
@@ -629,11 +630,11 @@ func TestAPageTakesASyncerForEachStream(t *testing.T) {
 	reg := closedRegistry(t, svc, f)
 
 	empty := &pageQuery{reg: reg}
-	require.NoError(t, empty.takeSyncers(t.Context(), nil, logsync.PageTries))
+	require.NoError(t, empty.takeSyncers(t.Context(), nil, logsync.PageTries, kubelet.DefaultQuota))
 	assert.Empty(t, empty.streams)
 
 	pq := &pageQuery{reg: reg, resolved: resolvedScope{streams: []stream{webStream}}}
-	assert.ErrorIs(t, pq.takeSyncers(t.Context(), nil, logsync.PageTries), logstore.ErrClosed)
+	assert.ErrorIs(t, pq.takeSyncers(t.Context(), nil, logsync.PageTries, kubelet.DefaultQuota), logstore.ErrClosed)
 }
 
 // A page takes its streams in G11's order of instances, whatever order the resolve
@@ -647,7 +648,7 @@ func TestAPageTakesItsStreamsInG11sOrder(t *testing.T) {
 
 	pq := &pageQuery{reg: reg, resolved: resolvedScope{streams: []stream{web2Stream, webStream}}}
 	defer pq.release()
-	require.NoError(t, pq.takeSyncers(t.Context(), nil, logsync.PageTries))
+	require.NoError(t, pq.takeSyncers(t.Context(), nil, logsync.PageTries, kubelet.DefaultQuota))
 	require.Len(t, pq.streams, 2)
 	assert.Equal(t, []stream{webStream, web2Stream}, []stream{pq.streams[0].stream, pq.streams[1].stream})
 	assert.Equal(t, []stream{web2Stream, webStream}, pq.resolved.streams, "the resolve keeps its own order")
@@ -1039,4 +1040,41 @@ func TestPagesFromTheEndGoOnFromTheCutPastRejectedLines(t *testing.T) {
 			assert.Equal(t, want, got)
 		})
 	}
+}
+
+// A log quiet for a day, then 5,000 lines a second for the two seconds before the
+// point, pages back from the end with lines on every page, every line once, newest
+// page first (G18).
+func TestServicePagesBackOverABurstAfterADaysQuiet(t *testing.T) {
+	t.Parallel()
+	s := newLogServer()
+	var want []string
+	add := func(ts time.Time, msg string) {
+		s.Add("prod/web-1/app", ts.Format(logline.KubeletTimeFormat)+" "+msg)
+		want = append(want, msg)
+	}
+	add(at(-24*time.Hour), "quiet")
+	for i := range 10_000 {
+		add(at(time.Duration(i)*(time.Second/5000)), fmt.Sprintf("burst %d", i))
+	}
+	svc, _ := serviceOver(t, sharedMirror(t), s)
+
+	page, err := svc.Fetch(t.Context(), "7", FetchRequest{Sources: web1Scope.Sources, PageFrom: PageFromLast, Since: timeAt(-25 * time.Hour), Until: timeAt(2 * time.Second), PageSize: 500})
+	require.NoError(t, err)
+	var got []string
+	for pages := 1; ; pages++ {
+		require.NotEmpty(t, page.Records, "page %d", pages)
+		var msgs []string
+		for _, rec := range page.Records {
+			msgs = append(msgs, rec.Message)
+		}
+		got = append(msgs, got...)
+		if page.Page.Prev == nil {
+			break
+		}
+		require.Less(t, pages, 21, "the pages did not reach the window's start")
+		page, err = svc.Fetch(t.Context(), "7", FetchRequest{Cursor: page.Page.Prev, PageSize: 500})
+		require.NoError(t, err)
+	}
+	assert.Equal(t, want, got)
 }

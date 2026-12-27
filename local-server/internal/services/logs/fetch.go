@@ -116,7 +116,7 @@ func (s *Service) acquirePageQuery(ctx context.Context, id cluster.ClusterID, sp
 	budget := &walkBudget{}
 	budget.left.Store(s.set.walkBudget)
 	pq = &pageQuery{pageSpec: spec, resolved: resolved, reg: reg, keep: spec.keepLine, budget: budget, lookBytes: s.set.lookBytes}
-	if err := pq.takeSyncers(ctx, kubelet.New(claim.Get), s.set.pageTries); err != nil {
+	if err := pq.takeSyncers(ctx, kubelet.New(claim.Get), s.set.pageTries, s.set.quota); err != nil {
 		return nil, nil, err
 	}
 	handed = true
@@ -251,11 +251,11 @@ func (spec pageSpec) keepLine(ts int64, message string) bool {
 }
 
 // takeSyncers files the streams' rows through the registry and takes each one's syncer
-// for a caller of its own: backend, tries, and a share of one query's limits. Each
+// for a caller of its own: backend, tries, and a share of one query's limits under quota. Each
 // stream's far bound is the cursor's. It keeps what it took in streams, in G11's order
 // of instances, as it goes, so release gives back a failed call's too. The scope's reading of the mirror has ended:
 // a reading holds one of the mirror's connections.
-func (pq *pageQuery) takeSyncers(ctx context.Context, backend kubelet.Backend, tries logsync.Tries) error {
+func (pq *pageQuery) takeSyncers(ctx context.Context, backend kubelet.Backend, tries logsync.Tries, quota kubelet.Quota) error {
 	if len(pq.resolved.streams) == 0 {
 		return nil
 	}
@@ -268,7 +268,7 @@ func (pq *pageQuery) takeSyncers(ctx context.Context, backend kubelet.Backend, t
 	if err != nil {
 		return err
 	}
-	limits := kubelet.QueryLimits(kubelet.DefaultQuota, len(streams))
+	limits := kubelet.QueryLimits(quota, len(streams))
 	far := pq.cursor.far()
 	for i, st := range streams {
 		h, err := pq.reg.Syncer(ids[i], st.syncerInstance(), logsync.Caller{Backend: backend, Limits: limits[i], Tries: tries})
