@@ -68,7 +68,71 @@
   /* The omnibox's pill and its active tab. */
   --shadow-pill: 0 0.75px 1.5px -0.75px rgb(0 0 0 / 0.1), 0 0.75px 2.25px 0 rgb(0 0 0 / 0.1);
 
-  /* A working answer's *Working 8s* label: a band of foreground sweeping across `text-shimmer`. */
+  /* `LiveMark`'s three bars: four frames of 300ms, each bar a width and an opacity, back to
+     the first. Their first frame is each bar's own class, which reduced motion keeps. */
+  --animate-live-bar-1: live-bar-1 1.2s ease-in-out infinite;
+  --animate-live-bar-2: live-bar-2 1.2s ease-in-out infinite;
+  --animate-live-bar-3: live-bar-3 1.2s ease-in-out infinite;
+
+  @keyframes live-bar-1 {
+    0%,
+    100% {
+      width: 14px;
+      opacity: 1;
+    }
+    25% {
+      width: 8px;
+      opacity: 0.55;
+    }
+    50% {
+      width: 11px;
+      opacity: 0.3;
+    }
+    75% {
+      width: 14px;
+      opacity: 0.55;
+    }
+  }
+  @keyframes live-bar-2 {
+    0%,
+    100% {
+      width: 8px;
+      opacity: 0.55;
+    }
+    25% {
+      width: 14px;
+      opacity: 1;
+    }
+    50% {
+      width: 7px;
+      opacity: 0.55;
+    }
+    75% {
+      width: 11px;
+      opacity: 0.3;
+    }
+  }
+  @keyframes live-bar-3 {
+    0%,
+    100% {
+      width: 11px;
+      opacity: 0.3;
+    }
+    25% {
+      width: 7px;
+      opacity: 0.55;
+    }
+    50% {
+      width: 14px;
+      opacity: 1;
+    }
+    75% {
+      width: 8px;
+      opacity: 0.55;
+    }
+  }
+
+  /* A working answer's live line: a band of foreground sweeping across `text-shimmer`. */
   --animate-shimmer: shimmer 2s linear infinite;
 
   @keyframes shimmer {
