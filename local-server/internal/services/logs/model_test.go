@@ -29,6 +29,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstore"
 )
 
 // The reference model says which lines the contract (README.md) owes a page, in the
@@ -84,6 +85,11 @@ func (l worldLine) storedAt(ordinal int) worldLine {
 	return l
 }
 
+// key is the instance as the service names it: its container and its id.
+func (in instance) key() instanceKey {
+	return instanceKey{ContainerKey: in.ContainerKey, ContainerID: in.id}
+}
+
 // realizable is whether in's lines are a state a log can be in: the kubelet serves
 // its newest lines alone.
 func (in instance) realizable() bool {
@@ -122,23 +128,66 @@ func (l lineRef) key() lineKey {
 	return lineKey{l.line().ts, l.in.ContainerKey, l.in.restarts, l.i}
 }
 
+// ordinal is l's ordinal as a page gives it: where the file stored it, else as a read
+// numbers it now.
+func (l lineRef) ordinal() int {
+	if l.line().stored != nil {
+		return *l.line().stored
+	}
+	return ordinalOf(l.in, l.i, worldLine.readable)
+}
+
+// cursor is l's line cursor, as its record carries it.
+func (l lineRef) cursor() logline.Cursor {
+	return logline.Cursor{
+		ContainerKey: l.in.ContainerKey,
+		ContainerID:  l.in.id, Timestamp: l.line().ts, Ordinal: l.ordinal(),
+	}
+}
+
 // worldCursor is where a traversal of the model stands: the way it goes, the first
-// page's clock, the line the last page ended at (nil before the first page) and the
-// instances the view excluded, by id. A page gives it as a value of its own.
+// page's clock, the line the last page ended at (nil before the first page), the
+// instances the view excluded, by id, and the line each instance goes on past, by
+// instance (instance.key): the caller's line of it (Seen), or on a way back, the first
+// line of it the page ahead owed. A page gives it as a value of its own.
 type worldCursor struct {
 	dir        logline.Direction
 	resolvedAt time.Time
 	last       *lineKey
 	excluded   map[string]bool
+	positions  map[instanceKey]logstore.Pos
 }
 
-// firstWorldCursor is the cursor of req's first page at now.
+// firstWorldCursor is the cursor of req's first page at now. Each Seen entry the
+// range holds places its instance, the farther of two the way the pages go standing;
+// one outside the range places nothing. Seen goes with no padding (G33).
 func firstWorldCursor(req FetchRequest, now time.Time) worldCursor {
-	cur := worldCursor{dir: logline.Newer, resolvedAt: now, excluded: map[string]bool{}}
+	cur := worldCursor{dir: logline.Newer, resolvedAt: now, excluded: map[string]bool{}, positions: map[instanceKey]logstore.Pos{}}
 	if req.PageFrom == PageFromLast {
 		cur.dir = logline.Older
 	}
+	since, until := rangeStart(req.Window, now), rangeEnd(req.Window, now)
+	for _, s := range req.Seen {
+		c, err := logline.Decode(s)
+		if err != nil || since != nil && c.Timestamp.Before(*since) || until != nil && c.Timestamp.After(*until) {
+			continue
+		}
+		key := instanceKey{ContainerKey: c.ContainerKey, ContainerID: c.ContainerID}
+		if p, ok := cur.positions[key]; !ok || comparePosIn(cur.dir, c.Pos(), p) > 0 {
+			cur.positions[key] = c.Pos()
+		}
+	}
 	return cur
+}
+
+// due is whether a page from cur owes l: past the line the last page ended at, and
+// past the line l's instance goes on past.
+func (cur worldCursor) due(l lineRef) bool {
+	if cur.last != nil && !beyond(l.key(), *cur.last, cur.dir) {
+		return false
+	}
+	p, ok := cur.positions[l.in.key()]
+	return !ok || comparePosIn(cur.dir, l.cursor().Pos(), p) > 0
 }
 
 // worldPage is one page of the model: its records, oldest first; next, the cursor
@@ -291,7 +340,7 @@ func (w world) page(req FetchRequest, cur worldCursor, now time.Time) worldPage 
 	}
 	var due []lineRef
 	for _, l := range eligible {
-		if cur.last == nil || beyond(l.key(), *cur.last, cur.dir) {
+		if cur.due(l) {
 			due = append(due, l)
 		}
 	}
@@ -376,16 +425,12 @@ func (w world) record(l lineRef, s windowLines) logline.Record {
 			from = j
 		}
 	}
-	ordinal := ordinalOf(in, l.i, worldLine.readable)
-	if l.line().stored != nil {
-		ordinal = *l.line().stored
-	}
 	return logline.Record{
 		Timestamp:   l.line().ts,
 		Message:     l.line().message,
 		Stream:      logline.StreamKey{Namespace: in.Namespace, PodName: in.PodName, ContainerName: in.ContainerName, Previous: !current},
 		ContainerID: in.id,
-		Ordinal:     ordinal,
+		Ordinal:     l.ordinal(),
 		Gap:         holeBetween(in, from, l.i),
 	}
 }
@@ -1098,6 +1143,38 @@ func TestTheModelLooksBackToALineOnEitherSide(t *testing.T) {
 				require.Equal(t, []string{"2s c"}, stamps(p.records))
 				assert.Equal(t, []*logline.Gap{tc.want}, holesOf(p.records), string(from))
 			}
+		})
+	}
+}
+
+// Seen starts each instance it names past the caller's line, the way the pages go, and
+// every other from the window's edge. Of two entries for one instance the farther
+// stands; one outside the range, or for an instance the view does not read, places
+// nothing (G33).
+func TestTheModelReadsPastTheCallersLines(t *testing.T) {
+	t.Parallel()
+	w := webWorld()
+	web1, web2 := &w.instances[0], &w.instances[1]
+	other := webInstance("web-3", 0, served(0, "z"))
+	seen := func(in *instance, i int) string { return logline.Encode(lineRef{in, i}.cursor()) }
+	// web-1's 10:00:05, named as web-3's: an instance is its names and its id (G20).
+	line := lineRef{web1, 1}.cursor()
+	line.PodName = "web-3"
+	renamed := logline.Encode(line)
+	for _, tc := range []struct {
+		name string
+		req  FetchRequest
+		want []string
+	}{
+		{"from the start", FetchRequest{Seen: []string{seen(web1, 0)}}, []string{"3s c", "5s b", "12s d"}},
+		{"from the end", FetchRequest{Seen: []string{seen(web2, 1)}, PageFrom: PageFromLast}, []string{"0s a", "3s c", "5s b"}},
+		{"the farther of two", FetchRequest{Seen: []string{seen(web1, 1), seen(web1, 0)}}, []string{"3s c", "12s d"}},
+		{"an instance the view does not read", FetchRequest{Seen: []string{seen(&other, 0)}}, []string{"0s a", "3s c", "5s b", "12s d"}},
+		{"another pod's name on an instance's id", FetchRequest{Seen: []string{renamed}}, []string{"0s a", "3s c", "5s b", "12s d"}},
+		{"outside the range", FetchRequest{Seen: []string{seen(web2, 1)}, Until: timeAt(4 * time.Second)}, []string{"0s a", "3s c"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, [][]string{tc.want}, pagesOf(w.traverse(t, tc.req, at(time.Minute))))
 		})
 	}
 }

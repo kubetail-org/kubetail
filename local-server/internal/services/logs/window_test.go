@@ -129,6 +129,67 @@ func TestASpanOfPaddingWidensItsBound(t *testing.T) {
 	}
 }
 
+// A counted padding's edge is the farthest line a read finds, which the window does not
+// hold: the window is open on that side, and its other edge stays (G3).
+func TestACountedPaddingLeavesItsEdgeOpen(t *testing.T) {
+	t.Parallel()
+	moment := func(d time.Duration) logline.Bound {
+		return logline.Bound{At: logline.MomentAt(at(d)), Inclusive: true}
+	}
+	for _, tc := range []struct {
+		name       string
+		w          Window
+		start, end logline.Bound
+	}{
+		{"a counted Before", Window{Since: timeAt(3 * time.Second), Until: timeAt(5 * time.Second), Before: Padding{Lines: 2}}, logline.Bound{}, moment(5 * time.Second)},
+		{"a counted After", Window{Since: timeAt(3 * time.Second), Until: timeAt(5 * time.Second), After: Padding{Lines: 2}}, moment(3 * time.Second), logline.Bound{}},
+		{"a counted After past an open Until", Window{Since: timeAt(3 * time.Second), After: Padding{Lines: 1}}, moment(3 * time.Second), logline.Bound{}},
+		{"a count each side", Window{Since: timeAt(3 * time.Second), Until: timeAt(5 * time.Second), Before: Padding{Lines: 2}, After: Padding{Lines: 2}}, logline.Bound{}, logline.Bound{}},
+		{"a count before and a span after", Window{Since: timeAt(3 * time.Second), Until: timeAt(5 * time.Second), Before: Padding{Lines: 2}, After: Padding{Span: time.Second}}, logline.Bound{}, moment(6 * time.Second)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := resolvedWindow{Window: tc.w, resolvedAt: at(10 * time.Second)}
+			assert.Equal(t, tc.start, w.start())
+			assert.Equal(t, tc.end, w.end())
+			assert.Equal(t, tc.start, w.edge(logline.Older))
+			assert.Equal(t, tc.end, w.edge(logline.Newer))
+		})
+	}
+}
+
+// A line can lie in a window between its edges, each including its moment, and at any
+// distance past a counted padding's bound.
+func TestALineCanLieBetweenTheWindowsEdges(t *testing.T) {
+	t.Parallel()
+	spans := Window{Since: timeAt(3 * time.Second), Until: timeAt(5 * time.Second), Before: Padding{Span: time.Second}, After: Padding{Span: time.Second}}
+	counts := Window{Since: timeAt(3 * time.Second), Until: timeAt(5 * time.Second), Before: Padding{Lines: 2}, After: Padding{Lines: 2}}
+	for _, tc := range []struct {
+		name string
+		w    Window
+		ts   time.Duration
+		want bool
+	}{
+		{"in the range", Window{Since: timeAt(3 * time.Second), Until: timeAt(5 * time.Second)}, 4 * time.Second, true},
+		{"at Since", Window{Since: timeAt(3 * time.Second)}, 3 * time.Second, true},
+		{"before Since", Window{Since: timeAt(3 * time.Second)}, 3*time.Second - time.Nanosecond, false},
+		{"past Until", Window{Until: timeAt(5 * time.Second)}, 5*time.Second + time.Nanosecond, false},
+		{"at the start of a span", spans, 2 * time.Second, true},
+		{"before a span", spans, 2*time.Second - time.Nanosecond, false},
+		{"at the end of a span", spans, 6 * time.Second, true},
+		{"past a span", spans, 6*time.Second + time.Nanosecond, false},
+		{"far before a counted Before", counts, -time.Hour, true},
+		{"far past a counted After", counts, time.Hour, true},
+		{"at the end of a span past the clock", Window{After: Padding{Span: time.Second}}, 11 * time.Second, true},
+		{"past a span past the clock", Window{After: Padding{Span: time.Second}}, 11*time.Second + time.Nanosecond, false},
+		{"anywhere in an open window", Window{}, time.Hour, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := resolvedWindow{Window: tc.w, resolvedAt: at(10 * time.Second)}
+			assert.Equal(t, tc.want, w.reaches(at(tc.ts)))
+		})
+	}
+}
+
 // A line's place in the window is its timestamp against the bounds: each bound
 // includes its moment, and with an open Until and After set, the range ends the
 // nanosecond before the first page's clock (G1, G2).
@@ -201,6 +262,7 @@ func TestASincePastTheClockMovesToIt(t *testing.T) {
 	for _, since := range []time.Duration{10 * time.Second, 12 * time.Second} {
 		w := resolveWindow(Window{Since: timeAt(since), Before: Padding{Span: time.Second}, After: Padding{Span: time.Minute}}, now)
 		assert.Equal(t, now, *w.Since, since)
+		assert.False(t, sincePastClock(w.Window, now), "a cursor of the window decodes (G2)")
 		assert.Equal(t, logline.Bound{At: logline.MomentAt(at(9 * time.Second)), Inclusive: true}, w.start(), since)
 		assert.Equal(t, sideBefore, w.side(now.UnixNano()-1), since)
 		assert.Equal(t, sideAfter, w.side(now.UnixNano()), since)
@@ -212,6 +274,7 @@ func TestASincePastTheClockMovesToIt(t *testing.T) {
 		{Since: timeAt(12 * time.Second), Until: timeAt(time.Minute), After: Padding{Span: time.Minute}},
 	} {
 		assert.Equal(t, *w.Since, *resolveWindow(w, now).Since, "a Since before the clock, or with no After past an open Until, stays")
+		assert.False(t, sincePastClock(w, now))
 	}
 }
 

@@ -65,10 +65,16 @@ func clampBound(t *time.Time) *time.Time {
 func resolveWindow(w Window, now time.Time) resolvedWindow {
 	w.Since, w.Until = clampBound(w.Since), clampBound(w.Until)
 	resolvedAt := *clampBound(new(now.UTC().Round(0)))
-	if w.Since != nil && w.Until == nil && w.After != (Padding{}) && w.Since.After(resolvedAt) {
+	if sincePastClock(w, resolvedAt) {
 		w.Since = new(resolvedAt)
 	}
 	return resolvedWindow{Window: w, resolvedAt: resolvedAt}
+}
+
+// sincePastClock is whether w, run at resolvedAt, has a Since that resolveWindow moves:
+// one past the clock, with an open Until and After set (G2).
+func sincePastClock(w Window, resolvedAt time.Time) bool {
+	return w.Since != nil && w.Until == nil && w.After != (Padding{}) && w.Since.After(resolvedAt)
 }
 
 // checkWindow refuses a window that cannot be read: Since after Until is
@@ -94,15 +100,12 @@ func checkWindow(w Window) error {
 // start and end are the window's older and newer edges, each including its moment:
 // the bound itself with no padding, and widened by a span of padding. An open Since
 // has no padding before it (G4). With an open Until, a span of After is measured from
-// resolvedAt (G2). A counted padding's edge is the farthest line a read finds, which the
-// window does not hold: a page reads toward it by the count (pageCursor.padLeft), and
-// from it at the range's bound (edgeBehind).
+// resolvedAt (G2). A counted padding's edge is the farthest line a read finds, which
+// the window does not hold, so that edge is open: a page reads toward it by the count
+// (pageCursor.padLeft), and from it at the range's bound (edgeBehind).
 func (w resolvedWindow) start() logline.Bound {
-	switch {
-	case w.Since == nil:
+	if w.Since == nil || w.Before.Lines != 0 {
 		return logline.Bound{}
-	case w.Before.Lines != 0:
-		panic("not implemented: step 10") // coverage:ignore step 10 builds counted padding
 	}
 	return momentBound(w.Since.Add(-w.Before.Span))
 }
@@ -110,13 +113,29 @@ func (w resolvedWindow) start() logline.Bound {
 func (w resolvedWindow) end() logline.Bound {
 	switch {
 	case w.After.Lines != 0:
-		panic("not implemented: step 10") // coverage:ignore step 10 builds counted padding
+		return logline.Bound{}
 	case w.Until != nil:
 		return momentBound(w.Until.Add(w.After.Span))
 	case w.After.Span != 0:
 		return momentBound(w.resolvedAt.Add(w.After.Span))
 	}
 	return logline.Bound{}
+}
+
+// edge is the window's edge a read going dir moves toward: its end going newer, its
+// start going older.
+func (w resolvedWindow) edge(dir logline.Direction) logline.Bound {
+	if dir == logline.Older {
+		return w.start()
+	}
+	return w.end()
+}
+
+// reaches is whether a line stamped t can lie in the window: at or past its start and
+// at or before its end. Past a counted padding's bound it can, at any distance.
+func (w resolvedWindow) reaches(t time.Time) bool {
+	start, end := w.start(), w.end()
+	return (start.At.IsZero() || !t.Before(start.At.Timestamp)) && (end.At.IsZero() || !t.After(end.At.Timestamp))
 }
 
 // momentBound is the bound that includes every line stamped at t, brought inside
@@ -132,10 +151,7 @@ func (w resolvedWindow) edgeBehind(dir logline.Direction) logline.Bound {
 	if w.counted(dir.Back()) != 0 {
 		return w.rangeEdge(dir.Back())
 	}
-	if dir == logline.Older {
-		return w.end()
-	}
-	return w.start()
+	return w.edge(dir.Back())
 }
 
 // counted is the counted padding a read going dir moves into past the range: After
@@ -185,14 +201,14 @@ func (w resolvedWindow) side(ts int64) side {
 
 // holds is whether a line stamped t lies in the window: in its range, or in a span of
 // padding. A counted padding's edge is a line a first page finds, which the cursor
-// holds (pageCursor.holdsSeen), so a line past the range on that side is not held. A
-// line past the range has a bound there, so start and end are set where they are read.
+// holds (pageCursor.holdsSeen), so a line past the range on that side is not held,
+// though the window can reach it (reaches).
 func (w resolvedWindow) holds(t time.Time) bool {
 	switch w.side(t.UnixNano()) {
 	case sideBefore:
-		return w.Before.Lines == 0 && !t.Before(w.start().At.Timestamp)
+		return w.Before.Lines == 0 && w.reaches(t)
 	case sideAfter:
-		return w.After.Lines == 0 && !t.After(w.end().At.Timestamp)
+		return w.After.Lines == 0 && w.reaches(t)
 	}
 	return true
 }

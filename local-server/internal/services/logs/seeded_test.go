@@ -82,12 +82,13 @@ type features struct {
 	live     bool // windows whose end is open or past the clock, and Follow
 	span     bool // padding by span
 	count    bool // padding by count
+	seen     bool // Seen on a first page
 }
 
-var everything = features{several: true, backward: true, live: true, span: true, count: true}
+var everything = features{several: true, backward: true, live: true, span: true, count: true, seen: true}
 
 // built is what the Service builds so far, which the seeded runs against it generate.
-var built = features{several: true, backward: true, span: true, count: true}
+var built = features{several: true, backward: true, span: true, count: true, seen: true}
 
 // seeds is how many worlds a seeded test generates: fewer under -short.
 func seeds(full int) int {
@@ -98,16 +99,18 @@ func seeds(full int) int {
 }
 
 // gen makes random worlds and requests from one seed, within what is built. Padding
-// is drawn from a stream of its own, pad, so a seed makes one world, and one request
-// but for its padding, whether padding is built or not.
+// and Seen are each drawn from a stream of their own, pad and seen, so a seed makes
+// one world, and one request but for its padding and its Seen, whether they are built
+// or not.
 type gen struct {
 	*rand.Rand
 	built features
 	pad   *rand.Rand
+	seen  *rand.Rand
 }
 
 func newGen(seed uint64, built features) gen {
-	return gen{rand.New(rand.NewPCG(seed, 0)), built, rand.New(rand.NewPCG(seed, 1))}
+	return gen{rand.New(rand.NewPCG(seed, 0)), built, rand.New(rand.NewPCG(seed, 1)), rand.New(rand.NewPCG(seed, 2))}
 }
 
 func (g gen) chance(p float64) bool { return g.Float64() < p }
@@ -284,8 +287,33 @@ func (g gen) request(w world) FetchRequest {
 	if g.built.backward && g.chance(0.5) {
 		req.PageFrom = PageFromLast
 	}
+	// Seen goes with a first page with no padding (G33).
+	if g.built.seen && req.Before == (Padding{}) && req.After == (Padding{}) && g.seen.Float64() < 0.3 {
+		req.Seen = g.seenLines(w)
+	}
 	g.caps(&req)
 	return req
+}
+
+// seenLines is a Seen entry for about half of w's instances, each a line of the
+// instance in or outside the window, and now and then a second for one instance, of
+// which the farther stands (G33).
+func (g gen) seenLines(w world) []string {
+	var out []string
+	for i := range w.instances {
+		in := &w.instances[i]
+		if len(in.lines) == 0 || g.seen.Float64() < 0.5 {
+			continue
+		}
+		n := 1
+		if g.seen.Float64() < 0.2 {
+			n = 2
+		}
+		for range n {
+			out = append(out, logline.Encode(lineRef{in, g.seen.IntN(len(in.lines))}.cursor()))
+		}
+	}
+	return out
 }
 
 // padding is a count of up to most lines, where counts are built and most is one or

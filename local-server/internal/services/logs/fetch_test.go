@@ -3970,6 +3970,7 @@ func TestSeenBesideACursorItCannotGoWithIsRefused(t *testing.T) {
 	t.Parallel()
 	entry := logline.Encode(lineAt(webStream.key, 0, 0))
 	base := pageCursor{scope: web1Scope, window: resolvedWindow{Window: Window{Since: timeAt(0), Until: timeAt(time.Minute)}, resolvedAt: at(time.Hour)}, dir: logline.Newer}
+	base.start = base.window.start()
 	prev := base
 	prev.dir = logline.Older
 	prev.start = prev.window.end()

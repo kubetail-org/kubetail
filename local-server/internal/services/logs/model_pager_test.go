@@ -26,6 +26,7 @@ import (
 
 	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstore"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/refusal"
 )
 
@@ -77,7 +78,7 @@ func (p *modelPager) Fetch(_ context.Context, _ cluster.ClusterID, req FetchRequ
 	if short && (cur.dir == logline.Newer && req.Cursor == nil || cur.dir == logline.Older && !page.more) {
 		notices = append(notices, Notice{Code: refusal.CodePaddingShort, Message: "fewer lines lie before since than the padding asks for"})
 	}
-	return FetchResponse{Request: ran, ResolvedAt: cur.resolvedAt, Records: page.records, Notices: notices, Page: p.cursorsOf(view, cur, page)}, nil
+	return FetchResponse{Request: ran, ResolvedAt: cur.resolvedAt, Records: page.records, Notices: notices, Page: p.cursorsOf(view, cur, page, req.Cursor == nil)}, nil
 }
 
 // copyWindow is window with moments of its own, so a change to one does not change
@@ -94,20 +95,22 @@ func copyWindow(window Window) Window {
 
 // cursorsOf is a page's cursors: on in its direction while lines are due, a Follow in
 // place of a Next while the window is live, and the other way only where a line lies
-// (G5, G19).
-func (p *modelPager) cursorsOf(view FetchRequest, cur worldCursor, page worldPage) Page {
+// (G5, G19). first is the page being a first page, which no cursor named.
+func (p *modelPager) cursorsOf(view FetchRequest, cur worldCursor, page worldPage, first bool) Page {
 	var out Page
 	mint := func(c worldCursor) *string {
 		token := fmt.Sprintf("model-%d", len(p.cursors)+1)
 		p.cursors[token] = modelCursor{view, c}
 		return &token
 	}
-	// back reads the other way from the page's first line. An empty page stands past
-	// every line, so its way back starts at the window's far end.
-	back := worldCursor{dir: cur.dir.Back(), resolvedAt: cur.resolvedAt, excluded: cur.excluded}
-	if len(page.records) > 0 {
-		back.last = p.firstDue(view, cur)
+	// A first page from the end is the window's newest page whatever Seen holds, so on a
+	// live window its way back is a Follow from the window's newest lines (G5).
+	newest := first && cur.dir == logline.Older && page.live
+	from := cur
+	if newest {
+		from.positions = nil
 	}
+	back := worldCursor{dir: cur.dir.Back(), resolvedAt: cur.resolvedAt, excluded: cur.excluded, positions: p.firstDue(view, from)}
 	ahead := p.w.page(view, back, p.now)
 	switch {
 	case page.more && cur.dir == logline.Newer:
@@ -118,6 +121,8 @@ func (p *modelPager) cursorsOf(view FetchRequest, cur worldCursor, page worldPag
 		out.Follow = mint(page.next)
 	}
 	switch {
+	case newest:
+		out.Follow = mint(back)
 	case len(ahead.records) > 0 && back.dir == logline.Older:
 		out.Prev = mint(back)
 	case len(ahead.records) > 0 && back.dir == logline.Newer:
@@ -128,18 +133,22 @@ func (p *modelPager) cursorsOf(view FetchRequest, cur worldCursor, page worldPag
 	return out
 }
 
-// firstDue is the place of the first line a page of view at cur gives.
-func (p *modelPager) firstDue(view FetchRequest, cur worldCursor) *lineKey {
+// firstDue is the place of the first line of each instance a page of view at cur
+// owes, by instance. Each instance reads back from strictly before it, as the service's
+// instances read back from the first line their readers read; one the page owes no
+// line of reads back from the window's edge (pageCursor.cursorBack).
+func (p *modelPager) firstDue(view FetchRequest, cur worldCursor) map[instanceKey]logstore.Pos {
 	lines := p.w.sides(view.Window, view.Grep, cur).eligible()
 	if cur.dir == logline.Older {
 		slices.Reverse(lines)
 	}
+	out := map[instanceKey]logstore.Pos{}
 	for _, l := range lines {
-		if cur.last == nil || beyond(l.key(), *cur.last, cur.dir) {
-			return new(l.key())
+		if _, ok := out[l.in.key()]; !ok && cur.due(l) {
+			out[l.in.key()] = l.cursor().Pos()
 		}
 	}
-	return nil
+	return out
 }
 
 // cursorNames is the cursors a page sets, by name.
@@ -157,9 +166,13 @@ func cursorNames(page Page) []string {
 }
 
 // The model's pager hands out a Next while lines are due, a Follow at a live
-// window's end and a Prev where an older line lies, and keeps them apart (G5, G19).
+// window's end and a Prev where an older line lies, and keeps them apart. A first
+// page from the end is the window's newest whatever Seen holds (G5, G19).
 func TestTheModelsPagerHandsOutCursors(t *testing.T) {
 	t.Parallel()
+	w := webWorld()
+	// web-2's 10:00:12, the newest line.
+	seen := []string{logline.Encode(lineRef{&w.instances[1], 1}.cursor())}
 	for _, tc := range []struct {
 		name string
 		req  FetchRequest
@@ -169,9 +182,11 @@ func TestTheModelsPagerHandsOutCursors(t *testing.T) {
 		{"forward, live", FetchRequest{PageSize: 3}, [][]string{{"next"}, {"follow", "prev"}}},
 		{"backward, closed", FetchRequest{Until: timeAt(time.Minute), PageFrom: PageFromLast, PageSize: 3}, [][]string{{"prev"}, {"next"}}},
 		{"backward, live", FetchRequest{PageFrom: PageFromLast, PageSize: 3}, [][]string{{"follow", "prev"}, {"next"}}},
+		{"backward, closed, with seen", FetchRequest{Until: timeAt(time.Minute), PageFrom: PageFromLast, PageSize: 2, Seen: seen}, [][]string{{"next", "prev"}, {"next"}}},
+		{"backward, live, with seen", FetchRequest{PageFrom: PageFromLast, PageSize: 2, Seen: seen}, [][]string{{"follow", "prev"}, {"next"}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			p := newModelPager(webWorld(), at(time.Minute))
+			p := newModelPager(w, at(time.Minute))
 			var got [][]string
 			req := tc.req
 			for range 2 {
@@ -201,6 +216,23 @@ func TestTheModelsPagerReadsBackFromAPage(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"3s c", "5s b"}, stamps(back.Records))
 	assert.Equal(t, []string{"next", "prev"}, cursorNames(back.Page))
+}
+
+// A first page's way back reads each instance back from its own place: one Seen
+// placed past every line the page shows reads back from the window's edge (G19, G33).
+func TestTheModelsPagerReadsBackPastAnInstancesSeenLine(t *testing.T) {
+	t.Parallel()
+	w := webWorld()
+	// web-2's 10:00:12, its newest line.
+	seen := []string{logline.Encode(lineRef{&w.instances[1], 1}.cursor())}
+	p := newModelPager(w, at(time.Minute))
+	first, err := p.Fetch(t.Context(), "", FetchRequest{Until: timeAt(time.Minute), PageSize: 5, Seen: seen})
+	require.NoError(t, err)
+	require.Equal(t, []string{"0s a", "5s b"}, stamps(first.Records))
+	require.NotNil(t, first.Page.Prev)
+	back, err := p.Fetch(t.Context(), "", FetchRequest{Cursor: first.Page.Prev})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"3s c", "12s d"}, stamps(back.Records))
 }
 
 // The model's pager keeps a first line alone over the byte cap, and says so (G9).

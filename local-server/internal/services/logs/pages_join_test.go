@@ -94,11 +94,23 @@ func TestServicePagesJoinUnderSmallLimits(t *testing.T) {
 // lines, and only those (G3).
 func checkStableTraversal(ctx context.Context, p pager, c stableCase) problems {
 	var found problems
-	s := c.w.sides(c.req.Window, c.req.Grep, firstWorldCursor(c.req, c.now))
+	first := firstWorldCursor(c.req, c.now)
+	s := c.w.sides(c.req.Window, c.req.Grep, first)
+	// held is the lines the caller has (Seen), which lie behind the first page.
 	var want []logline.Record
+	held := 0
 	for _, l := range s.eligible() {
-		want = append(want, c.w.record(l, s))
+		if first.due(l) {
+			want = append(want, c.w.record(l, s))
+		} else {
+			held++
+		}
 	}
+	// A Seen entry places an instance the view reads where the range holds it (G33).
+	placed := slices.ContainsFunc(c.w.read(first.excluded), func(in *instance) bool {
+		_, ok := first.positions[in.key()]
+		return ok
+	})
 	dir, way, wayBack := logline.Newer, "Next", "Prev"
 	if c.req.PageFrom == PageFromLast {
 		dir, way, wayBack = logline.Older, "Prev", "Next"
@@ -168,8 +180,13 @@ func checkStableTraversal(ctx context.Context, p pager, c stableCase) problems {
 			found.add("the first page of a live window sets no Follow (G5)")
 		case live && dir == logline.Newer && next == nil && resp.Page.Follow == nil:
 			found.add("the last page of a live window sets no Follow (G5)")
-		case pages == 0 && back != nil:
+		// A first page whose Seen places an instance may hand on a way back, and must
+		// where the caller's lines lie, but for a live window's newest page, whose way
+		// back is its Follow.
+		case pages == 0 && back != nil && !placed:
 			found.add("the first page sets %s, though it starts at its window's end (G19)", wayBack)
+		case pages == 0 && back == nil && held > 0 && !(live && dir == logline.Older):
+			found.add("the first page sets no %s, though the caller's lines lie that way (G19, G33)", wayBack)
 		case len(got) > 0 && back == nil:
 			found.add("page %d sets no %s, though lines it passed lie that way (G19)", pages, wayBack)
 		}
@@ -244,6 +261,7 @@ func TestTheGeneratorMakesTheHardCases(t *testing.T) {
 		assert.False(t, c.w.firstPage(c.req, c.now).live, "seed %d: a live window with none built", seed)
 		assert.Zero(t, c.req.Before, "seed %d: padding with none built", seed)
 		assert.Zero(t, c.req.After, "seed %d: padding with none built", seed)
+		assert.Empty(t, c.req.Seen, "seed %d: Seen with none built", seed)
 	}
 }
 
@@ -589,4 +607,57 @@ func TestTheStableCheckCatchesABrokenPager(t *testing.T) {
 			assert.True(t, found.has(tc.want), "want %q in %q", tc.want, found)
 		})
 	}
+}
+
+// The stable check owes a traversal with Seen the lines past the caller's, and has its
+// first page hand on a way back, where the caller's lines lie. A pager that drops Seen
+// fails it, and so does one whose first page drops the way back, or sets one where no
+// entry places an instance (G19, G33).
+func TestTheStableCheckReadsPastSeen(t *testing.T) {
+	t.Parallel()
+	for _, from := range []PageFrom{PageFromFirst, PageFromLast} {
+		w := webWorld()
+		// web-1's 10:00:00 from the start, web-2's 10:00:12 from the end.
+		l := lineRef{&w.instances[0], 0}
+		if from == PageFromLast {
+			l = lineRef{&w.instances[1], 1}
+		}
+		c := stableCase{
+			w:    w,
+			req:  FetchRequest{Until: timeAt(time.Minute), PageSize: 2, PageFrom: from, Seen: []string{logline.Encode(l.cursor())}},
+			now:  at(time.Hour),
+			then: []FetchRequest{{PageSize: 2}},
+		}
+		assert.Empty(t, checkStableTraversal(t.Context(), newModelPager(w, c.now), c), from)
+
+		dropped := &hookedPager{pager: newModelPager(w, c.now), before: func(req *FetchRequest) { req.Seen = nil }}
+		assert.True(t, checkStableTraversal(t.Context(), dropped, c).has("record 0 is"), from)
+
+		noWayBack := &hookedPager{pager: newModelPager(w, c.now), after: func(a answer) {
+			switch {
+			case a.page > 0:
+			case from == PageFromLast:
+				a.Page.Next = nil
+			default:
+				a.Page.Prev = nil
+			}
+		}}
+		assert.True(t, checkStableTraversal(t.Context(), noWayBack, c).has("the first page sets no"), from)
+	}
+
+	// web-2's 10:00:12 lies past an Until of 10:00:04, so it places nothing.
+	w := webWorld()
+	c := stableCase{
+		w:    w,
+		req:  FetchRequest{Until: timeAt(4 * time.Second), PageSize: 5, Seen: []string{logline.Encode(lineRef{&w.instances[1], 1}.cursor())}},
+		now:  at(time.Hour),
+		then: []FetchRequest{{PageSize: 5}},
+	}
+	assert.Empty(t, checkStableTraversal(t.Context(), newModelPager(w, c.now), c))
+	wayBack := &hookedPager{pager: newModelPager(w, c.now), after: func(a answer) {
+		if a.page == 0 {
+			a.Page.Prev = new("prev")
+		}
+	}}
+	assert.True(t, checkStableTraversal(t.Context(), wayBack, c).has("the first page sets Prev"))
 }
