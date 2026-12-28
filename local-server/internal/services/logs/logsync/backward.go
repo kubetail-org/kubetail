@@ -55,6 +55,9 @@ import (
 //     that window is written: a window cut part way is written as an island, and the
 //     read sends no GET after. The read and its writes outlive the demand by
 //     WriteGrace.
+//   - A read that h's caller's limits or a loud second cut ends Cut (backwardRead.cut).
+//     The read spends its limits, and reads one window past them: the one-second
+//     window, so a demand whose limits are spent still reads one.
 //   - A read that fails drops the window it is in, and answers a failedTry, which
 //     tried judges: its edge is the oldest line written, or the start of the empty
 //     windows that completed below it, which it proves, and the next try links up
@@ -127,7 +130,7 @@ func (s *syncer) backward(ctx context.Context, h *Handle, d Demand, e edges) (Ou
 	for it := range r.Lines.Chan() {
 		switch {
 		case it.WindowCut:
-			if err := b.island(rctx, lines); err != nil {
+			if err := b.island(rctx, lines, it.CutIn); err != nil {
 				return Outcome{}, err
 			}
 			lines = nil
@@ -157,8 +160,8 @@ func (s *syncer) backward(ctx context.Context, h *Handle, d Demand, e edges) (Ou
 		return Outcome{}, err
 	}
 	switch {
-	case kubelet.FailureKind(r.Err) == kubelet.FailLimit:
-		panic("not implemented: step 9") // coverage:ignore step 9 builds a read stopped at a loud second
+	case kubelet.FailureKind(r.Err) == kubelet.FailLimit, r.Err == nil && r.Short:
+		return b.cut(r), nil
 	case r.Err != nil:
 		// The completed windows are written. The window the read failed inside is
 		// dropped, so the next try reads it again whole.
@@ -173,8 +176,6 @@ func (s *syncer) backward(ctx context.Context, h *Handle, d Demand, e edges) (Ou
 		slices.Reverse(b.out.Proved)
 		f.proved = b.out.Proved
 		return Outcome{}, f
-	case r.Short:
-		panic("not implemented: step 9") // coverage:ignore step 9 builds a read cut at a limit
 	}
 
 	// bottom is the oldest place the read proved, nil when it proved none below its
@@ -238,6 +239,36 @@ type backwardRead struct {
 	out Outcome
 }
 
+// cut is the outcome of r, a read a limit or a loud second cut: Cut, at r's stop. The
+// windows that completed are written, the one the read stopped inside dropped.
+//
+//   - A limit cuts the read between windows. Its edge is the oldest line of the last
+//     window to complete, or where that window held no line, the window's start, which
+//     Proved holds up to the oldest line written.
+//   - A loud second cuts it at the second's top, the edge's: the page is cut there, and
+//     the next reads on below it. Proved holds the second up to the oldest line written,
+//     though the read left lines there, so the walk to the edge passes over them.
+//
+// A read cut with no window complete has no edge: the tailLines window off the log's
+// end held no whole line.
+func (b *backwardRead) cut(r *kubelet.Read) Outcome {
+	out := b.out
+	out.Ending, out.Cause = Cut, errSpent
+	if r.Err != nil {
+		out.Cause = r.Err
+	}
+	switch {
+	case r.Stop.IsZero():
+	case r.Stop.IsMoment():
+		out.Edge = &logstore.Pos{TS: r.Stop.Timestamp.UnixNano()}
+		out.prove(*out.Edge, b.top)
+	default:
+		out.Edge = new(r.Stop.Pos())
+	}
+	slices.Reverse(out.Proved)
+	return out
+}
+
 // window writes a completed window's lines, linked up, and counts its kept lines.
 func (b *backwardRead) window(ctx context.Context, lines []logstore.Line) error {
 	// A window off the end leaves out the moment it began in, so the first may hold
@@ -279,11 +310,15 @@ func (b *backwardRead) window(ctx context.Context, lines []logstore.Line) error 
 	return nil
 }
 
-// island writes the lines of a window cut part way, linked to nothing. A line at
-// either edge of the gap stays the chunk's that holds it.
-func (b *backwardRead) island(ctx context.Context, lines []logstore.Line) error {
+// island writes the lines of a window cut part way in the second cutIn, linked to
+// nothing. A line at either edge of the gap stays the chunk's that holds it. The
+// lines of cutIn are left out: a later window reads that second whole, or the read
+// stops there as too loud, and a read going older saves no line of a loud second
+// (G23).
+func (b *backwardRead) island(ctx context.Context, lines []logstore.Line, cutIn time.Time) error {
 	lines = slices.DeleteFunc(lines, func(l logstore.Line) bool {
-		return b.e.past != nil && l.Pos.Compare(b.e.past.Pos) <= 0 || b.e.from != nil && l.Pos.Compare(b.e.from.Pos) >= 0
+		return b.e.past != nil && l.Pos.Compare(b.e.past.Pos) <= 0 || b.e.from != nil && l.Pos.Compare(b.e.from.Pos) >= 0 ||
+			l.TS >= cutIn.UnixNano()
 	})
 	return b.write(ctx, logstore.Fill{Stream: b.s.row, Lines: lines})
 }

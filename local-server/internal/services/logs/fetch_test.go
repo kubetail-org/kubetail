@@ -15,6 +15,7 @@
 package logs
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -2287,4 +2288,578 @@ func TestARequestThatExcludesEveryInstanceIsAnError(t *testing.T) {
 			assert.Empty(t, s.RequestsOf("prod/web-2/app"))
 		})
 	}
+}
+
+// quotaOf is the default limits with q's nonzero fields in their place.
+func quotaOf(q kubelet.Quota) kubelet.Quota {
+	d := kubelet.DefaultQuota
+	return kubelet.Quota{
+		Second: cmp.Or(q.Second, d.Second), Stream: cmp.Or(q.Stream, d.Stream), Gets: cmp.Or(q.Gets, d.Gets),
+		Query: cmp.Or(q.Query, d.Query), Window: cmp.Or(q.Window, d.Window), MinWindow: cmp.Or(q.MinWindow, d.MinWindow),
+		Part: cmp.Or(q.Part, d.Part),
+	}
+}
+
+// secondsServer is a log server where each of logs writes a line at each of its
+// seconds past 10:00, saying the second, and burst more lines in the second given.
+func secondsServer(logs map[string][]int, burst map[string]int, bursts int) *logstest.Server {
+	s := newLogServer()
+	for key, seconds := range logs {
+		for _, n := range seconds {
+			s.Add(key, fmt.Sprintf("%s %d", at(time.Duration(n)*time.Second).Format(logline.KubeletTimeFormat), n))
+			if b, ok := burst[key]; ok && b == n {
+				for i := range bursts {
+					s.Add(key, fmt.Sprintf("%s burst %d", at(time.Duration(n)*time.Second+time.Duration(i+1)*time.Millisecond).Format(logline.KubeletTimeFormat), i))
+				}
+			}
+		}
+	}
+	return s
+}
+
+// secondLines is web-1's lines at seconds, as the file holds those of secondsServer.
+func secondLines(seconds ...int) []logstore.Line {
+	out := make([]logstore.Line, len(seconds))
+	for i, n := range seconds {
+		out[i] = logstore.Line{TS: at(time.Duration(n) * time.Second).UnixNano(), Message: fmt.Sprint(n)}
+	}
+	return out
+}
+
+// secondsTo is the seconds from 0 up to n, n left out.
+func secondsTo(n int) []int {
+	out := make([]int, n)
+	for i := range out {
+		out[i] = i
+	}
+	return out
+}
+
+// tenSeconds is the seconds from 0 to 9, and minute those from 0 to 59.
+var tenSeconds, minute = secondsTo(10), secondsTo(60)
+
+// pagesFrom is the pages from first on, each one the cursor before it hands on the way
+// first reads, to the last.
+func pagesFrom(t *testing.T, svc *Service, first FetchRequest) []FetchResponse {
+	t.Helper()
+	resp, err := svc.Fetch(t.Context(), "7", first)
+	require.NoError(t, err)
+	pages := []FetchResponse{resp}
+	for {
+		next := resp.Page.Next
+		if first.PageFrom == PageFromLast {
+			next = resp.Page.Prev
+		}
+		if next == nil {
+			return pages
+		}
+		require.Less(t, len(pages), 100, "the pages do not end")
+		resp, err = svc.Fetch(t.Context(), "7", FetchRequest{Cursor: next, PageSize: first.PageSize})
+		require.NoError(t, err)
+		pages = append(pages, resp)
+	}
+}
+
+// Reading newer over web-1 and web-2, a line a second from 10:00:00 to 10:00:09, with
+// web-1's lines to 10:00:01 and at 10:00:03 saved apart, and one GET an instance: web-1
+// reads the gap between, then has sent its GET at 10:00:03. The page shows the lines up
+// to web-1's 10:00:03, excludes nothing and has a Next, which shows the rest (G24).
+func TestAPageCutAtAnInstancesRequestLimitShowsTheLinesUpToIt(t *testing.T) {
+	t.Parallel()
+	s := secondsServer(map[string][]int{"prod/web-1/app": tenSeconds, "prod/web-2/app": tenSeconds}, nil, 0)
+	svc, f := serviceOver(t, sharedMirror(t), s)
+	svc.set.quota = quotaOf(kubelet.Quota{Gets: 1})
+	seed(t, svc, f, rowOf("web-1", "app"), logstore.Fill{Lines: secondLines(0, 1)}, logstore.Fill{Lines: secondLines(3)})
+
+	page, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, PageFrom: PageFromFirst, Since: timeAt(0), Until: timeAt(time.Minute)})
+	require.NoError(t, err)
+
+	assert.Equal(t, []int{0, 0, 1, 1, 2, 2, 3}, secondsOf(page.Records))
+	assert.Empty(t, page.Excluded)
+	assert.Empty(t, page.Notices)
+	assert.Len(t, s.RequestsOf("prod/web-1/app"), 1)
+	require.NotNil(t, page.Page.Next)
+	next, err := svc.Fetch(t.Context(), "7", FetchRequest{Cursor: page.Page.Next})
+	require.NoError(t, err)
+	assert.Equal(t, []int{3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9}, secondsOf(next.Records))
+	assert.Nil(t, next.Page.Next)
+}
+
+// Reading older over web-1 and web-2, a line a second from 10:00:00 to 10:00:09, with
+// web-1's lines at 10:00:05 and from 10:00:07 saved apart, and four GETs an instance:
+// web-1 reads the gap above its saved lines and the gap between, two GETs each, then
+// has sent its GETs at 10:00:05. The page shows the lines from 10:00:05 on, excludes
+// nothing and has a Prev, which shows the rest (G24).
+func TestAPageReadOlderCutAtAnInstancesRequestLimitShowsTheLinesFromIt(t *testing.T) {
+	t.Parallel()
+	s := secondsServer(map[string][]int{"prod/web-1/app": tenSeconds, "prod/web-2/app": tenSeconds}, nil, 0)
+	svc, f := serviceOver(t, sharedMirror(t), s)
+	svc.set.quota = quotaOf(kubelet.Quota{Gets: 4})
+	seed(t, svc, f, rowOf("web-1", "app"), logstore.Fill{Lines: secondLines(5)}, logstore.Fill{Lines: secondLines(7, 8, 9)})
+
+	page, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, PageFrom: PageFromLast, Until: timeAt(9 * time.Second)})
+	require.NoError(t, err)
+
+	assert.Equal(t, []int{5, 5, 6, 6, 7, 7, 8, 8, 9, 9}, secondsOf(page.Records))
+	assert.Empty(t, page.Excluded)
+	assert.Len(t, s.RequestsOf("prod/web-1/app"), 4)
+	require.NotNil(t, page.Page.Prev)
+	prev, err := svc.Fetch(t.Context(), "7", FetchRequest{Cursor: page.Page.Prev})
+	require.NoError(t, err)
+	assert.Equal(t, []int{0, 0, 1, 1, 2, 2, 3, 3, 4, 4}, secondsOf(prev.Records))
+	assert.Nil(t, prev.Page.Prev)
+}
+
+// Reading older from 10:01:00 over web-1, a line a second from 10:00:00 to 10:00:59, and
+// web-2, from 10:00:52, with two GETs an instance: web-1 has sent its GETs inside its
+// first window, 10:00:50 to 10:01:00. The page is cut at that window's edge, excludes
+// nothing and has a Prev, and the pages from it read on, each line once (G24, G30).
+func TestAPageCutInsideAnInstancesFirstWindowReadsOn(t *testing.T) {
+	t.Parallel()
+	last := minute[52:]
+	s := secondsServer(map[string][]int{"prod/web-1/app": minute, "prod/web-2/app": last}, nil, 0)
+	svc, _ := serviceOver(t, sharedMirror(t), s)
+	svc.set.quota = quotaOf(kubelet.Quota{Gets: 2})
+
+	pages := pagesFrom(t, svc, FetchRequest{Scope: webScope, PageFrom: PageFromLast, Until: timeAt(time.Minute), PageSize: 500})
+
+	require.Greater(t, len(pages), 1)
+	first := pages[0]
+	assert.Equal(t, 50, secondsOf(first.Records)[0])
+	assert.Len(t, first.Records, 10+8)
+	assert.Empty(t, first.Excluded)
+	var got []int
+	for _, p := range slices.Backward(pages) {
+		assert.Empty(t, p.Excluded)
+		got = append(got, secondsOf(p.Records)...)
+	}
+	want := slices.Concat(minute, last)
+	slices.Sort(want)
+	assert.Equal(t, want, got)
+}
+
+// Reading older over web-1 and web-2, a line a second from 10:00:00 to 10:00:59, where
+// web-1 writes over the loud limit at 10:00:30: the page is cut at that second's top,
+// shows web-1 from 10:00:31 and web-2 from 10:00:30, and names web-1 too loud. Its
+// Prev shows the lines below the second, and no line of it is ever shown (G23).
+func TestAPageReadOlderSkipsALoudSecondAndReadsBelowIt(t *testing.T) {
+	t.Parallel()
+	s := secondsServer(map[string][]int{"prod/web-1/app": minute, "prod/web-2/app": minute}, map[string]int{"prod/web-1/app": 30}, 100)
+	svc, _ := serviceOver(t, sharedMirror(t), s)
+	svc.set.quota = quotaOf(kubelet.Quota{Second: 1 << 10})
+
+	pages := pagesFrom(t, svc, FetchRequest{Scope: webScope, PageFrom: PageFromLast, Until: timeAt(time.Minute), PageSize: 500})
+
+	require.Len(t, pages, 2)
+	first := pages[0]
+	require.Len(t, first.Notices, 1)
+	assert.Equal(t, refusal.CodeStreamSkipped, first.Notices[0].Code)
+	assert.Equal(t, refusal.Stream{Namespace: "prod", PodName: "web-1", ContainerName: "app"}, *first.Notices[0].Stream)
+	assert.Contains(t, first.Notices[0].Message, "more than 1 MiB of log in the second at 2026-10-08T10:00:30Z")
+	assert.Equal(t, 30, secondsOf(first.Records)[0])
+	assert.Len(t, first.Records, 29+30)
+	assert.Empty(t, first.Excluded)
+	below := pages[1]
+	assert.Empty(t, below.Notices)
+	assert.Len(t, below.Records, 30+30)
+	assert.Equal(t, 29, secondsOf(below.Records)[len(below.Records)-1])
+	for _, p := range pages {
+		for _, rec := range p.Records {
+			assert.False(t, rec.Stream.PodName == "web-1" && rec.Timestamp.Truncate(time.Second).Equal(at(30*time.Second)), "web-1's loud second is shown")
+		}
+	}
+}
+
+// Over web-1, a line a second from 10:00:00 to 10:00:59 and over the loud limit at
+// 10:00:30, three traversals of one file. Pages newer show the lines of the second
+// read before the limit and name web-1 once. Pages older from the end then read none of
+// the second and show none of what the file holds of it, below the stretch left unread,
+// and name web-1 once. The Prev of the newer page that named web-1 starts inside the
+// second: it shows the lines the file holds below it, and names nothing, since it
+// leaves none out. Every line outside the second is on each of the first two (G18, G23).
+func TestTraversalsOverALoudSecondAgreeOutsideItAndNameIt(t *testing.T) {
+	t.Parallel()
+	s := secondsServer(map[string][]int{"prod/web-1/app": minute}, map[string]int{"prod/web-1/app": 30}, 100)
+	svc, _ := serviceOver(t, sharedMirror(t), s)
+	svc.set.quota = quotaOf(kubelet.Quota{Second: 1 << 10})
+	// outside is the seconds of pages' records outside the loud second, inside the
+	// records in it, and named the index of each page with a notice.
+	split := func(pages []FetchResponse) (outside []int, inside []logline.Record, named []int) {
+		for i, p := range pages {
+			if len(p.Notices) > 0 {
+				named = append(named, i)
+			}
+			for _, rec := range p.Records {
+				if rec.Timestamp.Truncate(time.Second).Equal(at(30 * time.Second)) {
+					inside = append(inside, rec)
+				} else {
+					outside = append(outside, int(rec.Timestamp.Sub(at(0))/time.Second))
+				}
+			}
+		}
+		return outside, inside, named
+	}
+	rest := slices.DeleteFunc(slices.Clone(minute), func(n int) bool { return n == 30 })
+
+	newer := pagesFrom(t, svc, FetchRequest{Sources: web1Scope.Sources, PageFrom: PageFromFirst, Until: timeAt(time.Minute), PageSize: 7})
+
+	outside, inside, named := split(newer)
+	assert.Equal(t, rest, outside)
+	assert.NotEmpty(t, inside)
+	assert.Less(t, len(inside), 101, "the second is read whole")
+	require.Len(t, named, 1)
+
+	older := pagesFrom(t, svc, FetchRequest{Sources: web1Scope.Sources, PageFrom: PageFromLast, Until: timeAt(time.Minute), PageSize: 7})
+
+	slices.Reverse(older)
+	outside, shown, namedOlder := split(older)
+	assert.Equal(t, rest, outside)
+	assert.Empty(t, shown)
+	assert.Len(t, namedOlder, 1)
+
+	back, err := svc.Fetch(t.Context(), "7", FetchRequest{Cursor: newer[named[0]].Page.Prev, PageSize: 500})
+	require.NoError(t, err)
+
+	var before []logline.Record
+	for _, p := range newer[:named[0]] {
+		before = append(before, p.Records...)
+	}
+	assert.Equal(t, before, back.Records)
+	assert.Empty(t, back.Notices)
+}
+
+// A view of web-1 alone, whose newest second, 10:00:59, is too loud, answers a page
+// from the end with no line, the notice and a Prev, which shows the lines below the
+// second (G23).
+func TestAViewOfOneTooLoudInstanceAnswersAPageWithNoLine(t *testing.T) {
+	t.Parallel()
+	s := secondsServer(map[string][]int{"prod/web-1/app": append(slices.Clone(tenSeconds), 59)}, map[string]int{"prod/web-1/app": 59}, 100)
+	svc, _ := serviceOver(t, sharedMirror(t), s)
+	svc.set.quota = quotaOf(kubelet.Quota{Second: 1 << 10})
+
+	page, err := svc.Fetch(t.Context(), "7", FetchRequest{Sources: web1Scope.Sources, PageFrom: PageFromLast, Until: timeAt(time.Minute)})
+	require.NoError(t, err)
+
+	assert.Empty(t, page.Records)
+	require.Len(t, page.Notices, 1)
+	assert.Equal(t, refusal.CodeStreamSkipped, page.Notices[0].Code)
+	assert.Empty(t, page.Excluded)
+	require.NotNil(t, page.Page.Prev)
+	prev, err := svc.Fetch(t.Context(), "7", FetchRequest{Cursor: page.Page.Prev})
+	require.NoError(t, err)
+	assert.Equal(t, tenSeconds, secondsOf(prev.Records))
+	assert.Empty(t, prev.Notices)
+}
+
+// limitedCase pages c through the service over its world under quota, and answers what
+// broke the rules of stable history (checkStableTraversal) and the bytes each page read
+// of the kubelet's bodies.
+func limitedCase(t *testing.T, c stableCase, quota kubelet.Quota) (problems, []int64) {
+	t.Helper()
+	p := newServicePager(t, c.w, c.now)
+	p.svc.set.quota = quota
+	var read []int64
+	last := int64(0)
+	after := func(answer) {
+		n := p.read.Load()
+		read = append(read, n-last)
+		last = n
+	}
+	return checkStableTraversal(t.Context(), &hookedPager{pager: p, after: after}, c), read
+}
+
+// manyContainers is a world of n pods, web-1 to web-n, each one's app writing lines(p),
+// p counted from 0.
+func manyContainers(n int, lines func(p int) []worldLine) world {
+	var w world
+	for p := range n {
+		w.instances = append(w.instances, webInstance(fmt.Sprintf("web-%d", p+1), 0, lines(p)...))
+	}
+	return w
+}
+
+// A grep that matches nothing over 100 containers, 500 lines each, pages from the end
+// under the default limits scaled down to a tenth of each log: each page reads no more
+// than the query's bytes and a reserve for each container, one probe for its first
+// line and one second of log at the loud limit, and the pages go on, with no line,
+// until every container reaches its first line (G24).
+func TestAGrepWithNoMatchOverManyContainersReadsWithinItsLimits(t *testing.T) {
+	t.Parallel()
+	w := manyContainers(100, func(p int) []worldLine {
+		lines := make([]worldLine, 500)
+		for i := range lines {
+			lines[i] = served(time.Duration(p)*time.Second+time.Duration(i)*time.Second/10, fmt.Sprintf("line %d", i))
+		}
+		return lines
+	})
+	req := FetchRequest{PageFrom: PageFromLast, Until: timeAt(3 * time.Minute), Grep: "^nothing$"}
+	quota := kubelet.Quota{Second: 16 << 10, Stream: 256 << 10, Gets: 16, Query: 1 << 20, Window: 64 << 10, MinWindow: 1 << 10, Part: 256}
+
+	found, read := limitedCase(t, stableCase{w: w, req: req, now: at(time.Hour), then: []FetchRequest{{}}}, quota)
+
+	assert.Empty(t, found)
+	assert.Greater(t, len(read), 1, "the query's bytes cut the first page")
+	bound := quota.Query + int64(len(w.instances))*(quota.Second+100)
+	for i, n := range read {
+		assert.LessOrEqual(t, n, bound, "page %d", i)
+	}
+}
+
+// A burst of fifty lines in each of 100 containers over five seconds, the window ending
+// as it does, pages back under small limits with lines on every page, every line once
+// in G11's order (G18, G24).
+func TestABurstInManyContainersPagesBackWithLinesOnEveryPage(t *testing.T) {
+	t.Parallel()
+	w := manyContainers(100, func(int) []worldLine {
+		lines := make([]worldLine, 50)
+		for i := range lines {
+			lines[i] = served(10*time.Second+time.Duration(i)*time.Second/10, fmt.Sprintf("burst %d", i))
+		}
+		return lines
+	})
+	req := FetchRequest{PageFrom: PageFromLast, Until: timeAt(15 * time.Second), PageSize: 500}
+	quota := quotaOf(kubelet.Quota{Second: 512, Stream: 4 << 10, Gets: 3, Query: 64 << 10, Window: 4 << 10, MinWindow: 64, Part: 64})
+	var empty []int
+	p := newServicePager(t, w, at(time.Hour))
+	p.svc.set.quota = quota
+	after := func(a answer) {
+		if len(a.Records) == 0 {
+			empty = append(empty, a.page)
+		}
+	}
+
+	found := checkStableTraversal(t.Context(), &hookedPager{pager: p, after: after}, stableCase{w: w, req: req, now: at(time.Hour), then: []FetchRequest{{PageSize: 500}}})
+
+	assert.Empty(t, found)
+	assert.Empty(t, empty, "pages with no line")
+}
+
+// Pages newer over web-1, whose line at 10:00:01 is 12 KiB, larger than the query's
+// bytes, and web-2, under a query's bytes the first GET spends: the line is read on a
+// page of its own, which reads it once and beside it no more than the query's bytes
+// and what the bodies' buffers hold, and every page moves (G19, G24).
+func TestALineLargerThanTheReserveIsReadAndThePagesMove(t *testing.T) {
+	t.Parallel()
+	big := strings.Repeat("x", 12<<10)
+	w := world{instances: []instance{
+		webInstance("web-1", 0, served(0, "a"), served(time.Second, big), served(2*time.Second, "b"), served(3*time.Second, "c")),
+		webInstance("web-2", 0, served(0, "a"), served(2*time.Second, "b")),
+	}}
+	req := FetchRequest{PageFrom: PageFromFirst, Until: timeAt(time.Minute)}
+	quota := quotaOf(kubelet.Quota{Query: 4 << 10})
+
+	found, read := limitedCase(t, stableCase{w: w, req: req, now: at(time.Hour), then: []FetchRequest{{}}}, quota)
+
+	assert.Empty(t, found)
+	assert.Greater(t, len(read), 1)
+	for i, n := range read {
+		assert.LessOrEqual(t, n, quota.Query+int64(len(big))+16<<10, "page %d", i)
+	}
+}
+
+// A view of web-1, a line a second from 10:00:00 to 10:00:09, whose query's bytes are
+// spent before its first GET: the GET sends 10:00:00, the line it may read past them,
+// and its body breaks. The try after reads one more line past the one it joins, and the
+// page shows both, excludes nothing and has a Next: a try that fails after spending
+// the reserve leaves no instance unread (G24, G26).
+func TestATryThatFailsAfterItsReserveExcludesNothing(t *testing.T) {
+	t.Parallel()
+	s := secondsServer(map[string][]int{"prod/web-1/app": tenSeconds}, nil, 0)
+	s.BreakNext(1)
+	svc, _ := serviceOver(t, sharedMirror(t), s)
+	svc.set.quota = quotaOf(kubelet.Quota{Query: 1})
+	svc.set.pageTries.Waits = []time.Duration{time.Millisecond, time.Millisecond}
+
+	page, err := svc.Fetch(t.Context(), "7", FetchRequest{Sources: web1Scope.Sources, PageFrom: PageFromFirst, Since: timeAt(0), Until: timeAt(time.Minute)})
+	require.NoError(t, err)
+
+	assert.Equal(t, []int{0, 1}, secondsOf(page.Records))
+	assert.Empty(t, page.Excluded)
+	assert.Empty(t, page.Notices)
+	assert.NotNil(t, page.Page.Next)
+	assert.Len(t, s.RequestsOf("prod/web-1/app"), 2)
+}
+
+// A view of web-1, a line a second from 10:00:00 to 10:00:09, read newer from its line
+// at 10:00:00 with one GET an instance, which breaks before its first line. The try
+// after reads, though web-1 has sent its GET: the page shows the lines from 10:00:01
+// on and excludes nothing. Cut where it stood, the page would not move (G19, G24, G26).
+func TestATryPastAnInstancesRequestLimitStillReads(t *testing.T) {
+	t.Parallel()
+	s := secondsServer(map[string][]int{"prod/web-1/app": tenSeconds}, nil, 0)
+	svc, _ := serviceOver(t, sharedMirror(t), s)
+	svc.set.pageTries.Waits = []time.Duration{time.Millisecond, time.Millisecond}
+	// The query's bytes cut the first page at its first line, so the file holds no
+	// line past the one the next page reads on from.
+	svc.set.quota = quotaOf(kubelet.Quota{Query: 1})
+	first, err := svc.Fetch(t.Context(), "7", FetchRequest{Sources: web1Scope.Sources, PageFrom: PageFromFirst, Since: timeAt(0), Until: timeAt(time.Minute)})
+	require.NoError(t, err)
+	require.Equal(t, []int{0}, secondsOf(first.Records))
+	require.NotNil(t, first.Page.Next)
+	svc.set.quota = quotaOf(kubelet.Quota{Gets: 1})
+	s.BreakNext(0)
+
+	page, err := svc.Fetch(t.Context(), "7", FetchRequest{Cursor: first.Page.Next})
+	require.NoError(t, err)
+
+	assert.Equal(t, tenSeconds[1:], secondsOf(page.Records))
+	assert.Empty(t, page.Excluded)
+	assert.Empty(t, page.Notices)
+	assert.Nil(t, page.Page.Next)
+	assert.Len(t, s.RequestsOf("prod/web-1/app"), 3)
+}
+
+// Pages older over web-1 and web-2, a line a second from 10:00:00 to 10:00:59, where
+// web-1 writes over the loud limit at 10:00:20 and web-2 at 10:00:40: each page is cut
+// at the nearer loud second and names its instance, once. The pages move past each,
+// show every other line once, and no line of either second (G19, G23).
+func TestPagesOverInstancesEachTooLoudMovePastEverySecond(t *testing.T) {
+	t.Parallel()
+	s := secondsServer(map[string][]int{"prod/web-1/app": minute, "prod/web-2/app": minute}, map[string]int{"prod/web-1/app": 20, "prod/web-2/app": 40}, 100)
+	svc, _ := serviceOver(t, sharedMirror(t), s)
+	svc.set.quota = quotaOf(kubelet.Quota{Second: 1 << 10})
+
+	pages := pagesFrom(t, svc, FetchRequest{Scope: webScope, PageFrom: PageFromLast, Until: timeAt(time.Minute), PageSize: 500})
+
+	require.Len(t, pages, 3)
+	var named []string
+	shown := map[string][]int{}
+	for _, p := range slices.Backward(pages) {
+		for _, n := range p.Notices {
+			named = append(named, n.Stream.PodName)
+		}
+		for _, rec := range p.Records {
+			shown[rec.Stream.PodName] = append(shown[rec.Stream.PodName], int(rec.Timestamp.Sub(at(0))/time.Second))
+		}
+	}
+	assert.Equal(t, []string{"web-1", "web-2"}, named, "oldest page first")
+	without := func(skip int) []int {
+		return slices.DeleteFunc(slices.Clone(minute), func(n int) bool { return n == skip })
+	}
+	assert.Equal(t, without(20), shown["web-1"])
+	assert.Equal(t, without(40), shown["web-2"])
+}
+
+// Pages newer over web-1, whose lines of a kilobyte spend the query's bytes on every
+// page, and web-2, whose short lines spend almost none: web-1 cuts every page, and
+// every page moves, web-2 too, to the last line, each line once in G11's order (G11,
+// G19, G24).
+func TestAnInstanceThatCutsEveryPageStarvesNoOther(t *testing.T) {
+	t.Parallel()
+	long := strings.Repeat("x", 1<<10)
+	var web1, web2 []worldLine
+	for n := range 20 {
+		web1 = append(web1, served(time.Duration(n)*time.Second, fmt.Sprintf("%d %s", n, long)))
+		web2 = append(web2, served(time.Duration(n)*time.Second+time.Second/2, fmt.Sprint(n)))
+	}
+	w := world{instances: []instance{webInstance("web-1", 0, web1...), webInstance("web-2", 0, web2...)}}
+	req := FetchRequest{PageFrom: PageFromFirst, Until: timeAt(time.Minute)}
+	quota := quotaOf(kubelet.Quota{Query: 8 << 10})
+
+	found, read := limitedCase(t, stableCase{w: w, req: req, now: at(time.Hour), then: []FetchRequest{{}}}, quota)
+
+	assert.Empty(t, found)
+	assert.Greater(t, len(read), 2, "web-1 cuts the pages")
+}
+
+// Pages newer over web-1, twenty lines of a kilobyte at 10:00:05, and web-2, three
+// lines at 10:00:05, under a query's bytes that cut web-1 inside that timestamp: the
+// pages give every line once, web-1's at 10:00:05 before web-2's, as G11 orders lines
+// of one timestamp (G11, G18, G24).
+func TestACutInsideATimestampSkipsNoLineOfIt(t *testing.T) {
+	t.Parallel()
+	long := strings.Repeat("x", 1<<10)
+	var web1 []worldLine
+	for n := range 20 {
+		web1 = append(web1, served(5*time.Second, fmt.Sprintf("%d %s", n, long)))
+	}
+	w := world{instances: []instance{
+		webInstance("web-1", 0, append(web1, served(9*time.Second, "last"))...),
+		webInstance("web-2", 0, served(5*time.Second, "a"), served(5*time.Second, "b"), served(5*time.Second, "c"), served(9*time.Second, "last")),
+	}}
+	req := FetchRequest{PageFrom: PageFromFirst, Until: timeAt(time.Minute)}
+	quota := quotaOf(kubelet.Quota{Query: 8 << 10})
+
+	found, read := limitedCase(t, stableCase{w: w, req: req, now: at(time.Hour), then: []FetchRequest{{}}}, quota)
+
+	assert.Empty(t, found)
+	assert.Greater(t, len(read), 1, "the query's bytes cut web-1 inside 10:00:05")
+}
+
+// Reading newer over web-1, a line a second from 10:00:00 to 10:00:59, which writes
+// over the loud limit at 10:00:30: the page keeps the lines of that second read before
+// the limit, is cut past the second and names web-1 too loud. Its Next reads on from
+// 10:00:31 and never reads the second again (G23).
+func TestAPageReadNewerSkipsTheRestOfALoudSecond(t *testing.T) {
+	t.Parallel()
+	s := secondsServer(map[string][]int{"prod/web-1/app": minute}, map[string]int{"prod/web-1/app": 30}, 100)
+	svc, _ := serviceOver(t, sharedMirror(t), s)
+	svc.set.quota = quotaOf(kubelet.Quota{Second: 1 << 10})
+
+	pages := pagesFrom(t, svc, FetchRequest{Sources: web1Scope.Sources, PageFrom: PageFromFirst, Since: timeAt(0), Until: timeAt(time.Minute), PageSize: 500})
+
+	require.Len(t, pages, 2)
+	first, next := pages[0], pages[1]
+	require.Len(t, first.Notices, 1)
+	assert.Equal(t, refusal.CodeStreamSkipped, first.Notices[0].Code)
+	seconds := secondsOf(first.Records)
+	assert.Equal(t, minute[:31], slices.Compact(seconds))
+	assert.Less(t, len(seconds), 31+100, "the second is cut")
+	assert.Empty(t, next.Notices)
+	assert.Equal(t, minute[31:], secondsOf(next.Records))
+	for _, q := range s.RequestsOf("prod/web-1/app")[1:] {
+		assert.Equal(t, "2026-10-08T10:00:31Z", q.Get("sinceTime"))
+	}
+}
+
+// Once pages newer over web-1 have saved the lines of its loud second, 10:00:30, that
+// they read before the limit, pages older show no line of that second: they name web-1
+// too loud and read on below it (G23).
+func TestAPageReadOlderShowsNoSavedLineOfALoudSecond(t *testing.T) {
+	t.Parallel()
+	s := secondsServer(map[string][]int{"prod/web-1/app": minute}, map[string]int{"prod/web-1/app": 30}, 100)
+	svc, _ := serviceOver(t, sharedMirror(t), s)
+	svc.set.quota = quotaOf(kubelet.Quota{Second: 1 << 10})
+	loud := func(pages []FetchResponse) []string {
+		var out []string
+		for _, p := range pages {
+			for _, rec := range p.Records {
+				if rec.Timestamp.Truncate(time.Second).Equal(at(30 * time.Second)) {
+					out = append(out, rec.Message)
+				}
+			}
+		}
+		return out
+	}
+	saved := loud(pagesFrom(t, svc, FetchRequest{Sources: web1Scope.Sources, PageFrom: PageFromFirst, Since: timeAt(0), Until: timeAt(time.Minute), PageSize: 500}))
+	require.NotEmpty(t, saved)
+
+	pages := pagesFrom(t, svc, FetchRequest{Sources: web1Scope.Sources, PageFrom: PageFromLast, Until: timeAt(time.Minute), PageSize: 500})
+
+	require.Len(t, pages, 2)
+	assert.Empty(t, loud(pages))
+	require.Len(t, pages[0].Notices, 1)
+	assert.Equal(t, refusal.CodeStreamSkipped, pages[0].Notices[0].Code)
+	assert.Len(t, pages[1].Records, 30)
+}
+
+// Reading older to 10:00:31, included, over web-1, a line at 10:00:29, 10:00:30 and
+// 10:00:31, where 10:00:30 is over the loud limit: the page shows 10:00:31, a second of
+// its own above the loud one, and names web-1. Its Prev shows 10:00:29 (G18, G23).
+func TestAPageReadOlderShowsTheLineAtItsBoundAboveALoudSecond(t *testing.T) {
+	t.Parallel()
+	s := secondsServer(map[string][]int{"prod/web-1/app": {29, 30, 31}}, map[string]int{"prod/web-1/app": 30}, 100)
+	svc, _ := serviceOver(t, sharedMirror(t), s)
+	svc.set.quota = quotaOf(kubelet.Quota{Second: 1 << 10})
+
+	pages := pagesFrom(t, svc, FetchRequest{Sources: web1Scope.Sources, PageFrom: PageFromLast, Until: timeAt(31 * time.Second), PageSize: 500})
+
+	var shown []int
+	notices := 0
+	for _, p := range slices.Backward(pages) {
+		shown = append(shown, secondsOf(p.Records)...)
+		notices += len(p.Notices)
+	}
+	assert.Equal(t, []int{29, 31}, shown)
+	assert.Equal(t, 1, notices)
 }

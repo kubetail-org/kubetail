@@ -91,22 +91,25 @@ type Outcome struct {
 	// Edge is where a Cut, a Failed or a Replaced read stopped, or an Ended one that
 	// wrote lines first: the last place it proved, nil when it proved none, as when a
 	// restart came before its first write. Forward, every line up to it is saved;
-	// backward, every line from it on.
+	// backward, every line from it on. A loud second's edge is the one exception: it
+	// lies past the lines the read left of that second.
 	Edge *logstore.Pos
-	// Proved is the ranges the read proved empty, oldest first. The walk that follows
-	// the demand crosses them, once.
+	// Proved is the ranges the read proved empty, oldest first, and with them the
+	// stretch of a loud second a Cut read left unread. The walk that follows the demand
+	// crosses them, once, and nothing writes them to the file.
 	Proved []Proved
 	// Cause is why a Cut, an Ended or a Failed demand stopped. It carries a
 	// refusal.Code where one applies (too-loud, denied, read-failed).
 	Cause error
 }
 
-// Proved is a range of an instance's log a read proved holds no line, From and To
-// both included. No chunk records it: a chunk starts and ends at a line.
+// Proved is a range of an instance's log the walk after a read may cross, From and
+// To both included: one the read proved holds no line, or the stretch of a loud second
+// it left unread. No chunk records it: a chunk starts and ends at a line.
 type Proved struct{ From, To logstore.Pos }
 
-// prove adds the range from from to to, both included, to what o's read proved empty.
-// A range that holds no place adds nothing.
+// prove adds the range from from to to, both included, to what the walk after o's
+// read may cross. A range that holds no place adds nothing.
 func (o *Outcome) prove(from, to logstore.Pos) {
 	if from.Compare(to) <= 0 {
 		o.Proved = append(o.Proved, Proved{From: from, To: to})

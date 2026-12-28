@@ -17,6 +17,7 @@ package logsync
 import (
 	"context"
 	"errors"
+	"math"
 	"time"
 
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/kubelet"
@@ -66,6 +67,13 @@ import (
 //
 // The read also stops once it has written d.Want lines that d.Keep keeps: the rest of
 // the gap stays a live gap.
+//
+// A read that h's caller's limits cut ends Cut at the last line it wrote, the rest of
+// the gap a live gap: the read spends its limits, and is never cut before a line past
+// the one it joined, so a demand whose limits are spent still saves one. A loud second
+// ends it Cut too, its cause the kubelet.LoudSecond, with the lines of that second it
+// read before the limit written: its edge lies past every line of the second, which
+// Proved holds from the last line written, though the read left lines there.
 //
 // The janitor may evict a chunk at either edge during the read. The link to it then
 // writes nothing, and the caller's walk crosses what Proved holds of the range.
@@ -154,15 +162,13 @@ func (s *syncer) forward(ctx context.Context, h *Handle, d Demand, e edges) (Out
 		return Outcome{}, err
 	}
 	// A read that failed short of what the demand asked is written as far as it got,
-	// and tried judges the failure.
-	failed := !filled && r.Err != nil
+	// and tried judges the failure. One a limit or a loud second cut is written as far
+	// as it got, and ends Cut.
+	loud := kubelet.FailureKind(r.Err) == kubelet.FailLimit
+	failed := !filled && r.Err != nil && !loud
+	cut := !filled && !reached && !failed && r.Short
 	switch {
-	case filled:
-	case kubelet.FailureKind(r.Err) == kubelet.FailLimit:
-		panic("not implemented: step 9") // coverage:ignore step 9 builds a read stopped at a loud second
-	case failed:
-	case r.Short:
-		panic("not implemented: step 9") // coverage:ignore step 9 builds a read cut at a limit
+	case filled, failed, cut:
 	case !joined:
 		panic("not implemented: step 11") // coverage:ignore step 11 builds a read whose line is gone
 	case e.past != nil && !reached:
@@ -197,6 +203,16 @@ func (s *syncer) forward(ctx context.Context, h *Handle, d Demand, e edges) (Out
 	}
 	switch {
 	case filled:
+	case cut && loud:
+		// The page is cut past the loud second, so the next reads on from the second
+		// after it. The walk to the edge passes over what the read left of the second.
+		out.Ending, out.Cause = Cut, r.Err
+		out.Edge = &logstore.Pos{TS: r.Stop.Timestamp.UnixNano(), Ord: math.MaxInt}
+		out.prove(past, *out.Edge)
+	case cut:
+		// The read is never cut before its first line past the one it joined, so it
+		// wrote a line.
+		out.Ending, out.Edge, out.Cause = Cut, b.last, errSpent
 	case reached:
 		out.prove(past, e.past.Pos.Prev())
 	case d.Far != nil:

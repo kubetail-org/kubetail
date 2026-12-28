@@ -17,6 +17,7 @@ package logsync
 import (
 	"context"
 	"errors"
+	"math"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -26,6 +27,7 @@ import (
 
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/testutil"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/kubelet"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstest"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstore"
 )
@@ -550,4 +552,92 @@ func TestADemandFailsWhenTheFileFailsARead(t *testing.T) {
 	_, err := h.Cover(t.Context(), Demand{At: from(10), Want: 10, Keep: keepAll})
 
 	assert.ErrorIs(t, err, logstore.ErrClosed)
+}
+
+// A demand whose caller has sent its GETs reads no further gap: with one GET, after a
+// demand from 10:00:10 for three lines, a demand from 10:00:12, the last line saved,
+// ends Cut there with no request, and one from a place that is no line ends Cut at
+// the nearest cut place back from it (G24).
+func TestADemandThatHasSentItsGETsReadsNoFurtherGap(t *testing.T) {
+	t.Parallel()
+	reg, row := testRegistry(t, noJanitor, servesWeb1)
+	b := web1Backend()
+	h := limitedHandleOn(t, reg, row, b, limitsOf(kubelet.Quota{Gets: 1, Query: 1 << 20}))
+	_, err := h.Cover(t.Context(), Demand{At: from(10), Want: 3, Keep: keepAll})
+	require.NoError(t, err)
+
+	o, err := h.Cover(t.Context(), Demand{At: posAt(12), From: passed(web1Line(12)), Want: 3, Keep: keepAll})
+	require.NoError(t, err)
+	assert.Equal(t, Outcome{Ending: Cut, Edge: new(posAt(12)), Cause: errSpent}, o)
+
+	o, err = h.Cover(t.Context(), Demand{At: from(20), Want: 3, Keep: keepAll})
+	require.NoError(t, err)
+	assert.Equal(t, Outcome{Ending: Cut, Edge: new(posAt(20).Prev()), Cause: errSpent}, o)
+	assert.Len(t, b.Requests(), 1)
+}
+
+// A try after one that failed reads its gap though its caller has sent its GETs: with
+// one GET, which a 503 answers, the try after reads, and the limits cut it past what
+// they leave every read. Going newer the one GET holds the demand's lines. Going older
+// the read is cut after its one-second window, at 10:00:59. Neither is cut where it
+// stands (G19, G24).
+func TestARetryReadsThoughItsCallerHasSentItsGETs(t *testing.T) {
+	t.Parallel()
+	retried := func(t *testing.T, d Demand) (Outcome, []logstore.Line) {
+		reg, row := testRegistry(t, noJanitor, servesWeb1)
+		b := web1Backend()
+		b.Script(unavailable())
+		caller := Caller{
+			Backend: kubelet.New(b.Get),
+			Limits:  limitsOf(kubelet.Quota{Gets: 1, Query: 1 << 20}),
+			Tries:   Tries{Waits: []time.Duration{time.Millisecond}},
+		}
+		h, err := reg.Syncer(row, web1, caller)
+		require.NoError(t, err)
+		t.Cleanup(h.Release)
+		o, err := h.Cover(t.Context(), d)
+		require.NoError(t, err)
+		_, lines := saved(t, reg, row)
+		return o, lines
+	}
+	t.Run("newer", func(t *testing.T) {
+		t.Parallel()
+		o, lines := retried(t, Demand{At: from(10), Want: 3, Keep: keepAll})
+		assert.Equal(t, Outcome{Ending: Covered}, o)
+		assert.Equal(t, web1Lines(10, 12), lines)
+	})
+	t.Run("older", func(t *testing.T) {
+		t.Parallel()
+		o, lines := retried(t, older(from(60), 3))
+		assert.Equal(t, Cut, o.Ending)
+		assert.Equal(t, new(posAt(59)), o.Edge)
+		assert.Equal(t, web1Lines(59, 59), lines)
+	})
+}
+
+// A cut that is no line stands at ordinal 0 or math.MaxInt of a timestamp, back the
+// way its read goes from the place it is cut at, so the lines between lie past the
+// cut.
+func TestACutStandsAtACutPlace(t *testing.T) {
+	t.Parallel()
+	const ts = 5_000
+	pos := func(ts int64, ord int) logstore.Pos { return logstore.Pos{TS: ts, Ord: ord} }
+	for _, tc := range []struct {
+		name string
+		at   logstore.Pos
+		dir  logline.Direction
+		want logstore.Pos
+	}{
+		{"ordinal 0 stands", pos(ts, 0), logline.Newer, pos(ts, 0)},
+		{"the last ordinal stands", pos(ts, math.MaxInt), logline.Older, pos(ts, math.MaxInt)},
+		{"before a timestamp, going newer", pos(ts, -1), logline.Newer, pos(ts-1, math.MaxInt)},
+		{"inside a timestamp, going newer", pos(ts, 3), logline.Newer, pos(ts, 0)},
+		{"before a timestamp, going older", pos(ts, -1), logline.Older, pos(ts, 0)},
+		{"inside a timestamp, going older", pos(ts, 3), logline.Older, pos(ts, math.MaxInt)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, cutPlace(tc.at, tc.dir))
+		})
+	}
 }

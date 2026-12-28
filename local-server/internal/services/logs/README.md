@@ -105,8 +105,6 @@ The service answers two reads. `Service.Fetch` answers one **page** of lines.
   line again. G43 says what carries over to a resumed tail.
 - A **target** is a number that is not final. The bound it stands for is promised; its value
   may change.
-- A **provisional** rule is one not yet shown to be achievable. A step of the spec proves it or
-  changes it.
 
 Every example below uses two pods of one Deployment, unless it says otherwise. Each pod has one
 container, named here by its pod:
@@ -292,12 +290,6 @@ of its own, it becomes a limit.
   promised](#what-is-not-promised).
 - The Cluster Agent reads the log files on the node, so it can settle what this API cannot.
   The limits here are left to it.
-
-This rule is provisional:
-
-| Rule | What must be shown | Spec |
-| --- | --- | --- |
-| G24 | That a byte bound, order, progress, bounded tries and no exclusion hold together | Step 9 |
 
 ### The window
 
@@ -694,14 +686,15 @@ an error.
 
 Every page moves forward (G19), and no instance is left unread for lack of budget: an instance
 the page needs a read from gets one. To keep that, each instance has a reserve the shared
-budget cannot spend: one line toward newer lines, or one second of log toward older ones. So
-the most a page downloads is its shared budget plus one reserve per instance: 64 MiB plus up to
-1 MiB for each instance (targets). The limits count the bytes of the response bodies the
-service reads, and every try counts against them.
+budget cannot spend: one line toward newer lines, or one second of log toward older ones. A
+try that fails has spent its reserve, and the next try gets another.
 
-This rule is provisional. Five promises meet here: a byte bound, G11's order across instances,
-a page that always moves, bounded tries, and no exclusion for lack of budget. Step 9 of the
-spec must show they hold together. Until then the figure above is not a bound.
+A read also passes its budget by what it must read to find where to stop: the second of the
+line it goes on from, the line it is in when the budget runs out, a window it reads again
+smaller. Each is at most one second of log, so at most 1 MiB. So the most a page downloads is
+its shared budget plus a few such reads for each try of each instance: 64 MiB plus up to 4 MiB
+a try (targets). The count of those reads is not promised. G26 bounds the tries. The limits count the bytes of the response
+bodies the service reads, and every try counts against them.
 
 An instance whose next line lies past the page's last line keeps its position. It has nothing
 to give this page.

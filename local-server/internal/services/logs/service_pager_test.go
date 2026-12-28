@@ -16,7 +16,10 @@ package logs
 
 import (
 	"context"
+	"io"
+	"net/http"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -37,6 +40,8 @@ type servicePager struct {
 	f       *fakeService
 	kubelet *logstest.Server
 	sources []ScopeSource
+	// read counts the bytes of the kubelet's bodies the service has read.
+	read *atomic.Int64
 }
 
 // newServicePager is the service over w, its first pages resolved at now.
@@ -70,7 +75,37 @@ func newServicePager(t testing.TB, w world, now time.Time) *servicePager {
 	}
 	svc, f := serviceOver(t, newMirror(t, objects...), kubelet)
 	svc.set.now = func() time.Time { return now }
-	return &servicePager{svc: svc, f: f, kubelet: kubelet, sources: sources}
+	read := new(atomic.Int64)
+	client := *f.lease.conn.HTTPClient
+	client.Transport = countingTransport{RoundTripper: client.Transport, read: read}
+	f.lease.conn.HTTPClient = &client
+	return &servicePager{svc: svc, f: f, kubelet: kubelet, sources: sources, read: read}
+}
+
+// countingTransport counts in read the bytes of each response body its caller reads.
+type countingTransport struct {
+	http.RoundTripper
+	read *atomic.Int64
+}
+
+func (c countingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := c.RoundTripper.RoundTrip(req)
+	if err == nil {
+		resp.Body = countingBody{ReadCloser: resp.Body, read: c.read}
+	}
+	return resp, err
+}
+
+// countingBody is a body that counts in read the bytes its caller reads.
+type countingBody struct {
+	io.ReadCloser
+	read *atomic.Int64
+}
+
+func (b countingBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	b.read.Add(int64(n))
+	return n, err
 }
 
 func (p *servicePager) Fetch(ctx context.Context, _ cluster.ClusterID, req FetchRequest) (FetchResponse, error) {

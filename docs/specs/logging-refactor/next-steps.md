@@ -199,8 +199,9 @@ is the place to settle:
 - **Step 15's "Stopped" reader state** says an instance answered 403 is read again "at another
   generation". With exclusions keyed by instance, another generation is a new instance, so the
   state may be redundant.
-- **The size of a page's bound.** A page downloads at most the query's bytes plus one reserve
-  per instance: 64 MiB plus up to 1 MiB for each of up to 200 instances
+- **The size of a page's bound.** A page downloads at most the query's bytes plus a few reads
+  of at most the loud limit per instance and try: 64 MiB plus up to 4 MiB for each of up to
+  200 instances
   ([step 9](9-limits.md#2-a-cut)). The numbers are first targets. Settle them against a real
   cluster. A lower loud limit lowers the bound.
 - **An exact resume of a tail that started from now.** An instance that sent nothing before the

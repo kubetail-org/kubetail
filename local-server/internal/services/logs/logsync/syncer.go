@@ -22,7 +22,9 @@ package logsync
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"math"
 	"sync"
 
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/kubelet"
@@ -81,6 +83,9 @@ type syncer struct {
 	// done closes once run has returned.
 	done chan struct{}
 }
+
+// errSpent is the cause of a demand cut because its caller's limits are spent.
+var errSpent = errors.New("logsync: the caller's limits are spent")
 
 // request is one Cover call waiting for the loop. Its ctx ends its read. It names its
 // handle, so what the read wrote held is the handle's even when its caller has left.
@@ -141,8 +146,16 @@ func (s *syncer) serve(ctx context.Context, req request) (a answer) {
 	return a
 }
 
-// cover reads what d asks for of the gap it stands in, as the file holds it now.
-func (s *syncer) cover(ctx context.Context, h *Handle, d Demand) (Outcome, error) {
+// cover reads what d asks for of the gap it stands in, as the file holds it now. A
+// caller that has sent its GETs or spent its stream's bytes (kubelet.Limits.UsedUp)
+// reads no gap: the demand ends Cut where it stands, at d.At, or where d.At is no line
+// it read, the nearest cut place back from it (cutPlace).
+//
+// retry is whether a try of d has failed. A retry reads its gap all the same, and its
+// limits cut the read past the line or the window they leave every read (G24). A
+// retry cut where it stands could stand where its reader began, and the page would
+// not move.
+func (s *syncer) cover(ctx context.Context, h *Handle, d Demand, retry bool) (Outcome, error) {
 	// next is the first place past d.At the demand's way.
 	next := d.At.Next()
 	if d.Dir == logline.Older {
@@ -186,6 +199,12 @@ func (s *syncer) cover(ctx context.Context, h *Handle, d Demand) (Outcome, error
 			out.prove(next, gap.Before.Prev())
 		case inGap && gap.Lost:
 			panic("not implemented: step 11") // coverage:ignore step 11 builds lost gaps
+		case inGap && !retry && h.caller.Limits.UsedUp():
+			edge := d.At
+			if e.from == nil {
+				edge = cutPlace(d.At, d.Dir)
+			}
+			return Outcome{Ending: Cut, Edge: &edge, Cause: errSpent}, nil
 		case inGap && d.Dir == logline.Older:
 			return s.backward(ctx, h, d, e)
 		case inGap:
@@ -203,6 +222,24 @@ func (s *syncer) cover(ctx context.Context, h *Handle, d Demand) (Outcome, error
 		h.hold(s.reg.file.HoldChunks(spanChunks(chunks, cov, reaches)...))
 		held = true
 	}
+}
+
+// cutPlace is the nearest place to p, back the way dir reads, that a cut which is no
+// line can stand at: ordinal 0 or math.MaxInt of a timestamp, which a page cursor
+// takes (position.atCut). A reader that stands at p has read every line up to it, so
+// the lines between the two lie past the cut, and the next page gives them.
+func cutPlace(p logstore.Pos, dir logline.Direction) logstore.Pos {
+	switch {
+	case p.Ord == 0, p.Ord == math.MaxInt:
+		return p
+	case dir == logline.Older && p.Ord < 0:
+		return logstore.Pos{TS: p.TS}
+	case dir == logline.Older:
+		return logstore.Pos{TS: p.TS, Ord: math.MaxInt}
+	case p.Ord < 0:
+		return logstore.Pos{TS: p.TS - 1, Ord: math.MaxInt}
+	}
+	return logstore.Pos{TS: p.TS}
 }
 
 // spanChunks is the ids of the chunks that make the span of cov holding p. A place

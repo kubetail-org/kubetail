@@ -15,6 +15,7 @@
 package logsync
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"io"
@@ -139,6 +140,24 @@ func handleOn(t *testing.T, reg *Registry, row int64, b *logstest.Backend) *Hand
 	require.NoError(t, err)
 	t.Cleanup(h.Release)
 	return h
+}
+
+// limitedHandleOn is handleOn under limits l.
+func limitedHandleOn(t *testing.T, reg *Registry, row int64, b *logstest.Backend, l *kubelet.Limits) *Handle {
+	t.Helper()
+	h, err := reg.Syncer(row, web1, Caller{Backend: kubelet.New(b.Get), Limits: l})
+	require.NoError(t, err)
+	t.Cleanup(h.Release)
+	return h
+}
+
+// limitsOf is the limits of a query of one stream under q, whose windows hold any
+// size, its second loud past second bytes and none with zero.
+func limitsOf(q kubelet.Quota) *kubelet.Limits {
+	q.Window, q.MinWindow, q.Part = cmp.Or(q.Window, 1<<20), cmp.Or(q.MinWindow, 1), cmp.Or(q.Part, 64)
+	q.Second = cmp.Or(q.Second, 1<<20)
+	q.Stream, q.Gets = cmp.Or(q.Stream, 1<<20), cmp.Or(q.Gets, 16)
+	return kubelet.QueryLimits(q, 1)[0]
 }
 
 // stallAfter is get, each body held open after its first n lines until its request's

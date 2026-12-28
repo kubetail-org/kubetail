@@ -427,6 +427,23 @@ func TestAForwardReadIsNeverCutBeforeItsFirstLine(t *testing.T) {
 	assert.Equal(t, lineAt(web.Key, 1500*time.Millisecond, 0), r.Stop)
 }
 
+// A forward read from a line, its lower bound, spent before it begins, is not cut at
+// that line, which its caller has: it sends the line after it, then is cut.
+func TestAForwardReadFromALineIsNotCutBeforeTheLineAfterIt(t *testing.T) {
+	t.Parallel()
+	s := newLogServer()
+	s.Add("prod/web/app", logstest.Stamped(time.Second, "from"), logstest.Stamped(2*time.Second, "next"), logstest.Stamped(3*time.Second, "past"))
+	c := smallCaps
+	c.Query = 0
+	since := logline.Bound{At: lineAt(web.Key, time.Second, 0), Inclusive: true}
+
+	r := readForward(t.Context(), s.Get, web, Options{Since: since, Limits: limitsOf(c)})
+
+	assert.Equal(t, []string{"from", "next"}, messages(drain(r)))
+	assert.True(t, r.Short)
+	assert.Equal(t, lineAt(web.Key, 2*time.Second, 0), r.Stop)
+}
+
 // A follow's fill reads every second whole: no second stops it, and it is cut at
 // the end of the second it spent its share in.
 func TestATailsFillIsCutAtTheEndOfASecond(t *testing.T) {
@@ -2284,6 +2301,100 @@ func TestALoudSecondFarFromThePoint(t *testing.T) {
 	assert.Equal(t, at(50*time.Second), loud.At)
 	assert.True(t, r.Short)
 	assert.Equal(t, logline.MomentAt(at(50*time.Second)), r.Stop)
+}
+
+// A backward window of time whose one line is its upper bound's, which its caller
+// has, ends at the window's start: a read cut after it stops there, not at that line.
+func TestAWindowThatHoldsOnlyItsBoundsLineEndsAtItsStart(t *testing.T) {
+	t.Parallel()
+	s := newLogServer()
+	s.Add("prod/web/app", logstest.Stamped(0, "first"), logstest.Stamped(30*time.Second, "until"))
+	o := backwardOpts()
+	o.Until = logline.Bound{At: lineAt(web.Key, 30*time.Second, 0), Inclusive: true}
+	c := smallCaps
+	c.Gets = 2
+	o.Limits = limitsOf(c)
+
+	r := readBackward(t.Context(), s.Get, web, o)
+
+	assert.Equal(t, []string{"until"}, messages(drain(r)))
+	assert.NoError(t, r.Err)
+	assert.True(t, r.Short)
+	assert.Equal(t, logline.MomentAt(at(20*time.Second)), r.Stop)
+}
+
+// A backward read that joins the second of two lines at 10:00:31, a second's top, over
+// a loud 10:00:30: the one-second window starts at 10:00:30 and is stopped there, so
+// the read takes the lines at the top as a window of their own, the first line with
+// them, before it stops at the loud second.
+func TestABackwardReadTakesTheLinesAtASecondsTopAboveALoudSecond(t *testing.T) {
+	t.Parallel()
+	s := newLogServer()
+	for i := range 12 {
+		s.Add("prod/web/app", logstest.Stamped(30*time.Second+time.Duration(i)*time.Millisecond, logstest.LoudLine))
+	}
+	s.Add("prod/web/app", logstest.Stamped(31*time.Second, "first"), logstest.Stamped(31*time.Second, "joined"))
+	o := backwardOpts()
+	o.Until = logline.Bound{At: lineAt(web.Key, 31*time.Second, 1), Inclusive: true}
+	o.Limits = limitsOf(smallCaps)
+
+	r := readBackward(t.Context(), s.Get, web, o)
+
+	got := messages(drain(r))
+	require.GreaterOrEqual(t, len(got), 2)
+	assert.Equal(t, []string{"first", "joined"}, got[len(got)-2:])
+	var loud LoudSecond
+	require.ErrorAs(t, r.Err, &loud)
+	assert.Equal(t, at(30*time.Second), loud.At)
+	assert.Equal(t, logline.MomentAt(at(30*time.Second)), r.Stop)
+}
+
+// A read of the lines at a second's top above a loud second that fails ends the read
+// with its failure, and sends none of them.
+func TestABackwardReadThatFailsAtTheLinesAboveALoudSecondEndsWithTheFailure(t *testing.T) {
+	t.Parallel()
+	s := newLogServer()
+	for i := range 12 {
+		s.Add("prod/web/app", logstest.Stamped(30*time.Second+time.Duration(i)*time.Millisecond, logstest.LoudLine))
+	}
+	s.Add("prod/web/app", logstest.Stamped(31*time.Second, "first"), logstest.Stamped(31*time.Second, "joined"))
+	top := at(31 * time.Second).Format(time.RFC3339)
+	get := func(ctx context.Context, path string, q url.Values) (io.ReadCloser, error) {
+		if q.Get("sinceTime") == top {
+			return nil, logstest.ErrBroken
+		}
+		return s.Get(ctx, path, q)
+	}
+	o := backwardOpts()
+	o.Until = logline.Bound{At: lineAt(web.Key, 31*time.Second, 1), Inclusive: true}
+	o.Limits = limitsOf(smallCaps)
+
+	r := readBackward(t.Context(), get, web, o)
+
+	assert.NotContains(t, messages(drain(r)), "first")
+	assert.ErrorIs(t, r.Err, logstest.ErrBroken)
+}
+
+// Only an end at a second's top, the moment included or a line past its first, has
+// lines at the top to read.
+func TestHoldsTop(t *testing.T) {
+	t.Parallel()
+	top := at(31 * time.Second)
+	for name, tc := range map[string]struct {
+		end   logline.Bound
+		endAt time.Time
+		want  bool
+	}{
+		"moment included":     {logline.Bound{At: logline.MomentAt(top), Inclusive: true}, top, true},
+		"moment excluded":     {logline.Bound{At: logline.MomentAt(top)}, top, false},
+		"first line":          {logline.Bound{At: lineAt(web.Key, 31*time.Second, 0), Inclusive: true}, top, false},
+		"line past its first": {logline.Bound{At: lineAt(web.Key, 31*time.Second, 1), Inclusive: true}, top, true},
+		"inside a second":     {logline.Bound{At: logline.MomentAt(top.Add(time.Millisecond)), Inclusive: true}, top.Add(time.Millisecond), false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tc.want, holdsTop(tc.end, tc.endAt))
+		})
+	}
 }
 
 // A first moment too loud to read whole stops the stream at its second's top.
