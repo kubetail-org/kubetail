@@ -32,7 +32,7 @@ import {
   useChatRuns,
 } from '@/lib/chat-runs';
 import type { ChatRun, RunSettings, RunningWork } from '@/lib/chat-runs';
-import { scrollToApproval, useChatMessages } from '@/lib/chats';
+import { focusApproval, useChatMessages, waitingInChat } from '@/lib/chats';
 import { CARD_CHIP_CLASS } from '@/lib/control-style';
 import { useDialog } from '@/lib/dialog';
 import { hasSnapshot, snapshotState } from '@/lib/graphql/use-folded-subscription';
@@ -131,12 +131,15 @@ function scopeOf(work: RunningWork, run: ChatRun): SettingsScope {
   return runScope(byTurn ? 'this turn' : 'this agent');
 }
 
-type WorkCardProps = { work: RunningWork; settings: RunSettings; sandboxState: SandboxState };
+// `docked` is the approval id of the request the transcript draws, if any.
+type WorkCardProps = { work: RunningWork; settings: RunSettings; sandboxState: SandboxState; docked?: string };
 
-function WorkCard({ work, settings, sandboxState }: WorkCardProps) {
+function WorkCard({ work, settings, sandboxState, docked }: WorkCardProps) {
   const kind = KINDS[work.kind];
   const line = work.line ?? kind.line;
   const request = work.waitingRequest;
+  // The transcript draws one request at a time: another's is not drawn yet.
+  const queued = request !== null && request.approval.id !== docked;
   return (
     <li className="flex min-w-0 flex-col gap-1.5 rounded-lg border bg-card p-2.5">
       <div className="flex min-w-0 items-center gap-2">
@@ -173,17 +176,17 @@ function WorkCard({ work, settings, sandboxState }: WorkCardProps) {
       )}
       {work.waiting && (
         <div>
-          {/* Scrolls the transcript to the request; it never answers one. */}
+          {/* Takes focus to the docked request; it never answers one. */}
           <Button
             type="button"
             size="xs"
             variant="ghost"
             className={CARD_CHIP_CLASS}
-            disabled={request === null}
-            onClick={() => request && scrollToApproval(request.approval.id)}
+            disabled={request === null || queued}
+            onClick={() => request && focusApproval(request.approval.id)}
           >
             <Clock aria-hidden className="size-3" />
-            Waiting on you
+            {queued ? 'Waiting on you · queued' : 'Waiting on you'}
           </Button>
         </div>
       )}
@@ -229,6 +232,7 @@ function ChatWork({ chatID, headingId }: { chatID: string; headingId: string }) 
   const { runs, phase: runsPhase } = useChatRuns(chatID);
   const { messages, phase: messagesPhase } = useChatMessages(chatID);
   const work = useMemo(() => runningWorkOf(runs, messages), [runs, messages]);
+  const docked = useMemo(() => waitingInChat(messages)[0]?.approval.id, [messages]);
   const settings = useChatRunSettings(runs);
   const sandboxState = useSandbox();
   const [first, second] = useWaitingAnnouncements(work);
@@ -252,7 +256,7 @@ function ChatWork({ chatID, headingId }: { chatID: string; headingId: string }) 
       {work.length > 0 && (
         <ul className="-mx-1 flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-1">
           {work.map((w) => (
-            <WorkCard key={w.key} work={w} settings={settings} sandboxState={sandboxState} />
+            <WorkCard key={w.key} work={w} settings={settings} sandboxState={sandboxState} docked={docked} />
           ))}
         </ul>
       )}

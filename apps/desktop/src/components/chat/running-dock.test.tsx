@@ -101,7 +101,10 @@ function run(id: string, over: Partial<ChatRun> = {}): ChatRun {
 const action = (description: string, text?: string) =>
   ({
     description,
-    command: text === undefined ? null : { text, cwd: '', background: true, fullNetworkRequested: false, env: [] },
+    command:
+      text === undefined
+        ? null
+        : { text, cwd: '', background: true, fullNetworkRequested: false, workdirNamed: false, env: [] },
   }) as ChatToolCall['action'];
 
 function call(id: string, runID: string, over: Partial<ChatToolCall> = {}): ChatToolCall {
@@ -436,7 +439,7 @@ describe('RunningDock', () => {
     expect(openDialog).toHaveBeenCalledExactlyOnceWith('settings', 'Permissions');
   });
 
-  it('scrolls the transcript to the first request of a run waiting on the user', async () => {
+  it('takes focus to the dock for the first request of a run waiting on the user, scrolling nothing', async () => {
     const user = userEvent.setup();
     busyChat();
     state.messages = [
@@ -452,14 +455,39 @@ describe('RunningDock', () => {
     ];
     const request = document.createElement('div');
     request.id = 'approval-a1';
-    request.scrollIntoView = vi.fn();
+    request.focus = vi.fn();
     document.body.append(request);
     render(<RunningDock chatID="chat-1" />);
 
     expect(within(card('This turn')).queryByRole('button', { name: 'Waiting on you' })).toBeNull();
     await user.click(within(card('Watch the rollout')).getByRole('button', { name: 'Waiting on you' }));
-    expect(request.scrollIntoView).toHaveBeenCalledWith({ block: 'center' });
+    expect(request.focus).toHaveBeenCalledWith({ preventScroll: true });
     request.remove();
+  });
+
+  // The transcript docks the request asked first; the other is not drawn yet.
+  it("points only the docked request's card to the transcript, and says the other is queued", () => {
+    state.runs = [
+      run('r1'),
+      run('r2', { parentRunID: 'r1', parentToolCallID: 'agent-1', status: 'WaitingApproval' }),
+      run('r3', { parentRunID: 'r1', parentToolCallID: 'agent-2', status: 'WaitingApproval' }),
+    ];
+    const agent = (id: string, description: string) =>
+      call(id, 'r1', { name: 'Agent', actionKind: 'Delegate', action: action(description), background: running });
+    const asking = (id: string, runID: string, approvalID: string) =>
+      call(id, runID, { status: 'AwaitingApproval', approval: { id: approvalID, status: 'Pending', duration: null } });
+    state.messages = [
+      message([
+        agent('agent-1', 'Asks second'),
+        agent('agent-2', 'Asks first'),
+        asking('s1', 'r2', 'a2'),
+        asking('s2', 'r3', 'a1'),
+      ]),
+    ];
+    render(<RunningDock chatID="chat-1" />);
+
+    expect(within(card('Asks first')).getByRole('button', { name: 'Waiting on you' })).toBeEnabled();
+    expect(within(card('Asks second')).getByRole('button', { name: 'Waiting on you · queued' })).toBeDisabled();
   });
 
   it('announces a card once as it starts to wait, in words of its own', () => {

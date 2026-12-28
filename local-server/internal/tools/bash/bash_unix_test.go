@@ -1768,7 +1768,7 @@ func TestActionOfReadsOldUnixRowsTheSame(t *testing.T) {
 	t.Parallel()
 
 	for raw, want := range map[string]tools.Action{
-		`{"command":"echo \"a\\tb\" \u202e","workdir":"/tmp"}`: {Command: &tools.CommandAction{Text: "echo \"a\\tb\" \u202e", Cwd: "/home/ana"}},
+		`{"command":"echo \"a\\tb\" \u202e","workdir":"/tmp"}`: {Command: &tools.CommandAction{Text: "echo \"a\\tb\" \u202e", Cwd: "/home/ana", WorkdirNamed: true}},
 	} {
 		got, err := ActionOf(json.RawMessage(raw), "/home/ana")
 		require.NoError(t, err, raw)

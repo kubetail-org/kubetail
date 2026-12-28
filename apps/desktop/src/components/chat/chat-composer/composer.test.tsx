@@ -1460,19 +1460,10 @@ describe('ChatComposer', () => {
     expect(sendMock.mock.calls[0][0]).toMatchObject({ providerID: 'fake', modelID: 'fake', effort: 'low' });
   });
 
-  it('says when a request waits out of view, and Show only shows it', () => {
-    const onShowWaiting = vi.fn();
-    renderComposer({ onShowWaiting });
+  it('asks for an answer to the request docked above while one waits', () => {
+    renderComposer({ waiting: true });
 
-    expect(screen.getByText('An agent is waiting on you.')).toBeInTheDocument();
-    fireEvent.click(button('Show'));
-    expect(onShowWaiting).toHaveBeenCalledTimes(1);
-  });
-
-  it('says nothing of a waiting request with none out of view', () => {
-    renderComposer();
-
-    expect(screen.queryByText('An agent is waiting on you.')).toBeNull();
+    expect(screen.getByPlaceholderText('Answer the request above to continue')).toBeInTheDocument();
   });
 
   // A chat can move to any model, whichever provider wrote its answers so far.

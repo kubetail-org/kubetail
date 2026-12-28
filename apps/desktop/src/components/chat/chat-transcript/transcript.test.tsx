@@ -12,7 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { useContext } from 'react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -152,36 +153,51 @@ const grown = () =>
 // layout mounts. Approve arms at once unless a case asks for the real wait, which
 // only the cases about arming do.
 // On a machine with no sandbox unless a test says otherwise: today's headings.
-const draw = (
-  messages: ChatMessage[],
-  props: {
-    phase?: SubscriptionPhase;
-    approveArmMs?: number;
-    sandboxAvailable?: boolean;
-    permissionMode?: PermissionMode;
-    switching?: boolean;
-    mode?: 'chat' | 'dashboard';
-    footer?: ReactNode;
-  } = {
-    sandboxAvailable: false,
-  },
-) =>
-  render(
-    wrap(
-      <ChatTranscript
-        messages={messages}
-        phase={props.phase ?? 'live'}
-        mode={props.mode ?? 'chat'}
-        chatID="c1"
-        clusterID="1"
-        approveArmMs={props.approveArmMs ?? 0}
-        sandboxAvailable={'sandboxAvailable' in props ? props.sandboxAvailable : false}
-        permissionMode={'permissionMode' in props ? props.permissionMode : 'Manual'}
-        switching={props.switching}
-        footer={props.footer}
-      />,
-    ),
+type DrawProps = {
+  phase?: SubscriptionPhase;
+  approveArmMs?: number;
+  sandboxAvailable?: boolean;
+  permissionMode?: PermissionMode;
+  switching?: boolean;
+  mode?: 'chat' | 'dashboard';
+  footer?: ReactNode;
+};
+
+// A grantable request's scope menu, and a pick from it as the user makes one.
+const allow = () => screen.getByRole('combobox', { name: 'Allow' });
+const pick = async (label: string) => {
+  const user = userEvent.setup();
+  await user.click(allow());
+  await user.click(await screen.findByRole('option', { name: label }));
+};
+// The scopes the menu offers, read with it open; it closes again.
+const offeredScopes = async () => {
+  const user = userEvent.setup();
+  await user.click(allow());
+  const options = within(await screen.findByRole('listbox')).getAllByRole('option');
+  const labels = options.map((o) => o.textContent);
+  await user.keyboard('{Escape}');
+  return labels;
+};
+
+const transcriptOf = (messages: ChatMessage[], props: DrawProps = {}) =>
+  wrap(
+    <ChatTranscript
+      messages={messages}
+      phase={props.phase ?? 'live'}
+      mode={props.mode ?? 'chat'}
+      chatID="c1"
+      clusterID="1"
+      approveArmMs={props.approveArmMs ?? 0}
+      sandboxAvailable={'sandboxAvailable' in props ? props.sandboxAvailable : false}
+      permissionMode={'permissionMode' in props ? props.permissionMode : 'Manual'}
+      switching={props.switching}
+      footer={props.footer}
+    />,
   );
+
+// `rerender(transcriptOf(…))` draws the next messages in the same tree.
+const draw = (messages: ChatMessage[], props?: DrawProps) => render(transcriptOf(messages, props));
 
 function msg(over: Partial<ChatMessage> = {}): ChatMessage {
   return {
@@ -227,6 +243,7 @@ function call(over: Partial<ChatToolCall> = {}): ChatToolCall {
         cwd: '/Users/ana',
         background: false,
         fullNetworkRequested: false,
+        workdirNamed: false,
         env: [],
       },
       read: null,
@@ -261,6 +278,7 @@ const decided = (over: Partial<ChatToolCall>, approval: 'Approved' | 'Denied' | 
         cwd: '/Users/ana',
         background: false,
         fullNetworkRequested: false,
+        workdirNamed: false,
         env: [],
       },
       read: null,
@@ -1814,6 +1832,33 @@ describe('ChatTranscript', () => {
       });
     const subagentCall = (over: Partial<ChatToolCall> = {}) =>
       decided({ id: 'cc1', status: 'Succeeded', output: 'pod-a\npod-b', agentCallID: 'ag1', ...over });
+    // A settled answer whose agent, still at work, waits on each approval.
+    const agentAsks = (approvalIDs: string[], id = 'm1') =>
+      msg({
+        id,
+        awaitingApproval: true,
+        toolCalls: [
+          agent({
+            background: {
+              status: 'Running',
+              exitCode: null,
+              report: '',
+              matched: [],
+              endedBecause: '',
+              viewAround: null,
+            },
+          }),
+          ...approvalIDs.map((approvalID) =>
+            call({
+              id: `cc-${approvalID}`,
+              agentCallID: 'ag1',
+              approval: { id: approvalID, status: 'Pending', duration: null },
+            }),
+          ),
+        ],
+      });
+    const docked = () => screen.getByRole('group', { name: 'Command awaiting approval' });
+    const dock = () => screen.getByRole('region', { name: 'Waiting on you' });
 
     it('draws the call by its description, with the brief, the calls and the report inside it', () => {
       draw([msg({ toolCalls: [agent(), subagentCall()] })]);
@@ -1951,7 +1996,7 @@ describe('ChatTranscript', () => {
     );
 
     // The user is approving a call whose reasoning they cannot see, so the
-    // request says whose it is, above its own title; the rest is unchanged.
+    // request says whose it is, first under its title; the rest is unchanged.
     it("opens a subagent's request with the agent asking", () => {
       draw([
         msg({
@@ -1961,131 +2006,162 @@ describe('ChatTranscript', () => {
       ]);
 
       const request = screen.getByRole('group', { name: 'Command awaiting approval' });
-      const lines = within(request).getAllByText(/An agent asks:|Count the pods|Run this command\?/);
-      expect(lines.map((el) => el.textContent)).toEqual(['An agent asks:', 'Count the pods', 'Run this command?']);
+      const lines = within(request).getAllByText(/An agent asks:|Count the pods|^Run a command$|wc -l/);
+      expect(lines.map((el) => el.textContent)).toEqual([
+        'Run a command',
+        'An agent asks:',
+        'Count the pods',
+        'wc -l ~/.kube/config',
+      ]);
       expect(within(request).getByRole('button', { name: 'Approve' })).toBeEnabled();
     });
 
-    it('draws every waiting request, each Approve reaching its own id', async () => {
-      draw([
-        msg({
-          awaitingApproval: true,
-          toolCalls: [
-            agent({
-              background: {
-                status: 'Running',
-                exitCode: null,
-                report: '',
-                matched: [],
-                endedBecause: '',
-                viewAround: null,
-              },
-            }),
-            call({ id: 'cc1', agentCallID: 'ag1', approval: { id: 'ap-1', status: 'Pending', duration: null } }),
-            call({ id: 'cc2', agentCallID: 'ag1', approval: { id: 'ap-2', status: 'Pending', duration: null } }),
-          ],
-        }),
-      ]);
-
-      const requests = screen.getAllByRole('group', { name: 'Command awaiting approval' });
-      expect(requests).toHaveLength(2);
-      await act(async () => {
-        fireEvent.click(within(requests[1]).getByRole('button', { name: 'Approve' }));
-      });
-      expect(sendMock).toHaveBeenCalledWith({ id: 'ap-2', decision: 'Once' }, SHOWS_OWN_ERROR);
-      expect(within(requests[0]).getByRole('button', { name: 'Approve' })).toBeEnabled();
+    // An Agent call the message does not hold leaves the request saying only
+    // that an agent asks.
+    it("says an agent asks when the request's Agent call is gone", () => {
+      draw([msg({ status: 'WaitingApproval', toolCalls: [call({ id: 'cc1', agentCallID: 'gone' })] })]);
+      expect(within(docked()).getByText('An agent asks:').parentElement).toHaveTextContent(/^An agent asks:$/);
     });
 
-    it('draws the requests in the order they were asked', () => {
-      draw([
-        msg({
-          awaitingApproval: true,
-          toolCalls: [
-            call({
-              id: 'cc2',
-              agentCallID: 'ag1',
-              approval: { id: 'ap-2', status: 'Pending', duration: null },
-              action: {
-                ...call().action!,
-                command: { text: 'second', cwd: '', background: false, fullNetworkRequested: false, env: [] },
-              },
-            }),
-            call({
-              id: 'cc1',
-              agentCallID: 'ag1',
-              approval: { id: 'ap-1', status: 'Pending', duration: null },
-              action: {
-                ...call().action!,
-                command: { text: 'first', cwd: '', background: false, fullNetworkRequested: false, env: [] },
-              },
-            }),
-            agent(),
-          ],
-        }),
-      ]);
+    describe('the dock', () => {
+      // The rest follow as each is decided.
+      it('docks the first waiting request, counting the rest, and Approve reaches its id', async () => {
+        draw([agentAsks(['ap-1', 'ap-2'])]);
 
-      const first = screen.getByText('first');
-      expect(first.compareDocumentPosition(screen.getByText('second'))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+        expect(screen.getAllByRole('group', { name: 'Command awaiting approval' })).toHaveLength(1);
+        expect(dock()).toHaveTextContent('Paused — approve or deny to continue');
+        expect(dock()).toHaveTextContent('1 of 2');
+        expect(dock()).toHaveAttribute('id', 'approval-ap-1');
+        // A running card's chip focuses it.
+        expect(dock()).toHaveAttribute('tabindex', '-1');
+        await act(async () => {
+          fireEvent.click(within(docked()).getByRole('button', { name: 'Approve' }));
+        });
+        expect(sendMock).toHaveBeenCalledWith({ id: 'ap-1', decision: 'Once' }, SHOWS_OWN_ERROR);
+      });
+
+      // An older answer's agent can ask after a newer answer's: the dock takes
+      // the request asked first, whichever message holds it.
+      it('docks the request asked first across messages', () => {
+        draw([agentAsks(['ap-2'], 'm1'), agentAsks(['ap-1'], 'm2')]);
+        expect(dock()).toHaveAttribute('id', 'approval-ap-1');
+      });
+
+      // The next request opens at its title, never where the last was scrolled to.
+      it('opens each docked request at its top', () => {
+        const { rerender } = draw([agentAsks(['ap-1', 'ap-2'])]);
+        const first = screen.getByTestId('request-body');
+        first.scrollTop = 287;
+
+        rerender(transcriptOf([agentAsks(['ap-2'])]));
+        expect(dock()).toHaveAttribute('id', 'approval-ap-2');
+        expect(screen.getByTestId('request-body')).not.toBe(first);
+        expect(screen.getByTestId('request-body').scrollTop).toBe(0);
+      });
+
+      // Approve is in reach however long the request: the title and the
+      // decision are pinned, and only the body between them scrolls.
+      it('pins the title and the decision around a body that scrolls', () => {
+        draw([agentAsks(['ap-1'])]);
+        const body = screen.getByTestId('request-body');
+        expect(body).toHaveClass('overflow-y-auto');
+        expect(body).toHaveTextContent('An agent asks:');
+        expect(body).not.toContainElement(within(docked()).getByRole('button', { name: 'Approve' }));
+        expect(body).not.toContainElement(within(docked()).getByRole('button', { name: 'Deny' }));
+        expect(body).not.toHaveTextContent('Run a command');
+      });
+
+      it('draws the requests in the order they were asked', () => {
+        draw([
+          msg({
+            awaitingApproval: true,
+            toolCalls: [
+              call({
+                id: 'cc2',
+                agentCallID: 'ag1',
+                approval: { id: 'ap-2', status: 'Pending', duration: null },
+                action: {
+                  ...call().action!,
+                  command: {
+                    text: 'second',
+                    cwd: '',
+                    background: false,
+                    fullNetworkRequested: false,
+                    workdirNamed: false,
+                    env: [],
+                  },
+                },
+              }),
+              call({
+                id: 'cc1',
+                agentCallID: 'ag1',
+                approval: { id: 'ap-1', status: 'Pending', duration: null },
+                action: {
+                  ...call().action!,
+                  command: {
+                    text: 'first',
+                    cwd: '',
+                    background: false,
+                    fullNetworkRequested: false,
+                    workdirNamed: false,
+                    env: [],
+                  },
+                },
+              }),
+              agent(),
+            ],
+          }),
+        ]);
+
+        expect(screen.getByText('first')).toBeInTheDocument();
+        expect(screen.queryByText('second')).toBeNull();
+      });
     });
 
     describe('arming', () => {
-      // Where the buttons are on screen: a case moves them by changing top.
-      let top = 0;
+      beforeEach(() => vi.useFakeTimers());
+      afterEach(() => vi.useRealTimers());
 
-      beforeEach(() => {
-        vi.useFakeTimers();
-        top = 0;
-        vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, top, 100, 20));
-      });
-
-      afterEach(() => {
-        vi.useRealTimers();
-        vi.restoreAllMocks();
-      });
-
-      const waitingAgent = () =>
-        msg({
-          awaitingApproval: true,
-          toolCalls: [
-            agent({
-              background: {
-                status: 'Running',
-                exitCode: null,
-                report: '',
-                matched: [],
-                endedBecause: '',
-                viewAround: null,
-              },
-            }),
-            call({ id: 'cc1', agentCallID: 'ag1' }),
-          ],
-        });
       const approveButton = () => screen.getByRole('button', { name: 'Approve' });
       const denyButton = () => screen.getByRole('button', { name: 'Deny' });
 
-      it('arms Approve once its place has held for the wait, and never holds Deny back', async () => {
-        draw([waitingAgent()], { approveArmMs: APPROVE_ARM_MS });
+      it('arms Approve the wait after its request appears, and never holds Deny back', async () => {
+        draw([agentAsks(['ap-1'])], { approveArmMs: APPROVE_ARM_MS });
         expect(approveButton()).toBeDisabled();
         expect(denyButton()).toBeEnabled();
 
         await act(() => vi.advanceTimersByTimeAsync(APPROVE_ARM_MS - 100));
         expect(approveButton()).toBeDisabled();
 
-        await act(() => vi.advanceTimersByTimeAsync(200));
+        await act(() => vi.advanceTimersByTimeAsync(100));
         expect(approveButton()).toBeEnabled();
       });
 
-      it('disarms Approve when the page moves it, and arms it again once it holds', async () => {
-        draw([waitingAgent()], { approveArmMs: APPROVE_ARM_MS });
-        await act(() => vi.advanceTimersByTimeAsync(APPROVE_ARM_MS + 100));
+      // The next request takes the last one's place, so a second click on the
+      // last Approve lands on its Approve.
+      it("waits again for the next request's Approve", async () => {
+        const { rerender } = draw([agentAsks(['ap-1', 'ap-2'])], { approveArmMs: APPROVE_ARM_MS });
+        await act(() => vi.advanceTimersByTimeAsync(APPROVE_ARM_MS));
         expect(approveButton()).toBeEnabled();
 
-        top = 60;
-        await act(() => vi.advanceTimersByTimeAsync(50));
+        rerender(transcriptOf([agentAsks(['ap-2'])], { approveArmMs: APPROVE_ARM_MS }));
+        expect(screen.getByRole('region', { name: 'Waiting on you' })).toHaveAttribute('id', 'approval-ap-2');
         expect(approveButton()).toBeDisabled();
-        expect(denyButton()).toBeEnabled();
+        await act(() => vi.advanceTimersByTimeAsync(APPROVE_ARM_MS));
+        expect(approveButton()).toBeEnabled();
+      });
 
-        await act(() => vi.advanceTimersByTimeAsync(APPROVE_ARM_MS + 100));
+      // The click that brings the window forward can land where Approve is.
+      it('waits again when the window takes focus', async () => {
+        draw([agentAsks(['ap-1'])], { approveArmMs: APPROVE_ARM_MS });
+        await act(() => vi.advanceTimersByTimeAsync(APPROVE_ARM_MS));
+        expect(approveButton()).toBeEnabled();
+
+        act(() => {
+          window.dispatchEvent(new FocusEvent('focus'));
+        });
+        expect(approveButton()).toBeDisabled();
+        await act(() => vi.advanceTimersByTimeAsync(APPROVE_ARM_MS));
         expect(approveButton()).toBeEnabled();
       });
 
@@ -2160,7 +2236,7 @@ describe('ChatTranscript', () => {
 
     it('draws a request with the command as text and two buttons while it waits', async () => {
       draw([waiting()]);
-      expect(request()).toHaveTextContent('Run this command?');
+      expect(within(request()).getByText('Run a command')).toBeInTheDocument();
       expect(request().querySelector('pre')).toHaveTextContent('wc -l ~/.kube/config');
       expect(request().querySelector('a')).toBeNull();
       expect(approve()).toBeEnabled();
@@ -2180,7 +2256,7 @@ describe('ChatTranscript', () => {
       const sandboxed = call({ sandbox: toolCallSandboxOf() });
       sandboxed.action!.command!.fullNetworkRequested = true;
       draw([waiting(sandboxed)], { sandboxAvailable: available });
-      expect(request()).toHaveTextContent('Run this command with full network access?');
+      expect(within(request()).getByText('Run a command with full network access')).toBeInTheDocument();
       expect(request()).not.toHaveTextContent('outside');
     });
 
@@ -2188,7 +2264,8 @@ describe('ChatTranscript', () => {
       const sandboxed = call({ sandbox: toolCallSandboxOf() });
       sandboxed.action!.command!.background = true;
       draw([waiting(sandboxed)], { sandboxAvailable: true });
-      expect(request()).toHaveTextContent('Run this command in the background, with full network access?');
+      expect(within(request()).getByText('Run a command with full network access')).toBeInTheDocument();
+      expect(within(request()).getByText('Background')).toBeInTheDocument();
     });
 
     // Outside the sandbox the argument changes nothing, so the heading is the
@@ -2197,7 +2274,7 @@ describe('ChatTranscript', () => {
       const outside = call();
       outside.action!.command!.fullNetworkRequested = true;
       draw([waiting(outside)], { sandboxAvailable: true });
-      expect(request()).toHaveTextContent('Run this command outside the sandbox?');
+      expect(within(request()).getByText('Run a command outside the sandbox')).toBeInTheDocument();
       expect(request()).not.toHaveTextContent('network');
     });
 
@@ -2214,22 +2291,23 @@ describe('ChatTranscript', () => {
     // with no sandbox every command does run outside one.
     it.each([true, undefined])('says a command runs outside the sandbox where there may be one (%s)', (available) => {
       draw([waiting(call())], { sandboxAvailable: available });
-      expect(request()).toHaveTextContent('Run this command outside the sandbox?');
-      expect(request()).not.toHaveTextContent('Run this command?');
+      expect(within(request()).getByText('Run a command outside the sandbox')).toBeInTheDocument();
+      expect(within(request()).queryByText('Run a command')).toBeNull();
     });
 
     // The turn read the switch when it started, so the heading must not follow a
     // switch flipped while the request waits.
     it("draws the heading whatever the chat's switch is now", () => {
       draw([waiting(call())], { sandboxAvailable: true });
-      expect(request()).toHaveTextContent('Run this command outside the sandbox?');
+      expect(within(request()).getByText('Run a command outside the sandbox')).toBeInTheDocument();
     });
 
     it('says a background command outside the sandbox runs outside it', () => {
       const outside = call();
       outside.action!.command!.background = true;
       draw([waiting(outside)], { sandboxAvailable: true });
-      expect(request()).toHaveTextContent('Run this command in the background, outside the sandbox?');
+      expect(within(request()).getByText('Run a command outside the sandbox')).toBeInTheDocument();
+      expect(within(request()).getByText('Background')).toBeInTheDocument();
       expect(request()).toHaveTextContent('It keeps running after this answer, until it exits or you stop it.');
     });
 
@@ -2237,7 +2315,7 @@ describe('ChatTranscript', () => {
     // so, offers no Approve, and Deny stays.
     it('draws no Approve for a request it cannot show', async () => {
       draw([waiting(call({ action: null }))]);
-      expect(request()).toHaveTextContent("This request can't be shown.");
+      expect(request()).toHaveTextContent("This request can't be shown, so it can only be denied.");
       expect(request().querySelector('pre')).toBeNull();
       expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
       expect(deny()).toBeEnabled();
@@ -2276,7 +2354,7 @@ describe('ChatTranscript', () => {
         ),
       ]);
       const read = screen.getByRole('group', { name: 'File read awaiting approval' });
-      expect(read).toHaveTextContent('Read this file?');
+      expect(within(read).getByText('Read a file')).toBeInTheDocument();
       expect(read.querySelector('mark')).toHaveTextContent('\\u{202E}');
       expect(read).not.toHaveTextContent('The model says:');
       expect(screen.queryByRole('group', { name: 'Command awaiting approval' })).toBeNull();
@@ -2316,10 +2394,10 @@ describe('ChatTranscript', () => {
         ),
       ]);
       const fetchRequest = screen.getByRole('group', { name: 'Page fetch awaiting approval' });
-      expect(fetchRequest).toHaveTextContent('Fetch this page?');
+      expect(within(fetchRequest).getByText('Fetch a web page')).toBeInTheDocument();
       expect(fetchRequest).toHaveTextContent('https://evil.test/\\u{202E}gro.buhtig');
       expect(fetchRequest.querySelector('mark')).toHaveTextContent('\\u{202E}');
-      expect(fetchRequest).toHaveTextContent(/Host:\s*evil\.test/);
+      expect(fetchRequest).toHaveTextContent(/Host\s*evil\.test/);
       expect(approve()).toBeEnabled();
 
       await act(async () => {
@@ -2354,7 +2432,7 @@ describe('ChatTranscript', () => {
           }),
         ),
       ]);
-      expect(screen.getByText("This request can't be shown.")).toBeInTheDocument();
+      expect(screen.getByText("This request can't be shown, so it can only be denied.")).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
     });
 
@@ -2388,7 +2466,7 @@ describe('ChatTranscript', () => {
       // hold, and who will read it.
       it('draws the name and the body as text, with two buttons', async () => {
         draw([remembering('The user is Bob.\u{202E}', 'user-name')]);
-        expect(memoryRequest()).toHaveTextContent('Remember this for every cluster?');
+        expect(within(memoryRequest()).getByText('Remember for every cluster')).toBeInTheDocument();
         expect(memoryRequest()).toHaveTextContent('user-name');
         expect(memoryRequest().querySelector('pre')).toHaveTextContent('The user is Bob.');
         expect(memoryRequest().querySelector('pre mark')).toHaveTextContent('\\u{202E}');
@@ -2425,7 +2503,7 @@ describe('ChatTranscript', () => {
       it('draws a forget request with the name as text', async () => {
         draw([everywhere({ op: 'forget', name: 'user\u{202E}name', body: '' })]);
         const forgetRequest = screen.getByRole('group', { name: 'Memory forget awaiting approval' });
-        expect(forgetRequest).toHaveTextContent('Forget this memory for every cluster?');
+        expect(within(forgetRequest).getByText('Forget a memory for every cluster')).toBeInTheDocument();
         expect(forgetRequest.querySelector('mark')).toHaveTextContent('\\u{202E}');
         expect(forgetRequest.querySelector('pre')).toBeNull();
         expect(approve()).toBeEnabled();
@@ -2466,7 +2544,7 @@ describe('ChatTranscript', () => {
       // spelled like a command.
       it('draws the path and the content as text, with two buttons', async () => {
         draw([writing('replicas: 2\n', '/Users/ana/val\u{202E}ues.yaml')]);
-        expect(writeRequest()).toHaveTextContent('Write this file?');
+        expect(within(writeRequest()).getByText('Write a file')).toBeInTheDocument();
         expect(writeRequest().querySelector('mark')).toHaveTextContent('\\u{202E}');
         expect(writeRequest().querySelector('pre')).toHaveTextContent('replicas: 2');
         expect(writeRequest()).not.toHaveTextContent('The model says:');
@@ -2509,11 +2587,11 @@ describe('ChatTranscript', () => {
           '\\u{20}',
           '\\u{20}',
         ]);
-        expect(writeRequest()).toHaveTextContent('No newline at the end.');
+        expect(writeRequest()).toHaveTextContent('Content · 2 lines, no newline at the end');
         unmount();
 
         draw([writing('b: 2\n')]);
-        expect(writeRequest()).toHaveTextContent('Ends with a newline.');
+        expect(writeRequest()).toHaveTextContent('Content · 1 line, ends with a newline');
       });
 
       it('spells content of whitespace alone', () => {
@@ -2730,7 +2808,7 @@ describe('ChatTranscript', () => {
       // the text that replaces it, spelled like a write's content.
       it('draws the path and both strings as text, with two buttons', async () => {
         draw([editing('replicas: 1', 'replicas: 3', false, '/Users/ana/val\u{202E}ues.yaml')]);
-        expect(editRequest()).toHaveTextContent('Edit this file?');
+        expect(within(editRequest()).getByText('Edit a file')).toBeInTheDocument();
         expect(editRequest().querySelector('p.font-mono mark')).toHaveTextContent('\\u{202E}');
         const pres = editRequest().querySelectorAll('pre');
         expect(pres[0]).toHaveTextContent('replicas: 1');
@@ -2907,6 +2985,7 @@ describe('ChatTranscript', () => {
                 cwd: '/Users/ana',
                 background: false,
                 fullNetworkRequested: false,
+                workdirNamed: false,
                 env: [],
               },
               read: null,
@@ -2960,6 +3039,7 @@ describe('ChatTranscript', () => {
                         cwd: '/Users/ana',
                         background: false,
                         fullNetworkRequested: false,
+                        workdirNamed: false,
                         env: [],
                       },
                       read: null,
@@ -3006,6 +3086,7 @@ describe('ChatTranscript', () => {
                 cwd: '/Users/ana',
                 background: false,
                 fullNetworkRequested: false,
+                workdirNamed: false,
                 env: [],
               },
               read: null,
@@ -3043,6 +3124,7 @@ describe('ChatTranscript', () => {
                 cwd: '/Users/ana',
                 background: false,
                 fullNetworkRequested: false,
+                workdirNamed: false,
                 env: [],
               },
               read: null,
@@ -3085,6 +3167,7 @@ describe('ChatTranscript', () => {
                 cwd: '/Users/ana',
                 background: false,
                 fullNetworkRequested: false,
+                workdirNamed: false,
                 env: [],
               },
               read: null,
@@ -3118,18 +3201,27 @@ describe('ChatTranscript', () => {
       expect(approve()).toBeEnabled();
     });
 
-    // The line naming where the command runs: a muted `in`, then the directory.
-    const dirLine = () => screen.getByText('/Users/ana').closest('p')!;
+    // The Environment field: where the command starts and the variables it gets.
+    const environment = () => screen.getByText('Environment').parentElement!;
+    const envSummary = () => environment().querySelector('summary')!;
     const follows = (a: Node, b: Node) => a.compareDocumentPosition(b) === Node.DOCUMENT_POSITION_FOLLOWING;
+    // A waiting command, with where it starts and the variables it gets set.
+    const startingIn = (over: Partial<NonNullable<NonNullable<ChatToolCall['action']>['command']>>) =>
+      waiting(call({ action: { ...call().action!, command: { ...call().action!.command!, ...over } } }));
 
-    it('draws the directory under the command, above the buttons', () => {
+    // A call that names no workdir starts in the chat's workspace, which the
+    // summary says in words; the folder is the open section's first line.
+    it('names the chat’s workspace under the command, above the buttons', () => {
       draw([waiting()]);
-      expect(request()).toContainElement(dirLine());
-      expect(dirLine()).toHaveTextContent(/^in\s*\/Users\/ana$/);
-      expect(screen.getByText('in')).toHaveClass('text-muted-foreground');
+      expect(request()).toContainElement(environment());
+      expect(envSummary()).toHaveTextContent(/^The chat's workspace$/);
+      expect(environment().querySelector('details')).not.toHaveAttribute('open');
+      const folder = screen.getByText('/Users/ana').closest('p')!;
+      expect(folder).toHaveTextContent(/^Folder\s*\/Users\/ana$/);
       expect(screen.getByText('/Users/ana')).toHaveClass('font-mono', 'break-all');
-      expect(follows(request().querySelector('pre')!, dirLine())).toBe(true);
-      expect(follows(dirLine(), approve())).toBe(true);
+      expect(follows(request().querySelector('pre')!, environment())).toBe(true);
+      expect(follows(environment(), approve())).toBe(true);
+      expect(approve()).toBeEnabled();
     });
 
     // The fold button stays against the command it unfolds; once the rest is
@@ -3146,6 +3238,7 @@ describe('ChatTranscript', () => {
                 cwd: '/Users/ana',
                 background: false,
                 fullNetworkRequested: false,
+                workdirNamed: false,
                 env: [],
               },
               read: null,
@@ -3166,88 +3259,65 @@ describe('ChatTranscript', () => {
       ]);
       const show = screen.getByRole('button', { name: /Show the rest/ });
       expect(follows(request().querySelector('pre')!, show)).toBe(true);
-      expect(follows(show, dirLine())).toBe(true);
+      expect(follows(show, environment())).toBe(true);
 
       await act(async () => {
         fireEvent.click(show);
       });
-      expect(request().querySelector('pre')!.nextElementSibling).toBe(dirLine());
+      expect(screen.queryByRole('button', { name: /Show the rest/ })).toBeNull();
+      expect(follows(request().querySelector('pre')!, environment())).toBe(true);
     });
 
-    it('spells an invisible character in the directory out', () => {
-      draw([
-        waiting(
-          call({
-            action: {
-              description: '',
-              command: {
-                text: 'ls',
-                cwd: '/tmp/\u{202E}x',
-                background: false,
-                fullNetworkRequested: false,
-                env: [],
-              },
-              read: null,
-              write: null,
-              edit: null,
-              search: null,
-              fetch: null,
-              memory: null,
-              delegate: null,
-              kubeQuery: null,
-              logsView: null,
-              logsRead: null,
-              logsWatch: null,
-            },
-            approval: { id: 'ap-1', status: 'Pending', duration: null },
-          }),
-        ),
-      ]);
-      const line = screen.getByText('in').closest('p')!;
-      expect(line.textContent).not.toContain('\u{202E}');
-      expect([...line.querySelectorAll('mark')].map((m) => m.textContent)).toEqual(['\\u{202E}']);
+    // A folder the model chose is drawn whole in the summary, spelled and tagged.
+    it('draws a folder the model chose in the summary, spelling an invisible character out', () => {
+      draw([startingIn({ cwd: '/tmp/\u{202E}x', workdirNamed: true })]);
+      expect(envSummary().textContent).not.toContain('\u{202E}');
+      expect(envSummary()).toHaveTextContent('/tmp/\\u{202E}xChosen by the model');
+      expect([...envSummary().querySelectorAll('mark')].map((m) => m.textContent)).toEqual(['\\u{202E}']);
+      expect(envSummary()).not.toHaveTextContent('workspace');
     });
 
-    it('lists every variable a command outside the sandbox gets, each spelled out and none folded', () => {
+    // A folder's name keeps every space: two in a row, or one at the end, name
+    // another folder.
+    it('draws a folder the model chose with its spaces as they are, the last one spelled', () => {
+      draw([startingIn({ cwd: '/tmp/my  project ', workdirNamed: true })]);
+      const inSummary = envSummary().querySelector('.font-mono')!;
+      const inField = screen.getByText('Folder').nextElementSibling!;
+      [inSummary, inField].forEach((folder) => {
+        expect(folder).toHaveClass('whitespace-pre-wrap');
+        expect(folder.textContent).toBe('/tmp/my  project\\u{20}');
+      });
+    });
+
+    // The summary names every variable; a value the eye would misread folded
+    // opens the field and says why, and the open field draws every one.
+    it('names every variable a command outside the sandbox gets, and opens on a hidden character', () => {
       const env = ['HELM_NAMESPACE=apps', 'NOTE=a\u{202E}b', 'GIT_SSH_COMMAND=ssh\n  rm x\t\n'];
-      draw([
-        waiting(
-          call({
-            action: {
-              description: '',
-              command: {
-                text: 'helm list',
-                cwd: '/srv/app',
-                background: false,
-                fullNetworkRequested: false,
-                env,
-              },
-              read: null,
-              write: null,
-              edit: null,
-              search: null,
-              fetch: null,
-              memory: null,
-              delegate: null,
-              kubeQuery: null,
-              logsView: null,
-              logsRead: null,
-              logsWatch: null,
-            },
-            approval: { id: 'ap-1', status: 'Pending', duration: null },
-          }),
-        ),
-      ]);
-      const lines = screen.getAllByText('with').map((label) => label.closest('p')!);
+      draw([startingIn({ text: 'helm list', cwd: '/srv/app', env })]);
+      expect(envSummary()).toHaveTextContent("The chat's workspace · HELM_NAMESPACE, NOTE, GIT_SSH_COMMAND");
+      expect(environment().querySelector('details')).toHaveAttribute('open');
+      expect(environment()).toHaveTextContent('Opened because NOTE holds a character you can’t see.');
+      const lines = [...environment().querySelectorAll('p.font-mono')];
       expect(lines.map((l) => l.textContent)).toEqual([
-        'withHELM_NAMESPACE=apps',
-        'withNOTE=a\\u{202E}b',
-        'withGIT_SSH_COMMAND=ssh\n  rm x\\u{9}\\u{A}',
+        'HELM_NAMESPACE=apps',
+        'NOTE=a\\u{202E}b',
+        'GIT_SSH_COMMAND=ssh\n  rm x\\u{9}\\u{A}',
       ]);
       expect(lines[1].querySelector('mark')).toHaveTextContent('\\u{202E}');
       // The newline and indent inside the value are drawn, not collapsed.
-      expect(lines[2].querySelector('.whitespace-pre-wrap')).not.toBeNull();
+      expect(lines[2]).toHaveClass('whitespace-pre-wrap');
       expect([...lines[2].querySelectorAll('mark')].map((m) => m.textContent)).toEqual(['\\u{9}', '\\u{A}']);
+    });
+
+    it('opens on a value with a line break, and stays closed on plain values', () => {
+      const { unmount } = draw([startingIn({ env: ['A=1', 'B=x\ny'] })]);
+      expect(environment().querySelector('details')).toHaveAttribute('open');
+      expect(environment()).toHaveTextContent('Opened because B holds a line break.');
+      unmount();
+
+      draw([startingIn({ env: ['A=1'] })]);
+      expect(environment().querySelector('details')).not.toHaveAttribute('open');
+      expect(envSummary()).toHaveTextContent("The chat's workspace · A");
     });
 
     it('draws no directory line for a call that runs nowhere', () => {
@@ -3256,7 +3326,14 @@ describe('ChatTranscript', () => {
           call({
             action: {
               description: '',
-              command: { text: 'ls', cwd: '', background: false, fullNetworkRequested: false, env: [] },
+              command: {
+                text: 'ls',
+                cwd: '',
+                background: false,
+                fullNetworkRequested: false,
+                workdirNamed: false,
+                env: [],
+              },
               read: null,
               write: null,
               edit: null,
@@ -3282,7 +3359,14 @@ describe('ChatTranscript', () => {
         call({
           action: {
             description,
-            command: { text, cwd: '/Users/ana', background: false, fullNetworkRequested: false, env: [] },
+            command: {
+              text,
+              cwd: '/Users/ana',
+              background: false,
+              fullNetworkRequested: false,
+              workdirNamed: false,
+              env: [],
+            },
             read: null,
             write: null,
             edit: null,
@@ -3360,6 +3444,7 @@ describe('ChatTranscript', () => {
                   cwd: '/Users/ana',
                   background: false,
                   fullNetworkRequested: false,
+                  workdirNamed: false,
                   env: [],
                 },
                 read: null,
@@ -3474,6 +3559,7 @@ describe('ChatTranscript', () => {
                   cwd: '/Users/ana',
                   background: false,
                   fullNetworkRequested: false,
+                  workdirNamed: false,
                   env: [],
                 },
                 read: null,
@@ -3581,6 +3667,7 @@ describe('ChatTranscript', () => {
                   cwd: '',
                   background: false,
                   fullNetworkRequested: false,
+                  workdirNamed: false,
                   env: [],
                 },
                 read: null,
@@ -3613,7 +3700,14 @@ describe('ChatTranscript', () => {
         output: 'Exit code 1\n',
         action: {
           description,
-          command: { text, cwd: '/Users/ana', background: false, fullNetworkRequested: false, env: [] },
+          command: {
+            text,
+            cwd: '/Users/ana',
+            background: false,
+            fullNetworkRequested: false,
+            workdirNamed: false,
+            env: [],
+          },
           read: null,
           write: null,
           edit: null,
@@ -3767,7 +3861,14 @@ describe('ChatTranscript', () => {
               status: 'Failed',
               action: {
                 description: '',
-                command: { text: 'ls', cwd: '', background: false, fullNetworkRequested: false, env: [] },
+                command: {
+                  text: 'ls',
+                  cwd: '',
+                  background: false,
+                  fullNetworkRequested: false,
+                  workdirNamed: false,
+                  env: [],
+                },
                 read: null,
                 write: null,
                 edit: null,
@@ -3864,7 +3965,7 @@ describe('ChatTranscript', () => {
     render(
       wrap(<ChatTranscript messages={[msg()]} phase="live" mode="chat" chatID="c1" footer={<p>the composer</p>} />),
     );
-    const footer = screen.getByText('the composer').parentElement!;
+    const footer = screen.getByText('the composer').closest<HTMLElement>('.sticky')!;
     expect(footer).toHaveClass('sticky', 'bottom-0');
     expect(scroller()).toContainElement(footer);
   });
@@ -3898,6 +3999,33 @@ describe('ChatTranscript', () => {
     fireEvent.scroll(el);
     resizes.forEach((resized) => resized());
     expect(el.scrollTop).toBe(100);
+  });
+
+  // Focus scrolls a control out from under the footer, Ask again included.
+  it('pads the scroller by the footer, so what the keyboard reaches is never under it', () => {
+    const resizes: (() => void)[] = [];
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private readonly resized: () => void) {}
+
+        observe(el: Element) {
+          if (el.classList.contains('sticky')) resizes.push(this.resized);
+        }
+
+        unobserve() {}
+
+        disconnect() {}
+      },
+    );
+    onTestFinished(stubResizeObserver);
+    render(
+      wrap(<ChatTranscript messages={[msg()]} phase="live" mode="chat" chatID="c1" footer={<p>the composer</p>} />),
+    );
+    const footer = screen.getByText('the composer').closest<HTMLElement>('.sticky')!;
+    Object.defineProperty(footer, 'offsetHeight', { configurable: true, value: 180 });
+    resizes.forEach((resized) => resized());
+    expect(scroller().style.scrollPaddingBottom).toBe('180px');
   });
 
   describe('while a button in it is pressed', () => {
@@ -4227,7 +4355,9 @@ describe('ChatTranscript', () => {
       expect(request).toHaveTextContent('Region');
       expect(request).toHaveTextContent('eu-west-1');
       expect(request).toHaveTextContent('/?Action=TerminateInstances');
-      expect(request).toHaveTextContent('POST application/x-www-form-urlencoded');
+      expect(request).toHaveTextContent('POST /?Action=TerminateInstances');
+      expect(request).toHaveTextContent('Content-Type: application/x-www-form-urlencoded');
+      expect(request).toHaveTextContent('Cloud requests are approved one at a time.');
       expect(request).toHaveTextContent('InstanceId.1=i-0abc');
       const marks = [...request.querySelectorAll('mark')].map((m) => m.textContent);
       expect(marks).toEqual(expect.arrayContaining(['\\u{202E}', '\\u{200B}']));
@@ -4239,17 +4369,16 @@ describe('ChatTranscript', () => {
     });
 
     it('labels a data read, and names each cloud platform in words', () => {
-      draw([
-        waitingOn([
-          cloudRequest({ action: { ...cloudRequest().action!, accessLevel: 'DataRead' } }),
-          cloudRequest({
-            approval: { id: 'c-2', status: 'Pending', duration: null },
-            action: { ...cloudRequest().action!, target: 'GCP' },
-          }),
-        ]),
+      const { unmount } = draw([
+        waitingOn([cloudRequest({ action: { ...cloudRequest().action!, accessLevel: 'DataRead' } })]),
       ]);
-      expect(screen.getByRole('group', { name: 'AWS data read awaiting approval' })).toBeInTheDocument();
-      expect(screen.getByRole('group', { name: 'Google Cloud change awaiting approval' })).toBeInTheDocument();
+      const read = screen.getByRole('group', { name: 'AWS data read awaiting approval' });
+      expect(within(read).getByText('Read AWS data')).toBeInTheDocument();
+      unmount();
+
+      draw([waitingOn([cloudRequest({ action: { ...cloudRequest().action!, target: 'GCP' } })])]);
+      const change = screen.getByRole('group', { name: 'Google Cloud change awaiting approval' });
+      expect(within(change).getByText('Google Cloud request')).toBeInTheDocument();
     });
 
     it("draws the cloud platform's sentence in the body's place", () => {
@@ -4270,8 +4399,8 @@ describe('ChatTranscript', () => {
     });
 
     // A grantable cloud platform request offers every duration, as a
-    // cluster write does, each with the rule it adds through VisibleText.
-    it('offers every allow answer on a grantable cloud platform request', () => {
+    // cluster write does.
+    it('offers every allow answer on a grantable cloud platform request', async () => {
       const action = {
         ...cloudRequest().action!,
         once: false,
@@ -4285,10 +4414,9 @@ describe('ChatTranscript', () => {
         within(request)
           .getAllByRole('button')
           .map((b) => b.textContent),
-      ).toEqual(['Approve once', 'Allow for this command', 'Allow for this chat', 'Always allow', 'Deny']);
-      expect(within(request).getByRole('button', { name: 'Always allow' }).parentElement).toHaveTextContent(
-        'Allow writes in AWS 123456789012 / eu-west-1\\u{202E}',
-      );
+      ).toEqual(['Approve', 'Deny']);
+      expect(await offeredScopes()).toHaveLength(4);
+      expect(request).not.toHaveTextContent('Cloud requests are approved one at a time.');
     });
 
     // One no answer may grant offers Once and Deny alone.
@@ -4307,7 +4435,7 @@ describe('ChatTranscript', () => {
       const action = { ...cloudRequest().action!, accessLevel: 'DataRead' as const };
       draw([waitingOn([cloudRequest({ action, request: null })])]);
       const request = screen.getByRole('group', { name: 'AWS data read awaiting approval' });
-      expect(request).toHaveTextContent("This request can't be shown.");
+      expect(request).toHaveTextContent("This request can't be shown, so it can only be denied.");
     });
 
     // A long body folds, and Approve waits until it is shown.
@@ -4417,7 +4545,7 @@ describe('ChatTranscript', () => {
     const waitingOn = (writes: ChatSandboxAction[], over: Partial<ChatToolCall> = {}) =>
       msg({ status: 'WaitingApproval', awaitingApproval: true, content: [], toolCalls: [sender(writes, over)] });
     const request = () => screen.getByRole('group', { name: 'Cluster change awaiting approval' });
-    const approve = () => screen.getByRole('button', { name: 'Approve once' });
+    const approve = () => screen.getByRole('button', { name: /^Approve/ });
 
     // With no diff the request is the request itself: the action's summary as
     // its heading, then the path and query as sent, and the body, then the
@@ -4429,9 +4557,9 @@ describe('ChatTranscript', () => {
       expect(request()).not.toHaveTextContent('DELETE from');
       expect(request()).not.toHaveTextContent('(dry run)');
       expect(request().querySelector('mark')).toHaveTextContent('\\u{202E}');
-      const [path, method, body, command] = request().querySelectorAll('pre, p.font-mono');
-      expect(path).toHaveTextContent('/api/v1/namespaces/web/pods/x');
-      expect(method).toHaveTextContent('DELETE application/json');
+      expect(screen.getByLabelText('Method and path')).toHaveTextContent('DELETE /api/v1/namespaces/web/pods/x');
+      expect(screen.getByLabelText('Media type')).toHaveTextContent(/^Content-Type: application\/json$/);
+      const [body, command] = request().querySelectorAll('pre');
       expect(body).toHaveTextContent('{"propagationPolicy":"Background"}');
       expect(request()).toHaveTextContent('Sent by');
       expect(command).toHaveTextContent('wc -l ~/.kube/config');
@@ -4441,7 +4569,10 @@ describe('ChatTranscript', () => {
       await act(async () => {
         fireEvent.click(approve());
       });
-      expect(sendMock).toHaveBeenCalledWith({ id: 'w-1', decision: 'Once' }, SHOWS_OWN_ERROR);
+      expect(sendMock).toHaveBeenCalledWith(
+        { id: 'w-1', decision: 'Chat' },
+        { additionalTypenames: ['PermissionRule'], ...SHOWS_OWN_ERROR },
+      );
     });
 
     it("ends a dry run's heading with (dry run)", () => {
@@ -4475,9 +4606,9 @@ describe('ChatTranscript', () => {
       const diff = request().querySelector('pre')!;
       expect(diff.querySelector('.diff-del')?.textContent).toBe('-  k: old\n');
       expect(diff.querySelector('.diff-add')?.textContent).toBe('+  k: new\n');
-      const raw = screen.getByText('Show the request').closest('details')!;
+      const raw = screen.getByText(/^Show the request/).closest('details')!;
       expect(raw.open).toBe(false);
-      expect(raw).toHaveTextContent('/api/v1/namespaces/web/pods/x');
+      expect(raw.querySelector('summary')).toHaveTextContent('Show the request · PATCH /api/v1/namespaces/web/pods/x');
       expect(approve()).toBeEnabled();
     });
 
@@ -4503,8 +4634,8 @@ describe('ChatTranscript', () => {
           }),
         ]),
       ]);
-      expect(screen.queryByText('Show the request')).toBeNull();
-      expect(screen.getByLabelText('Method and media type')).toBeInTheDocument();
+      expect(screen.queryByText(/^Show the request/)).toBeNull();
+      expect(screen.getByLabelText('Method and path')).toBeInTheDocument();
       const shows = () => within(request()).queryAllByRole('button', { name: /^Show the rest/ });
       expect(shows()).toHaveLength(2);
       await act(async () => {
@@ -4524,36 +4655,68 @@ describe('ChatTranscript', () => {
       expect(approve()).toBeEnabled();
     });
 
-    // A grantable action offers five answers, each allow with the rule it adds
-    // in the words Settings uses.
-    it('offers five answers, with the rule under each allow', async () => {
+    // A grantable action offers four scopes in a menu beside Approve, starting
+    // on this chat. Picking one sends nothing: Approve sends the pick.
+    it('offers four scopes from this chat beside Approve, which sends the one picked', async () => {
       draw([waitingOn([clusterWrite()])]);
       const names = within(request())
         .getAllByRole('button')
         .map((b) => b.textContent);
-      expect(names).toEqual(['Approve once', 'Allow for this command', 'Allow for this chat', 'Always allow', 'Deny']);
-      expect(screen.getByRole('button', { name: 'Allow for this command' }).parentElement).toHaveTextContent(
-        'Allow delete of core pods in dev / web for this command',
-      );
-      ['Allow for this chat', 'Always allow'].forEach((name) => {
-        expect(screen.getByRole('button', { name }).parentElement).toHaveTextContent('Allow writes in dev / web');
-      });
+      expect(names).toEqual(['Approve', 'Deny']);
+      expect(allow()).toHaveTextContent('This chat');
+      expect(await offeredScopes()).toEqual(['Once', 'This command', 'This chat', 'Always']);
 
+      await pick('This command');
+      expect(allow()).toHaveTextContent('This command');
+      expect(sendMock).not.toHaveBeenCalled();
       await act(async () => {
-        fireEvent.click(screen.getByRole('button', { name: 'Allow for this command' }));
+        fireEvent.click(approve());
       });
       expect(sendMock).toHaveBeenLastCalledWith({ id: 'w-1', decision: 'Command' }, SHOWS_OWN_ERROR);
+      // Once decided, the pick is fixed.
+      expect(allow()).toBeDisabled();
+    });
+
+    // The rule the picked scope writes is drawn under the menu, in the words
+    // Settings uses. Once writes none.
+    it('draws the rule the picked scope writes, and none for Once', async () => {
+      draw([waitingOn([clusterWrite()])]);
+      expect(request()).toHaveTextContent('Allow writes in dev / web');
+
+      await pick('This command');
+      expect(request()).toHaveTextContent('Allow delete of core pods in dev / web for this command');
+      expect(request()).not.toHaveTextContent('Allow writes in dev / web');
+
+      await pick('Always');
+      expect(request()).toHaveTextContent('Allow writes in dev / web');
+
+      await pick('Once');
+      expect(request()).not.toHaveTextContent(/Allow (writes|delete)/);
+    });
+
+    it("draws a rule's line through VisibleText", () => {
+      draw([
+        waitingOn([
+          clusterWrite({
+            action: { ...clusterWrite().action!, chatRule: 'Allow writes in "say \\"hi\\"\u200b"' },
+          }),
+        ]),
+      ]);
+      const mark = within(request()).getByText('\\u{200B}');
+      expect(mark.tagName).toBe('MARK');
+      expect(mark.closest('p')).toHaveTextContent('Allow writes in "say \\"hi\\"');
     });
 
     // An answer that writes a rule names the rules' type, so the lists of them
     // are asked again.
     it.each([
-      ['Allow for this chat', 'Chat'],
-      ['Always allow', 'Always'],
-    ] as const)('sends %s as %s, naming the rules type', async (name, decision) => {
+      ['This chat', 'Chat'],
+      ['Always', 'Always'],
+    ] as const)('sends %s as %s, naming the rules type', async (label, decision) => {
       draw([waitingOn([clusterWrite()])]);
+      await pick(label);
       await act(async () => {
-        fireEvent.click(screen.getByRole('button', { name }));
+        fireEvent.click(approve());
       });
       expect(sendMock).toHaveBeenLastCalledWith(
         { id: 'w-1', decision },
@@ -4569,12 +4732,38 @@ describe('ChatTranscript', () => {
       expect(sendMock).toHaveBeenLastCalledWith({ id: 'w-1', decision: 'Deny' }, SHOWS_OWN_ERROR);
     });
 
-    it('arms the four allow answers by their place, and Deny at once', () => {
+    it.each([
+      ['Destructive', 'Destructive'],
+      ['AccessControl', 'Access control'],
+    ] as const)('tags a %s change as dangerous in its header', (accessLevel, tag) => {
+      draw([waitingOn([clusterWrite({ action: { ...clusterWrite().action!, accessLevel } })])]);
+      expect(within(request()).getByText(tag)).toHaveClass('text-destructive');
+    });
+
+    it('arms Approve whatever the scope, and Deny at once', async () => {
       draw([waitingOn([clusterWrite()])], { approveArmMs: 500, sandboxAvailable: false });
-      ['Approve once', 'Allow for this command', 'Allow for this chat', 'Always allow'].forEach((name) => {
-        expect(screen.getByRole('button', { name })).toBeDisabled();
-      });
+      expect(approve()).toBeDisabled();
+      await pick('Always');
+      expect(approve()).toBeDisabled();
       expect(screen.getByRole('button', { name: 'Deny' })).toBeEnabled();
+      await waitFor(() => expect(approve()).toBeEnabled(), { timeout: 2000 });
+    });
+
+    // Enter or Space on a focused Approve is the user's click, so nothing but the
+    // user may put focus there: not a request opening, not the next taking the
+    // dock, not a scope picked.
+    it('never moves focus to Approve', async () => {
+      const { rerender } = draw([waitingOn([clusterWrite()])]);
+      expect(approve()).not.toHaveFocus();
+
+      await pick('Always');
+      expect(allow()).toHaveFocus();
+
+      screen.getByRole('button', { name: 'Deny' }).focus();
+      const next = clusterWrite({ approval: { id: 'w-2', status: 'Pending', duration: null } });
+      rerender(transcriptOf([waitingOn([next])]));
+      expect(screen.getByRole('region', { name: 'Waiting on you' })).toHaveAttribute('id', 'approval-w-2');
+      expect(approve()).not.toHaveFocus();
     });
 
     it('offers Approve once and Deny alone for an action no rule may allow', () => {
@@ -4603,35 +4792,24 @@ describe('ChatTranscript', () => {
         },
       });
       draw([waitingOn([clusterWrite()])]);
+      await pick('Always');
       await act(async () => {
-        fireEvent.click(screen.getByRole('button', { name: 'Always allow' }));
+        fireEvent.click(approve());
       });
       expect(request()).toHaveTextContent('allows a destructive write, which always asks');
       expect(request()).not.toHaveTextContent('The decision did not go through.');
+      await pick('Once');
       await act(async () => {
         fireEvent.click(approve());
       });
       expect(sendMock).toHaveBeenLastCalledWith({ id: 'w-1', decision: 'Once' }, SHOWS_OWN_ERROR);
     });
 
-    it("draws a rule's line through VisibleText", () => {
-      draw([
-        waitingOn([
-          clusterWrite({
-            action: { ...clusterWrite().action!, chatRule: 'Allow writes in "say \\"hi\\"\u200b"' },
-          }),
-        ]),
-      ]);
-      const line = screen.getByRole('button', { name: 'Allow for this chat' }).parentElement!;
-      expect(line).toHaveTextContent('Allow writes in "say \\"hi\\"');
-      expect(line.querySelector('mark')).not.toBeNull();
-    });
-
     // An action with no request of its own and no kind this step draws is not
     // approved: what the user cannot see is not.
     it('offers Deny alone for an action with no write', () => {
       draw([waitingOn([clusterWrite({ method: '', path: '', body: '', contentType: '' })])]);
-      expect(request()).toHaveTextContent("This request can't be shown.");
+      expect(request()).toHaveTextContent("This request can't be shown, so it can only be denied.");
       expect(
         within(request())
           .getAllByRole('button')
@@ -4646,7 +4824,7 @@ describe('ChatTranscript', () => {
       draw([waitingOn([clusterWrite({ action: null, method: '', path: '', body: '', contentType: '' })])]);
       // With no action, nothing says whose request it is.
       const approval = screen.getByRole('group', { name: 'Request awaiting approval' });
-      expect(approval).toHaveTextContent("This request can't be shown.");
+      expect(approval).toHaveTextContent("This request can't be shown, so it can only be denied.");
       expect(document.body).toHaveTextContent('wc -l ~/.kube/config');
       expect(
         within(approval)
@@ -4657,7 +4835,7 @@ describe('ChatTranscript', () => {
 
     // The same body means different things as a merge patch and a strategic
     // one: the request says the method and the media type.
-    it('draws the method and the media type under the path', () => {
+    it('draws the media type under the method and the path', () => {
       draw([
         waitingOn([
           clusterWrite({
@@ -4669,14 +4847,21 @@ describe('ChatTranscript', () => {
           }),
         ]),
       ]);
-      expect(screen.getByLabelText('Method and media type')).toHaveTextContent(
-        'PUT application/strategic-merge-patch+json',
+      expect(screen.getByLabelText('Method and path')).toHaveTextContent(
+        'PUT /apis/example.com/v1/namespaces/web/widgets/x/status',
+      );
+      expect(screen.getByLabelText('Media type')).toHaveTextContent(
+        'Content-Type: application/strategic-merge-patch+json',
       );
     });
 
     it('draws the method alone for a write with no body', () => {
       draw([waitingOn([clusterWrite({ body: '', contentType: '' })])]);
-      expect(screen.getByLabelText('Method and media type')).toHaveTextContent(/^DELETE$/);
+      expect(screen.getByLabelText('Method and path')).toHaveTextContent(
+        /^DELETE \/api\/v1\/namespaces\/web\/pods\/x$/,
+      );
+      expect(screen.queryByLabelText('Media type')).toBeNull();
+      expect(request().querySelector('pre')).toHaveTextContent('wc -l ~/.kube/config');
     });
 
     it('draws no body for a write that carries none', () => {
@@ -4798,41 +4983,21 @@ describe('ChatTranscript', () => {
     // A Secret read is drawn as a change is: its summary as the heading, the
     // path and GET, and the five answers with their rules; only its label
     // differs.
-    it('draws a waiting Secret read under its own label', () => {
+    it('draws a waiting Secret read under its own label', async () => {
       draw([waitingOn([secretRead()])]);
       const read = screen.getByRole('group', { name: 'Secret read awaiting approval' });
       expect(screen.queryByRole('group', { name: 'Cluster change awaiting approval' })).toBeNull();
       expect(read).toHaveTextContent('Show Secret db in web on dev');
-      const [path, method] = read.querySelectorAll('pre, p.font-mono');
-      expect(path).toHaveTextContent('/api/v1/namespaces/web/secrets/db');
-      expect(method.textContent).toBe('GET');
+      expect(within(read).getByText('Read a Secret')).toBeInTheDocument();
+      expect(within(read).getByLabelText('Method and path')).toHaveTextContent(
+        /^GET \/api\/v1\/namespaces\/web\/secrets\/db$/,
+      );
       expect(
         within(read)
           .getAllByRole('button')
           .map((b) => b.textContent),
-      ).toEqual(['Approve once', 'Allow for this command', 'Allow for this chat', 'Always allow', 'Deny']);
-      expect(screen.getByRole('button', { name: 'Allow for this chat' }).parentElement).toHaveTextContent(
-        'Allow data reads in dev / web',
-      );
-    });
-
-    it('names the context alone for a read across the cluster', () => {
-      draw([
-        waitingOn([
-          secretRead({
-            path: '/api/v1/secrets',
-            action: {
-              ...secretRead().action!,
-              scope: 'c1',
-              operation: 'list',
-              chatRule: 'Allow data reads of core secrets in dev',
-            },
-          }),
-        ]),
-      ]);
-      expect(screen.getByRole('button', { name: 'Always allow' }).parentElement).toHaveTextContent(
-        /^Always allowAllow data reads of core secrets in dev$/,
-      );
+      ).toEqual(['Approve', 'Deny']);
+      expect(await offeredScopes()).toHaveLength(4);
     });
 
     // A read that ran is on screen with what decided it, so one that showed
@@ -4960,6 +5125,7 @@ describe('ChatTranscript', () => {
             cwd: '/Users/ana',
             background: true,
             fullNetworkRequested: false,
+            workdirNamed: false,
             env: [],
           },
           read: null,
@@ -4997,6 +5163,7 @@ describe('ChatTranscript', () => {
                   cwd: '/Users/ana',
                   background: true,
                   fullNetworkRequested: false,
+                  workdirNamed: false,
                   env: [],
                 },
                 read: null,
@@ -5017,9 +5184,9 @@ describe('ChatTranscript', () => {
         }),
       ]);
       const request = screen.getByRole('group', { name: 'Command awaiting approval' });
-      expect(request).toHaveTextContent('Run this command in the background?');
+      expect(within(request).getByText('Run a command')).toBeInTheDocument();
+      expect(within(request).getByText('Background')).toBeInTheDocument();
       expect(request).toHaveTextContent('It keeps running after this answer, until it exits or you stop it.');
-      expect(request).not.toHaveTextContent('Run this command?');
     });
 
     it('tags a running background command and offers Stop', async () => {

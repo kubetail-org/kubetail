@@ -60,7 +60,7 @@ The first subagent's review is [the general agent](../security/2026-09-17-spawn-
 | MODEL-48 | The model puts a subagent on any model of its provider that takes tools, one the user did not pick and which may cost more. | **By decision** | — |
 | MODEL-49 | At most 4 agents of 16 calls each run at once in a chat, and 16 background agents and commands in the app. | **By decision** | — |
 | MODEL-50 | An agent runs in the background: its requests wait on the user whatever the parent is doing, several at once and out of view. | **By decision** | — |
-| MODEL-51 | A request out of view is pointed to, never approved from, and Approve arms once its place has held. | **By decision** | — |
+| MODEL-51 | A waiting request is docked in view above the composer; the chat list points to one and never approves it, and Approve arms 500ms after it appears. | **By decision** | — |
 | MODEL-52 | A background agent's report reaches the model as a notice in a user message, escaped in its notice. | **By decision** | — |
 | MODEL-53 | A background agent's end starts a turn only under a user's send, and no chain runs past the turn an agent's end starts. | **By decision** | — |
 | MODEL-54 | A Cancel leaves a background agent running. | **By decision** | The model can speak again after a Cancel, when an agent the send launched ends after it. |
@@ -426,11 +426,11 @@ The first subagent's review is [the general agent](../security/2026-09-17-spawn-
 
 ### MODEL-51
 
-- **Where:** `local-server/internal/agent/chat/approval.go`, `src/components/chat/chat-transcript/transcript.tsx`, `src/components/chat/chat-pane.tsx`, `src/components/chat/chat-nav.tsx`, `src/lib/held-still.ts`
-- **Records:** [an agent runs in the background](../adr/2026-09-25-an-agent-runs-in-the-background.md), recorded in [background agents](../security/2026-09-25-background-agents.md)
-- `TestAWaitingAgentMarksItsChat` — a request out of view is pointed to, never approved from.
-- Note: the composer's and the list's cases pin the same with it.
-- Note: the transcript's arming cases pin that Approve arms once its place has held.
+- **Where:** `local-server/internal/agent/chat/approval.go`, `src/components/chat/chat-transcript/transcript.tsx`, `src/components/chat/chat-pane.tsx`, `src/components/chat/chat-nav.tsx`, `src/lib/armed-after.ts`
+- **Records:** [an agent runs in the background](../adr/2026-09-25-an-agent-runs-in-the-background.md), recorded in [background agents](../security/2026-09-25-background-agents.md), [the request is docked above the composer](../security/2026-12-28-the-request-is-docked-above-the-composer.md)
+- `TestAWaitingAgentMarksItsChat` — the list points to a waiting request, never approving it.
+- Note: the list's cases pin the same with it, and the composer's say a request waits above.
+- Note: the transcript's arming cases pin that Approve arms 500ms after its request appears.
 
 ### MODEL-52
 

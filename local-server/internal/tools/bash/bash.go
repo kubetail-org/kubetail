@@ -840,6 +840,7 @@ func ActionOf(raw json.RawMessage, cwd string) (tools.Action, error) {
 		Description: in.Description,
 		Command: &tools.CommandAction{
 			Text: in.Command, Cwd: cwd, Background: in.Background, FullNetworkRequested: in.FullNetwork,
+			WorkdirNamed: in.Workdir != "",
 		},
 	}, nil
 }

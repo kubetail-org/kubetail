@@ -124,6 +124,9 @@ Every row of the model that no test enforces, and every residual an enforced row
 - [CMD-91](commands.md#cmd-91), residual. A credential is offered and, once ticked, written: the user decides what a command may have. None is ticked by default. The webview masks every value until the user shows it, which hides it from the screen alone.
 - [CMD-92](commands.md#cmd-92), residual. A dropped value stays in the webview's memory until the engine reuses it: JavaScript cannot erase a string.
 - [CMD-93](commands.md#cmd-93), residual. On macOS and Linux a process that left the group survives, as does the group if its forwarder is killed first, but for the command on Linux. The browser opener (`open`, `xdg-open`) and a kubeconfig's exec plugins start outside it, and can outlive Local-Server. A kill during an exec stalled on a mount lands once the exec returns, and a Bash command's lookup of its program on a stalled mount holds the call past its deadline. On Windows a Bash command ends through its Job Object, and `bash --version`, `az`, `gh` and `gcloud` have no such tie.
+- [CMD-94](commands.md#cmd-94), By decision. A docked request's title and decision are pinned, and only its body scrolls between them. Approve does not wait for the body to be scrolled through: what is approved leads it, and folded text still holds Approve back. Residual: A part of a long request below the visible body, such as the end of a diff or the raw request, can be approved unseen.
+- [CMD-95](commands.md#cmd-95), residual. The menu starts on *This chat*, so one click on Approve writes a chat rule, which can allow more than the drawn action, such as every write in its namespace.
+- [CMD-96](commands.md#cmd-96), By decision. Approve's wait counts from when its request appears and from the window taking focus, not from the dock last moving. A layer open over the page does not disarm it. Residual: The dock moves when the composer grows, the window resizes or the running card takes focus to it, and a click aimed elsewhere just then can land on an armed Approve.
 
 ## Sign-in, connectors and stored credentials
 
@@ -249,7 +252,7 @@ Every row of the model that no test enforces, and every residual an enforced row
 - [MODEL-48](model-providers.md#model-48), By decision. The model puts a subagent on any model of its provider that takes tools, one the user did not pick and which may cost more.
 - [MODEL-49](model-providers.md#model-49), By decision. At most 4 agents of 16 calls each run at once in a chat, and 16 background agents and commands in the app.
 - [MODEL-50](model-providers.md#model-50), By decision. An agent runs in the background: its requests wait on the user whatever the parent is doing, several at once and out of view.
-- [MODEL-51](model-providers.md#model-51), By decision. A request out of view is pointed to, never approved from, and Approve arms once its place has held.
+- [MODEL-51](model-providers.md#model-51), By decision. A waiting request is docked in view above the composer; the chat list points to one and never approves it, and Approve arms 500ms after it appears.
 - [MODEL-52](model-providers.md#model-52), By decision. A background agent's report reaches the model as a notice in a user message, escaped in its notice.
 - [MODEL-53](model-providers.md#model-53), By decision. A background agent's end starts a turn only under a user's send, and no chain runs past the turn an agent's end starts.
 - [MODEL-54](model-providers.md#model-54), By decision. A Cancel leaves a background agent running. Residual: The model can speak again after a Cancel, when an agent the send launched ends after it.

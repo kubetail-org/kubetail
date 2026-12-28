@@ -23,8 +23,26 @@
 // the approval request. A background command's end reaches the
 // model as a notice on a user message, drawn as a muted line rather than a bubble.
 import { Button } from '@kubetail/ui/elements/button';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@kubetail/ui/elements/select';
 import { Spinner } from '@kubetail/ui/elements/spinner';
-import { ChevronRight } from 'lucide-react';
+import { cn } from '@kubetail/ui/lib/utils';
+import {
+  Bot,
+  Brain,
+  ChevronRight,
+  Cloud,
+  EyeOff,
+  FilePen,
+  FileText,
+  Globe,
+  Hand,
+  KeyRound,
+  Server,
+  ShieldQuestion,
+  SquareTerminal,
+  TriangleAlert,
+} from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode, UIEvent } from 'react';
 import type { CombinedError } from 'urql';
@@ -39,6 +57,7 @@ import { graphql } from '@/gql';
 import type { ApprovalDecision, ApprovalDuration, PermissionMode } from '@/gql/graphql';
 import { useActiveCluster } from '@/lib/active-cluster';
 import type { AppMode } from '@/lib/app-mode';
+import { useArmedAfter } from '@/lib/armed-after';
 import { chatGrantsContext } from '@/lib/chat-grants';
 import { AskAgainOfferedContext, NO_ATTACHMENTS, useChatOutbox } from '@/lib/chat-outbox';
 import { useBackgroundTaskStop } from '@/lib/chat-runs';
@@ -57,21 +76,28 @@ import {
   searchesOf,
   sourcesOf,
   textOf,
-  waitingRequestsOf,
+  waitingInChat,
 } from '@/lib/chats';
-import type { ChatMessage, ChatSandboxAction, ChatToolCall, Source, TaskNotice, TaskNoticeOf } from '@/lib/chats';
+import type {
+  ChatMessage,
+  ChatSandboxAction,
+  ChatToolCall,
+  Source,
+  TaskNotice,
+  TaskNoticeOf,
+  ChatWaitingRequest,
+} from '@/lib/chats';
 import { CHATGPT_ID, useOpenChatGPTUsage } from '@/lib/connectors';
 import { SMALL_ICON_STROKE } from '@/lib/control-style';
 import { snapshotState } from '@/lib/graphql/use-folded-subscription';
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 import { useMutationShowingOwnError } from '@/lib/graphql/use-mutation-showing-own-error';
-import { useHeldStill } from '@/lib/held-still';
 import { humanDuration } from '@/lib/human-duration';
 import { modelOf, useModels } from '@/lib/models';
 import type { ModelPick } from '@/lib/models';
 import { CardResizedContext, createPressHold, heldTop } from '@/lib/transcript-scroll';
 import type { ReadingPlace } from '@/lib/transcript-scroll';
-import { cutText, descriptionLine } from '@/lib/visible-text';
+import { cutText, descriptionLine, visibleSegments } from '@/lib/visible-text';
 
 import { DiffBlock } from './diff-block';
 import { KubeQuery } from './kube-query';
@@ -84,10 +110,10 @@ import { TurnActions } from './turn-actions';
 const PIN_SLACK_PX = 32;
 
 /**
- * How long Approve must keep its place on screen before it arms. Requests come
- * and go and answers grow while a request waits, so the page moves around it; a
- * click aimed at one thing must not land on an Approve that slid under the
- * pointer.
+ * How long Approve waits to arm once its request appears, and once the window
+ * takes focus. The model picks when a request appears, and the next takes the
+ * place of the last: a click aimed at something else, or a second click on the
+ * last Approve, must not approve it.
  */
 export const APPROVE_ARM_MS = 500;
 
@@ -105,7 +131,7 @@ type ChatTranscriptProps = {
   mode: AppMode;
   /** The chat's own cluster. Undefined while the watch that names it has not answered. */
   clusterID?: string;
-  /** How long Approve holds its place before it arms; production's is APPROVE_ARM_MS. */
+  /** How long Approve waits to arm; production's is APPROVE_ARM_MS. */
   approveArmMs?: number;
   /** Whether the machine offers a sandbox. Undefined until Local-Server says. */
   sandboxAvailable?: boolean;
@@ -411,9 +437,6 @@ function writeOf(action: ChatToolCall['action']) {
 // what the user has not seen is not approved.
 const COMMAND_CHARS = 2000;
 const COMMAND_LINES = 24;
-
-// How the request draws a command or a write's content.
-const REQUEST_TEXT = 'mt-1 font-mono text-xs break-all whitespace-pre-wrap';
 
 // A text cutText split, spelled: the head, the rest once shown, and while it is
 // not, a button saying how much is held back. The counts are memoized, since a
@@ -807,30 +830,6 @@ function refusedDecision(error: CombinedError): string {
   return 'The decision did not go through. Try again.';
 }
 
-// One allow answer and the rule it adds under it, in the words Settings uses.
-function AllowAnswer({
-  label,
-  rule,
-  disabled,
-  onClick,
-}: {
-  label: string;
-  rule: string;
-  disabled: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <div className="flex max-w-56 flex-col gap-0.5">
-      <Button type="button" size="xs" variant="outline" disabled={disabled} onClick={onClick}>
-        {label}
-      </Button>
-      <span className="text-xs wrap-break-word text-muted-foreground">
-        <VisibleText text={rule} />
-      </span>
-    </div>
-  );
-}
-
 // How long each approval holds, in the tag's words.
 const DURATION_WORDS: Record<ApprovalDuration, string> = {
   Once: 'once',
@@ -972,22 +971,86 @@ function AgentBody({
   );
 }
 
-// A value Local-Server bounds, as one line after a muted label: where a command
-// runs, or the host a fetch dials. Never folded or cut, and spelled like the
-// command, since the model chose it.
-// A muted label, then text in mono through VisibleText, then an optional muted
-// note that is the app's own, outside the text.
-function LabelledLine({ label, text, after }: { label: string; text: string; after?: string }) {
+// How the request draws a value it holds whole: a command, a file's content, a
+// path, a request. Every byte wraps, and nothing caps the height.
+const REQUEST_BOX = 'rounded-md bg-muted/60 px-2.5 py-2 font-mono text-xs/4.5 break-all whitespace-pre-wrap';
+
+// What a request says in place of a body it cannot draw.
+const NOT_SHOWN = (
+  <p className="text-xs text-muted-foreground">This request can&apos;t be shown, so it can only be denied.</p>
+);
+
+// Approve over the shared Button's own classes: its label wraps, so it never
+// runs past the scroller's edge.
+const APPROVE_BUTTON = 'h-auto min-h-8 max-w-full whitespace-normal';
+
+// One part of a request: a label the app wrote, over what it names.
+function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <p className="mt-1 flex min-w-0 gap-1 text-xs">
-      <span className="shrink-0 text-muted-foreground">
+    <div className="flex min-w-0 flex-col gap-1">
+      <p className="text-[11px] font-medium text-muted-foreground">{label}</p>
+      {children}
+    </div>
+  );
+}
+
+// A value Local-Server bounds, as one line after a muted label: the host a fetch
+// dials, a detail a cloud platform's classifier read, or the folder a command
+// starts in. Never folded or cut, its spaces kept as they are, and spelled, since
+// the model chose it; `trailing` spells its edges too, for a path whose spaces
+// are part of its name.
+function LabelledLine({ label, text, trailing }: { label: string; text: string; trailing?: 'edges' }) {
+  return (
+    <p className="flex min-w-0 gap-3 text-xs">
+      <span className="w-21 shrink-0 text-muted-foreground">
         <VisibleText text={label} />
       </span>
-      <span className="min-w-0 font-mono break-all">
-        <VisibleText text={text} />
+      <span className="min-w-0 font-mono break-all whitespace-pre-wrap">
+        <VisibleText text={text} trailing={trailing} />
       </span>
-      {after && <span className="-ml-1 shrink-0 text-muted-foreground">{after}</span>}
     </p>
+  );
+}
+
+// A short word in the request's header or the Environment's summary.
+function Tag({ children, tone = 'muted' }: { children: ReactNode; tone?: 'muted' | 'danger' | 'primary' }) {
+  return (
+    <span
+      className={cn(
+        'shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium',
+        tone === 'muted' && 'bg-muted text-muted-foreground',
+        tone === 'danger' && 'bg-destructive/10 text-destructive',
+        tone === 'primary' && 'bg-primary/10 text-primary',
+      )}
+    >
+      {children}
+    </span>
+  );
+}
+
+// A line the app says about the request, set apart: whose it is, what is not
+// shown, or why a decision failed.
+function Banner({
+  icon: Icon,
+  tone,
+  children,
+}: {
+  icon: LucideIcon;
+  tone: 'primary' | 'muted' | 'danger';
+  children: ReactNode;
+}) {
+  return (
+    <div
+      className={cn(
+        'flex min-w-0 items-start gap-2 rounded-md px-2.5 py-2 text-xs',
+        tone === 'primary' && 'bg-primary/10',
+        tone === 'muted' && 'bg-muted/80 text-muted-foreground',
+        tone === 'danger' && 'bg-destructive/10 text-destructive',
+      )}
+    >
+      <Icon aria-hidden className="mt-px size-3.5 shrink-0" strokeWidth={SMALL_ICON_STROKE} />
+      <div className="flex min-w-0 flex-1 flex-wrap gap-1">{children}</div>
+    </div>
   );
 }
 
@@ -997,38 +1060,152 @@ function LabelledLine({ label, text, after }: { label: string; text: string; aft
 function VariableLine({ entry }: { entry: string }) {
   const at = entry.indexOf('=') + 1;
   return (
-    <p className="mt-1 flex min-w-0 gap-1 text-xs">
-      <span className="shrink-0 text-muted-foreground">with</span>
-      <span className="min-w-0 font-mono break-all whitespace-pre-wrap">
-        <VisibleText text={entry.slice(0, at)} />
-        <VisibleText text={entry.slice(at)} trailing="edges" />
-      </span>
+    <p className="min-w-0 font-mono break-all whitespace-pre-wrap">
+      <VisibleText text={entry.slice(0, at)} />
+      <VisibleText text={entry.slice(at)} trailing="edges" />
     </p>
   );
 }
 
+const variableName = (entry: string): string => entry.slice(0, entry.indexOf('='));
+
+// Why a variable's value would read wrong folded away: a line break, which
+// separates commands, or a character the eye cannot see. Null for neither.
+function hiddenIn(entry: string): string | null {
+  const value = entry.slice(entry.indexOf('=') + 1);
+  if (value.includes('\n')) return 'holds a line break';
+  if (visibleSegments(value, 'edges').some((s) => s.spelled)) return 'holds a character you can’t see';
+  return null;
+}
+
 type CommandAction = NonNullable<NonNullable<ChatToolCall['action']>['command']>;
+
+// Where a command starts and the user's variables it runs with, under one
+// disclosure whose summary names both: the chat's workspace in words, or the
+// folder the model chose in full, then each variable's name. A value that would
+// read wrong folded away opens it, saying why. Approve does not wait on it: the
+// folder the model chose is in the summary, and the variables are the user's own.
+function Environment({ command }: { command: CommandAction }) {
+  const names = command.env.map(variableName).join(', ');
+  const flagged = command.env.find((entry) => hiddenIn(entry) !== null);
+  return (
+    <Field label="Environment">
+      <details open={flagged !== undefined} className="group/env rounded-md bg-muted/60 text-xs">
+        {/* Rows that wrap, so neither the folder nor the names are squeezed to a
+            sliver: the tag drops below a folder short of room, and the names
+            take a row of their own under both. */}
+        <summary className={`${SUMMARY} min-w-0 flex-wrap gap-x-1.5 gap-y-1 px-2.5 py-2`}>
+          <ChevronRight
+            aria-hidden
+            className="size-3 shrink-0 group-open/env:rotate-90"
+            strokeWidth={SMALL_ICON_STROKE}
+          />
+          {command.workdirNamed ? (
+            <>
+              <span className="min-w-32 flex-1 font-mono break-all whitespace-pre-wrap text-foreground">
+                <VisibleText text={command.cwd} trailing="edges" />
+              </span>
+              <Tag tone="primary">Chosen by the model</Tag>
+            </>
+          ) : (
+            <span className="shrink-0">The chat&apos;s workspace</span>
+          )}
+          {names !== '' && (
+            <span className="min-w-0 basis-full pl-4.5 font-mono wrap-break-word">
+              {/* Read aloud, the summary keeps the names apart from the folder. */}
+              <span className="sr-only"> · </span>
+              <VisibleText text={names} />
+            </span>
+          )}
+        </summary>
+        <div className="flex flex-col gap-2 border-t border-border/60 px-2.5 py-2">
+          {flagged && (
+            <p className="text-destructive">
+              Opened because <VisibleText text={variableName(flagged)} /> {hiddenIn(flagged)}.
+            </p>
+          )}
+          <LabelledLine label="Folder" text={command.cwd} trailing="edges" />
+          {command.env.length > 0 && (
+            <div className="flex min-w-0 gap-3">
+              <span className="w-21 shrink-0 text-muted-foreground">Variables</span>
+              {/* Every variable, none folded, once open. */}
+              <div className="flex min-w-0 flex-col gap-0.5">
+                {command.env.map((entry) => (
+                  <VariableLine key={entry} entry={entry} />
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </details>
+    </Field>
+  );
+}
 
 // What a command's request asks, off the call, never the chat's switch now: the
 // gate read it. A sandboxed command asks only for full network access.
 // On a machine with a sandbox every other command that asks runs outside it;
 // unknown reads as outside, which a machine with no sandbox is too.
-function commandHeading(
-  command: CommandAction,
-  sandbox: ChatToolCall['sandbox'],
-  sandboxAvailable: boolean | undefined,
-): string {
-  if (sandbox) {
-    return command.background
-      ? 'Run this command in the background, with full network access?'
-      : 'Run this command with full network access?';
-  }
-  if (sandboxAvailable !== false) {
-    return command.background
-      ? 'Run this command in the background, outside the sandbox?'
-      : 'Run this command outside the sandbox?';
-  }
-  return command.background ? 'Run this command in the background?' : 'Run this command?';
+function commandTitle(sandbox: ChatToolCall['sandbox'], sandboxAvailable: boolean | undefined): string {
+  if (sandbox) return 'Run a command with full network access';
+  if (sandboxAvailable !== false) return 'Run a command outside the sandbox';
+  return 'Run a command';
+}
+
+// What Local-Server classified a sandboxed command's request as.
+type ClassifiedAction = NonNullable<ChatSandboxAction['action']>;
+
+// A sandbox action's title, by its target and what it does to it.
+function changeTitle(action: ClassifiedAction): string {
+  const reads = action.accessLevel === 'DataRead';
+  if (action.target === 'Kubernetes') return reads ? 'Read a Secret' : 'Change the cluster';
+  const platform = CLOUD_PLATFORM_NAMES[action.target];
+  return reads ? `Read ${platform} data` : `${platform} request`;
+}
+
+// The danger an action's class names, as the header's tag; null for none.
+function changeDanger(action: ClassifiedAction): string | null {
+  if (action.accessLevel === 'Destructive') return 'Destructive';
+  if (action.accessLevel === 'AccessControl') return 'Access control';
+  return null;
+}
+
+// How long an approval holds, in the order the scope picker offers them.
+const SCOPES: ApprovalDuration[] = ['Once', 'Command', 'Chat', 'Always'];
+
+// A scope's label in the menu beside Approve.
+const SCOPE_LABEL: Record<ApprovalDuration, string> = {
+  Once: 'Once',
+  Command: 'This command',
+  Chat: 'This chat',
+  Always: 'Always',
+};
+
+// How long an approval of a grantable action holds, picked from a menu beside
+// Approve. Picking one decides nothing: Approve sends the pick.
+function ScopePicker({
+  scope,
+  onPick,
+  disabled,
+}: {
+  scope: ApprovalDuration;
+  onPick: (scope: ApprovalDuration) => void;
+  disabled: boolean;
+}) {
+  return (
+    <Select value={scope} onValueChange={(next) => onPick(next as ApprovalDuration)} disabled={disabled}>
+      <SelectTrigger size="sm" aria-label="Allow">
+        <SelectValue>{SCOPE_LABEL[scope]}</SelectValue>
+      </SelectTrigger>
+      <SelectContent alignItemWithTrigger={false}>
+        {SCOPES.map((option) => (
+          <SelectItem key={option} value={option}>
+            {SCOPE_LABEL[option]}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
 }
 
 // The call a turn is stopped on, and the only place it is approved: a command,
@@ -1046,9 +1223,8 @@ function commandHeading(
 // so the request says whose it is. `change` is an action the call's sandboxed
 // command sent to the cluster or a cloud platform, which is what the request
 // asks about when it is set; the call's command is then drawn under it as what
-// sent it. A cluster change is the one request that offers a rule: an action a
-// rule may allow offers four allow answers beside Deny, each with the rule it
-// adds in Local-Server's words. A cloud platform's never may.
+// sent it. An action a rule may allow offers a scope menu beside Approve, with
+// the rule the picked scope adds under it, in Local-Server's words.
 function ApprovalRequest({
   approval,
   action,
@@ -1070,13 +1246,14 @@ function ApprovalRequest({
   sandboxAvailable: boolean | undefined;
 }) {
   const [, approvalDecide] = useMutationShowingOwnError(ApprovalDecideMutation);
-  const buttons = useRef<HTMLDivElement>(null);
-  const armed = useHeldStill(buttons, armMs);
+  // Keyed on its approval, a request mounts as it appears, so the wait starts then.
+  const armed = useArmedAfter(armMs);
   const [decided, setDecided] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [shown, setShown] = useState(false);
   const [diffShown, setDiffShown] = useState(false);
   const [editShown, setEditShown] = useState({ old: false, new: false });
+  const [scope, setScope] = useState<ApprovalDuration>('Chat');
   const command = action?.command ?? null;
   const read = action?.read ?? null;
   const write = writeOf(action);
@@ -1120,54 +1297,46 @@ function ApprovalRequest({
 
   const approvable = live && !decided && !folded && armed;
   let label = 'Command awaiting approval';
+  let title = 'A request Kubetail can’t show';
+  let Icon: LucideIcon = ShieldQuestion;
+  let tag: ReactNode = null;
   // Only a request drawn below offers Approve: what the user cannot see is not
   // approved.
   let drawn = true;
   let body: ReactNode;
   // The request as sent, drawn alike for the cluster and a cloud platform: the
-  // path and query as sent, one line the proxy bounds; the method, and the
-  // media type, which decides what a body does; then the body as a file's
-  // content is, or the cloud platform's sentence for one it does not show. The
-  // command under Sent by is context, so Approve does not wait on its fold.
+  // method and the path and query as sent, one line the proxy bounds; the media
+  // type, which decides what a body does; then the body as a file's content is,
+  // or the cloud platform's sentence for one it does not show. The command under
+  // Sent by is context, so Approve does not wait on its fold.
   const request = cluster ?? cloud;
   const unshown = cloud?.unshown ?? '';
   const sent = request && (
-    <>
-      <p className="mt-1 font-mono text-xs break-all whitespace-pre-wrap">
-        <VisibleText text={request.path} />
-      </p>
-      <p aria-label="Method and media type" className="mt-1 font-mono text-xs break-all">
-        {request.method}
-        {request.contentType !== '' && (
-          <>
-            {' '}
-            <VisibleText text={request.contentType} />
-          </>
-        )}
-      </p>
-      {unshown !== '' ? (
-        <p className="mt-1 text-xs text-muted-foreground">
-          <VisibleText text={unshown} />
+    <Field label="Request">
+      <div className={REQUEST_BOX}>
+        <p aria-label="Method and path">
+          {request.method} <VisibleText text={request.path} />
         </p>
-      ) : (
-        request.body !== '' && (
-          <FoldedText
-            head={head}
-            rest={rest}
-            shown={shown}
-            onShow={() => setShown(true)}
-            className={REQUEST_TEXT}
-            file
-          />
-        )
+        {request.contentType !== '' && (
+          <p aria-label="Media type">
+            Content-Type: <VisibleText text={request.contentType} />
+          </p>
+        )}
+        {unshown === '' && request.body !== '' && (
+          <FoldedText head={head} rest={rest} shown={shown} onShow={() => setShown(true)} className="mt-3" file />
+        )}
+      </div>
+      {unshown !== '' && (
+        <Banner icon={EyeOff} tone="muted">
+          <VisibleText text={unshown} />
+        </Banner>
       )}
-    </>
+    </Field>
   );
   const sentBy = command && (
-    <>
-      <p className="mt-1 text-xs text-muted-foreground">Sent by</p>
-      <FoldedBlock text={command.text} className={REQUEST_TEXT} />
-    </>
+    <Field label="Sent by">
+      <FoldedBlock text={command.text} className={REQUEST_BOX} />
+    </Field>
   );
   if (change && (change.request === null || change.action === null)) {
     // An action with no request of its own is a kind a later step draws; one
@@ -1175,78 +1344,98 @@ function ApprovalRequest({
     // first, so neither offers Approve.
     label = sandboxActionLabel(change.action);
     drawn = false;
-    body = <p className="text-xs text-muted-foreground">This request can&apos;t be shown.</p>;
+    body = NOT_SHOWN;
   } else if (change?.action && cloud) {
-    // A cloud platform's request: the summary as its heading, the host it goes
-    // to, each line the classifier read, then the raw request open, as it is
-    // the whole of what is approved. Every string is the command's text.
+    // A cloud platform's request: the summary, the host it goes to, each line
+    // the classifier read, then the raw request open, as it is the whole of what
+    // is approved. Every string is the command's text.
     label = sandboxActionLabel(change.action);
+    title = changeTitle(change.action);
+    Icon = Cloud;
     body = (
       <>
-        <p className="text-xs text-muted-foreground">
+        <p className="text-xs">
           <VisibleText text={change.action.summary} />
         </p>
-        <LabelledLine label="Host:" text={cloud.host} />
-        {cloud.details.map((d, i) => (
-          // oxlint-disable-next-line react/no-array-index-key -- details are a fixed list, and two may share a label
-          <LabelledLine key={i} label={d.label} text={d.value} />
-        ))}
+        <div className="flex flex-col gap-1">
+          <LabelledLine label="Host" text={cloud.host} />
+          {cloud.details.map((d, i) => (
+            // oxlint-disable-next-line react/no-array-index-key -- details are a fixed list, and two may share a label
+            <LabelledLine key={i} label={d.label} text={d.value} />
+          ))}
+        </div>
         {sent}
         {sentBy}
+        {!change.action.grantable && (
+          <p className="text-xs text-muted-foreground">Cloud requests are approved one at a time.</p>
+        )}
       </>
     );
   } else if (change?.action && cluster) {
-    // The action is the heading, Local-Server's summary, so nothing here parses
-    // a path; the diff a dry run computed is what changes. The request itself
-    // is never a reading of it. A read of Secret data is drawn the same way: a
-    // GET with no body and no diff.
+    // Local-Server's summary says what the action is, so nothing here parses a
+    // path; the diff a dry run computed is what changes. The request itself is
+    // never a reading of it. A read of Secret data is drawn the same way: a GET
+    // with no body and no diff.
     label = sandboxActionLabel(change.action);
+    title = changeTitle(change.action);
+    Icon = change.action.accessLevel === 'DataRead' ? KeyRound : Server;
     body = (
       <>
-        <p className="text-xs text-muted-foreground">
+        <p className="text-xs">
           <VisibleText text={change.action.summary} />
           {cluster.dryRun && ' (dry run)'}
         </p>
         {cluster.diff !== '' && (
-          <DiffBlock head={diff.head} rest={diff.rest} shown={diffShown} onShow={() => setDiffShown(true)} />
+          <Field label="What changes">
+            <DiffBlock head={diff.head} rest={diff.rest} shown={diffShown} onShow={() => setDiffShown(true)} />
+          </Field>
         )}
         {cluster.diffError !== '' && (
-          <p className="mt-1 text-xs text-muted-foreground">
+          <p className="text-xs text-muted-foreground">
             No preview: <VisibleText text={cluster.diffError} />
           </p>
         )}
         {requestOpen ? (
           sent
         ) : (
-          <details className="mt-1">
-            <summary className="text-xs text-muted-foreground">Show the request</summary>
-            {sent}
+          <details className="group/request text-xs">
+            <summary className={`${SUMMARY} min-w-0 gap-1.5 text-muted-foreground`}>
+              <ChevronRight
+                aria-hidden
+                className="size-3 shrink-0 group-open/request:rotate-90"
+                strokeWidth={SMALL_ICON_STROKE}
+              />
+              <span className="min-w-0 truncate">
+                Show the request · {cluster.method} <VisibleText text={cluster.path} />
+              </span>
+            </summary>
+            <div className="mt-2">{sent}</div>
           </details>
         )}
         {sentBy}
       </>
     );
   } else if (command) {
+    title = commandTitle(sandbox, sandboxAvailable);
+    Icon = SquareTerminal;
+    if (command.background) tag = <Tag>Background</Tag>;
     body = (
       <>
-        <p className="text-xs text-muted-foreground">{commandHeading(command, sandbox, sandboxAvailable)}</p>
+        {line !== '' && (
+          <p className="flex min-w-0 gap-1 text-xs text-muted-foreground">
+            <span className="shrink-0">The model says:</span>
+            <ModelDescription line={line} />
+          </p>
+        )}
+        <Field label="Command">
+          <FoldedText head={head} rest={rest} shown={shown} onShow={() => setShown(true)} className={REQUEST_BOX} />
+        </Field>
+        {command.cwd !== '' && <Environment command={command} />}
         {command.background && (
           <p className="text-xs text-muted-foreground">
             It keeps running after this answer, until it exits or you stop it.
           </p>
         )}
-        {line !== '' && (
-          <p className="mt-1 flex min-w-0 gap-1 text-xs">
-            <span className="shrink-0 text-muted-foreground">The model says:</span>
-            <ModelDescription line={line} />
-          </p>
-        )}
-        <FoldedText head={head} rest={rest} shown={shown} onShow={() => setShown(true)} className={REQUEST_TEXT} />
-        {command.cwd !== '' && <LabelledLine label="in" text={command.cwd} />}
-        {/* Every variable, none folded: the request is the gate. */}
-        {command.env.map((entry) => (
-          <VariableLine key={entry} entry={entry} />
-        ))}
       </>
     );
   } else if (write) {
@@ -1255,28 +1444,32 @@ function ApprovalRequest({
     // last line ends with a newline are drawn, none of which the eye sees in a
     // <pre>.
     label = 'File write awaiting approval';
+    title = 'Write a file';
+    Icon = FilePen;
+    const newline = write.content.endsWith('\n');
+    const lines = write.content.split('\n').length - (newline ? 1 : 0);
     body = (
       <>
-        <p className="text-xs text-muted-foreground">Write this file?</p>
-        <p className="mt-1 font-mono text-xs break-all whitespace-pre-wrap">
-          <VisibleText text={write.path} />
-        </p>
+        <Field label="File">
+          <p className={REQUEST_BOX}>
+            <VisibleText text={write.path} />
+          </p>
+        </Field>
         {write.content === '' ? (
-          <p className="mt-1 text-xs text-muted-foreground">The file will be empty.</p>
+          <p className="text-xs text-muted-foreground">The file will be empty.</p>
         ) : (
-          <>
+          <Field
+            label={`Content · ${lines} ${lines === 1 ? 'line' : 'lines'}, ${newline ? 'ends with a newline' : 'no newline at the end'}`}
+          >
             <FoldedText
               head={head}
               rest={rest}
               shown={shown}
               onShow={() => setShown(true)}
-              className={REQUEST_TEXT}
+              className={REQUEST_BOX}
               file
             />
-            <p className="mt-1 text-xs text-muted-foreground">
-              {write.content.endsWith('\n') ? 'Ends with a newline.' : 'No newline at the end.'}
-            </p>
-          </>
+          </Field>
         )}
       </>
     );
@@ -1284,43 +1477,52 @@ function ApprovalRequest({
     // The path is drawn as a write's; the two strings are pieces of the file,
     // each folded on its own, and Approve waits on both.
     label = 'File edit awaiting approval';
+    title = 'Edit a file';
+    Icon = FilePen;
     body = (
       <>
-        <p className="text-xs text-muted-foreground">Edit this file?</p>
-        <p className="mt-1 font-mono text-xs break-all whitespace-pre-wrap">
-          <VisibleText text={edit.path} />
-        </p>
-        <EditBlocks
-          edit={edit}
-          shown={editShown}
-          onShow={(which) => setEditShown((prev) => ({ ...prev, [which]: true }))}
-          className={REQUEST_TEXT}
-        />
+        <Field label="File">
+          <p className={REQUEST_BOX}>
+            <VisibleText text={edit.path} />
+          </p>
+        </Field>
+        <Field label="Change">
+          <EditBlocks
+            edit={edit}
+            shown={editShown}
+            onShow={(which) => setEditShown((prev) => ({ ...prev, [which]: true }))}
+            className={REQUEST_BOX}
+          />
+        </Field>
       </>
     );
   } else if (read) {
     // fileguard.Abs refuses a path with a control character or past 4,096 bytes,
     // so it is one line and never folded.
     label = 'File read awaiting approval';
+    title = 'Read a file';
+    Icon = FileText;
     body = (
-      <>
-        <p className="text-xs text-muted-foreground">Read this file?</p>
-        <p className="mt-1 font-mono text-xs break-all whitespace-pre-wrap">
+      <Field label="File">
+        <p className={REQUEST_BOX}>
           <VisibleText text={read.path} />
         </p>
-      </>
+      </Field>
     );
   } else if (page) {
     // Local-Server caps the URL at 8,192 bytes, so it is never folded. The host
     // is the one it dials, on a line of its own, since a long URL can hide it.
     label = 'Page fetch awaiting approval';
+    title = 'Fetch a web page';
+    Icon = Globe;
     body = (
       <>
-        <p className="text-xs text-muted-foreground">Fetch this page?</p>
-        <p className="mt-1 font-mono text-xs break-all whitespace-pre-wrap">
-          <VisibleText text={page.url} />
-        </p>
-        <LabelledLine label="Host:" text={page.host} />
+        <Field label="URL">
+          <p className={REQUEST_BOX}>
+            <VisibleText text={page.url} />
+          </p>
+        </Field>
+        <LabelledLine label="Host" text={page.host} />
       </>
     );
   } else if (memory?.op === 'save') {
@@ -1328,81 +1530,115 @@ function ApprovalRequest({
     // one short line. The body is kept as sent, so its line ends are spelled as a
     // file's are.
     label = 'Memory save awaiting approval';
+    title = 'Remember for every cluster';
+    Icon = Brain;
     body = (
       <>
-        <p className="text-xs text-muted-foreground">Remember this for every cluster?</p>
-        <p className="mt-1 font-mono text-xs break-all whitespace-pre-wrap">
-          <VisibleText text={memory.name} />
-        </p>
-        <FoldedText head={head} rest={rest} shown={shown} onShow={() => setShown(true)} className={REQUEST_TEXT} file />
-        <p className="mt-1 text-xs text-muted-foreground">Kubetail will read it in every cluster&apos;s chats.</p>
+        <Field label="Name">
+          <p className={REQUEST_BOX}>
+            <VisibleText text={memory.name} />
+          </p>
+        </Field>
+        <Field label="Memory">
+          <FoldedText
+            head={head}
+            rest={rest}
+            shown={shown}
+            onShow={() => setShown(true)}
+            className={REQUEST_BOX}
+            file
+          />
+        </Field>
+        <p className="text-xs text-muted-foreground">Kubetail will read it in every cluster&apos;s chats.</p>
       </>
     );
   } else if (memory?.op === 'forget') {
     // A forget carries no body, and the dialog shows what the memory holds.
     label = 'Memory forget awaiting approval';
+    title = 'Forget a memory for every cluster';
+    Icon = Brain;
     body = (
-      <>
-        <p className="text-xs text-muted-foreground">Forget this memory for every cluster?</p>
-        <p className="mt-1 font-mono text-xs break-all whitespace-pre-wrap">
+      <Field label="Name">
+        <p className={REQUEST_BOX}>
           <VisibleText text={memory.name} />
         </p>
-      </>
+      </Field>
     );
   } else {
     drawn = false;
-    body = <p className="text-xs text-muted-foreground">This request can&apos;t be shown.</p>;
+    body = NOT_SHOWN;
   }
+  const danger = change?.action ? changeDanger(change.action) : null;
+  if (danger) tag = <Tag tone="danger">{danger}</Tag>;
+  // The picker is offered for an action a rule may allow; any other is approved
+  // once.
+  const grantable = drawn && change?.action?.grantable ? change.action : null;
+  const sends = grantable ? scope : 'Once';
+  // Once adds no rule; Always adds the chat's rule for every chat.
+  let rule = '';
+  if (grantable && scope !== 'Once') rule = scope === 'Command' ? grantable.commandRule : grantable.chatRule;
 
   return (
-    <div
-      id={approvalAnchor(approval.id)}
-      role="group"
-      aria-label={label}
-      className="mt-2 rounded-md border border-border p-2"
-    >
-      {agent !== null && (
-        <p className="mb-1 flex min-w-0 gap-1 text-xs text-muted-foreground">
-          <span className="shrink-0">An agent asks:</span>
-          {agent !== '' && <ModelDescription line={agent} />}
-        </p>
-      )}
-      {body}
-      {failure && <p className="mt-1 text-xs text-destructive">{failure}</p>}
-      {/* Approve and the allow answers wait for their place to hold; Deny never
-          does, since refusing the wrong request costs one more question, not a
-          command. */}
-      <div ref={buttons} className="mt-2 flex flex-wrap items-start gap-2">
-        {drawn && (
-          <Button type="button" size="xs" disabled={!approvable} onClick={() => decide('Once')}>
-            {change ? 'Approve once' : 'Approve'}
-          </Button>
+    // The title and the decision are pinned, and the body scrolls between them:
+    // what is approved leads the body, so it is in view without a scroll.
+    <div role="group" aria-label={label} className="flex min-h-0 flex-col bg-card">
+      <div className="flex min-w-0 shrink-0 items-center gap-2 border-b border-border bg-muted/50 px-3 py-2.5">
+        <Icon aria-hidden className="size-4 shrink-0" strokeWidth={SMALL_ICON_STROKE} />
+        <p className="min-w-0 flex-1 text-sm/5 font-medium">{title}</p>
+        {tag}
+      </div>
+      <div data-testid="request-body" className="min-h-0 overflow-y-auto">
+        <div className="flex min-w-0 flex-col gap-3 p-3">
+          {agent !== null && (
+            <Banner icon={Bot} tone="primary">
+              <span className="shrink-0">An agent asks:</span>
+              {agent !== '' && <ModelDescription line={agent} />}
+            </Banner>
+          )}
+          {body}
+        </div>
+      </div>
+      {/* Approve waits to arm; Deny never does, since refusing the wrong
+          request costs one more question, not a command. */}
+      <div className="flex shrink-0 flex-col gap-2 border-t border-border bg-muted/30 px-3 py-2.5">
+        {failure && (
+          <Banner icon={TriangleAlert} tone="danger">
+            {failure}
+          </Banner>
         )}
-        {drawn && change?.action?.grantable && (
-          <>
-            <AllowAnswer
-              label="Allow for this command"
-              rule={change.action.commandRule}
-              disabled={!approvable}
-              onClick={() => decide('Command')}
-            />
-            <AllowAnswer
-              label="Allow for this chat"
-              rule={change.action.chatRule}
-              disabled={!approvable}
-              onClick={() => decide('Chat')}
-            />
-            <AllowAnswer
-              label="Always allow"
-              rule={change.action.chatRule}
-              disabled={!approvable}
-              onClick={() => decide('Always')}
-            />
-          </>
+        <div className="flex flex-wrap items-center gap-2">
+          {grantable && <ScopePicker scope={scope} onPick={setScope} disabled={!live || decided} />}
+          {drawn && live && !decided && folded && (
+            <p className="text-xs text-muted-foreground">Show all of the request to approve it</p>
+          )}
+          <div className="ml-auto flex items-center gap-2">
+            {drawn && (
+              <Button
+                type="button"
+                size="sm"
+                disabled={!approvable}
+                className={APPROVE_BUTTON}
+                onClick={() => decide(sends)}
+              >
+                {change && !grantable ? 'Approve once' : 'Approve'}
+              </Button>
+            )}
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={!live || decided}
+              onClick={() => decide('Deny')}
+            >
+              Deny
+            </Button>
+          </div>
+        </div>
+        {rule !== '' && (
+          <p className="text-xs wrap-break-word text-muted-foreground">
+            <VisibleText text={rule} />
+          </p>
         )}
-        <Button type="button" size="xs" variant="outline" disabled={!live || decided} onClick={() => decide('Deny')}>
-          Deny
-        </Button>
       </div>
     </div>
   );
@@ -1493,8 +1729,7 @@ function Message({
   onAskAgain,
   rewindFrom,
   onRewind,
-  approveArmMs,
-  sandboxAvailable,
+  docked,
 }: {
   message: ChatMessage;
   chatID: string;
@@ -1502,8 +1737,6 @@ function Message({
   clusterID: string | undefined;
   mode: AppMode;
   ends: ViewEnds;
-  approveArmMs: number;
-  sandboxAvailable: boolean | undefined;
   /** The model this answer ran on, when it differs from the answer before it. */
   label?: string;
   /** How a model is named, by its provider and id. */
@@ -1516,6 +1749,8 @@ function Message({
   rewindFrom?: string;
   /** Opens Reload's or Edit's dialog. Absent while anything else is in flight. */
   onRewind?: (fromID: string, edit: boolean) => void;
+  /** The call of the request the dock draws, when this answer asked it. */
+  docked?: ChatToolCall;
 }) {
   const text = textOf(message.content);
   const sources = sourcesOf(message.citations);
@@ -1527,11 +1762,6 @@ function Message({
   const done = own.filter((call) => !ranSearch(call) && call.status !== 'AwaitingApproval');
   const worked = done.filter((call) => !standsOut(call));
   const shown = done.filter(standsOut);
-  const waiting = waitingRequestsOf(message.toolCalls);
-  const agentOf = (call: ChatToolCall) =>
-    call.agentCallID === null
-      ? null
-      : descriptionLine(message.toolCalls.find((c) => c.id === call.agentCallID)?.action?.description ?? '');
   const modelLabel = (id: string) => labelOf(message.provider?.id, id);
   const toolCallsOf = (calls: ChatToolCall[]) => (
     <ToolCalls
@@ -1596,28 +1826,12 @@ function Message({
         {shown.length > 0 && <div className="mt-1">{toolCallsOf(shown)}</div>}
         {working && (
           <LiveLine
-            call={paused ? waiting[0]?.call : own.findLast((call) => call.status === 'Running')}
+            call={paused ? docked : own.findLast((call) => call.status === 'Running')}
             writing={text !== ''}
             paused={paused}
             since={Date.parse(message.createdAt)}
           />
         )}
-        {waiting.map(({ call, approval, change }) => (
-          // Keyed on the approval, never the call or the message, so a decided
-          // request's pressed state never reaches the next. Live while a run of
-          // the answer waits on the user, which an agent's can after it settled.
-          <ApprovalRequest
-            key={approval.id}
-            approval={approval}
-            action={call.action}
-            sandbox={call.sandbox}
-            change={change}
-            live={approval.status === 'Pending' && message.awaitingApproval}
-            agent={agentOf(call)}
-            armMs={approveArmMs}
-            sandboxAvailable={sandboxAvailable}
-          />
-        ))}
         {sources.length > 0 && <Sources sources={sources} />}
         {searches.count > 0 && <Searches count={searches.count} queries={searches.queries} />}
         {message.status === 'Cancelled' && <p className="mt-1 text-xs text-muted-foreground">Stopped</p>}
@@ -1661,6 +1875,59 @@ function PlanFailure({ limit }: { limit: boolean }) {
         Manage usage
       </Button>
     </div>
+  );
+}
+
+// The requests the chat waits on, docked above the composer, where the eye goes
+// next and nothing the transcript does moves them: the first in the order asked,
+// and how many wait. The rest follow as each is decided.
+function RequestDock({
+  waiting,
+  approveArmMs,
+  sandboxAvailable,
+}: {
+  waiting: ChatWaitingRequest[];
+  approveArmMs: number;
+  sandboxAvailable: boolean | undefined;
+}) {
+  const { call, approval, change, message } = waiting[0];
+  // A subagent's request names the Agent call it ran under.
+  const agent =
+    call.agentCallID === null
+      ? null
+      : descriptionLine(message.toolCalls.find((c) => c.id === call.agentCallID)?.action?.description ?? '');
+  return (
+    // A running card's chip focuses the dock, never a button in it. The ring
+    // shows on any focus: a click on the chip matches no :focus-visible, and
+    // the dock does not move to show where the chip went.
+    <section
+      id={approvalAnchor(approval.id)}
+      tabIndex={-1}
+      aria-label="Waiting on you"
+      className="mb-2 flex max-h-[50cqh] shrink-0 flex-col overflow-hidden rounded-lg border-[1.5px] border-primary bg-card shadow-lg outline-none focus:ring-3 focus:ring-ring/50"
+    >
+      <p className="flex shrink-0 items-center gap-2 bg-primary/12 px-3 py-1.5 text-xs font-medium">
+        <Hand aria-hidden className="size-3.5 shrink-0 text-primary" strokeWidth={SMALL_ICON_STROKE} />
+        <span className="min-w-0 flex-1">Paused — approve or deny to continue</span>
+        {waiting.length > 1 && <span className="shrink-0 text-muted-foreground">1 of {waiting.length}</span>}
+      </p>
+      {/* Keyed on the approval, never the call or the message, so a decided
+          request's pressed state and its scroll never reach the next, which
+          opens at its title. Live while a run of the answer waits on the user,
+          which an agent's can after it settled. */}
+      <div key={approval.id} className="flex min-h-0 flex-col">
+        <ApprovalRequest
+          approval={approval}
+          action={call.action}
+          sandbox={call.sandbox}
+          change={change}
+          live={approval.status === 'Pending' && message.awaitingApproval}
+          agent={agent}
+          armMs={approveArmMs}
+          sandboxAvailable={sandboxAvailable}
+        />
+      </div>
+    </section>
   );
 }
 
@@ -1807,7 +2074,11 @@ export function ChatTranscript({
   // The composer changes height with no commit here, as when it draws a chip.
   const footerRef = useCallback(
     (el: HTMLDivElement) => {
-      const observer = new ResizeObserver(followEnd);
+      const observer = new ResizeObserver(() => {
+        // A control the keyboard focuses scrolls clear of the footer over it.
+        scroller.current?.style.setProperty('scroll-padding-bottom', `${el.offsetHeight}px`);
+        followEnd();
+      });
       observer.observe(el);
       return () => observer.disconnect();
     },
@@ -1844,6 +2115,7 @@ export function ChatTranscript({
 
   const drawn = messages.filter(isDrawn);
   const ends = useViewEnds(messages);
+  const waiting = useMemo(() => waitingInChat(messages), [messages]);
   // Labelled where the model changed, so a switch is visible where it happened and a
   // chat that stayed on one model — the first answer included — stays unlabelled.
   const rows: { message: (typeof drawn)[number]; label: string | undefined }[] = [];
@@ -1927,8 +2199,7 @@ export function ChatTranscript({
           onAskAgain={message.id === last?.id ? onAskAgain : undefined}
           rewindFrom={asked ? fromID : undefined}
           onRewind={canRewind ? openRewind : undefined}
-          approveArmMs={approveArmMs}
-          sandboxAvailable={sandboxAvailable}
+          docked={waiting[0]?.message.id === message.id ? waiting[0].call : undefined}
         />
       );
     });
@@ -1940,18 +2211,27 @@ export function ChatTranscript({
       ref={scroller}
       onScroll={onScroll}
       data-testid="chat-transcript"
-      className="flex min-h-0 flex-1 flex-col overflow-y-auto"
+      className="flex min-h-0 flex-1 flex-col @container-size overflow-y-auto"
     >
       <div className={`flex w-full grow flex-col ${COLUMN[mode]}`}>
         {/* Capped, so the answer keeps a readable line length. */}
         <div ref={content} className="mx-auto flex w-full max-w-163.5 grow flex-col gap-3 p-4">
           <CardResizedContext.Provider value={onCardResized}>{body}</CardResizedContext.Provider>
         </div>
-        {footer && (
-          <div ref={footerRef} className={`sticky bottom-0 ${FOOTER[mode]}`}>
-            <AskAgainOffer failedID={onAskAgain ? last!.id : null} question={question}>
-              {footer}
-            </AskAgainOffer>
+        {(footer || waiting.length > 0) && (
+          // At most three quarters of the transcript, so the messages it covers
+          // can still be scrolled into view. The dock keeps its height, at most
+          // half, and a tall composer scrolls in what is left, so a docked
+          // request's title and buttons are always in view.
+          <div ref={footerRef} className={`sticky bottom-0 flex max-h-[75cqh] flex-col ${FOOTER[mode]}`}>
+            {waiting.length > 0 && (
+              <RequestDock waiting={waiting} approveArmMs={approveArmMs} sandboxAvailable={sandboxAvailable} />
+            )}
+            <div className="min-h-0 shrink overflow-y-auto">
+              <AskAgainOffer failedID={onAskAgain ? last!.id : null} question={question}>
+                {footer}
+              </AskAgainOffer>
+            </div>
           </div>
         )}
       </div>

@@ -584,6 +584,7 @@ type ComplexityRoot struct {
 		Env                  func(childComplexity int) int
 		FullNetworkRequested func(childComplexity int) int
 		Text                 func(childComplexity int) int
+		WorkdirNamed         func(childComplexity int) int
 	}
 
 	Condition struct {
@@ -3739,6 +3740,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.CommandAction.Text(childComplexity), true
+	case "CommandAction.workdirNamed":
+		if e.ComplexityRoot.CommandAction.WorkdirNamed == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CommandAction.WorkdirNamed(childComplexity), true
 
 	case "Condition.liveness":
 		if e.ComplexityRoot.Condition.Liveness == nil {
@@ -8864,6 +8871,8 @@ func (ec *executionContext) childFields_CommandAction(ctx context.Context, field
 		return ec.fieldContext_CommandAction_background(ctx, field)
 	case "fullNetworkRequested":
 		return ec.fieldContext_CommandAction_fullNetworkRequested(ctx, field)
+	case "workdirNamed":
+		return ec.fieldContext_CommandAction_workdirNamed(ctx, field)
 	case "env":
 		return ec.fieldContext_CommandAction_env(ctx, field)
 	}
@@ -20421,6 +20430,29 @@ func (ec *executionContext) _CommandAction_fullNetworkRequested(ctx context.Cont
 	)
 }
 func (ec *executionContext) fieldContext_CommandAction_fullNetworkRequested(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("CommandAction", field, false, false, "Boolean")
+}
+
+func (ec *executionContext) _CommandAction_workdirNamed(ctx context.Context, field graphql.CollectedField, obj *tools.CommandAction) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CommandAction_workdirNamed(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.WorkdirNamed, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_CommandAction_workdirNamed(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("CommandAction", field, false, false, "Boolean")
 }
 
@@ -42587,6 +42619,11 @@ func (ec *executionContext) _CommandAction(ctx context.Context, sel ast.Selectio
 			}
 		case "fullNetworkRequested":
 			out.Values[i] = ec._CommandAction_fullNetworkRequested(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "workdirNamed":
+			out.Values[i] = ec._CommandAction_workdirNamed(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
