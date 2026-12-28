@@ -105,11 +105,8 @@ type ChatComposerProps = {
   chatModel?: ModelPick;
   /** Sets the open chat's model. */
   onSwitchModel?: (pick: ModelPick) => void;
-  /**
-   * Present while a request waits on the user in a message before the last, which
-   * the transcript never scrolls to by itself. Show scrolls to it; it never approves.
-   */
-  onShowWaiting?: () => void;
+  /** A request waits on the user, docked above the box. */
+  waiting?: boolean;
   /** The first send from a null `chatID` created this chat. */
   onCreated?: (chatID: string) => void;
   /** What the machine can do: whether it has a sandbox, and whether that can be given full network access. */
@@ -200,7 +197,7 @@ export function ChatComposer({
   revision = null,
   chatModel,
   onSwitchModel = noop,
-  onShowWaiting,
+  waiting = false,
   onCreated,
   sandboxState,
   sandbox,
@@ -428,7 +425,9 @@ export function ChatComposer({
         break;
     }
   }
-  const placeholder = unfiledReason ?? (openChat ? 'Reply' : 'How can I help?');
+  let prompt = openChat ? 'Reply' : 'How can I help?';
+  if (waiting) prompt = 'Answer the request above to continue';
+  const placeholder = unfiledReason ?? prompt;
   // A draft carried in by "Start a new one" hides the placeholder, so the reason is said beside the box.
   const reasonID = useId();
   const reasonShown = unfiledReason !== undefined && draft !== '';
@@ -550,14 +549,6 @@ export function ChatComposer({
       {reasonShown && (
         <p id={reasonID} className="text-xs text-muted-foreground">
           {unfiledReason}
-        </p>
-      )}
-      {onShowWaiting && (
-        <p className="flex items-center gap-2 text-xs text-muted-foreground">
-          <span>An agent is waiting on you.</span>
-          <Button type="button" size="xs" variant="outline" onClick={onShowWaiting}>
-            Show
-          </Button>
         </p>
       )}
       {/* A send in flight or held draws its chips as it left, with no ×, wherever the

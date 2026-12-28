@@ -379,6 +379,22 @@ func TestBashReadsFullNetwork(t *testing.T) {
 	assert.True(t, got.Command.FullNetworkRequested)
 }
 
+// The action says whether the call named its own workdir, so the request can
+// tell the chat's workspace from a folder the model chose.
+func TestActionOfSaysWhetherTheCallNamedAWorkdir(t *testing.T) {
+	t.Parallel()
+
+	for raw, want := range map[string]bool{
+		`{"command":"ls"}`:                     false,
+		`{"command":"ls","workdir":"~/src"}`:   true,
+		`{"command":"ls","workdir":"sub/dir"}`: true,
+	} {
+		got, err := ActionOf(json.RawMessage(raw), "/home/ana")
+		require.NoError(t, err, raw)
+		assert.Equal(t, want, got.Command.WorkdirNamed, raw)
+	}
+}
+
 // The approval keeps where the command will start: the workspace for a call
 // that names no workdir, and a relative workdir joined to it. The row keeps it,
 // since the home can change between runs.
@@ -458,7 +474,7 @@ func TestActionOfReadsTheCommand(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, tools.Action{
 		Description: "List files",
-		Command:     &tools.CommandAction{Text: "ls -la \u202e", Cwd: "/srv/app"},
+		Command:     &tools.CommandAction{Text: "ls -la \u202e", Cwd: "/srv/app", WorkdirNamed: true},
 	}, got)
 
 	got, err = ActionOf(json.RawMessage(`{"command":"make serve","run_in_background":true}`), "")
@@ -1451,7 +1467,7 @@ func TestActionOfReadsOldRowsTheSame(t *testing.T) {
 			Command:     &tools.CommandAction{Text: "kubectl get pods -A | grep -v Running", Cwd: "/home/ana"},
 		},
 		`{"command":"make serve","run_in_background":true,"timeout":5000,"workdir":"~/src"}`: {
-			Command: &tools.CommandAction{Text: "make serve", Cwd: "/home/ana", Background: true},
+			Command: &tools.CommandAction{Text: "make serve", Cwd: "/home/ana", Background: true, WorkdirNamed: true},
 		},
 		`{"command":"printf '\u00e9'"}`: {Command: &tools.CommandAction{Text: `printf 'é'`, Cwd: "/home/ana"}},
 		`{"command":"helm repo update","full_network":true}`: {

@@ -1841,6 +1841,8 @@ type CommandAction {
   background: Boolean!
   "Whether the call asked for full network access (its `full_network` argument). Outside the sandbox it changes nothing."
   fullNetworkRequested: Boolean!
+  "Whether the call named its own working directory (its `workdir` argument). A call that names none starts in the chat's workspace."
+  workdirNamed: Boolean!
   "The user's variables a command outside the sandbox is shown with and runs with, each `NAME=value`. Empty for a sandboxed command, which reads its own as it starts. User text: draw each through VisibleText."
   env: [String!]!
 }

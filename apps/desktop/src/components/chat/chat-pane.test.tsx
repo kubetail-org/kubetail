@@ -125,13 +125,12 @@ vi.mock('@/components/chat/chat-composer', async () => {
       chatID: string | null;
       mode: 'chat' | 'dashboard';
       clusterID?: string;
-      onShowWaiting?: () => void;
       onSwitchSandbox?: (patch: { enabled: boolean }) => void;
       onSwitchPermissionMode?: (mode: 'ReadOnly') => void;
       sandboxState: { retry: () => void };
       onRetrySandboxDefaults?: () => void;
     }) => {
-      const { chatID, mode, clusterID, onShowWaiting, onSwitchSandbox, onSwitchPermissionMode } = props;
+      const { chatID, mode, clusterID, onSwitchSandbox, onSwitchPermissionMode } = props;
       const { sandboxState, onRetrySandboxDefaults } = props;
       const { draft, setDraft, askAgain } = useChatOutbox(mode, chatID, clusterID);
       const ask = () => askAgain('hi', { model: { providerID: 'fake', id: 'fake' }, effort: 'high' }, 'f1');
@@ -140,11 +139,6 @@ vi.mock('@/components/chat/chat-composer', async () => {
           <div data-testid="composer">
             {JSON.stringify(props)}
             <input aria-label="draft" value={draft} onChange={(e) => setDraft(e.target.value)} />
-            {onShowWaiting && (
-              <button type="button" onClick={onShowWaiting}>
-                show
-              </button>
-            )}
           </div>
           <button type="button" onClick={() => void ask()}>
             ask
@@ -542,36 +536,16 @@ describe('ChatPane', () => {
     expect(props('composer')).toMatchObject({ chatID: 'c1', messages });
   });
 
-  it('points the composer to a request waiting in an earlier message, and scrolls to it', async () => {
-    const waitingCall = (id: string) => ({
-      id,
-      status: 'AwaitingApproval',
-      approval: { id, status: 'Pending', duration: null },
-      sandboxActions: [],
-    });
+  it('tells the composer when a request waits in any message', () => {
     renderPanes().open('c1', {
-      messages: [
-        message({ awaitingApproval: true, toolCalls: [waitingCall('ap-2'), waitingCall('ap-1')] }),
-        message({ id: 'm2', seq: 2, toolCalls: [] }),
-      ],
+      messages: [message({ awaitingApproval: true }), message({ id: 'm2', seq: 2 })],
     });
-    const request = document.createElement('div');
-    request.id = 'approval-ap-1';
-    request.scrollIntoView = vi.fn();
-    document.body.append(request);
-
-    await userEvent.click(screen.getByRole('button', { name: 'show' }));
-
-    expect(request.scrollIntoView).toHaveBeenCalled();
-    request.remove();
+    expect(props('composer')).toMatchObject({ waiting: true });
   });
 
-  it('points to no request the last message holds, which the transcript follows itself', () => {
-    renderPanes().open('c1', {
-      messages: [message({ awaitingApproval: true, toolCalls: [] })],
-    });
-
-    expect(screen.queryByRole('button', { name: 'show' })).toBeNull();
+  it('tells the composer no request waits when none does', () => {
+    renderPanes().open('c1', { messages: [message()] });
+    expect(props('composer')).toMatchObject({ waiting: false });
   });
 
   // The composer settles a send on the revision of the read the pane holds.

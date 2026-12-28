@@ -313,6 +313,9 @@ type CommandAction struct {
 	Cwd                  string `json:"cwd"`
 	Background           bool   `json:"background"`
 	FullNetworkRequested bool   `json:"fullNetworkRequested"`
+	// WorkdirNamed is whether the call named its own workdir; a call that names
+	// none starts in the chat's workspace.
+	WorkdirNamed bool `json:"workdirNamed"`
 	// Env is the user's variables a command outside the sandbox was shown
 	// with, NAME=value, off its row.
 	Env []string `json:"env,omitempty"`

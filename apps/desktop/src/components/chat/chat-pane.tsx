@@ -29,8 +29,7 @@ import { useAskAgainWhenLive } from '@/lib/ask-again-when-live';
 import { useChatModelSwitch } from '@/lib/chat-model-switch';
 import { useChatOutbox } from '@/lib/chat-outbox';
 import { useChatSandboxSwitch } from '@/lib/chat-sandbox-switch';
-import { chatModeOf, scrollToApproval, useChatMessages, useChats, waitingRequestsOf } from '@/lib/chats';
-import type { ChatMessage } from '@/lib/chats';
+import { chatModeOf, useChatMessages, useChats } from '@/lib/chats';
 import { useClusters } from '@/lib/clusters';
 import { snapshotState } from '@/lib/graphql/use-folded-subscription';
 import { usePermissionModeSwitch } from '@/lib/permission-mode-switch';
@@ -149,14 +148,6 @@ function OutOfScope({ clusterID }: { clusterID: string }) {
   );
 }
 
-// The first request waiting on the user in a message before the last: the
-// transcript follows the last message down by itself, but an agent can wait
-// under any answer.
-function firstWaitingEarlier(messages: ChatMessage[]): string | undefined {
-  const message = messages.slice(0, -1).find((m) => m.awaitingApproval);
-  return message && waitingRequestsOf(message.toolCalls)[0]?.approval.id;
-}
-
 function OpenChat({ chatID, mode, onGone, onDeleted }: ChatPaneProps) {
   // The list is opened here rather than above so a pane with nothing open costs no
   // second cold list beside the sidebar's.
@@ -179,7 +170,7 @@ function OpenChat({ chatID, mode, onGone, onDeleted }: ChatPaneProps) {
   const modeSwitch = usePermissionModeSwitch(chatID, chat?.revision);
   const modelSwitch = useChatModelSwitch(chatID, chat);
   const switching = sandboxSwitch.switching || modeSwitch.switching || modelSwitch.switching;
-  const waiting = firstWaitingEarlier(messages);
+  const waiting = messages.some((m) => m.awaitingApproval);
   // The list holds its last rows through a replay, and another window can loosen the
   // mode meanwhile, which the next send runs under: the row is drawn, and sends wait.
   const listLive = listPhase === 'live';
@@ -285,7 +276,7 @@ function OpenChat({ chatID, mode, onGone, onDeleted }: ChatPaneProps) {
           onSwitchSandbox={sandboxSwitch.setSandbox}
           onSwitchPermissionMode={modeSwitch.setPermissionMode}
           onSwitchModel={modelSwitch.setModel}
-          onShowWaiting={waiting ? () => scrollToApproval(waiting) : undefined}
+          waiting={waiting}
         />
       }
     />

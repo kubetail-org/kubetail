@@ -44,7 +44,7 @@ run fails at start, so a request a restart left is down; the gate decides only w
 `approvalDecide` answers false for an id nothing waits on.
 
 **Every waiting request is drawn, in the order asked.** Each is keyed on its approval and Approve is a
-click on the request it sits in (`draws every waiting request, each Approve reaching its own id`).
+click on the request it sits in (`docks the first waiting request, counting the rest, and Approve reaches its id`).
 Approval ids are UUIDv7, so a new request lands below the ones already there
 (`draws the requests in the order they were asked`).
 

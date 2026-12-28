@@ -106,6 +106,7 @@ const ChatMessageCollectionWatchDocument = graphql(`
               cwd
               background
               fullNetworkRequested
+              workdirNamed
               env
             }
             read {
@@ -710,12 +711,16 @@ export function isWaitingAction(call: ChatToolCall, action: ChatSandboxAction): 
   return action.approval.status === 'Pending' && call.status === 'Running';
 }
 
-/** The DOM id of the approval request for approval `id`. */
+/** The DOM id of the dock while it draws the request for approval `id`. */
 export const approvalAnchor = (id: string): string => `approval-${id}`;
 
-/** Scrolls the transcript to the request for approval `id`, as the composer's Show and a running card's chip do. */
-export function scrollToApproval(id: string) {
-  document.getElementById(approvalAnchor(id))?.scrollIntoView({ block: 'center' });
+/**
+ * Takes focus to the dock drawing the request for approval `id`, as a running
+ * card's chip does, never to a button in it. The dock is sticky, always in
+ * view, so nothing scrolls and the reader keeps their place in the chat.
+ */
+export function focusApproval(id: string) {
+  document.getElementById(approvalAnchor(id))?.focus({ preventScroll: true });
 }
 
 /**
@@ -734,6 +739,20 @@ export function waitingRequestsOf(calls: ChatToolCall[]): WaitingRequest[] {
         .map((a) => ({ call, approval: a.approval, change: a }));
       return [...own, ...actions];
     })
+    .toSorted((a, b) => (a.approval.id < b.approval.id ? -1 : 1));
+}
+
+/** A request waiting on the user, with the answer whose run asked it. */
+export type ChatWaitingRequest = WaitingRequest & { message: ChatMessage };
+
+/**
+ * Every request the chat waits on, in the order asked across its messages: an
+ * agent under an older answer can ask after a newer one has. The first is the
+ * one the transcript docks; the rest wait their turn.
+ */
+export function waitingInChat(messages: ChatMessage[]): ChatWaitingRequest[] {
+  return messages
+    .flatMap((message) => waitingRequestsOf(message.toolCalls).map((r) => ({ ...r, message })))
     .toSorted((a, b) => (a.approval.id < b.approval.id ? -1 : 1));
 }
 

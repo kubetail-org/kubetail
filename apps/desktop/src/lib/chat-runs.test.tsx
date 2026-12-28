@@ -98,7 +98,7 @@ const command = (text: string, description = '') =>
   ({
     ...NO_ACTION,
     description,
-    command: { text, cwd: '', background: false, fullNetworkRequested: false, env: [] },
+    command: { text, cwd: '', background: false, fullNetworkRequested: false, workdirNamed: false, env: [] },
   }) as ChatToolCall['action'];
 const described = (description: string) => ({ ...NO_ACTION, description }) as ChatToolCall['action'];
 const running = { status: 'Running' } as ChatToolCall['background'];

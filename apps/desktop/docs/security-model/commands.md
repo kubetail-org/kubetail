@@ -21,10 +21,10 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 | CMD-11 | The command in a request wraps anywhere, with nothing capping its height. | **Enforced** | — |
 | CMD-12 | A command past 2,000 characters or 24 lines is folded behind a button that says how much, and Approve is disabled until the rest is shown. Deny stays enabled, and a description never changes the fold. | **Enforced** | — |
 | CMD-13 | The model's description takes one line above the command, labelled as the model's, italic and quoted, with its invisible characters spelled. It can neither push the command out of view nor pass for the app's words. | **Enforced** | A user who reads the description and not the command approves what the command does. That is the eye's. |
-| CMD-14 | The directory the command runs in is one line under the command, spelled the same way. It is bounded at parse to 4,096 bytes with no control character. | **Enforced** | — |
+| CMD-14 | The directory the command runs in is under *Environment*, beside the command, spelled the same way. One the call chose is drawn in the field's summary, never folded. It is bounded at parse to 4,096 bytes with no control character. | **Enforced** | — |
 | CMD-15 | A request is keyed on its approval, never the call or the message. A decided request's pressed state never reaches the next. | **Enforced** | — |
 | CMD-16 | A request's buttons are live only on a `Pending` approval while the message's `awaitingApproval` holds. A subagent's request under a settled answer meets that. | **Enforced** | — |
-| CMD-17 | Every waiting request is drawn, in the order asked. Approve arms only once its place on screen has held for 500ms, and re-arms on any move. | **Enforced** | — |
+| CMD-17 | Waiting requests are docked above the composer, one at a time in the order asked, with a count of the rest. Approve arms 500ms after its request appears, and again after the window takes focus. | **Enforced** | — |
 | CMD-18 | A file read's request is *Read this file?* and the path spelled the same way, never folded, with no description line. | **Enforced** | — |
 | CMD-19 | A file write's request is *Write this file?*, the path spelled the same way, then the whole content spelled and folded as a command is, with Approve waiting on it. | **Enforced** | — |
 | CMD-20 | A file write's request spells each space or tab ending a line, and a line says whether the file ends with a newline. | **Enforced** | — |
@@ -100,6 +100,9 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 | CMD-91 | An import from the login shell offers and writes only variables a sandboxed command may have (`envvars.Check`), with a UTF-8 value. The mutation takes names alone and reads each value from the shell again. | **Enforced** | A credential is offered and, once ticked, written: the user decides what a command may have. None is ticked by default. The webview masks every value until the user shows it, which hides it from the screen alone. |
 | CMD-92 | The import's read of the login shell runs outside the sandbox, as the launch's does, on macOS and Linux alike. Local-Server keeps its values for the request alone, and a name every cluster's list holds keeps its value. Its lookup of the shell holds a `sandbox.Bounded` slot until it returns. No list of variables carries a value: the webview reads one at a time to show it, keeps it in no cache, and drops it on Hide or once the variable's `updatedAt` moves. | **Enforced** | A dropped value stays in the webview's memory until the engine reuses it: JavaScript cannot erase a string. |
 | CMD-93 | A command outside the sandbox, in the foreground or the background, ends with Local-Server however it dies, and so do `bash --version`, `az`, `gh`, `gcloud`, a `credential_process` and the account lookups. Each starts through `outside.Command`, whose forwarder kills the command's process group once the command exits, once it is stopped, and once Local-Server's end of its control pipe closes. | **Enforced** | On macOS and Linux a process that left the group survives, as does the group if its forwarder is killed first, but for the command on Linux. The browser opener (`open`, `xdg-open`) and a kubeconfig's exec plugins start outside it, and can outlive Local-Server. A kill during an exec stalled on a mount lands once the exec returns, and a Bash command's lookup of its program on a stalled mount holds the call past its deadline. On Windows a Bash command ends through its Job Object, and `bash --version`, `az`, `gh` and `gcloud` have no such tie. |
+| CMD-94 | A docked request's title and decision are pinned, and only its body scrolls between them. Approve does not wait for the body to be scrolled through: what is approved leads it, and folded text still holds Approve back. | **By decision** | A part of a long request below the visible body, such as the end of a diff or the raw request, can be approved unseen. |
+| CMD-95 | A grantable request picks its scope (*Once*, *This command*, *This chat*, *Always*) in a menu beside Approve, and draws under it the rule the pick writes, in Local-Server's words with its invisible characters spelled. *Once* writes none. | **Enforced** | The menu starts on *This chat*, so one click on Approve writes a chat rule, which can allow more than the drawn action, such as every write in its namespace. |
+| CMD-96 | Approve's wait counts from when its request appears and from the window taking focus, not from the dock last moving. A layer open over the page does not disarm it. | **By decision** | The dock moves when the composer grows, the window resizes or the running card takes focus to it, and a click aimed elsewhere just then can land on an armed Approve. |
 
 ## Evidence
 
@@ -214,12 +217,13 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 ### CMD-14
 
 - **Where:** `src/components/chat/chat-transcript/transcript.tsx`, `src/lib/visible-text.ts`, `local-server/internal/tools/bash`
-- **Records:** [the command names its directory](../security/2026-09-23-the-command-names-its-directory.md)
-- `draws the directory under the command, above the buttons` — the directory's place.
+- **Records:** [the command names its directory](../security/2026-09-23-the-command-names-its-directory.md), [the request is docked above the composer](../security/2026-12-28-the-request-is-docked-above-the-composer.md)
+- `names the chat’s workspace under the command, above the buttons` — the field's place, and the workspace in words.
 - `draws the directory after Show the rest on a folded command` — its place on a folded command.
-- `spells an invisible character in the directory out` — the directory is spelled the same way.
+- `draws a folder the model chose in the summary, spelling an invisible character out` — a chosen folder is in view and spelled.
 - `TestWorkdirIsParsed` — the bound at parse.
-- Note: the line is a muted `in`, then the directory. On a folded command it comes after *Show the rest*.
+- `TestActionOfSaysWhetherTheCallNamedAWorkdir` — whether the call chose its folder.
+- Note: the workspace is the chat's own, so its path is one click away.
 
 ### CMD-15
 
@@ -238,9 +242,11 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 ### CMD-17
 
 - **Where:** `src/components/chat/chat-transcript/transcript.tsx`, `src/lib/visible-text.ts`
-- **Records:** [background agents](../security/2026-09-25-background-agents.md)
-- `arms Approve once its place has held for the wait, and never holds Deny back` — Approve arms after the wait, and Deny is never held back.
-- `disarms Approve when the page moves it, and arms it again once it holds` — any move re-arms.
+- **Records:** [background agents](../security/2026-09-25-background-agents.md), [the request is docked above the composer](../security/2026-12-28-the-request-is-docked-above-the-composer.md)
+- `docks the first waiting request, counting the rest, and Approve reaches its id` — one request at a time, the rest counted.
+- `arms Approve the wait after its request appears, and never holds Deny back` — Approve arms after the wait, and Deny is never held back.
+- `waits again for the next request's Approve` — the next request waits its own.
+- `waits again when the window takes focus` — focus starts the wait again.
 
 ### CMD-18
 
@@ -460,6 +466,8 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 - `TestApprovalOutsideCarriesTheUsersVariables` — the variables are read when the request is made.
 - `TestTheToolCallRowHoldsTheVariablesItWasShownWith` — they are kept on the call's row.
 - `TestAnApprovedCommandGetsTheVariablesItWasShownWith` — they are handed to the run.
+- `names every variable a command outside the sandbox gets, and opens on a hidden character` — every name in view, and a value the eye would misread opened.
+- Note: the values fold under *Environment*, which Approve does not wait on; [the request is docked above the composer](../security/2026-12-28-the-request-is-docked-above-the-composer.md).
 
 ### CMD-52
 
@@ -737,3 +745,23 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 - `TestAStopAfterTheExitSendsNothing` — a stop or a kill once the forwarder has exited sends nothing.
 - `TestACommandOutsideTheSandboxEndsWithTheServer`, `TestATaskOutsideTheSandboxEndsWithTheServer`, `TestTheVersionReadEndsWithTheServer` — a Bash command, a background task and the version read.
 - `TestAnAzEndsWithTheServer`, `TestAGhEndsWithTheServer`, `TestAGcloudEndsWithTheServer`, `TestACredentialProcessEndsWithTheServer`, `TestAnAccountLookupEndsWithTheServer` — each cloud helper and the account lookup.
+
+### CMD-94
+
+- **Where:** `src/components/chat/chat-transcript/transcript.tsx`
+- **Records:** [dock the approval request above the composer](../adr/2026-12-28-dock-the-approval-request-above-the-composer.md), [the request is docked above the composer](../security/2026-12-28-the-request-is-docked-above-the-composer.md)
+- `pins the title and the decision around a body that scrolls` — the title and the decision stay in view.
+
+### CMD-95
+
+- **Where:** `src/components/chat/chat-transcript/transcript.tsx`
+- **Records:** [dock the approval request above the composer](../adr/2026-12-28-dock-the-approval-request-above-the-composer.md), [the request is docked above the composer](../security/2026-12-28-the-request-is-docked-above-the-composer.md)
+- `offers four scopes from this chat beside Approve, which sends the one picked` — the menu beside Approve.
+- `draws the rule the picked scope writes, and none for Once`, `draws a rule's line through VisibleText` — the rule under the pick, spelled.
+
+### CMD-96
+
+- **Where:** `src/components/chat/chat-transcript/transcript.tsx`, `src/lib/armed-after.ts`
+- **Records:** [dock the approval request above the composer](../adr/2026-12-28-dock-the-approval-request-above-the-composer.md), [the request is docked above the composer](../security/2026-12-28-the-request-is-docked-above-the-composer.md)
+- `arms Approve the wait after its request appears, and never holds Deny back` — the wait counts from the request appearing.
+- `arms the wait after it mounts`, `waits again when the window takes focus` — the hook's two starts, and no other.
