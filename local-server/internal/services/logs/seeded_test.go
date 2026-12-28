@@ -80,12 +80,13 @@ type features struct {
 	several  bool // several containers merged by time, on nodes whose clocks disagree
 	backward bool // pages from the end, and Prev
 	live     bool // windows whose end is open or past the clock, and Follow
+	span     bool // padding by span
 }
 
-var everything = features{several: true, backward: true, live: true}
+var everything = features{several: true, backward: true, live: true, span: true}
 
 // built is what the Service builds so far, which the seeded runs against it generate.
-var built = features{several: true, backward: true}
+var built = features{several: true, backward: true, span: true}
 
 // seeds is how many worlds a seeded test generates: fewer under -short.
 func seeds(full int) int {
@@ -95,14 +96,17 @@ func seeds(full int) int {
 	return full
 }
 
-// gen makes random worlds and requests from one seed, within what is built.
+// gen makes random worlds and requests from one seed, within what is built. Padding
+// is drawn from a stream of its own, pad, so a seed makes one world, and one request
+// but for its padding, whether padding is built or not.
 type gen struct {
 	*rand.Rand
 	built features
+	pad   *rand.Rand
 }
 
 func newGen(seed uint64, built features) gen {
-	return gen{rand.New(rand.NewPCG(seed, 0)), built}
+	return gen{rand.New(rand.NewPCG(seed, 0)), built, rand.New(rand.NewPCG(seed, 1))}
 }
 
 func (g gen) chance(p float64) bool { return g.Float64() < p }
@@ -263,11 +267,28 @@ func (g gen) request(w world) FetchRequest {
 	if g.chance(0.3) {
 		req.Grep = []string{"^a", "[bc]", "^d1", "^zz"}[g.IntN(4)]
 	}
+	// Never Before an open Since: its page says empty-padding (G4), and the checks take
+	// no notice but a byte cap's.
+	if g.built.span && req.Since != nil && g.pad.Float64() < 0.3 {
+		req.Before = Padding{Span: g.span()}
+	}
+	if g.built.span && (req.Until != nil || g.built.live) && g.pad.Float64() < 0.3 {
+		req.After = Padding{Span: g.span()}
+	}
 	if g.built.backward && g.chance(0.5) {
 		req.PageFrom = PageFromLast
 	}
 	g.caps(&req)
 	return req
+}
+
+// span is a span of padding of up to five seconds: often across a line or two, now and
+// then to a line's very moment.
+func (g gen) span() time.Duration {
+	if g.pad.Float64() < 0.2 {
+		return time.Duration(1+g.pad.IntN(5)) * time.Second
+	}
+	return 1 + time.Duration(g.pad.Int64N(int64(5*time.Second)))
 }
 
 // then is the caps of three pages after a first.

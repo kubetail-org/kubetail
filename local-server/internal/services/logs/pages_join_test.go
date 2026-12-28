@@ -194,6 +194,8 @@ func TestTheGeneratorMakesTheHardCases(t *testing.T) {
 		assert.Len(t, c.w.instances, 1, "seed %d: several containers with one built", seed)
 		assert.NotEqual(t, PageFromLast, c.req.PageFrom, "seed %d", seed)
 		assert.False(t, c.w.firstPage(c.req, c.now).live, "seed %d: a live window with none built", seed)
+		assert.Zero(t, c.req.Before, "seed %d: padding with none built", seed)
+		assert.Zero(t, c.req.After, "seed %d: padding with none built", seed)
 	}
 }
 
