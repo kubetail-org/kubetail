@@ -44,8 +44,10 @@ func keyOf(st stream) instanceKey {
 // position is where one instance stands in a cursor: the last line it passed; with
 // hasSum that line's sum (logsync.PassedLine), which a Seen entry does not carry; and
 // a hole the instance's reader still owes. With atCut it is no line of the instance
-// but a page's cut going older, as the merge orders the instance against it
-// (cutPlace), and carries no sum.
+// and carries no sum: a page's cut going older, as the merge orders the instance
+// against it (cutPlace), or a Cut stop's edge that is no line, as the start of an empty
+// window a backward read proved, whichever way the cursor reads. Either lies before or
+// past every line of its timestamp (isCutPlace).
 type position struct {
 	logline.Cursor
 	sum    uint32
@@ -181,7 +183,8 @@ func (c pageCursor) nextCursors(readerResults []readerResult, records []logline.
 // reader read. The reader went on from the instance's last line passed, so what lies
 // back is what earlier pages passed, and what lies ahead is a line the grep rejects,
 // one on the page or one past it. An instance whose reader reached its bound with no
-// line has none ahead inside the window, so it reads from the window's edge.
+// line has none ahead inside the window, so it reads from the window's edge. One cut
+// with no line reads back from its stop's edge (position.atCut).
 func (c pageCursor) cursorBack(readerResults []readerResult) pageCursor {
 	out := c
 	out.dir, out.moves = c.dir.Back(), 0
@@ -192,8 +195,10 @@ func (c pageCursor) cursorBack(readerResults []readerResult) pageCursor {
 			continue
 		}
 		if rr.first == nil {
+			// A reader cut before its first line proved the stretch from its start to its
+			// edge empty, and lines lie past the edge: it reads back from the edge.
 			if rr.stop.kind == stopCut {
-				panic("not implemented: step 9") // coverage:ignore step 9 builds a read stopped before its first line
+				out.positions[keyOf(rr.st)] = position{Cursor: rr.st.instanceCursor().At(*rr.stop.edge), atCut: true}
 			}
 			continue
 		}
@@ -231,12 +236,6 @@ func (c pageCursor) positionsAhead(readerResults []readerResult, records []logli
 		if c.excludes(rr.st) {
 			continue
 		}
-		// The one edge built that a reader goes on from is a walk's last line, where the
-		// walk's budget stopped it: the reader goes on from that line as from any other.
-		// No reader goes on from a Failed stop's edge.
-		if rr.stop.kind != stopFailed && rr.stop.edge != nil && (rr.last == nil || *rr.stop.edge != rr.last.Pos) {
-			panic("not implemented: step 9") // coverage:ignore step 9 builds a stop whose edge is no line
-		}
 		if rr.hole != nil || rr.replaced {
 			panic("not implemented: step 11") // coverage:ignore step 11 builds holes and replaced timestamps
 		}
@@ -247,13 +246,34 @@ func (c pageCursor) positionsAhead(readerResults []readerResult, records []logli
 				return compareMergePlacesIn(c.dir, mergePlace{rank: rank, pos: p}, *cut) <= 0
 			}
 		}
-		if c.dir == logline.Older && cut != nil && rank != cut.rank && rr.last != nil && !withinCut(rr.last.Pos) {
+		// reach is the farthest place the reader proved: its last line, or a Cut stop's
+		// edge past it, where its demand proved the stretch between empty. A Cut stop's
+		// edge is otherwise its last line, which the reader goes on from as from any
+		// other. No reader goes on from a Failed stop's edge.
+		var reach *logstore.Pos
+		if rr.last != nil {
+			reach = &rr.last.Pos
+		}
+		edgePast := rr.stop.kind == stopCut && (reach == nil || *rr.stop.edge != *reach)
+		if edgePast {
+			reach = rr.stop.edge
+		}
+		if c.dir == logline.Older && cut != nil && rank != cut.rank && reach != nil && !withinCut(*reach) {
 			at := position{Cursor: rr.st.instanceCursor().At(cutPlace(rank, *cut)), atCut: true}
 			if came, ok := c.positions[key]; ok && came.Pos().Compare(at.Pos()) <= 0 {
 				out[key] = came
 				continue
 			}
 			out[key] = at
+			moved = true
+			continue
+		}
+		// A reader cut past its last line, whose edge the page reaches, goes on from the
+		// edge: the next page starts past the stretch it proved empty, not inside it
+		// (G19, G30). A Cut stop cuts the page, and every line the reader kept lies
+		// before its edge, so on the page.
+		if edgePast && withinCut(*rr.stop.edge) {
+			out[key] = position{Cursor: rr.st.instanceCursor().At(*rr.stop.edge), atCut: true}
 			moved = true
 			continue
 		}

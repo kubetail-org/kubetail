@@ -75,8 +75,8 @@ type reader struct {
 }
 
 // stop is why a reader's walk stopped. edge is where a Cut, a Failed or a Replaced
-// walk stopped, nil when it proved nothing; cause says why it stopped Cut, End or
-// Failed.
+// walk stopped, nil when it proved nothing, which a Cut never is; cause says why it
+// stopped Cut, End or Failed.
 type stop struct {
 	kind  stopKind
 	edge  *logstore.Pos
@@ -168,14 +168,26 @@ func (r *reader) next(ctx context.Context, n int) (readerResult, error) {
 // errNoProgress is a demand ending Covered with the reader's place still in its gap.
 var errNoProgress = errors.New("logs: a covered demand left its reader in the gap")
 
+// errCutWithNoEdge is a demand ending Cut with no edge: the page could not tell where
+// to cut, nor where the instance goes on from.
+var errCutWithNoEdge = errors.New("logs: a demand ended cut with no edge")
+
 // walkToStop walks the file, demanding each gap a walk stops at, until a walk stops
 // for another reason or a demand ends the instance's lines for this call.
 //
 // A demand that Ended stops the reader at End, with its cause. One that Failed
-// stops it Failed, with its edge and cause. Either stops it once a last walk has read
-// the lines the read saved up to its edge (G26). Where that walk fills the reader, or
-// spends the page's budget, its own stop stands: the page has what it needs of the
-// instance, and the next page meets the ending again.
+// stops it Failed, with its edge and cause. One that was Cut, at a limit or a loud
+// second, stops it Cut, with its edge and cause: the page is cut there and the next
+// page reads on. Each stops it once a last walk has read the lines the read saved up
+// to its edge (G26). Where that walk fills the reader, or spends the page's budget,
+// its own stop stands: the page has what it needs of the instance, and the next page
+// meets the ending again. Where that walk meets a gap before the edge, the file lost
+// lines the read saved: a Cut reader demands the gap again, and a Failed one stops at
+// the last line it reached. A Cut reader whose read's lines are all dropped is cut
+// at its last line, and fails the call with none.
+//
+// Every cut has an edge: a line, or going older the start of an empty window the read
+// proved, which is no line. A Cut demand with none fails the call.
 func (r *reader) walkToStop(ctx context.Context, n int) (readerResult, error) {
 	res := readerResult{st: r.st}
 	var asked *logstore.Pos
@@ -196,33 +208,56 @@ func (r *reader) walkToStop(ctx context.Context, n int) (readerResult, error) {
 		if err != nil {
 			return readerResult{}, err
 		}
+		var ended stop
 		switch o.Ending {
 		case logsync.Covered:
-		case logsync.Ended, logsync.Failed:
-			ended := stop{kind: stopEnd, cause: o.Cause}
-			if o.Ending == logsync.Failed {
-				ended = stop{kind: stopFailed, edge: o.Edge, cause: o.Cause}
+			r.proved = o.Proved
+			continue
+		case logsync.Ended:
+			ended = stop{kind: stopEnd, cause: o.Cause}
+		case logsync.Failed:
+			ended = stop{kind: stopFailed, edge: o.Edge, cause: o.Cause}
+		case logsync.Cut:
+			if o.Edge == nil {
+				return readerResult{}, errCutWithNoEdge
 			}
-			// A walk that stops at a gap sets no stop, so the demand's ending stands.
-			res.stop = ended
-			if o.Edge != nil {
-				if chunks, err = r.walkToEdge(ctx, n, &res, o); err != nil {
-					return readerResult{}, err
-				}
-				if res.stop.kind != stopFull && res.stop.kind != stopCut {
-					res.stop = ended
-				}
-			}
-			res.chunks = chunksHolding(chunks, res.passed)
-			return res, nil
+			ended = stop{kind: stopCut, edge: o.Edge, cause: o.Cause}
 		case logsync.Live:
 			panic("not implemented: step 12")
-		case logsync.Cut:
-			panic("not implemented: step 9")
 		default: // Replaced
 			panic("not implemented: step 11")
 		}
-		r.proved = o.Proved
+		// A walk that stops at a gap sets no stop, so the demand's ending stands.
+		res.stop = ended
+		if o.Edge != nil {
+			if chunks, d, err = r.walkToEdge(ctx, n, &res, o); err != nil {
+				return readerResult{}, err
+			}
+			// A gap before the edge is lines the read saved that the file has since
+			// dropped: a restart's trim of unproved lines, or a finished instance's.
+			if d != nil && o.Ending == logsync.Cut {
+				if d.At != *asked || res.last == nil {
+					// The next page reads on from a cut's edge, so it would skip them.
+					res.stop = stop{}
+					continue
+				}
+				// The file dropped every line the read saved. The reader keeps what it
+				// handed out, cut at the last line it reached, and the next page asks again.
+				res.stop = stop{kind: stopCut, edge: new(res.last.Pos)}
+			}
+			if d != nil && ended.kind == stopFailed {
+				// The ending stands, asked once (G27), at the last line the reader reached.
+				ended.edge = nil
+				if res.last != nil {
+					ended.edge = new(res.last.Pos)
+				}
+			}
+			if res.stop.kind != stopFull && res.stop.kind != stopCut {
+				res.stop = ended
+			}
+		}
+		res.chunks = chunksHolding(chunks, res.passed)
+		return res, nil
 	}
 }
 
@@ -243,10 +278,10 @@ func (r *reader) walkFile(ctx context.Context, n int, res *readerResult) ([]logs
 	return chunks, d, err
 }
 
-// walkToEdge is one walk of the file into res up to the edge of o, an Ended or a
-// Failed demand's, and the chunks it read. It crosses what o proved, and asks for no
-// gap it meets.
-func (r *reader) walkToEdge(ctx context.Context, n int, res *readerResult, o logsync.Outcome) ([]logstore.Chunk, error) {
+// walkToEdge is one walk of the file into res up to the edge of o, an Ended, a Failed
+// or a Cut demand's, the chunks it read, and the gap it stopped at before the edge,
+// nil with none. It crosses what o proved.
+func (r *reader) walkToEdge(ctx context.Context, n int, res *readerResult, o logsync.Outcome) ([]logstore.Chunk, *logsync.Demand, error) {
 	far := r.far
 	defer func() { r.far = far }()
 	edge := *o.Edge
@@ -254,8 +289,7 @@ func (r *reader) walkToEdge(ctx context.Context, n int, res *readerResult, o log
 		edge = nearerIn(r.dir, edge, *far)
 	}
 	r.far, r.proved = &edge, o.Proved
-	chunks, _, err := r.walkFile(ctx, n, res)
-	return chunks, err
+	return r.walkFile(ctx, n, res)
 }
 
 // walk reads one snapshot of the file, cov its coverage, from r.at into res, the way

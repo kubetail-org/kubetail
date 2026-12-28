@@ -136,8 +136,8 @@ owns the log store and is the cluster service's `CacheFileOwner`.
     between windows (`Options.More`), never inside one.
   - A first page's two reads fill the newer first; the older links up to its first line
     (`streamFill.up`).
-- **A page never passes lines a stream did not read**: a short stop becomes the cut, and one with
-  no edge is an internal error in `mergePage` unless the connection's retirement cut it
+- **A page never passes lines a stream did not read**: a Cut stop becomes the cut, and one with
+  no edge fails the page (`errCutWithNoEdge`) unless the connection's retirement cut it
   (`errReplaced`). A read that fails part way on a transient failure
   (`streamFill.shortErr`) is such a stop, and the page names its stream.
 - **A change to a read path answers to `TestServicePagesJoinWithoutLossOrRepeat` and

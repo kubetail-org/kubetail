@@ -332,7 +332,6 @@ func TestACursorNoPageWroteIsRefused(t *testing.T) {
 		{"a position past the file's last moment", deflated(t, head+`,"positions":[{`+names+`,"time":"2500-01-01T00:00:00Z","ordinal":0}]}`)},
 		{"a hole past the file's last moment", deflated(t, head+`,"positions":[{`+line+`,"hole":{"after":"2026-10-08T10:00:01Z","before":"2500-01-01T00:00:00Z"}}]}`)},
 		{"one instance twice", deflated(t, head+`,"positions":[{`+line+`},{`+line+`}]}`)},
-		{"a cut going newer", deflated(t, head+`,"positions":[{`+line+`,"atCut":true}]}`)},
 		{"a cut with a sum", deflated(t, until+`,"start":{"at":"2026-10-08T10:01:00Z","inclusive":true},"positions":[{`+line+`,"sum":5,"atCut":true}]}`)},
 		{"a position at the ordinal bound", deflated(t, until+`,"start":{"at":"2026-10-08T10:01:00Z","inclusive":true},"positions":[{`+names+`,"time":"2026-10-08T10:00:05Z","ordinal":`+strconv.Itoa(math.MaxInt)+`}]}`)},
 		{"a cut between two lines of its timestamp", deflated(t, until+`,"start":{"at":"2026-10-08T10:01:00Z","inclusive":true},"positions":[{`+names+`,"time":"2026-10-08T10:00:05Z","ordinal":1,"atCut":true}]}`)},
@@ -361,8 +360,8 @@ func TestACursorNoPageWroteIsRefused(t *testing.T) {
 	}
 }
 
-// A cursor a page could write decodes: a position at ordinal 0, and a start that
-// padding moves outward.
+// A cursor a page could write decodes: a position at ordinal 0, the edge a reader cut
+// before its first line reads back from, and a start that padding moves outward.
 func TestACursorAPageCouldWriteDecodes(t *testing.T) {
 	t.Parallel()
 	const line = `"namespace":"prod","pod":"web-1","container":"app","containerID":"containerd://a","time":"2026-10-08T10:00:05Z","ordinal":0`
@@ -370,6 +369,7 @@ func TestACursorAPageCouldWriteDecodes(t *testing.T) {
 		name, json string
 	}{
 		{"a position at ordinal 0", `{"schemaVersion":1,"direction":"newer","window":{"before":{},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"},"positions":[{` + line + `}]}`},
+		{"a cut's edge going newer", `{"schemaVersion":1,"direction":"newer","window":{"before":{},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"},"positions":[{` + line + `,"atCut":true}]}`},
 		{"a start an open until's padding widens, going older", `{"schemaVersion":1,"direction":"older","window":{"before":{},"after":{"span":60000000000},"resolvedAt":"2026-10-08T10:00:10Z"},"start":{"at":"2026-10-08T10:01:10Z","inclusive":true}}`},
 		{"a position before a since past the clock, in its padding", `{"schemaVersion":1,"direction":"newer","window":{"since":"2026-10-08T10:00:12Z","before":{"span":1000000000},"after":{"lines":1},"resolvedAt":"2026-10-08T10:00:10Z"},"start":{"at":"2026-10-08T10:00:09Z","inclusive":true},"positions":[{"namespace":"prod","pod":"web-1","container":"app","containerID":"containerd://a","time":"2026-10-08T10:00:09Z","ordinal":0}]}`},
 		{"a position in the span padding", `{"schemaVersion":1,"direction":"newer","window":{"since":"2026-10-08T10:00:05Z","before":{"span":5000000000},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"},"start":{"at":"2026-10-08T10:00:00Z","inclusive":true},"positions":[{` + line + `}]}`},
