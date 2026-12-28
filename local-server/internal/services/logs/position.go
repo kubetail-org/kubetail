@@ -18,6 +18,7 @@ package logs
 
 import (
 	"cmp"
+	"maps"
 	"math"
 	"slices"
 	"time"
@@ -25,6 +26,7 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstore"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logsync"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/refusal"
 )
 
 // instanceKey names one container instance: its container and the runtime's id of the
@@ -182,12 +184,19 @@ func (c pageCursor) farIn(dir logline.Direction, left int) *logstore.Pos {
 // is read no more, and has nothing more to give (G29). Both cursors carry handedOn, the
 // exclusions of the instances still in the view (G31). pad is what a first page found
 // of its counted padding behind.
-func (c pageCursor) nextCursors(readerResults []readerResult, records []logline.Record, cut *mergePlace, pad pagePadding, viewMoved bool, handedOn []Exclusion, now time.Time) Page {
+//
+// first is the page being a first page, which no cursor named. Read older, it is the
+// window's newest page, whatever Seen positions it holds (G5).
+func (c pageCursor) nextCursors(readerResults []readerResult, records []logline.Record, cut *mergePlace, pad pagePadding, first, viewMoved bool, handedOn []Exclusion, now time.Time) Page {
 	// A page with no position reads every instance from the window's edge: nothing lies
-	// behind it. A position is a line the pages before passed, kept or not.
+	// behind it. A position is a line the pages before passed, kept or not, or one the
+	// caller holds (Seen), which lies behind it all the same. One whose instance has
+	// nothing left behind it, excluded or gone from the view, still hands on a cursor
+	// back, which leads to a page with no lines (G19).
 	fromEdge := len(c.positions) == 0
-	// Read older, such a page is the window's newest, which polls a live window.
-	if fromEdge && c.dir == logline.Older && c.live(now, pad.afterOwed) {
+	// Read older, such a page, or a first page, is the window's newest, which polls a
+	// live window.
+	if (fromEdge || first) && c.dir == logline.Older && c.live(now, pad.afterOwed) {
 		panic("not implemented: step 12") // coverage:ignore step 12 builds the follow
 	}
 	var back, ahead *string
@@ -353,6 +362,18 @@ func (e paddingEdge) compareStream(st stream, resolved []stream) int {
 	)
 }
 
+// compareIn orders pos, a line of st, against e's line as a read going dir meets them,
+// as the merge orders them (G11): above 0 is past the edge. resolved is the view's
+// streams (compareStream).
+func (e paddingEdge) compareIn(dir logline.Direction, pos logstore.Pos, st stream, resolved []stream) int {
+	edge := e.line.Pos()
+	order := cmp.Or(cmp.Compare(pos.TS, edge.TS), e.compareStream(st, resolved), cmp.Compare(pos.Ord, edge.Ord))
+	if dir == logline.Older {
+		return -order
+	}
+	return order
+}
+
 // edgeToward is the edge a first page found of the counted padding a read going dir
 // moves into, nil with none.
 func (c pageCursor) edgeToward(dir logline.Direction) *paddingEdge {
@@ -398,14 +419,8 @@ func (c pageCursor) cutAtEdge(records []logline.Record, readerResults []readerRe
 	for _, rr := range readerResults {
 		streams[keyOf(rr.st)] = rr.st
 	}
-	edge := e.line.Pos()
 	past := slices.IndexFunc(records, func(rec logline.Record) bool {
-		pos := logline.CursorOf(rec).Pos()
-		order := cmp.Or(cmp.Compare(pos.TS, edge.TS), e.compareStream(streams[keyOfRecord(rec)], resolved), cmp.Compare(pos.Ord, edge.Ord))
-		if c.dir == logline.Older {
-			order = -order
-		}
-		return order > 0
+		return e.compareIn(c.dir, logline.CursorOf(rec).Pos(), streams[keyOfRecord(rec)], resolved) > 0
 	})
 	if past < 0 {
 		return records, false
@@ -544,12 +559,66 @@ func lastPassed(rr readerResult, shown int, withinCut func(logstore.Pos) bool) *
 	return kept
 }
 
+// errSeenNotALine refuses a Seen entry that names no line.
+var errSeenNotALine = refusal.New(refusal.CodeCursorInvalid, "a seen entry is the cursor of a line a page handed back")
+
+// decodeSeen is each of seen decoded. An entry that is no line cursor is
+// cursor-invalid.
+func decodeSeen(seen []string) ([]logline.Cursor, error) {
+	lines := make([]logline.Cursor, len(seen))
+	for i, s := range seen {
+		line, err := logline.Decode(s)
+		if err != nil {
+			return nil, err
+		}
+		if !line.IsLine() {
+			return nil, errSeenNotALine
+		}
+		lines[i] = line
+	}
+	return lines, nil
+}
+
 // withSeen is c with seen merged into its positions: one line cursor per instance, the
-// farther of two for one instance standing. An entry positions a stream and adds none.
-// Seen goes with a first page without padding, or beside a Next or a Follow, the newer
-// line standing; not beside a Prev, nor when the window's After is a count.
-func (c pageCursor) withSeen(seen []string) (pageCursor, error) {
-	panic("not implemented: step 10")
+// farther of two for one instance the way c reads standing, the newer beside a Next or
+// a Follow. An entry positions a stream and adds none: one for an instance resolved,
+// the view's streams, does not hold is dropped. So is one outside the window
+// (holdsSeen), so its instance reads from the window's edge, or goes on from c's own
+// position: a page cursor holds no position outside its window (decodeCursor).
+func (c pageCursor) withSeen(seen []logline.Cursor, resolved []stream) pageCursor {
+	if len(seen) == 0 {
+		return c
+	}
+	positions := make(map[instanceKey]position, len(c.positions)+len(seen))
+	maps.Copy(positions, c.positions)
+	for _, line := range seen {
+		key := instanceKey{ContainerKey: line.ContainerKey, ContainerID: line.ContainerID}
+		i := slices.IndexFunc(resolved, func(st stream) bool { return keyOf(st) == key })
+		if i < 0 || !c.holdsSeen(line, resolved[i], resolved) {
+			continue
+		}
+		if p, ok := positions[key]; ok && comparePosIn(c.dir, line.Pos(), p.Pos()) <= 0 {
+			continue
+		}
+		positions[key] = position{Cursor: line}
+	}
+	c.positions = positions
+	return c
+}
+
+// holdsSeen is whether c's window holds line, a Seen entry of st: in its range, in a
+// span of padding, or in a counted padding up to the edge a first page found of it, as
+// the merge of resolved, the view's streams, orders the edge's moment (G11).
+func (c pageCursor) holdsSeen(line logline.Cursor, st stream, resolved []stream) bool {
+	if c.window.holds(line.Timestamp) {
+		return true
+	}
+	dir := logline.Newer
+	if c.window.side(line.Timestamp.UnixNano()) == sideBefore {
+		dir = logline.Older
+	}
+	e := c.edgeToward(dir)
+	return e != nil && e.line != nil && e.compareIn(dir, line.Pos(), st, resolved) <= 0
 }
 
 // cutAtCount is records, merged the way c reads, cut after the last line the counted

@@ -27,6 +27,7 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstore"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logsync"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/refusal"
 )
 
 // A first page's reader starts at the window's edge it reads from, every line of that
@@ -67,7 +68,7 @@ func TestAFirstPageReadToTheEndOfItsWindowHandsOutNoCursor(t *testing.T) {
 	require.NoError(t, err)
 	results := []readerResult{{st: webStream, records: webLines(0, 9), stop: stop{kind: stopFar}}}
 
-	assert.Equal(t, Page{}, c.nextCursors(results, webLines(0, 9), nil, pagePadding{}, false, c.excluded, at(time.Minute)))
+	assert.Equal(t, Page{}, c.nextCursors(results, webLines(0, 9), nil, pagePadding{}, false, false, c.excluded, at(time.Minute)))
 }
 
 // web2Stream is web-2's app as a page reads it.
@@ -311,7 +312,7 @@ func TestAContinuationHandsOutAPrev(t *testing.T) {
 	// A cursor decodes only with its clock.
 	c.window.resolvedAt = closed
 
-	page := c.nextCursors(results, results[0].records[:1], cutAfter(results, results[0].records[0]), pagePadding{}, false, c.excluded, closed)
+	page := c.nextCursors(results, results[0].records[:1], cutAfter(results, results[0].records[0]), pagePadding{}, false, false, c.excluded, closed)
 	require.NotNil(t, page.Prev)
 	require.NotNil(t, page.Next)
 	prev, err := decodeCursor(*page.Prev)
@@ -336,7 +337,7 @@ func TestEveryCursorAPageHandsOutCarriesItsExclusions(t *testing.T) {
 	handedOn := []Exclusion{exclusionOf(webStream)}
 	c.excluded = mergeExclusions(handedOn, []Exclusion{exclusionOf(gone)})
 
-	page := c.nextCursors(results, results[0].records[:1], cutAfter(results, results[0].records[0]), pagePadding{}, false, handedOn, closed)
+	page := c.nextCursors(results, results[0].records[:1], cutAfter(results, results[0].records[0]), pagePadding{}, false, false, handedOn, closed)
 	for name, s := range map[string]*string{"prev": page.Prev, "next": page.Next} {
 		require.NotNil(t, s, name)
 		got, err := decodeCursor(*s)
@@ -350,7 +351,7 @@ func TestAFirstPageReadNewerHasNoPrev(t *testing.T) {
 	t.Parallel()
 	results := []readerResult{readerRead(webStream, stopFull, 5, 6)}
 
-	page := newerFrom(nil).nextCursors(results, results[0].records[:1], cutAfter(results, results[0].records[0]), pagePadding{}, false, nil, closed)
+	page := newerFrom(nil).nextCursors(results, results[0].records[:1], cutAfter(results, results[0].records[0]), pagePadding{}, false, false, nil, closed)
 	assert.Nil(t, page.Prev)
 	assert.NotNil(t, page.Next)
 }
@@ -580,12 +581,12 @@ func TestAFirstPageReadOlderHandsOutAPrevUntilItReadsToTheStart(t *testing.T) {
 	c.window.resolvedAt = closed
 
 	more := []readerResult{readerRead(webStream, stopFull, 9, 8)}
-	page := c.nextCursors(more, more[0].records[:1], cutAfter(more, more[0].records[0]), pagePadding{}, false, c.excluded, closed)
+	page := c.nextCursors(more, more[0].records[:1], cutAfter(more, more[0].records[0]), pagePadding{}, false, false, c.excluded, closed)
 	assert.NotNil(t, page.Prev)
 	assert.Nil(t, page.Next)
 
 	done := []readerResult{readerRead(webStream, stopFar, 9, 8)}
-	assert.Equal(t, Page{}, c.nextCursors(done, done[0].records, nil, pagePadding{}, false, c.excluded, closed))
+	assert.Equal(t, Page{}, c.nextCursors(done, done[0].records, nil, pagePadding{}, false, false, c.excluded, closed))
 }
 
 // A continuation read older hands out a Next: read newer, each instance from strictly
@@ -599,7 +600,7 @@ func TestAContinuationReadOlderHandsOutANext(t *testing.T) {
 	c := olderFrom(map[instanceKey]position{keyOf(webStream): positionAt(webStream, 7), keyOf(web2Stream): positionAt(web2Stream, 8)})
 	c.window.resolvedAt = closed
 
-	page := c.nextCursors(results, results[0].records[:1], cutAfter(results, results[0].records[0]), pagePadding{}, false, c.excluded, closed)
+	page := c.nextCursors(results, results[0].records[:1], cutAfter(results, results[0].records[0]), pagePadding{}, false, false, c.excluded, closed)
 	require.NotNil(t, page.Prev)
 	require.NotNil(t, page.Next)
 	next, err := decodeCursor(*page.Next)
@@ -645,7 +646,7 @@ func TestAnExcludedInstanceLeavesNothingAhead(t *testing.T) {
 	results := []readerResult{failedAt(readerRead(webStream, stopFailed, 0), 2), readerRead(web2Stream, stopFar, 3, 12)}
 	page := []logline.Record{results[0].records[0], results[1].records[0], results[1].records[1]}
 
-	assert.Equal(t, Page{}, c.nextCursors(results, page, nil, pagePadding{}, false, c.excluded, closed))
+	assert.Equal(t, Page{}, c.nextCursors(results, page, nil, pagePadding{}, false, false, c.excluded, closed))
 }
 
 // An instance with no line on a first page that read its counted padding behind stands
@@ -767,4 +768,161 @@ func TestAPlaceBeforeTheFirstMomentDoesNotWrap(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, c.positions, again.positions)
 	assert.False(t, isCutPlace(webStream.instanceCursor().At(logstore.Pos{TS: first.TS + 1, Ord: -1})), "only the first moment has a place before ordinal 0")
+}
+
+// seenAt is st's Seen entry at its line at second s, decoded, and the position it
+// gives, which carries no sum.
+func seenAt(st stream, s int) (logline.Cursor, position) {
+	p := positionAt(st, s)
+	p.sum, p.hasSum = 0, false
+	return p.Cursor, p
+}
+
+// Seen positions each instance it names at its line, the farther of two for one
+// instance the way the cursor reads standing; each instance of one container has an
+// entry of its own (G33).
+func TestSeenPositionsEachInstanceAtItsLine(t *testing.T) {
+	t.Parallel()
+	restarted := webStream
+	restarted.gen.instance = containerID("uid-web-1", "app", 1)
+	web0, at0 := seenAt(webStream, 0)
+	web5, at5 := seenAt(webStream, 5)
+	web12, at12 := seenAt(web2Stream, 12)
+	again3, again := seenAt(restarted, 3)
+	for _, tc := range []struct {
+		dir  logline.Direction
+		want map[instanceKey]position
+	}{
+		{logline.Newer, map[instanceKey]position{keyOf(webStream): at5, keyOf(web2Stream): at12, keyOf(restarted): again}},
+		{logline.Older, map[instanceKey]position{keyOf(webStream): at0, keyOf(web2Stream): at12, keyOf(restarted): again}},
+	} {
+		c := newerFrom(nil)
+		c.dir = tc.dir
+		got := c.withSeen([]logline.Cursor{web0, web5, web12, again3, web0}, []stream{webStream, web2Stream, restarted})
+		assert.Equal(t, tc.want, got.positions, tc.dir)
+		assert.Nil(t, c.positions, "the cursor withSeen was given is left alone")
+	}
+}
+
+// Beside a cursor's own positions, the newer line of an instance stands (G33).
+func TestSeenBesideACursorKeepsTheNewerLine(t *testing.T) {
+	t.Parallel()
+	web0, _ := seenAt(webStream, 0)
+	web12, at12 := seenAt(web2Stream, 12)
+	c := newerFrom(map[instanceKey]position{keyOf(webStream): positionAt(webStream, 5), keyOf(web2Stream): positionAt(web2Stream, 3)})
+
+	got := c.withSeen([]logline.Cursor{web0, web12}, []stream{webStream, web2Stream})
+	assert.Equal(t, map[instanceKey]position{keyOf(webStream): positionAt(webStream, 5), keyOf(web2Stream): at12}, got.positions)
+}
+
+// An entry outside the window positions nothing: its instance reads from the window's
+// edge, or goes on from the cursor's own position, which a cursor can hold (G33).
+func TestSeenOutsideTheWindowPositionsNothing(t *testing.T) {
+	t.Parallel()
+	web0, _ := seenAt(webStream, 0)
+	web12, _ := seenAt(web2Stream, 12)
+	c := newerFrom(map[instanceKey]position{keyOf(web2Stream): positionAt(web2Stream, 3)})
+	c.window.Since, c.window.Until = timeAt(time.Second), timeAt(10*time.Second)
+
+	got := c.withSeen([]logline.Cursor{web0, web12}, []stream{webStream, web2Stream})
+	assert.Equal(t, map[instanceKey]position{keyOf(web2Stream): positionAt(web2Stream, 3)}, got.positions)
+}
+
+// An entry for an instance the view does not read positions nothing (G33).
+func TestSeenOfAnInstanceTheViewDoesNotReadPositionsNothing(t *testing.T) {
+	t.Parallel()
+	web0, at0 := seenAt(webStream, 0)
+	web12, _ := seenAt(web2Stream, 12)
+
+	got := newerFrom(nil).withSeen([]logline.Cursor{web0, web12}, []stream{webStream})
+	assert.Equal(t, map[instanceKey]position{keyOf(webStream): at0}, got.positions)
+}
+
+// A Seen entry that is not a line's cursor is cursor-invalid (G34).
+func TestASeenEntryThatIsNoLineIsRefused(t *testing.T) {
+	t.Parallel()
+	containerMoment := logline.Cursor{ContainerKey: webStream.instanceCursor().ContainerKey, Timestamp: at(0)}
+	for _, entry := range []string{"token", logline.Encode(logline.MomentAt(at(0))), logline.Encode(containerMoment)} {
+		_, err := decodeSeen([]string{entry})
+		r, ok := refusal.As(err)
+		require.True(t, ok, "%q: %v", entry, err)
+		assert.Equal(t, refusal.CodeCursorInvalid, r.Code, entry)
+	}
+}
+
+// A first page with Seen hands on a cursor back the way it came: the caller's lines lie
+// that way (G19, G33).
+func TestAFirstPageWithSeenHasACursorBack(t *testing.T) {
+	t.Parallel()
+	_, at0 := seenAt(webStream, 0)
+	c := newerFrom(map[instanceKey]position{keyOf(webStream): at0})
+	// A cursor decodes only with its clock.
+	c.window.resolvedAt = closed
+	results := []readerResult{readerRead(webStream, stopFar, 5), readerRead(web2Stream, stopFar, 3, 12)}
+	results[0].first, results[1].first = &results[0].passed[0], &results[1].passed[0]
+	page := []logline.Record{results[1].records[0], results[0].records[0], results[1].records[1]}
+
+	got := c.nextCursors(results, page, nil, pagePadding{}, true, false, nil, closed)
+	require.NotNil(t, got.Prev)
+	assert.Nil(t, got.Next)
+	assert.Equal(t, map[instanceKey]position{keyOf(webStream): positionAt(webStream, 5), keyOf(web2Stream): positionAt(web2Stream, 3)}, cursorOf(t, *got.Prev).positions)
+}
+
+// A continuation whose positioned instance left the view, or is excluded, still hands
+// on a cursor back: behind a counted Before, an instance with no position starts at the
+// range's bound, and its lines in the padding lie behind the page (G3, G19).
+func TestAContinuationWhosePositionedInstanceIsGoneKeepsItsCursorBack(t *testing.T) {
+	t.Parallel()
+	c := newerFrom(map[instanceKey]position{keyOf(webStream): positionAt(webStream, 8)})
+	c.window.Since, c.window.Before = timeAt(10*time.Second), Padding{Lines: 2}
+	c.padEdge = beforeEdge(&webStream, 8)
+	c.window.resolvedAt = closed
+	excluded := c
+	excluded.excluded = []Exclusion{exclusionOf(webStream)}
+	web2 := readerRead(web2Stream, stopFar, 13)
+	web2.first = &web2.passed[0]
+
+	left := c.nextCursors([]readerResult{web2}, web2.records, nil, pagePadding{}, false, false, nil, closed)
+	assert.NotNil(t, left.Prev, "left the view")
+	results := []readerResult{failedAt(readerRead(webStream, stopFailed, 9), 2), web2}
+	gone := excluded.nextCursors(results, web2.records, nil, pagePadding{}, false, false, excluded.excluded, closed)
+	assert.NotNil(t, gone.Prev, "excluded")
+}
+
+// Beside a cursor that holds the edge of its counted Before, Seen holds a line of that
+// padding up to the edge's line. At the edge's moment, the view's streams order a line
+// of another instance (G3, G11, G33).
+func TestSeenInsideACountedBeforeIsHeldUpToItsEdge(t *testing.T) {
+	t.Parallel()
+	counted := newerFrom(nil)
+	counted.window.Since, counted.window.Before = timeAt(12*time.Second), Padding{Lines: 3}
+	edged := counted
+	edged.padEdge = beforeEdge(&webStream, 0)
+	edgedOnWeb2 := counted
+	edgedOnWeb2.padEdge = beforeEdge(&web2Stream, 0)
+	for _, tc := range []struct {
+		name string
+		c    pageCursor
+		st   stream
+		s    int
+		want bool
+	}{
+		{"inside the edge", edged, web2Stream, 3, true},
+		{"at the edge's line", edged, webStream, 0, true},
+		{"at the edge's moment, of an instance ordered after it", edged, web2Stream, 0, true},
+		{"at the edge's moment, of an instance ordered before it", edgedOnWeb2, webStream, 0, false},
+		{"past the edge", edged, webStream, -1, false},
+		{"with no edge found", counted, web2Stream, 3, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			entry, p := seenAt(tc.st, tc.s)
+			got := tc.c.withSeen([]logline.Cursor{entry}, []stream{webStream, web2Stream})
+			if tc.want {
+				assert.Equal(t, map[instanceKey]position{keyOf(tc.st): p}, got.positions)
+			} else {
+				assert.Empty(t, got.positions)
+			}
+		})
+	}
 }
