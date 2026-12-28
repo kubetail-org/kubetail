@@ -111,7 +111,13 @@ the padding going older.
 
 Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 
-1. **Padding by span.** Status: Planned.
+1. **Padding by span.** Status: Done. A span widens its bound, and with an open `Until` an
+   `After` span is measured from `ResolvedAt`. A line's side is its timestamp against the
+   bounds. A first page with `Before` past an open `Since` says `empty-padding`, a count there
+   included, since it needs no read. A `Since` at or past `ResolvedAt`, with an open `Until` and
+   `After` set, moves to `ResolvedAt` (G2). Any other count panics until task 2. The seeded
+   tests generate spans, from a random stream of their own, so a seed makes the worlds it made
+   before.
 2. **Padding by count**, the two reads and their join. Status: Planned.
 3. **`Seen`.** Status: Planned.
 4. **The window with padding.** Pure, with table tests. The last panic in `window.go` goes.

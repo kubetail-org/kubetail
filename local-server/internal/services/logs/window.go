@@ -57,6 +57,20 @@ func clampBound(t *time.Time) *time.Time {
 	return t
 }
 
+// resolveWindow is w as a first page at now runs it, now being the page's clock. A
+// bound or a clock no line can be stamped at is brought to the nearest moment one can:
+// the clock would not decode again. With an open Until and After set, the range ends
+// before the clock, so a Since past it moves to it: the range is empty, and Before
+// counts back from the clock (G2).
+func resolveWindow(w Window, now time.Time) resolvedWindow {
+	w.Since, w.Until = clampBound(w.Since), clampBound(w.Until)
+	resolvedAt := *clampBound(new(now.UTC().Round(0)))
+	if w.Since != nil && w.Until == nil && w.After != (Padding{}) && w.Since.After(resolvedAt) {
+		w.Since = new(resolvedAt)
+	}
+	return resolvedWindow{Window: w, resolvedAt: resolvedAt}
+}
+
 // checkWindow refuses a window that cannot be read: Since after Until is
 // invalid-range; padding with both a count and a span is conflicting-parameters; a
 // count over MaxPageSize lines or a span over MaxPaddingSpan is bad-padding.
@@ -78,26 +92,36 @@ func checkWindow(w Window) error {
 }
 
 // start and end are the window's older and newer edges, each including its moment:
-// the bound itself with no padding, widened by a span of padding, and with a counted
-// padding the range's bound, since the farthest padding line is found by a read.
+// the bound itself with no padding, and widened by a span of padding. An open Since
+// has no padding before it (G4). With an open Until, a span of After is measured from
+// resolvedAt (G2). A counted padding is step 10's: its edge is the farthest line a read
+// finds.
 func (w resolvedWindow) start() logline.Bound {
 	switch {
-	case w.Before != Padding{}:
-		panic("not implemented: step 10") // coverage:ignore step 10 builds padding
 	case w.Since == nil:
 		return logline.Bound{}
+	case w.Before.Lines != 0:
+		panic("not implemented: step 10") // coverage:ignore step 10 builds counted padding
 	}
-	return logline.Bound{At: logline.MomentAt(*w.Since), Inclusive: true}
+	return momentBound(w.Since.Add(-w.Before.Span))
 }
 
 func (w resolvedWindow) end() logline.Bound {
 	switch {
-	case w.After != Padding{}:
-		panic("not implemented: step 10") // coverage:ignore step 10 builds padding
-	case w.Until == nil:
-		return logline.Bound{}
+	case w.After.Lines != 0:
+		panic("not implemented: step 10") // coverage:ignore step 10 builds counted padding
+	case w.Until != nil:
+		return momentBound(w.Until.Add(w.After.Span))
+	case w.After.Span != 0:
+		return momentBound(w.resolvedAt.Add(w.After.Span))
 	}
-	return logline.Bound{At: logline.MomentAt(*w.Until), Inclusive: true}
+	return logline.Bound{}
+}
+
+// momentBound is the bound that includes every line stamped at t, brought inside
+// minBound and maxBound: a span can widen a bound past them.
+func momentBound(t time.Time) logline.Bound {
+	return logline.Bound{At: logline.MomentAt(*clampBound(&t)), Inclusive: true}
 }
 
 // edgeBehind is the edge a read going dir leaves behind it: the window's start going
@@ -109,8 +133,17 @@ func (w resolvedWindow) edgeBehind(dir logline.Direction) logline.Bound {
 	return w.start()
 }
 
-// side is where a line stamped ts stands. With an open Until and After set, the range
-// ends the nanosecond before resolvedAt: a line at or past it is padding.
+// side is where a line stamped ts stands: before Since, past Until, or in the range,
+// both bounds included (G1). With an open Until and After set, the range ends the
+// nanosecond before resolvedAt: a line at or past it is padding (G2).
 func (w resolvedWindow) side(ts int64) side {
-	panic("not implemented: step 10")
+	switch {
+	case w.Since != nil && ts < w.Since.UnixNano():
+		return sideBefore
+	case w.Until != nil && ts > w.Until.UnixNano():
+		return sideAfter
+	case w.Until == nil && w.After != (Padding{}) && ts >= w.resolvedAt.UnixNano():
+		return sideAfter
+	}
+	return sideRange
 }

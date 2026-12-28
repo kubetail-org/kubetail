@@ -70,6 +70,7 @@ func (s *Service) Fetch(ctx context.Context, id cluster.ClusterID, req FetchRequ
 	}
 	// 7. Merge the readers' lines by time and cut the page.
 	records, cutAt, notices := pq.cut()
+	notices = append(spec.emptyPadding(), notices...)
 	// Exclude each instance whose reader failed, or that the cluster denied.
 	excluded, err := pq.excludeStopped(records, current)
 	if err != nil {
@@ -226,6 +227,15 @@ func pageSpecOf(req FetchRequest, now time.Time) (pageSpec, error) {
 	return pageSpec{req: req, cursor: c, grep: grep}, nil
 }
 
+// emptyPadding is the empty-padding notice of a first page that asks for Before past an
+// open Since, which has no padding before it (G4), and none for any other page.
+func (spec pageSpec) emptyPadding() []Notice {
+	if spec.req.Cursor != nil || spec.req.Since != nil || spec.req.Before == (Padding{}) {
+		return nil
+	}
+	return []Notice{{Code: refusal.CodeEmptyPadding, Message: "an open since has no padding before it"}}
+}
+
 // pageQuery is one page being read: its spec, its scope as resolved, and each stream
 // it reads. A tail's catch-up is one too, which the tail builds its own way
 // (tail.catchUp).
@@ -264,7 +274,7 @@ type pageStream struct {
 // the padding.
 func (spec pageSpec) keepLine(ts int64, message string) bool {
 	w := spec.cursor.window
-	if (w.Before != Padding{} || w.After != Padding{}) && w.side(ts) != sideRange { // coverage:ignore step 10 builds padding
+	if (w.Before != Padding{} || w.After != Padding{}) && w.side(ts) != sideRange {
 		return true
 	}
 	return logline.Matches(spec.grep, message)

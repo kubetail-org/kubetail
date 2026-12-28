@@ -979,6 +979,94 @@ func TestNextGoesOnWhereThePageEnded(t *testing.T) {
 	assert.Equal(t, webScope, second.Request.Scope)
 }
 
+// webPages is every page of req over webServer, following Next, or Prev for a first
+// page from the end.
+func webPages(t *testing.T, req FetchRequest) []FetchResponse {
+	t.Helper()
+	svc, _ := serviceOver(t, sharedMirror(t), webServer())
+	req.Scope = Scope{Sources: webScope.Sources, Grep: req.Grep}
+	var pages []FetchResponse
+	for {
+		resp, err := svc.Fetch(t.Context(), "7", req)
+		require.NoError(t, err)
+		pages = append(pages, resp)
+		on := resp.Page.Next
+		if pages[0].Request.PageFrom == PageFromLast {
+			on = resp.Page.Prev
+		}
+		if on == nil {
+			return pages
+		}
+		require.Less(t, len(pages), 10, "the pages end")
+		req = FetchRequest{Cursor: on, PageSize: req.PageSize}
+	}
+}
+
+// secondsOfPages is the second past 10:00 of each page's records, a list a page.
+func secondsOfPages(pages []FetchResponse) [][]int {
+	out := make([][]int, len(pages))
+	for i, p := range pages {
+		out[i] = secondsOf(p.Records)
+	}
+	return out
+}
+
+// A span of padding shows the lines that much time around the range, each edge
+// including its moment, and the grep applies to the range alone (G3, G6).
+func TestASpanOfPaddingShowsTheLinesAroundTheRange(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		req  FetchRequest
+		want [][]int
+	}{
+		{"After whatever the grep", FetchRequest{Grep: "^0$", Until: timeAt(4 * time.Second), After: Padding{Span: 8 * time.Second}},
+			[][]int{{0, 5, 12}}},
+		{"Before", FetchRequest{Since: timeAt(4 * time.Second), Until: timeAt(time.Minute), Before: Padding{Span: time.Second}},
+			[][]int{{3, 5, 12}}},
+		{"both around a grep", FetchRequest{Grep: "^5$", Since: timeAt(4 * time.Second), Until: timeAt(6 * time.Second), Before: Padding{Span: time.Second}, After: Padding{Span: 6 * time.Second}},
+			[][]int{{3, 5, 12}}},
+		{"short of a line", FetchRequest{Since: timeAt(4 * time.Second), Until: timeAt(5 * time.Second), Before: Padding{Span: time.Second - time.Nanosecond}, After: Padding{Span: 7*time.Second - time.Nanosecond}},
+			[][]int{{5}}},
+		{"page by page", FetchRequest{Until: timeAt(4 * time.Second), After: Padding{Span: 8 * time.Second}, PageSize: 1},
+			[][]int{{0}, {3}, {5}, {12}}},
+		{"from the end, page by page", FetchRequest{Since: timeAt(4 * time.Second), Until: timeAt(time.Minute), Before: Padding{Span: time.Second}, PageFrom: PageFromLast, PageSize: 2},
+			[][]int{{5, 12}, {3}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if tc.req.PageFrom == "" {
+				tc.req.PageFrom = PageFromFirst
+			}
+			pages := webPages(t, tc.req)
+			assert.Equal(t, tc.want, secondsOfPages(pages))
+			for _, p := range pages {
+				assert.Equal(t, tc.req.Window, p.Request.Window, "every page echoes the window")
+				assert.Empty(t, p.Notices)
+			}
+		})
+	}
+}
+
+// With an open Since there is no padding before it, by span or by count, and the first
+// page says so, from either end. A page after it says nothing (G4).
+func TestBeforeAnOpenSinceThereIsNoPadding(t *testing.T) {
+	t.Parallel()
+	for _, before := range []Padding{{Span: time.Hour}, {Lines: 3}} {
+		for _, from := range []PageFrom{PageFromFirst, PageFromLast} {
+			pages := webPages(t, FetchRequest{Until: timeAt(time.Minute), Before: before, PageFrom: from, PageSize: 2})
+			require.Len(t, pages, 2, "%v %s", before, from)
+			assert.ElementsMatch(t, []int{0, 3, 5, 12}, slices.Concat(secondsOfPages(pages)...), "%v %s", before, from)
+			require.Len(t, pages[0].Notices, 1, "%v %s", before, from)
+			assert.Equal(t, refusal.CodeEmptyPadding, pages[0].Notices[0].Code, "%v %s", before, from)
+			assert.Empty(t, pages[1].Notices, "%v %s", before, from)
+		}
+	}
+
+	pages := webPages(t, FetchRequest{Until: timeAt(time.Minute), PageFrom: PageFromFirst})
+	assert.Empty(t, pages[0].Notices, "a page that asks for no Before is owed no notice")
+}
+
 // A page over lines a page before it read asks the kubelet for nothing, so it
 // answers the same while the kubelet is down (G18).
 func TestAPageOverSavedLinesAsksTheKubeletForNothing(t *testing.T) {

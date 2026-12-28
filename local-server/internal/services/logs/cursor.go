@@ -65,19 +65,16 @@ type pageCursor struct {
 // the window, PageFrom's direction and the window's edge to start from. A bound no
 // line can be stamped at is brought to the nearest moment one can.
 func firstCursor(req FetchRequest, now time.Time) (pageCursor, error) {
+	// Checked as sent: two bounds brought to one moment would hide a Since after its Until.
 	if err := checkWindow(req.Window); err != nil {
 		return pageCursor{}, err
 	}
 	if err := checkScopeSize(req.Scope); err != nil {
 		return pageCursor{}, err
 	}
-	// Checked first: two bounds brought to one moment would hide a Since after its Until.
-	w := req.Window
-	w.Since, w.Until = clampBound(w.Since), clampBound(w.Until)
 	c := pageCursor{
-		scope: req.Scope,
-		// A clock no line can be stamped at would not decode again.
-		window: resolvedWindow{Window: w, resolvedAt: *clampBound(new(now.UTC().Round(0)))},
+		scope:  req.Scope,
+		window: resolveWindow(req.Window, now),
 		dir:    logline.Newer,
 	}
 	if req.PageFrom == PageFromLast {
@@ -302,9 +299,9 @@ func (j cursorJSON) cursor() (pageCursor, error) {
 		start = logline.Bound{At: logline.MomentAt(j.Start.At.UTC()), Inclusive: j.Start.Inclusive}
 	}
 	// Every time is checked in bounds: a time past year 9999 in UTC would not marshal
-	// again, and the file holds none outside them. A padded window's edges are
-	// resolvedWindow.start and end, which step 10 builds, so its start and positions are
-	// checked only with no padding.
+	// again, and the file holds none outside them. The start and the positions are
+	// checked only with no padding: a padded window's lie between resolvedWindow.start
+	// and end, which a counted padding does not have until step 10 builds it.
 	rw := resolvedWindow{Window: w, resolvedAt: j.Window.ResolvedAt.UTC()}
 	padded := w.Before != (Padding{}) || w.After != (Padding{})
 	switch {
@@ -504,8 +501,10 @@ func inWindow(t time.Time, w Window) bool {
 // alone cannot tell.
 func (c pageCursor) live(now time.Time) bool {
 	w := c.window
-	if w.Until != nil && !w.Until.After(now) && w.After.Lines == 0 {
-		return false
+	if w.After.Lines == 0 {
+		if end := w.end(); !end.At.IsZero() && !end.At.Timestamp.After(now) {
+			return false
+		}
 	}
 	panic("not implemented: step 12")
 }

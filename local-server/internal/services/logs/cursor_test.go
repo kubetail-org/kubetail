@@ -75,6 +75,14 @@ func TestAWindowWhoseEndHasPassedIsNotLive(t *testing.T) {
 
 	assert.False(t, c.live(at(time.Second)))
 	assert.False(t, c.live(at(time.Minute)))
+
+	// A span of After ends the window that much later, and past an open Until it is
+	// measured from the first page's clock.
+	spanned := pageCursor{window: resolvedWindow{Window: Window{Until: timeAt(time.Second), After: Padding{Span: 10 * time.Second}}}}
+	assert.False(t, spanned.live(at(11*time.Second)))
+	assert.False(t, spanned.live(at(time.Minute)))
+	fromClock := pageCursor{window: resolvedWindow{Window: Window{After: Padding{Span: time.Second}}, resolvedAt: at(10 * time.Second)}}
+	assert.False(t, fromClock.live(at(11*time.Second)))
 }
 
 var updateCursors = flag.Bool("update-cursors", false, "add the fixtures testdata/cursors.json lacks")
