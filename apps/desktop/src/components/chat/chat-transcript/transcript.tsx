@@ -32,7 +32,6 @@ import type { CombinedError } from 'urql';
 import { ContextChips } from '@/components/chat/context-chips';
 import { LogsReadCard, LogsViewCard, LogsWatchCard } from '@/components/chat/log-cards';
 import { ModelDescription } from '@/components/chat/model-description';
-import { Elapsed } from '@/components/primitives/elapsed';
 import { Markdown } from '@/components/primitives/markdown';
 import { VisibleText } from '@/components/primitives/visible-text';
 import { FolderGrantForm } from '@/components/settings/folder-grant-form';
@@ -76,6 +75,7 @@ import { cutText, descriptionLine } from '@/lib/visible-text';
 
 import { DiffBlock } from './diff-block';
 import { KubeQuery } from './kube-query';
+import { LiveLine } from './live-line';
 import { RewindDialog } from './rewind-dialog';
 import { TurnActions } from './turn-actions';
 
@@ -154,19 +154,21 @@ function Caret() {
 }
 
 // An answer's work: its thinking summary and the calls it made, under a line
-// counting how long the turn has worked (*Working 8s*) until it settles, then
-// naming how long it did. Untouched, it is open while the answer is still all
+// counting its steps while the turn works, since the live line below the answer
+// says what it does now and for how long, then naming how long it worked. Untouched, it is open while the answer is still all
 // work — the pause it exists to fill — and closed once text arrives. A click
 // pins the reader's choice for as long as the message stays mounted.
 function Work({
   summary,
   calls,
+  steps,
   stillThinking,
   createdAt,
   finishedAt,
 }: {
   summary: string;
   calls: ReactNode;
+  steps: number;
   stillThinking: boolean;
   createdAt: string;
   finishedAt: string | null;
@@ -183,13 +185,9 @@ function Work({
           setPinned(!open);
         }}
       >
-        {finishedAt ? (
-          `Worked for ${humanDuration(Date.parse(finishedAt) - Date.parse(createdAt))}`
-        ) : (
-          <span className="animate-shimmer text-shimmer motion-reduce:animate-none">
-            Working <Elapsed since={Date.parse(createdAt)} />
-          </span>
-        )}
+        {finishedAt
+          ? `Worked for ${humanDuration(Date.parse(finishedAt) - Date.parse(createdAt))}`
+          : `Work${steps > 0 ? ` · ${steps} ${steps === 1 ? 'step' : 'steps'}` : ''}`}
         <Caret />
       </summary>
       <div className="mt-2 flex flex-col gap-2">
@@ -1548,6 +1546,7 @@ function Message({
   );
   const mine = message.role === 'User';
   const working = inFlight(message.status);
+  const paused = message.status === 'WaitingApproval';
   // Read once per content, which a settled message keeps across a streaming answer's frames.
   const attachments = useMemo(() => (mine ? attachmentsOf(message.content) : NO_ATTACHMENTS), [mine, message.content]);
   // A message of notices alone is its lines and nothing else: there is no bubble.
@@ -1580,6 +1579,7 @@ function Message({
           <Work
             summary={message.thinking}
             calls={worked.length > 0 && toolCallsOf(worked)}
+            steps={worked.length}
             stillThinking={working && text === ''}
             createdAt={message.createdAt}
             finishedAt={message.finishedAt}
@@ -1593,12 +1593,15 @@ function Message({
             <Markdown text={text} />
           </div>
         )}
-        {working && (
-          <span className="ml-1 inline-flex align-middle" role="status" aria-label="Answering">
-            <Spinner size="sm" />
-          </span>
-        )}
         {shown.length > 0 && <div className="mt-1">{toolCallsOf(shown)}</div>}
+        {working && (
+          <LiveLine
+            call={paused ? waiting[0]?.call : own.findLast((call) => call.status === 'Running')}
+            writing={text !== ''}
+            paused={paused}
+            since={Date.parse(message.createdAt)}
+          />
+        )}
         {waiting.map(({ call, approval, change }) => (
           // Keyed on the approval, never the call or the message, so a decided
           // request's pressed state never reaches the next. Live while a run of

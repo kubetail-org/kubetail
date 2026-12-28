@@ -624,7 +624,7 @@ describe('ChatTranscript', () => {
   it('draws a streaming answer with its partial text', () => {
     draw([msg({ status: 'Streaming', content: [{ type: 'text', text: 'Hel' }] })]);
     expect(screen.getByText('Hel')).toBeInTheDocument();
-    expect(screen.getByLabelText('Answering')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(/^Writing/);
   });
 
   it('draws an empty failed answer for its error alone', () => {
@@ -840,7 +840,7 @@ describe('ChatTranscript', () => {
 
   describe('the work disclosure', () => {
     // The disclosure is a <details>; its open attribute is the state under test.
-    const label = () => screen.getByText(/^(Working .*|Worked for .*)$/);
+    const label = () => screen.getByText(/^(Work|Work · .*|Worked for .*)$/);
     const disclosure = () => label().closest('details')!;
     const thinking = () => screen.getByTestId('thinking-summary');
     const redraw = (rerender: (ui: ReactNode) => void, messages: ChatMessage[]) =>
@@ -860,7 +860,7 @@ describe('ChatTranscript', () => {
 
     it('is absent on an answer with no summary and no calls', () => {
       draw([msg({ finishedAt: FINISHED })]);
-      expect(screen.queryByText(/^(Working .*|Worked for .*)$/)).toBeNull();
+      expect(screen.queryByText(/^(Work|Work · .*|Worked for .*)$/)).toBeNull();
     });
 
     // The calls an answer made are its work: they fold away with the summary, and
@@ -946,17 +946,28 @@ describe('ChatTranscript', () => {
       expect(el.scrollTop).toBe(1000);
     });
 
-    it('counts how long the turn has worked, then says how long it worked', async () => {
+    it('counts its steps while the live line counts the time, then says how long it worked', async () => {
       // 8 seconds after `msg`'s createdAt.
       vi.useFakeTimers({ now: Date.parse('2026-11-15T10:00:08Z'), toFake: ['Date', 'setInterval', 'clearInterval'] });
       const { rerender } = draw([thinkingOnly()]);
-      expect(label()).toHaveTextContent('Working 8s');
+      expect(label()).toHaveTextContent(/^Work$/);
+      expect(screen.getByRole('status').parentElement).toHaveTextContent('Thinking8s');
 
       await act(() => vi.advanceTimersByTimeAsync(2000));
-      expect(label()).toHaveTextContent('Working 10s');
+      expect(screen.getByRole('status').parentElement).toHaveTextContent('Thinking10s');
+
+      redraw(rerender, [thinkingOnly({ toolCalls: [decided({ status: 'Succeeded' })] })]);
+      expect(label()).toHaveTextContent('Work · 1 step');
+      redraw(rerender, [
+        thinkingOnly({
+          toolCalls: [decided({ id: 'a', status: 'Succeeded' }), decided({ id: 'b', status: 'Succeeded' })],
+        }),
+      ]);
+      expect(label()).toHaveTextContent('Work · 2 steps');
 
       redraw(rerender, [settled()]);
       expect(label()).toHaveTextContent('Worked for 14s');
+      expect(screen.queryByRole('status')).toBeNull();
     });
 
     it("draws the answer's actions only once its turn finishes", () => {
@@ -1905,6 +1916,39 @@ describe('ChatTranscript', () => {
       expect(drawn).toHaveLength(1);
       expect(screen.getByText('Agent').closest('details')).toContainElement(drawn[0]);
     });
+
+    // The paused line speaks of the first request below it, in the order the
+    // requests are drawn, whoever's call it is.
+    it.each([
+      ['ap-1', 'ap-2', 'Paused until you decide on the request below (for every cluster)'],
+      ['ap-2', 'ap-1', 'Paused until you decide on the request below'],
+    ] as const)(
+      'scopes the paused line by the first request below it (memory %s, agent %s)',
+      (memoryID, agentID, paused) => {
+        const forEveryCluster = call({
+          id: 'mem1',
+          name: 'Memory',
+          actionKind: 'Memory',
+          approval: { id: memoryID, status: 'Pending', duration: null },
+          action: {
+            ...call().action!,
+            command: null,
+            memory: { op: 'save', name: 'prefs', body: 'Answer with commands.', scope: 'everywhere' },
+          },
+        });
+        draw([
+          msg({
+            status: 'WaitingApproval',
+            toolCalls: [
+              agent({ status: 'Running', output: '' }),
+              call({ id: 'cc1', agentCallID: 'ag1', approval: { id: agentID, status: 'Pending', duration: null } }),
+              forEveryCluster,
+            ],
+          }),
+        ]);
+        expect(screen.getByRole('status').textContent?.replaceAll('\u00a0', ' ')).toBe(paused);
+      },
+    );
 
     // The user is approving a call whose reasoning they cannot see, so the
     // request says whose it is, above its own title; the rest is unchanged.
@@ -3352,9 +3396,11 @@ describe('ChatTranscript', () => {
       expect(sendMock).toHaveBeenCalledWith({ id: 'ap-1', decision: 'Deny' }, SHOWS_OWN_ERROR);
     });
 
-    it('draws a waiting answer with the spinner and no Stopped line', () => {
+    it('draws a waiting answer as paused, above its request, with no Stopped line', () => {
       draw([waiting()]);
-      expect(screen.getByRole('status', { name: 'Answering' })).toBeInTheDocument();
+      const paused = screen.getByRole('status');
+      expect(paused).toHaveTextContent('Paused until you decide on the request below');
+      expect(paused.compareDocumentPosition(deny()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(screen.queryByText(/^Stopped/)).toBeNull();
     });
 
