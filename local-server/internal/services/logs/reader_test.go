@@ -532,7 +532,6 @@ func TestAReaderPanicsWhereItsStepIsNotBuilt(t *testing.T) {
 		ending logsync.Ending
 		step   int
 	}{
-		{"cut", logsync.Cut, 9},
 		{"replaced", logsync.Replaced, 11},
 		{"live", logsync.Live, 12},
 	} {
@@ -609,11 +608,11 @@ func TestAReaderWhoseDemandFailsWithNoEdgeStopsWhereItStood(t *testing.T) {
 }
 
 // A reader that the lines a failed read saved fill stops Full, and so does one an
-// ended read's lines fill: the page has what it needs of the instance, and the next
-// page meets the failure or the ending. (G26)
+// ended or a cut read's lines fill: the page has what it needs of the instance, and
+// the next page meets the failure, the ending or the limit. (G24, G26)
 func TestAReaderThatAFailedReadFillsStopsFull(t *testing.T) {
 	t.Parallel()
-	for name, ending := range map[string]logsync.Ending{"failed": logsync.Failed, "ended": logsync.Ended} {
+	for name, ending := range map[string]logsync.Ending{"failed": logsync.Failed, "ended": logsync.Ended, "cut": logsync.Cut} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			file, row := readerFile(t)
@@ -710,6 +709,231 @@ func TestAReaderWhoseDemandEndedHandsOutTheLinesUpToItsEdge(t *testing.T) {
 			assert.Equal(t, posAt(0), res.chunks[0].From)
 		})
 	}
+}
+
+// A demand cut at a limit after its read saved 10:00:00 to 10:00:04 stops the reader
+// Cut at that edge, with no cause, once it has handed out those lines. (G24)
+func TestAReaderWhoseDemandIsCutHandsOutTheLinesUpToItsEdge(t *testing.T) {
+	t.Parallel()
+	file, row := readerFile(t)
+	s := &scriptedSyncer{cover: stopsAfter(t, file, row, 4, logsync.Cut, nil)}
+
+	res, err := web1Reader(file, row, s, fromStart).next(t.Context(), 10)
+	require.NoError(t, err)
+
+	assert.Equal(t, web1Records(0, 4), res.records)
+	assert.Equal(t, stop{kind: stopCut, edge: new(posAt(4 * time.Second))}, res.stop)
+	assert.Equal(t, new(logsync.PassedLineOf(web1Line(4))), res.last)
+	assert.Len(t, s.demands, 1)
+	require.Len(t, res.chunks, 1)
+}
+
+// A reader whose walk to a cut read's edge meets a gap demands it again: here the
+// read reports its edge at 10:00:04, but the file holds its lines only to 10:00:02,
+// as when a restart trims unproved lines. The reader hands out every line up to the
+// edge, and the page goes on from it with none skipped. (G24)
+func TestAReaderDemandsAGapBeforeACutEdge(t *testing.T) {
+	t.Parallel()
+	file, row := readerFile(t)
+	edge := posAt(4 * time.Second)
+	lost := posAt(2 * time.Second)
+	s := &scriptedSyncer{}
+	s.cover = func(d logsync.Demand) (logsync.Outcome, error) {
+		if len(s.demands) > 1 {
+			return stopsAfter(t, file, row, 4, logsync.Cut, nil)(d)
+		}
+		_, err := file.Write(t.Context(), []logstore.Fill{{Stream: row, Lines: web1Lines(d.At, &lost)}}, false)
+		require.NoError(t, err)
+		return logsync.Outcome{Ending: logsync.Cut, Edge: &edge}, nil
+	}
+
+	res, err := web1Reader(file, row, s, fromStart).next(t.Context(), 10)
+	require.NoError(t, err)
+
+	assert.Equal(t, web1Records(0, 4), res.records)
+	assert.Equal(t, stop{kind: stopCut, edge: &edge}, res.stop)
+	require.Len(t, s.demands, 2)
+	assert.Equal(t, lost, s.demands[1].At)
+}
+
+// A demand that fails or is denied after its read saved 10:00:00 to 10:00:04, of
+// which the file has since dropped some or all, stops the reader as the demand ended,
+// once, with the lines the file still holds: a Failed stop's edge is the last line
+// the reader reached, kept or not, nil with none. (G26, G27)
+func TestAReaderWhoseEndedDemandsLinesAreDroppedKeepsTheEnding(t *testing.T) {
+	t.Parallel()
+	failed := refusal.New(refusal.CodeReadFailed, "the node sent nothing")
+	denied := refusal.New(refusal.CodeDenied, `pods "web-1" is forbidden`)
+	keepAll := func(int64, string) bool { return true }
+	for name, tc := range map[string]struct {
+		ending logsync.Ending
+		cause  error
+		kept   int // the last second the file keeps, -1 for none
+		keep   func(int64, string) bool
+		want   []logline.Record
+		stop   stop
+	}{
+		"failed": {logsync.Failed, failed, 2, keepAll, web1Records(0, 2), stop{kind: stopFailed, edge: new(posAt(2 * time.Second)), cause: failed}},
+		"failed, its last line rejected": {
+			logsync.Failed, failed, 2, func(_ int64, m string) bool { return m != "line 2" },
+			web1Records(0, 1), stop{kind: stopFailed, edge: new(posAt(2 * time.Second)), cause: failed},
+		},
+		"failed, every line dropped": {logsync.Failed, failed, -1, keepAll, nil, stop{kind: stopFailed, cause: failed}},
+		"denied":                     {logsync.Ended, denied, 2, keepAll, web1Records(0, 2), stop{kind: stopEnd, cause: denied}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			file, row := readerFile(t)
+			edge := posAt(4 * time.Second)
+			s := &scriptedSyncer{cover: func(d logsync.Demand) (logsync.Outcome, error) {
+				if tc.kept >= 0 {
+					_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, tc.kept)}, false)
+					require.NoError(t, err)
+				}
+				return logsync.Outcome{Ending: tc.ending, Edge: &edge, Cause: tc.cause}, nil
+			}}
+			r := web1Reader(file, row, s, fromStart)
+			r.keep = tc.keep
+
+			res, err := r.next(t.Context(), 10)
+			require.NoError(t, err)
+
+			assert.Equal(t, tc.want, res.records)
+			assert.Equal(t, tc.stop, res.stop)
+			assert.Len(t, s.demands, 1)
+		})
+	}
+}
+
+// A demand cut at 10:00:04 after the reader handed out the saved 10:00:00 to
+// 10:00:02, whose own lines the file has all dropped, cuts the reader at 10:00:02:
+// it keeps what it handed out, and the next page asks again. (G24)
+func TestAReaderWhoseCutDemandsLinesAreAllDroppedIsCutAtItsLastLine(t *testing.T) {
+	t.Parallel()
+	file, row := readerFile(t)
+	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 2)}, false)
+	require.NoError(t, err)
+	edge := posAt(4 * time.Second)
+	s := &scriptedSyncer{cover: func(logsync.Demand) (logsync.Outcome, error) {
+		return logsync.Outcome{Ending: logsync.Cut, Edge: &edge}, nil
+	}}
+
+	res, err := web1Reader(file, row, s, fromStart).next(t.Context(), 10)
+	require.NoError(t, err)
+
+	assert.Equal(t, web1Records(0, 2), res.records)
+	assert.Equal(t, stop{kind: stopCut, edge: new(posAt(2 * time.Second))}, res.stop)
+	assert.Len(t, s.demands, 1)
+}
+
+// A demand cut at 10:00:04 whose saved lines the file has all dropped, before the
+// reader handed out any line, leaves it where it stood, and the call fails rather
+// than demand the same gap again.
+func TestAReaderWhoseCutDemandsLinesAreAllDroppedFails(t *testing.T) {
+	t.Parallel()
+	file, row := readerFile(t)
+	edge := posAt(4 * time.Second)
+	s := &scriptedSyncer{cover: func(logsync.Demand) (logsync.Outcome, error) {
+		return logsync.Outcome{Ending: logsync.Cut, Edge: &edge}, nil
+	}}
+	r := web1Reader(file, row, s, fromStart)
+
+	_, err := r.next(t.Context(), 10)
+
+	require.ErrorIs(t, err, errNoProgress)
+	assert.Len(t, s.demands, 1)
+	assert.Equal(t, fromStart, r.at)
+}
+
+// Going older, a demand cut at 10:00:40 whose read wrote 10:00:50 to 10:00:59, of
+// which the file holds only 10:00:57 on, has the reader demand the lost lines before
+// it crosses the empty window to the edge. (G24)
+func TestAReaderGoingOlderDemandsAGapBeforeACutEdge(t *testing.T) {
+	t.Parallel()
+	file, row := readerFile(t)
+	edge := posAt(40 * time.Second)
+	s := &scriptedSyncer{}
+	s.cover = func(d logsync.Demand) (logsync.Outcome, error) {
+		if len(s.demands) > 1 {
+			return cutOlderAt(t, file, row, 40, 50, 56)(d)
+		}
+		_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 57, 59)}, false)
+		require.NoError(t, err)
+		oldest, newest := posAt(50*time.Second), posAt(59*time.Second)
+		proved := []logsync.Proved{{From: edge, To: oldest.Prev()}, {From: newest.Next(), To: d.At.Prev()}}
+		return logsync.Outcome{Ending: logsync.Cut, Edge: &edge, Proved: proved}, nil
+	}
+
+	res, err := web1OlderReader(file, row, s, logstore.Newest).next(t.Context(), 20)
+	require.NoError(t, err)
+
+	assert.Equal(t, web1RecordsDown(59, 50), res.records)
+	assert.Equal(t, stop{kind: stopCut, edge: &edge}, res.stop)
+	require.Len(t, s.demands, 2)
+	assert.Equal(t, posAt(57*time.Second), s.demands[1].At)
+}
+
+// A demand cut with no edge fails the call: the page could not tell where to cut.
+func TestAReaderFailsWhenItsDemandIsCutWithNoEdge(t *testing.T) {
+	t.Parallel()
+	file, row := readerFile(t)
+	s := &scriptedSyncer{cover: func(logsync.Demand) (logsync.Outcome, error) {
+		return logsync.Outcome{Ending: logsync.Cut}, nil
+	}}
+
+	_, err := web1Reader(file, row, s, fromStart).next(t.Context(), 10)
+
+	require.ErrorIs(t, err, errCutWithNoEdge)
+}
+
+// cutOlderAt writes web-1's lines at seconds from to upTo, as a backward read from d.At
+// would, and ends Cut at the start of the empty window below them, at second edge:
+// the read proved the stretch from there to the lines empty. With from past upTo it
+// writes no line.
+func cutOlderAt(t *testing.T, file *logstore.Store, row int64, edge, from, upTo int) func(logsync.Demand) (logsync.Outcome, error) {
+	return func(d logsync.Demand) (logsync.Outcome, error) {
+		start := posAt(time.Duration(edge) * time.Second)
+		o := logsync.Outcome{Ending: logsync.Cut, Edge: &start, Proved: []logsync.Proved{{From: start, To: d.At.Prev()}}}
+		if from <= upTo {
+			_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, from, upTo)}, false)
+			require.NoError(t, err)
+			oldest, newest := posAt(time.Duration(from)*time.Second), posAt(time.Duration(upTo)*time.Second)
+			o.Proved = []logsync.Proved{{From: start, To: oldest.Prev()}, {From: newest.Next(), To: d.At.Prev()}}
+		}
+		return o, nil
+	}
+}
+
+// Going older, a demand whose read wrote 10:00:50 to 10:00:59 and was cut at the start
+// of the empty window below them, 10:00:40, stops the reader Cut at 10:00:40, past its
+// last line, once it has handed out those lines and crossed the empty stretch. (G24)
+func TestAReaderGoingOlderWhoseDemandIsCutBelowItsLinesStopsAtTheEdge(t *testing.T) {
+	t.Parallel()
+	file, row := readerFile(t)
+	s := &scriptedSyncer{cover: cutOlderAt(t, file, row, 40, 50, 59)}
+
+	res, err := web1OlderReader(file, row, s, logstore.Newest).next(t.Context(), 20)
+	require.NoError(t, err)
+
+	assert.Equal(t, web1RecordsDown(59, 50), res.records)
+	assert.Equal(t, stop{kind: stopCut, edge: new(posAt(40 * time.Second))}, res.stop)
+	assert.Equal(t, new(logsync.PassedLineOf(web1Line(50))), res.last)
+	assert.Len(t, s.demands, 1)
+}
+
+// Going older, a demand cut inside its first window, with no line, stops the reader
+// Cut at that window's start having read none. (G24)
+func TestAReaderGoingOlderWhoseDemandIsCutBeforeItsFirstLineReadsNone(t *testing.T) {
+	t.Parallel()
+	file, row := readerFile(t)
+	s := &scriptedSyncer{cover: cutOlderAt(t, file, row, 58, 1, 0)}
+
+	res, err := web1OlderReader(file, row, s, logstore.Newest).next(t.Context(), 10)
+	require.NoError(t, err)
+
+	assert.Empty(t, res.records)
+	assert.Nil(t, res.first)
+	assert.Equal(t, stop{kind: stopCut, edge: new(posAt(58 * time.Second))}, res.stop)
 }
 
 // web1Fill is a fill of web-1's lines at seconds from to upTo, both included.

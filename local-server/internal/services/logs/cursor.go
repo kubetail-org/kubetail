@@ -226,9 +226,9 @@ type startJSON struct {
 	Inclusive bool      `json:"inclusive,omitempty"`
 }
 
-// positionJSON is a position as JSON: its line, or with AtCut a page's cut, the line's
-// sum and the hole owed. The ordinal is a pointer so a cursor that leaves it out is
-// refused, not read as 0.
+// positionJSON is a position as JSON: its line, or with AtCut a place that is no line
+// (position.atCut), the line's sum and the hole owed. The ordinal is a pointer so a
+// cursor that leaves it out is refused, not read as 0.
 type positionJSON struct {
 	Namespace   string    `json:"namespace"`
 	Pod         string    `json:"pod"`
@@ -347,8 +347,8 @@ func (j cursorJSON) cursor() (pageCursor, error) {
 		key := instanceKey{ContainerKey: p.ContainerKey, ContainerID: p.ContainerID}
 		_, twice := c.positions[key]
 		named := p.IsLine() && !pj.AtCut || pj.AtCut && isCutPlace(p.Cursor)
-		// Only a page read older writes a cut, which names no line to sum.
-		cutFits := !pj.AtCut || c.dir == logline.Older && pj.Sum == nil
+		// A cut names no line to sum.
+		cutFits := !pj.AtCut || pj.Sum == nil
 		if !named || !cutFits || twice {
 			return pageCursor{}, errBadCursor
 		}
@@ -476,8 +476,8 @@ func validHole(h holeJSON) bool {
 	return inBounds(&h.After) && inBounds(&h.Before) && !h.Before.Before(h.After)
 }
 
-// isCutPlace is whether c is a cut a page read older writes (cutPlace): at its
-// timestamp, before every line or past every line, never between two.
+// isCutPlace is whether c is a place a page writes that is no line (position.atCut):
+// at its timestamp, before every line or past every line, never between two.
 func isCutPlace(c logline.Cursor) bool {
 	if c.Ordinal != 0 && c.Ordinal != math.MaxInt {
 		return false

@@ -117,7 +117,25 @@ A second with more than 1 MiB of log is a **loud second**.
 
 Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 
-1. **The query's shared limits**, handed to each demand, and the short page. Status: Planned.
+1. **The query's shared limits**, handed to each demand, and the short page.
+   Status: In review ([#2907](https://github.com/kubetail-org/kubetail/pull/2907)).
+
+   - A page's quota is a service setting (`settings.quota`, `kubelet.DefaultQuota`), so a test
+     sets small limits. `takeSyncers` divides one `kubelet.QueryLimits` among the instances it
+     reads, and hands each stream's share to its syncer's `Caller`. An excluded instance takes
+     no share.
+   - Each page reader gives its stream's share back to the pool as it returns, failing or not
+     (`sharingReader`, `Limits.Ended`), so the readers still going may spend it.
+   - A demand that ends Cut stops its reader Cut, with its edge and cause, once a last walk has
+     read the lines its read saved up to that edge, as for a Failed demand. A Cut with no edge
+     fails the page. A Cut with a cause still panics until task 2.
+   - The short page: a Cut stop cuts the page at its edge, excludes nothing and hands on a
+     cursor the way it reads. A reader cut past its last line, at an empty window's start,
+     goes on from the edge as a place that is no line (`position.atCut`). One whose edge lies
+     past another reader's nearer cut goes on from that cut. A reader cut before its first
+     line reads back from its edge, so a cursor going newer may now hold a cut.
+   - Nothing in the syncer ends a demand Cut yet: these are tested over readers and syncers a
+     test scripts. Task 3 makes the syncer spend and cut.
 2. **The loud second's notice.** Status: Planned.
 3. **Spend and cut.** The syncer spends a demand's limits and ends Cut with an edge, at a limit
    or at a loud second. Status: Planned.

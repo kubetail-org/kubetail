@@ -29,6 +29,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/kubelet"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstest"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstore"
@@ -805,11 +806,11 @@ func TestAPageTakesASyncerForEachStream(t *testing.T) {
 	reg := closedRegistry(t, svc, f)
 
 	empty := &pageQuery{reg: reg}
-	require.NoError(t, empty.takeSyncers(t.Context(), nil, logsync.PageTries))
+	require.NoError(t, empty.takeSyncers(t.Context(), nil, logsync.PageTries, kubelet.DefaultQuota))
 	assert.Empty(t, empty.streams)
 
 	pq := &pageQuery{reg: reg, resolved: resolvedScope{streams: []stream{webStream}}}
-	assert.ErrorIs(t, pq.takeSyncers(t.Context(), nil, logsync.PageTries), logstore.ErrClosed)
+	assert.ErrorIs(t, pq.takeSyncers(t.Context(), nil, logsync.PageTries, kubelet.DefaultQuota), logstore.ErrClosed)
 }
 
 // A page takes its streams in G11's order of instances, whatever order the resolve
@@ -823,7 +824,7 @@ func TestAPageTakesItsStreamsInG11sOrder(t *testing.T) {
 
 	pq := &pageQuery{reg: reg, resolved: resolvedScope{streams: []stream{web2Stream, webStream}}}
 	defer pq.release()
-	require.NoError(t, pq.takeSyncers(t.Context(), nil, logsync.PageTries))
+	require.NoError(t, pq.takeSyncers(t.Context(), nil, logsync.PageTries, kubelet.DefaultQuota))
 	require.Len(t, pq.streams, 2)
 	assert.Equal(t, []stream{webStream, web2Stream}, []stream{pq.streams[0].stream, pq.streams[1].stream})
 	assert.Equal(t, []stream{web2Stream, webStream}, pq.resolved.streams, "the resolve keeps its own order")
@@ -844,7 +845,7 @@ func TestAPageFilesTheRowOfAnExcludedInstanceButTakesNoSyncerForIt(t *testing.T)
 		cursor:   pageCursor{excluded: []Exclusion{exclusionOf(web2Stream)}},
 	}
 	defer pq.release()
-	require.NoError(t, pq.takeSyncers(t.Context(), nil, logsync.PageTries))
+	require.NoError(t, pq.takeSyncers(t.Context(), nil, logsync.PageTries, kubelet.DefaultQuota))
 	require.Len(t, pq.streams, 1)
 	assert.Equal(t, webStream, pq.streams[0].stream)
 
@@ -855,6 +856,55 @@ func TestAPageFilesTheRowOfAnExcludedInstanceButTakesNoSyncerForIt(t *testing.T)
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
 	assert.Equal(t, web2Stream.gen.instance, rows[0].ContainerID)
+}
+
+// A page's instances share one query's limits: each it reads takes an allowance of
+// the query's bytes divided among them, at most a stream's, and the rest seeds the pool
+// they share. An instance the cursor excludes takes no share (G24).
+func TestAPagesInstancesShareOneQuerysLimits(t *testing.T) {
+	t.Parallel()
+	f := sharedMirror(t)
+	svc, _ := serviceOver(t, f, newLogServer())
+	reg, err := svc.registry("7", f.active.Cache.ID, "")
+	require.NoError(t, err)
+
+	pq := &pageQuery{
+		reg:      reg,
+		resolved: resolvedScope{streams: []stream{webStream, web2Stream, podStream("web-3")}},
+		cursor:   pageCursor{excluded: []Exclusion{exclusionOf(podStream("web-3"))}},
+	}
+	defer pq.release()
+	require.NoError(t, pq.takeSyncers(t.Context(), nil, logsync.PageTries, kubelet.Quota{Stream: 30, Gets: 16, Query: 100}))
+	require.Len(t, pq.streams, 2)
+	pool := pq.streams[0].limits.Pool
+	assert.Same(t, pool, pq.streams[1].limits.Pool)
+	assert.Equal(t, int64(100-2*30), pool.Load())
+}
+
+// A page's service reads under the default limits.
+func TestAPageReadsUnderTheDefaultLimits(t *testing.T) {
+	t.Parallel()
+	svc, _ := serviceOver(t, sharedMirror(t), newLogServer())
+
+	assert.Equal(t, kubelet.DefaultQuota, svc.set.quota)
+}
+
+// A page's reader gives its stream's share of the query back to the pool once it
+// returns, failing or not, so the readers still going may spend it (G24).
+func TestAReaderThatReturnsGivesItsShareBack(t *testing.T) {
+	t.Parallel()
+	limits := kubelet.QueryLimits(kubelet.Quota{Stream: 30, Gets: 16, Query: 100}, 2)
+	pool := limits[0].Pool
+	require.Equal(t, int64(40), pool.Load())
+	done := sharingReader{limits: limits[0], lineReader: readerOf(t, readerResult{}, 1)}
+	failing := sharingReader{limits: limits[1], lineReader: scriptedReader(func(context.Context, int) (readerResult, error) {
+		return readerResult{}, errors.New("file broke")
+	})}
+
+	_, err := (&pageQuery{}).readAll(t.Context(), []lineReader{done, failing})
+
+	require.EqualError(t, err, "file broke")
+	assert.Equal(t, int64(100), pool.Load())
 }
 
 // A page that showed no line stamps nothing, and one whose stamp the file refuses is
@@ -1541,6 +1591,66 @@ func TestAnExclusionsMessageIsItsCauses(t *testing.T) {
 	e, ok = rr.exclusion()
 	require.True(t, ok)
 	assert.NotEmpty(t, e.Message)
+}
+
+// A continuation going older over web-1 and web-2, where web-1's read is cut at a
+// limit at 10:00:30 before its first line, is the honest short page: it shows web-2's
+// lines down to the cut and excludes nothing. Its Prev goes on below the cut for both;
+// its Next reads web-1 back from the edge, past the stretch its read proved empty,
+// and web-2 from past its first line (G24, G30).
+func TestAPageCutBeforeAnInstancesFirstLineIsShort(t *testing.T) {
+	t.Parallel()
+	c := olderFrom(map[instanceKey]position{keyOf(webStream): positionAt(webStream, 55), keyOf(web2Stream): positionAt(web2Stream, 59)})
+	c.window.resolvedAt = closed
+	web2 := readerRead(web2Stream, stopFull, 50, 40, 20)
+	web2.first = new(passedAt(50))
+	pq := webView()
+	pq.cursor, pq.readerResults = c, []readerResult{cutPast(readerRead(webStream, stopCut), 30), web2}
+
+	records, cut, capped := pq.cut()
+	excluded, err := pq.excludeStopped(records, pq.resolved.streams)
+	require.NoError(t, err)
+	page := pq.nextCursors(records, cut, false, nil, closed)
+
+	assert.Equal(t, []int{50, 40}, secondsOf(records))
+	assert.Empty(t, capped)
+	assert.Empty(t, excluded)
+	assert.Empty(t, pq.cursor.excluded)
+	edge := passedAt(30).Pos
+	require.NotNil(t, page.Prev)
+	assert.Equal(t, map[instanceKey]position{
+		keyOf(webStream):  {Cursor: webStream.instanceCursor().At(edge), atCut: true},
+		keyOf(web2Stream): {Cursor: web2Stream.instanceCursor().At(edge), atCut: true},
+	}, cursorOf(t, *page.Prev).positions)
+	require.NotNil(t, page.Next)
+	assert.Equal(t, map[instanceKey]position{
+		keyOf(webStream):  {Cursor: webStream.instanceCursor().At(edge), atCut: true},
+		keyOf(web2Stream): positionAt(web2Stream, 50),
+	}, cursorOf(t, *page.Next).positions)
+}
+
+// A first page from the end of a view of web-1 alone, whose read is cut at a limit
+// inside its first window, answers no line and no error, and a Prev from that window's
+// start, from where the next page reads on (G24, G30).
+func TestAViewWhoseOnlyInstanceIsCutBeforeItsFirstLineAnswersAPage(t *testing.T) {
+	t.Parallel()
+	c, err := firstCursor(FetchRequest{Until: timeAt(time.Minute), PageFrom: PageFromLast}, closed)
+	require.NoError(t, err)
+	pq := webView()
+	pq.cursor, pq.resolved.streams = c, []stream{webStream}
+	pq.readerResults = []readerResult{cutPast(readerRead(webStream, stopCut), 58)}
+
+	records, cut, _ := pq.cut()
+	excluded, err := pq.excludeStopped(records, pq.resolved.streams)
+	require.NoError(t, err)
+	resp := pq.answer(records, pq.nextCursors(records, cut, false, nil, closed), excluded, nil)
+
+	assert.Empty(t, resp.Records)
+	assert.Empty(t, resp.Notices)
+	assert.Nil(t, resp.Page.Next)
+	require.NotNil(t, resp.Page.Prev)
+	edge := passedAt(58).Pos
+	assert.Equal(t, readerStart{at: edge}, cursorOf(t, *resp.Page.Prev).startOf(webStream))
 }
 
 // A page whose every instance is excluded, with no line to show, is an error, which

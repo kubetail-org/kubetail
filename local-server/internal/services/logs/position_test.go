@@ -462,6 +462,51 @@ func TestGoingOlderEachInstanceGoesOnFromTheCut(t *testing.T) {
 	assert.Equal(t, 0, prev.moves)
 }
 
+// cutPast is rr stopped Cut at second s, past its last line: the start of an empty
+// window its read proved, where a backward read cut at a limit leaves it.
+func cutPast(rr readerResult, s int) readerResult {
+	rr.stop = stop{kind: stopCut, edge: new(passedAt(s).Pos)}
+	return rr
+}
+
+// Going older, a reader cut at 10:00:05, below its last line, cuts the page there and
+// goes on from that edge, not from its last line: the next page starts below the
+// stretch its read proved empty. Another instance goes on from the cut (G19, G24).
+func TestGoingOlderAReaderCutPastItsLastLineGoesOnFromItsEdge(t *testing.T) {
+	t.Parallel()
+	results := []readerResult{readerRead(webStream, stopFull, 7, 6, 3), cutPast(readerRead(web2Stream, stopCut, 9, 8), 5)}
+	pq := &pageQuery{req: FetchRequest{PageSize: 10, MaxMessageBytes: MaxMessageBytesCap, MaxPageBytes: MaxPageBytesCap}, cursor: olderFrom(nil), readerResults: results}
+
+	records, cut, _ := pq.cut()
+	assert.Equal(t, []int{9, 8, 7, 6}, secondsOf(records))
+	assert.Equal(t, &mergePlace{rank: 1, pos: passedAt(5).Pos}, cut)
+	prev, ok := pq.cursor.cursorAhead(results, records, cut, false, closed)
+	require.True(t, ok)
+	assert.Equal(t, map[instanceKey]position{
+		keyOf(webStream):  {Cursor: webStream.instanceCursor().At(logstore.Pos{TS: passedAt(5).Pos.TS, Ord: math.MaxInt}), atCut: true},
+		keyOf(web2Stream): {Cursor: web2Stream.instanceCursor().At(passedAt(5).Pos), atCut: true},
+	}, prev.positions)
+}
+
+// Going older, a reader cut past its last line whose edge lies past the page's cut,
+// which another reader set nearer, goes on from that cut, as one that read past it
+// through lines the grep rejected: its read proved the stretch across the cut empty,
+// and the page never passes its edge (G11, G18).
+func TestGoingOlderAReaderCutPastAnotherReadersCutGoesOnFromThatCut(t *testing.T) {
+	t.Parallel()
+	results := []readerResult{cutAt(readerRead(webStream, stopCut, 9, 6)), cutPast(readerRead(web2Stream, stopCut, 7), 5)}
+	pq := &pageQuery{req: FetchRequest{PageSize: 10, MaxMessageBytes: MaxMessageBytesCap, MaxPageBytes: MaxPageBytesCap}, cursor: olderFrom(nil), readerResults: results}
+
+	records, cut, _ := pq.cut()
+	assert.Equal(t, []int{9, 7, 6}, secondsOf(records))
+	prev, ok := pq.cursor.cursorAhead(results, records, cut, false, closed)
+	require.True(t, ok)
+	assert.Equal(t, map[instanceKey]position{
+		keyOf(webStream):  positionAt(webStream, 6),
+		keyOf(web2Stream): {Cursor: web2Stream.instanceCursor().At(passedAt(6).Pos), atCut: true},
+	}, prev.positions)
+}
+
 // A reader read older from a cut starts at no line: the cut names none of its
 // instance's lines.
 func TestAReaderReadOlderFromACutStartsAtNoLine(t *testing.T) {

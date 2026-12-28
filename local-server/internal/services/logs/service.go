@@ -53,6 +53,8 @@ type settings struct {
 	timing    logsync.Timing
 	// walkBudget is the bytes one page's walks may read from the file.
 	walkBudget int64
+	// quota is the limits one page's reads from the cluster keep to.
+	quota kubelet.Quota
 	// lookBytes is what one look for a hole may read.
 	lookBytes int64
 	// settle is how long a tail's burst of mirror frames waits before one resolve, and
@@ -92,6 +94,7 @@ func New(clusters cluster.Service, dir string, ret logstore.Retention) *Service 
 			pageTries:    logsync.PageTries,
 			timing:       timing,
 			walkBudget:   64 << 20,
+			quota:        kubelet.DefaultQuota,
 			lookBytes:    ret.LookBytes,
 			settle:       250 * time.Millisecond,
 			retry:        time.Second,
