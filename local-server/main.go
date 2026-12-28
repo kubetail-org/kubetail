@@ -72,6 +72,9 @@ func main() {
 		fmt.Println(version.Version)
 		os.Exit(0)
 	}
+	// Before anything starts a child: on Windows a child inherits the Job
+	// Object, which ends it once Local-Server ends.
+	jobObjectErr := outside.JoinJobObject()
 	// Before a child or a goroutine of ours: the provider keys leave the strings
 	// the kernel keeps from the launch, which another process of this user can
 	// read. A bad pipe stops the start; nothing logs yet, so stderr says why.
@@ -113,6 +116,9 @@ func main() {
 	if logErr != nil {
 		// Open handed back the stderr-only logger, so this reaches a terminal.
 		slog.Warn("no log file; logging to stderr only", "path", cfg.LogFile, "err", logErr)
+	}
+	if jobObjectErr != nil { // coverage:ignore only a Windows that refuses a Job Object fails it, and no test runs main on Windows
+		slog.Warn("no Job Object; a process Local-Server starts may outlive it", "err", jobObjectErr)
 	}
 
 	// The shutdown signals, from here: the login shell app.New runs is under

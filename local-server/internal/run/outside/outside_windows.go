@@ -21,8 +21,10 @@ import (
 	"os/exec"
 )
 
-// Cmd is a command outside the sandbox. Windows has no forwarder: a Bash
-// command there holds its end through a Job Object of its own (tools/bash).
+// Cmd is a command outside the sandbox. Windows has no forwarder: a command
+// ends with Local-Server through the Job Object Local-Server joined at start
+// (JoinJobObject), and a Bash command also ends through a Job Object of its
+// own (tools/bash).
 type Cmd struct {
 	*exec.Cmd
 }
