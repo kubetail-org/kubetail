@@ -89,6 +89,10 @@ number, and a step's acceptance case names the one it checks ("G26").
 - **G37, G38 and G43 rest on the continuity spike's mechanism** ([step
   2](2-skeleton.md#8-continuity)). It added G48 to G51, the places it is known to lose or repeat a
   line.
+- **The contract sorts its guarantees into core and best effort** ([*The
+  core*](../../../local-server/internal/services/logs/README.md#the-core)). A step's acceptance
+  cases and the seeded tests answer to the core. A best-effort guarantee that would take a
+  mechanism of its own is narrowed to a limit instead.
 - **The contract names no type, function or file of the engine.** How the engine works is the
   package's `CLAUDE.md`, so the contract does not change when the internals do.
 
@@ -337,6 +341,11 @@ this work's own.
   readers a test scripts, a reader over files a test writes.
 - **Code that is not built yet is `panic("not implemented: step N")`**, with the step that will
   build it. A step never leaves a silent stub: a function either does its job or panics.
+- **A step builds for the common case.** A case that only a scripted reader or a hand-written
+  file can reach gets no mechanism. The contract states it as a limit, and [next
+  steps](next-steps.md#7-the-limits-left-to-the-cluster-agent) lists it.
+- **A boundary is still reported**: a cut, a notice or a hole. A loss in silence is a bug, not
+  a boundary.
 - **A step may change the skeleton.** A signature that turns out wrong is fixed in the step that
   finds it, and the pull request says so.
 - **Each step's spec lists what still panics** after it, so a reader knows where the edge is.

@@ -17,6 +17,7 @@ migration: each may change the schema, the cursor or the file freely.
 | 4 | [A clock that goes backward](#4-a-clock-that-goes-backward) | No |
 | 5 | [Log stream health with no tail](#5-log-stream-health-with-no-tail) | Yes |
 | 6 | [Count a timestamp's lines to narrow G48](#6-count-a-timestamps-lines-to-narrow-g48) | No |
+| 7 | [The limits left to the Cluster Agent](#7-the-limits-left-to-the-cluster-agent) | Yes |
 
 ## 1. Log stream health
 
@@ -173,6 +174,22 @@ second for the first, which was delivered, and never delivers it. Nothing report
   narrows to identical messages, where either holds.
 - It matters only where a runtime gives two lines one timestamp. Measure that on CRI-O and on a
   Windows node first: containerd on Linux never did.
+
+## 7. The limits left to the Cluster Agent
+
+**What the core does instead.** The service reads through the Kubernetes log API, and states as
+a limit each case that API cannot settle. It builds no mechanism for one ([the
+contract](../../../local-server/internal/services/logs/README.md#the-core)).
+
+**What this adds.** The Cluster Agent reads the log files on the node. A backend over it can
+name the instance behind a read, read from a line and not from a second, and see a rotation. It
+is the place to settle:
+
+- which lines of a second too large to read a page shows (G23);
+- a line lost or repeated where two reads meet (G47, G48);
+- a split message read as a line of its own, or merged with another (G49, G51);
+- a follow that misses or repeats a log file's lines (G50);
+- a restart under an open tail (G45), and a change of instance the cluster cache lags (G25).
 
 ## Other things noted, with no decision
 

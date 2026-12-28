@@ -260,6 +260,39 @@ A number marked as a target is a bound whose value is not final.
 | Tails | G36 to G46 |
 | Lost continuity | G47 to G51 |
 
+### The core
+
+The service reads through the Kubernetes log API. That API names no instance, starts a read at
+a whole second and does not say what it dropped. So the service is built for the common case,
+and states its boundary for the rest.
+
+**The common case** is a view of running containers whose history is stable or continuous:
+pages in either direction, a grep, and a tail.
+
+A **core** guarantee is one the service is built and tested to keep in the common case:
+
+| Topic | Core |
+| --- | --- |
+| The window | G1, G2, G5 |
+| The lines | G6 to G10 |
+| Order | G11, G15 |
+| Completeness and read limits | G18 to G21, G23, G24 |
+| Exclusions | G26 to G31 |
+| Errors | G34, G35 |
+| Tails | G36 to G40, G42, G44, G46 |
+
+Every other guarantee is **best effort**: G3, G4, G12 to G14, G16, G22, G25, G33, G41, G43 and
+G47. It holds as stated. It is the first to be narrowed: where keeping it would take a mechanism
+of its own, it becomes a limit.
+
+- A case a core guarantee cannot cover is still reported, by a cut, a notice or a hole. A loss
+  in silence is a bug unless a limit names it.
+- A case that only an unusual log or an unusual state of the log file can reach gets no
+  mechanism of its own. It is stated as a limit, and listed under [What is not
+  promised](#what-is-not-promised).
+- The Cluster Agent reads the log files on the node, so it can settle what this API cannot.
+  The limits here are left to it.
+
 This rule is provisional:
 
 | Rule | What must be shown | Spec |
