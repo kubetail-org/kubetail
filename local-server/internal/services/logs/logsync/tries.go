@@ -107,7 +107,7 @@ func (s *syncer) tried(ctx context.Context, h *Handle, d Demand) (Outcome, error
 	// done is what the failed tries wrote and proved.
 	var done Outcome
 	for try := 0; ; try++ {
-		o, err := s.cover(ctx, h, d)
+		o, err := s.cover(ctx, h, d, try > 0)
 		f, failed := errors.AsType[*failedTry](err)
 		if !failed {
 			if err != nil {

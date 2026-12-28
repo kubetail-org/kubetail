@@ -489,9 +489,9 @@ func TestADemandOlderLeavesWhatItWantsInOneSpan(t *testing.T) {
 
 // With 10:00:50 to 10:00:59 saved, the first window of time reaches back fifteen
 // seconds. A hundred lines at 10:00:36 make it far busier than planned, so it is cut
-// in that second, and what it read is an island linked to nothing. The window that
-// replaces it reads from 10:00:37, and holds enough. The island claims no line it did not
-// read whole (G18).
+// in that second, and what it read before that second is an island linked to nothing.
+// The window that replaces it reads from 10:00:37, and holds enough. The island claims
+// no line it did not read whole, and none of the second it was cut in (G18, G23).
 func TestADemandOlderLeavesAnIslandOfAWindowCutPartWay(t *testing.T) {
 	t.Parallel()
 	reg, row := savedRegistry(t, noJanitor, servesWeb1, logstore.Fill{Lines: web1Lines(50, 59)})
@@ -505,8 +505,7 @@ func TestADemandOlderLeavesAnIslandOfAWindowCutPartWay(t *testing.T) {
 	assert.Equal(t, Outcome{Ending: Covered, Proved: []Proved{between(49, 50)}}, o)
 	spans := spansOf(t, reg, row)
 	require.Len(t, spans, 2)
-	assert.Equal(t, posAt(35), spans[0].From)
-	assert.Equal(t, posAt(36).TS, spans[0].To.TS/int64(time.Second)*int64(time.Second), "the island ends in the busy second")
+	assert.Equal(t, logstore.Span{From: posAt(35), To: posAt(35)}, spans[0], "the island ends before the busy second")
 	assert.Equal(t, logstore.Span{From: posAt(37), To: posAt(59)}, spans[1])
 	require.Len(t, b.Requests(), 3)
 	assert.Equal(t, "2026-10-18T10:00:35Z", b.Requests()[1].Get("sinceTime"))
@@ -590,4 +589,101 @@ func TestADemandOlderWithASparseGrepReadsUntilItHoldsOneMore(t *testing.T) {
 		}
 	}
 	assert.GreaterOrEqual(t, kept, 4)
+}
+
+// On an empty file, a demand going older from the log's end whose query's bytes run out
+// inside its first window, the tailLines window off the end, ends Cut after that
+// window, at its oldest line: 10:00:51, since the window leaves out the moment it began
+// in. The window is saved (G24).
+func TestADemandOlderWhoseLimitsRunOutInsideAWindowEndsCutAfterIt(t *testing.T) {
+	t.Parallel()
+	reg, row := testRegistry(t, noJanitor, servesWeb1)
+	b := web1Backend()
+
+	o, err := limitedHandleOn(t, reg, row, b, limitsOf(kubelet.Quota{Query: 200, MinWindow: 256})).Cover(t.Context(), older(logstore.Newest, 100))
+	require.NoError(t, err)
+
+	want := Outcome{Ending: Cut, Edge: new(posAt(51)), Cause: errSpent, Proved: []Proved{{From: posAt(59).Next(), To: logstore.Newest.Prev()}}}
+	assert.Equal(t, want, o)
+	_, lines := saved(t, reg, row)
+	assert.Equal(t, web1Lines(51, 59), lines)
+	require.Len(t, b.Requests(), 2)
+	assert.Equal(t, "10", b.Requests()[1].Get("tailLines"))
+}
+
+// With 10:00:50 to 10:00:59 saved and no line from 10:00:30 to 10:00:49, a demand going
+// older from 10:00:50 that has sent its GETs once the first window ends is cut at
+// that window's start, 10:00:35: the window held no line but the one it goes on from.
+// It proves the window (G19, G24).
+func TestADemandOlderCutAfterAnEmptyWindowEndsAtItsStart(t *testing.T) {
+	t.Parallel()
+	reg, row := savedRegistry(t, noJanitor, servesWeb1, logstore.Fill{Lines: web1Lines(50, 59)})
+	b := backendOf(append(secondsFrom(0, 29), secondsFrom(50, 59)...), nil)
+	d := older(posAt(50), 10)
+	d.From = passed(web1Line(50))
+
+	o, err := limitedHandleOn(t, reg, row, b, limitsOf(kubelet.Quota{Gets: 2, Query: 1 << 20})).Cover(t.Context(), d)
+	require.NoError(t, err)
+
+	edge := posAt(35)
+	assert.Equal(t, Outcome{Ending: Cut, Edge: &edge, Cause: errSpent, Proved: []Proved{{From: edge, To: posAt(50).Prev()}}}, o)
+	_, lines := saved(t, reg, row)
+	assert.Equal(t, web1Lines(50, 59), lines)
+	require.Len(t, b.Requests(), 2)
+	assert.Equal(t, "2026-10-18T10:00:35Z", b.Requests()[1].Get("sinceTime"))
+}
+
+// A backward read cut before any window completed ends Cut with no edge and proves
+// nothing: the page cannot tell where to cut, and fails.
+func TestABackwardReadCutBeforeAnyWindowHasNoEdge(t *testing.T) {
+	t.Parallel()
+	b := &backwardRead{}
+
+	assert.Equal(t, Outcome{Ending: Cut, Cause: errSpent}, b.cut(&kubelet.Read{Short: true}))
+}
+
+// With 10:00:50 to 10:00:59 saved, a demand going older from 10:00:50 over a log that
+// holds over a kilobyte at 10:00:45, the loud limit, saves the lines above that second
+// and ends Cut, too loud, at its top. It proves the second up to the oldest line it
+// saved, which the walk to the edge passes over (G23).
+func TestADemandOlderThatMeetsALoudSecondEndsCutAtItsTop(t *testing.T) {
+	t.Parallel()
+	reg, row := savedRegistry(t, noJanitor, servesWeb1, logstore.Fill{Lines: web1Lines(50, 59)})
+	b := backendOf(secondsFrom(0, 59), map[int]int{45: 100})
+	d := older(posAt(50), 100)
+	d.From = passed(web1Line(50))
+
+	o, err := limitedHandleOn(t, reg, row, b, limitsOf(kubelet.Quota{Second: 1000, Query: 1 << 20})).Cover(t.Context(), d)
+	require.NoError(t, err)
+
+	assert.Equal(t, Cut, o.Ending)
+	loud, ok := errors.AsType[kubelet.LoudSecond](o.Cause)
+	require.True(t, ok, "the cause is %v", o.Cause)
+	assert.Equal(t, at(45*time.Second), loud.At)
+	edge := posAt(45)
+	assert.Equal(t, &edge, o.Edge)
+	assert.Equal(t, Proved{From: edge, To: posAt(46).Prev()}, o.Proved[0])
+	spans := spansOf(t, reg, row)
+	assert.Equal(t, logstore.Span{From: posAt(46), To: posAt(59)}, spans[len(spans)-1])
+}
+
+// With 10:00:50 to 10:00:59 saved, a demand going older from 10:00:50 that one window
+// fills gives back to the query's pool, as the window ends, what the stream reserved
+// and did not spend: the pool holds what it began with and the stream's allowance,
+// less what the stream downloaded (G24).
+func TestADemandOlderGivesBackWhatItDidNotSpend(t *testing.T) {
+	t.Parallel()
+	reg, row := savedRegistry(t, noJanitor, servesWeb1, logstore.Fill{Lines: web1Lines(50, 59)})
+	q := kubelet.Quota{Second: 1 << 20, Stream: 1 << 20, Gets: 16, Query: 4 << 20, Window: 1 << 20, MinWindow: 1, Part: 64}
+	l := kubelet.QueryLimits(q, 2)[0]
+	before := l.Pool.Load()
+	d := older(posAt(50), 5)
+	d.From = passed(web1Line(50))
+
+	o, err := limitedHandleOn(t, reg, row, web1Backend(), l).Cover(t.Context(), d)
+	require.NoError(t, err)
+
+	assert.Equal(t, Covered, o.Ending)
+	require.Positive(t, l.Spent)
+	assert.Equal(t, before+(1<<20)-l.Spent, l.Pool.Load())
 }

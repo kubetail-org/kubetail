@@ -139,6 +139,9 @@ type Item struct {
 	logline.Record
 	WindowEnd bool
 	WindowCut bool
+	// CutIn is the second a cut window was stopped in, which it read part of. A later
+	// window reads that second whole, or stops the read there as too loud.
+	CutIn time.Time
 }
 
 // Read is one stream's read in progress: its lines in the order read, then,
@@ -241,8 +244,10 @@ type reader struct {
 
 // forward reads the log oldest first over one GET. It is cut once its limits are
 // spent, never before its first line in range: a cut with no line in range would
-// have no edge. A follow's fill is cut only at the end of a second, so a fill from a
-// second's end always gets past the next.
+// have no edge. Since's own line, which a read from a line joins by, is no such line:
+// the caller has it, and a cut there would leave the caller where it stood. A
+// follow's fill is cut only at the end of a second, so a fill from a second's end
+// always gets past the next.
 func (r *reader) forward() error {
 	q := r.query(r.sinceSecond())
 	if r.o.Follow {
@@ -259,7 +264,9 @@ func (r *reader) forward() error {
 			cut = true
 			return false
 		}
-		last = sec
+		if !atBound(r.o.Since, rec) {
+			last = sec
+		}
 		return r.send(rec)
 	})
 	if cut && err == nil {
@@ -464,13 +471,18 @@ func (r *reader) timeWindows(first time.Time, end logline.Bound, endAt time.Time
 			}
 		}
 		w, stop, err := r.timeWindow(start, end, endAt, target)
+		if loud, ok := errors.AsType[LoudSecond](err); ok && loud.At.Before(endAt) && holdsTop(end, endAt) {
+			if err := r.momentAbove(loud.At, end, endAt); err != nil {
+				return err
+			}
+		}
 		switch {
 		case err != nil:
 			return err
 		case r.ctx.Err() != nil:
 			return nil
 		case !stop.IsZero():
-			if !r.cutWindow() { // coverage:ignore only a cancel landing while the window's cut waits to be taken reaches it
+			if !r.cutWindow(stop) { // coverage:ignore only a cancel landing while the window's cut waits to be taken reaches it
 				return nil
 			}
 			start, dense = r.replace(endAt, stop, first, dense, searching)
@@ -501,6 +513,35 @@ func (r *reader) timeWindows(first time.Time, end logline.Bound, endAt time.Time
 		end, endAt = logline.Bound{At: logline.MomentAt(start), Inclusive: false}, start
 		start = startOf(endAt, reach, first)
 	}
+}
+
+// holdsTop is whether a window that ends at end, which lies at endAt, has lines to
+// read at a second's top: endAt is one, and end is that moment, included, or a place
+// past its first line. The moment's first line as the line the read joins by is no
+// such end: the caller has that line, and none lies before it.
+func holdsTop(end logline.Bound, endAt time.Time) bool {
+	if !endAt.Equal(endAt.Truncate(time.Second)) {
+		return false
+	}
+	return end.Inclusive && end.At.IsMoment() || end.At.Ordinal > 0
+}
+
+// momentAbove reads the lines at endAt, the top of the second after the loud second
+// loud, as a window of their own. The one-second window that ends at a second's top
+// starts in the second before, so a loud one stops it short of those lines, and the
+// read would leave them out with the second it names. The stopped window is cut
+// first, so none of its lines is written.
+func (r *reader) momentAbove(loud time.Time, end logline.Bound, endAt time.Time) error {
+	if !r.cutWindow(loud) { // coverage:ignore only a cancel landing while the window's cut waits to be taken reaches it
+		return nil
+	}
+	if err := r.span(endAt, end, func(rec logline.Record, _ int) bool { return r.take(rec) }); err != nil {
+		return err
+	}
+	if r.ctx.Err() == nil {
+		r.endWindow(endAt)
+	}
+	return nil
 }
 
 // startOf is the start of a window reaching back reach from endAt: the top of a
@@ -597,12 +638,12 @@ func (r *reader) timeWindow(from time.Time, end logline.Bound, endAt time.Time, 
 	return w, stop, err
 }
 
-// cutWindow puts the end of a window stopped part way on out, and is false once the
-// context has ended. The window was not read to the point, so its oldest line never
-// becomes the edge.
-func (r *reader) cutWindow() bool {
+// cutWindow puts the end of a window stopped part way in the second stop on out, and
+// is false once the context has ended. The window was not read to the point, so its
+// oldest line never becomes the edge.
+func (r *reader) cutWindow(stop time.Time) bool {
 	r.windowOldest = logline.Cursor{}
-	return r.out.SendContext(r.ctx, Item{WindowCut: true}) == nil
+	return r.out.SendContext(r.ctx, Item{WindowCut: true, CutIn: stop}) == nil
 }
 
 // send puts rec on out, and is false once the context has ended.
@@ -637,12 +678,19 @@ func (r *reader) more() bool {
 }
 
 // take sends rec, a line of the window arriving, and is false once the context has
-// ended.
+// ended. Until's own line, which a read from a line joins by, is not the window's
+// oldest: the caller has it, and a window that held it alone would make it the edge
+// in place of the window's start.
 func (r *reader) take(rec logline.Record) bool {
-	if r.windowOldest.IsZero() {
+	if r.windowOldest.IsZero() && !atBound(r.o.Until, rec) {
 		r.windowOldest = logline.CursorOf(rec)
 	}
 	return r.send(rec)
+}
+
+// atBound is whether rec is the line b names.
+func atBound(b logline.Bound, rec logline.Record) bool {
+	return !b.At.IsMoment() && logline.CompareCursors(logline.CursorOf(rec), b.At) == 0
 }
 
 // window streams the last tail lines of the log from since, oldest first, and

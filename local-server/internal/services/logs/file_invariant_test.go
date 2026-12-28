@@ -26,6 +26,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/kubelet"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstore"
 )
 
@@ -90,54 +91,73 @@ func TestTheFileKeepsItsInvariant(t *testing.T) {
 	for seed := range seeds(50) {
 		t.Run(fmt.Sprint(seed), func(t *testing.T) {
 			t.Parallel()
-			g := newGen(uint64(seed), built)
-			c := g.stableCase()
-			p := newServicePager(t, c.w, c.now)
-			file := fileOf(t, p.svc, p.f)
-			var broken problems
-			check := func(page int) {
-				rows := p.rows(t, file)
-				for _, in := range c.w.instances {
-					row, ok := rows[in.id]
-					if !ok {
-						broken.add("after page %d, %s has no row", page, in.id)
-						continue
-					}
-					breaks, err := fileBreaks(t.Context(), file, row, servedLines(in))
-					require.NoError(t, err)
-					for _, b := range breaks {
-						broken.add("after page %d, %s: %s", page, in.id, b)
-					}
-				}
-			}
-			// Draws follow the world's order, never a map's, so a seed evicts the same
-			// chunks on every run.
-			evict := func() {
-				rows := p.rows(t, file)
-				for _, in := range c.w.instances {
-					row, ok := rows[in.id]
-					if !ok {
-						continue
-					}
-					for _, chunk := range chunksOf(t, file, row) {
-						if g.chance(0.3) {
-							evictChunk(t, file, chunk)
-						}
-					}
-				}
-			}
-			after := func(a answer) {
-				check(a.page)
-				// Nothing reads the file after the last page.
-				if a.Page.Next != nil {
-					evict()
-				}
-			}
-			found := checkStableTraversal(t.Context(), &hookedPager{pager: p, after: after}, c)
-			if found = append(found, broken...); len(found) > 0 {
-				t.Errorf("%s, %+v:\n%s\n%s", c.name, c.req, strings.Join(found, "\n"), c.w)
-			}
+			checkTheFileKeepsItsInvariant(t, uint64(seed), kubelet.DefaultQuota)
 		})
+	}
+}
+
+// Under limits that cut most pages, chunks evicted between every page, the file keeps
+// its invariant and the pages still move and give the model's lines (G18, G24).
+func TestTheFileKeepsItsInvariantUnderSmallLimits(t *testing.T) {
+	t.Parallel()
+	for seed := range seeds(30) {
+		t.Run(fmt.Sprint(seed), func(t *testing.T) {
+			t.Parallel()
+			checkTheFileKeepsItsInvariant(t, uint64(seed), smallQuota)
+		})
+	}
+}
+
+// checkTheFileKeepsItsInvariant pages a stable case of seed through the service under
+// quota, checks the file after every page and evicts chunks from it between pages.
+func checkTheFileKeepsItsInvariant(t *testing.T, seed uint64, quota kubelet.Quota) {
+	g := newGen(seed, built)
+	c := g.stableCase()
+	p := newServicePager(t, c.w, c.now)
+	p.svc.set.quota = quota
+	file := fileOf(t, p.svc, p.f)
+	var broken problems
+	check := func(page int) {
+		rows := p.rows(t, file)
+		for _, in := range c.w.instances {
+			row, ok := rows[in.id]
+			if !ok {
+				broken.add("after page %d, %s has no row", page, in.id)
+				continue
+			}
+			breaks, err := fileBreaks(t.Context(), file, row, servedLines(in))
+			require.NoError(t, err)
+			for _, b := range breaks {
+				broken.add("after page %d, %s: %s", page, in.id, b)
+			}
+		}
+	}
+	// Draws follow the world's order, never a map's, so a seed evicts the same chunks
+	// on every run.
+	evict := func() {
+		rows := p.rows(t, file)
+		for _, in := range c.w.instances {
+			row, ok := rows[in.id]
+			if !ok {
+				continue
+			}
+			for _, chunk := range chunksOf(t, file, row) {
+				if g.chance(0.3) {
+					evictChunk(t, file, chunk)
+				}
+			}
+		}
+	}
+	after := func(a answer) {
+		check(a.page)
+		// Nothing reads the file after the last page.
+		if a.Page.Next != nil {
+			evict()
+		}
+	}
+	found := checkStableTraversal(t.Context(), &hookedPager{pager: p, after: after}, c)
+	if found = append(found, broken...); len(found) > 0 {
+		t.Errorf("%s, %+v:\n%s\n%s", c.name, c.req, strings.Join(found, "\n"), c.w)
 	}
 }
 

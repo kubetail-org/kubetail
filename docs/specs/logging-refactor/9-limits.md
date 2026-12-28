@@ -41,7 +41,8 @@ progress, and that a cut is reported.
 
 - **Each container starts with its own allowance**: the smaller of the stream's bytes and the
   query's bytes divided by the containers. What the allowances leave seeds a pool they share.
-- **Each try spends from them.** A try is one of the container's GETs.
+- **Each try spends from them.** A try is one read of a gap: one GET going newer, and going
+  older a probe of the log's first line and a GET for each window.
 - **The demand that caused a read is charged for it.** A demand that finds its gap filled spends
   nothing.
 - **A read that ends early gives back what it reserved**, so the other containers may spend it.
@@ -50,7 +51,7 @@ progress, and that a cut is reported.
 
 **This step shows that five promises hold together**: a byte bound on a page, G11's order across
 instances, a page that always moves, bounded tries, and no exclusion for lack of budget. Each of
-these cases has a test before the contract's G24 stops being provisional:
+these cases has a test:
 
 | Case | What it must show |
 | --- | --- |
@@ -62,17 +63,19 @@ these cases has a test before the contract's G24 stops being provisional:
 | Many lines share the cut's timestamp | G11's order, and no line skipped |
 | The file evicts between every page | Progress wherever the reads can still be joined |
 
-If they cannot all hold, this step says which gives way and changes G19 or G24.
+They hold together, with one change to the bound: a try that fails after it spent its
+reserve spends one more on the next try, so G24 counts a reserve per try.
 
 ### 2. A cut
 
 - **A limit that runs out ends the demand Cut**, at the edge the read reached.
-- **Every cut has an edge**: a line, or an empty window's start.
+- **Every cut has an edge**: a line, an empty window's start, or a loud second's end or start.
 - **A forward read is cut inside its GET, never before its first line in range.** A page always
   gets one line.
 - **A backward read checks its limits only between windows.** A window begun past them is the
   one-second window.
-- **A container reads no further gap once it has sent its GETs.**
+- **A container reads no further gap once it has sent its GETs.** A try after a failure still
+  reads its reserve.
 
 The page then follows step 8's table. A cut past the page's start cuts the page there, with more
 to read.
@@ -83,10 +86,14 @@ query was expensive, not that the container is broken.
 - **Every instance keeps a reserve the pool cannot spend**: enough for one line going newer, or
   one window going older. So every page moves, and no instance is left unread for lack of budget.
   An instance whose next line lies past the page's last line keeps its position.
-- **A page's bound is the query's bytes plus one reserve per instance.** A reserve going older is
-  one second, at most the loud limit: 64 MiB plus 1 MiB for each instance, 264 MiB for 200
-  instances. Progress is kept over the 64 MiB figure, since paging and catching up end only
-  because every instance moves (G19, G24, G37). The lever on the bound is the loud limit.
+- **A page's bound is the query's bytes plus a few reads of at most the loud limit per
+  instance and try.** The reserve is one: a line going newer, a second going older. A read
+  also passes its limits by what it reads to find where to stop: the second of the line it
+  goes on from, the line it is in when they run out, a window it reads again smaller. The
+  target is 64 MiB plus 4 MiB for each instance and try. The count of those reads is not
+  promised, and no mechanism is built to lower it. Progress is kept over the 64 MiB figure,
+  since paging and catching up end only because every instance moves (G19, G24, G37). The lever
+  on the bound is the loud limit.
 - **A cut therefore always has an edge past the page's start.**
 - **Each page starts with fresh limits.** What one page could not afford, the next reads.
 - **The one stretch no budget crosses is a second larger than the limit**, and that is skipped
@@ -98,11 +105,13 @@ query was expensive, not that the container is broken.
 
 A second with more than 1 MiB of log is a **loud second**.
 
-- **The container stops at that second.** Going older, the page is cut at the second's top.
-  Going newer, it is cut at the second's last nanosecond, with the lines the read took before the
-  limit. A page going older reads none of the second, and shows only the lines of it the file
-  already held above the stretch left unread.
+- **The container stops at that second.** Going older, the page is cut at the second's top, and
+  its read saves no line of the second. Going newer, it is cut at the second's last nanosecond,
+  with the lines the read took before the limit. A page going older shows only the lines of the
+  second the file already held above the stretch left unread.
 - **The page names the container in a `stream-skipped` notice** with the reason `too-loud`.
+- **A page that ends at a second's top still reads the lines at that moment** when the second
+  below is loud: they are a window of their own.
 - **A loud second is never an error.** A view whose only container is too loud answers a page
   with no lines, the notice, and a cursor. The next page reads past the second.
 
@@ -156,7 +165,26 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
    - Nothing in the syncer ends a demand Cut at a loud second yet: these are tested over
      reader results and syncers a test scripts, going older and going newer.
 3. **Spend and cut.** The syncer spends a demand's limits and ends Cut with an edge, at a limit
-   or at a loud second. Status: Planned.
+   or at a loud second. Status: In review ([#2909](https://github.com/kubetail-org/kubetail/pull/2909)).
+
+   - A forward read cut by a limit ends Cut at the last line it saved (`errSpent`). One cut by
+     a loud second ends Cut past that second, at its last nanosecond with the greatest ordinal,
+     its cause `kubelet.LoudSecond`, and proves the gap up to there. A read from a line joins
+     by that line, which is not the first line the limits must let it read.
+   - A backward read cut by a limit or a loud second ends Cut at the window's stop
+     (`backwardRead.cut`): a moment proves the gap above it, a line is the edge. A window cut
+     part way leaves an island without the lines of the second it was stopped in
+     (`kubelet.Item.CutIn`), so a read going older saves no line of a loud second. A window
+     that holds only its bound's line ends at its start.
+   - A demand whose caller has spent its stream's bytes or GETs reads no further gap
+     (`Limits.UsedUp`) and ends Cut at a cut place: its line, or the place before or after it
+     that is no line (`cutPlace`). A try after a failure reads all the same, and its limits
+     cut it past its reserve: cut where it stood, a page could hand back the place it was
+     given.
+   - The acceptance cases are tested at each layer: 9 to 14 in `logsync`, 1 to 7 in
+     `fetch_test.go`, 8 in `pages_join_test.go`, and the file's invariant under small limits.
+     The five promises each have a test there. The `//go:build pending` tool tests still fail,
+     and stay tagged.
 
 ## Acceptance cases
 
@@ -171,8 +199,8 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 4. A loud second in `web-1`, going older: the page is cut at that second's top, and a notice
    names `web-1` with `too-loud`. The next page reads the lines below the second. (G23)
 5. A view of one too-loud container answers a page with no lines, the notice and a `Prev`. (G23)
-6. A grep with no match over 100 logs downloads no more than the query's bytes on one page, and
-   its pages reach every container's first line. (G24)
+6. A grep with no match over 100 logs downloads no more than the query's bytes and a reserve per
+   container on one page, and its pages reach every container's first line. (G24)
 7. A burst in 100 containers at once pages back with lines on every page, none lost or repeated.
    (G18)
 8. The seeded tests pass under small limits. (G24)

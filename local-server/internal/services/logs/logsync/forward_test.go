@@ -743,3 +743,66 @@ func TestALogThatMovedNoLongerServesAsRead(t *testing.T) {
 	reg, row := testRegistry(t, noJanitor, servesWeb1)
 	assert.NoError(t, newSyncer(reg, row, web1).servesAsRead(t.Context(), web1Log))
 }
+
+// A demand from 10:00:00 over 200 lines whose query's bytes run out part way ends Cut
+// at the last line it saved, with the rest a live gap (G24).
+func TestADemandWhoseBytesRunOutPartWayEndsCutAtItsLastLine(t *testing.T) {
+	t.Parallel()
+	reg, row := testRegistry(t, noJanitor, servesWeb1)
+	b := backendOf(secondsFrom(0, 199), nil)
+
+	o, err := limitedHandleOn(t, reg, row, b, limitsOf(kubelet.Quota{Query: 5000})).Cover(t.Context(), Demand{At: from(0), Want: 1000, Keep: keepAll})
+	require.NoError(t, err)
+
+	_, lines := saved(t, reg, row)
+	require.Greater(t, len(lines), 1)
+	require.Less(t, len(lines), 200)
+	last := lines[len(lines)-1]
+	assert.Equal(t, web1Lines(0, len(lines)-1), lines)
+	assert.Equal(t, Outcome{Ending: Cut, Edge: &last.Pos, Cause: errSpent}, o)
+	assert.Equal(t, []logstore.Span{{From: posAt(0), To: last.Pos}}, spansOf(t, reg, row))
+	assert.Len(t, b.Requests(), 1)
+}
+
+// With 10:00:10 saved, a demand from it whose limits are spent before its first line
+// still saves one line, 10:00:11, linked down to the line it joined, and ends Cut
+// there: the line it joins is not its first (G24).
+func TestADemandWhoseLimitsAreSpentStillSavesOneLine(t *testing.T) {
+	t.Parallel()
+	reg, row := savedRegistry(t, noJanitor, servesWeb1, logstore.Fill{Lines: web1Lines(10, 10)})
+	d := Demand{At: posAt(10), From: passed(web1Line(10)), Want: 100, Keep: keepAll}
+
+	o, err := limitedHandleOn(t, reg, row, web1Backend(), limitsOf(kubelet.Quota{})).Cover(t.Context(), d)
+	require.NoError(t, err)
+
+	assert.Equal(t, Outcome{Ending: Cut, Edge: new(posAt(11)), Cause: errSpent, Proved: []Proved{between(10, 11)}}, o)
+	_, lines := saved(t, reg, row)
+	assert.Equal(t, web1Lines(10, 11), lines)
+	assert.Equal(t, []logstore.Span{{From: posAt(10), To: posAt(11)}}, spansOf(t, reg, row))
+}
+
+// A demand from 10:00:00 whose log holds over a kilobyte at 10:00:05, the loud limit,
+// saves the lines before that second and those of it read before the limit, and ends
+// Cut, too loud, past every line of the second: at its last nanosecond's last place.
+// It proves the rest of the second, which the walk to the edge passes over (G23).
+func TestADemandThatMeetsALoudSecondEndsCutPastIt(t *testing.T) {
+	t.Parallel()
+	reg, row := testRegistry(t, noJanitor, servesWeb1)
+	b := backendOf(secondsFrom(0, 59), map[int]int{5: 100})
+
+	o, err := limitedHandleOn(t, reg, row, b, limitsOf(kubelet.Quota{Second: 1000, Query: 1 << 20})).Cover(t.Context(), Demand{At: from(0), Want: 1000, Keep: keepAll})
+	require.NoError(t, err)
+
+	assert.Equal(t, Cut, o.Ending)
+	loud, ok := errors.AsType[kubelet.LoudSecond](o.Cause)
+	require.True(t, ok, "the cause is %v", o.Cause)
+	assert.Equal(t, at(5*time.Second), loud.At)
+	edge := logstore.Pos{TS: at(6*time.Second).UnixNano() - 1, Ord: math.MaxInt}
+	assert.Equal(t, &edge, o.Edge)
+	_, lines := saved(t, reg, row)
+	last := lines[len(lines)-1].Pos
+	assert.Equal(t, web1Lines(0, 5), lines[:6])
+	assert.Greater(t, len(lines), 6, "the lines of the second read before the limit are saved")
+	assert.Less(t, last.TS, at(6*time.Second).UnixNano())
+	assert.Equal(t, Proved{From: last.Next(), To: edge}, o.Proved[len(o.Proved)-1])
+}

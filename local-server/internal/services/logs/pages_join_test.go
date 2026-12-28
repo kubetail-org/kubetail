@@ -27,6 +27,7 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/kubelet"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/refusal"
 )
@@ -54,6 +55,31 @@ func TestServicePagesJoinWithoutLossOrRepeat(t *testing.T) {
 			t.Parallel()
 			c := newGen(uint64(seed), built).stableCase()
 			if found := checkStableTraversal(t.Context(), newServicePager(t, c.w, c.now), c); len(found) > 0 {
+				t.Errorf("%s, %+v:\n%s\n%s", c.name, c.req, strings.Join(found, "\n"), c.w)
+			}
+		})
+	}
+}
+
+// smallQuota is limits small enough to cut most pages of a seeded world: a stream's
+// GETs and bytes, the query's bytes and the windows a few lines each. Its second is
+// the default, so no seeded line is too loud.
+var smallQuota = kubelet.Quota{
+	Second: kubelet.DefaultQuota.Second, Stream: 2 << 10, Gets: 4, Query: 4 << 10,
+	Window: 1 << 10, MinWindow: 64, Part: 64,
+}
+
+// Under limits that cut most pages, the service's pages of stable history still join
+// as the model's do: a cut page is short, and the next reads on (G18, G19, G24).
+func TestServicePagesJoinUnderSmallLimits(t *testing.T) {
+	t.Parallel()
+	for seed := range seeds(50) {
+		t.Run(fmt.Sprint(seed), func(t *testing.T) {
+			t.Parallel()
+			c := newGen(uint64(seed), built).stableCase()
+			p := newServicePager(t, c.w, c.now)
+			p.svc.set.quota = smallQuota
+			if found := checkStableTraversal(t.Context(), p, c); len(found) > 0 {
 				t.Errorf("%s, %+v:\n%s\n%s", c.name, c.req, strings.Join(found, "\n"), c.w)
 			}
 		})
