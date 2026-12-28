@@ -20,12 +20,14 @@ import (
 	"io"
 	"maps"
 	"math"
+	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"testing/iotest"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -478,6 +480,133 @@ func TestABodyThatFailsEndsTheRead(t *testing.T) {
 
 	assert.Equal(t, []string{"a"}, messages(drain(r)))
 	assert.EqualError(t, r.Err, "reset")
+}
+
+// hanging is a body, or the rest of one, that sends nothing until ctx ends.
+type hanging struct{ ctx context.Context }
+
+func (h hanging) Read([]byte) (int, error) {
+	<-h.ctx.Done()
+	return 0, h.ctx.Err()
+}
+
+// A GET whose response does not start within the answer wait fails the read with
+// ErrNoAnswer when the wait ends (G26).
+func TestAGETThatDoesNotAnswerFailsAfterTheAnswerWait(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		get := func(ctx context.Context, _ string, _ url.Values) (io.ReadCloser, error) {
+			_, err := hanging{ctx}.Read(nil)
+			return nil, err
+		}
+		start := time.Now()
+
+		r := readForward(t.Context(), get, web, Options{AnswerWait: 3 * time.Second})
+
+		assert.Empty(t, drain(r))
+		assert.ErrorIs(t, r.Err, ErrNoAnswer)
+		assert.Equal(t, 3*time.Second, time.Since(start))
+	})
+}
+
+// A refusal whose Status body stalls past the answer wait stays the refusal: a 401
+// is not tried again as a GET that did not answer.
+func TestARefusalWhoseBodyStallsKeepsItsStatus(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		get := func(ctx context.Context, _ string, _ url.Values) (io.ReadCloser, error) {
+			_, _ = hanging{ctx}.Read(nil)
+			return nil, &StatusError{Code: http.StatusUnauthorized}
+		}
+
+		r := readForward(t.Context(), get, web, Options{AnswerWait: 3 * time.Second})
+
+		assert.Empty(t, drain(r))
+		se, ok := errors.AsType[*StatusError](r.Err)
+		require.True(t, ok, r.Err)
+		assert.Equal(t, http.StatusUnauthorized, se.Code)
+	})
+}
+
+// A body that sends nothing for the stall wait fails the read with ErrStalled, past
+// the lines it sent (G26).
+func TestABodyThatStallsFailsAfterTheStallWait(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		get := func(ctx context.Context, _ string, _ url.Values) (io.ReadCloser, error) {
+			return io.NopCloser(io.MultiReader(strings.NewReader(logstest.Stamped(0, "a")+"\n"), hanging{ctx})), nil
+		}
+		start := time.Now()
+
+		r := readForward(t.Context(), get, web, Options{AnswerWait: time.Second, StallWait: 3 * time.Second})
+
+		assert.Equal(t, []string{"a"}, messages(drain(r)))
+		assert.ErrorIs(t, r.Err, ErrStalled)
+		assert.Equal(t, 3*time.Second, time.Since(start))
+	})
+}
+
+// paced is a body that sends each of its lines every interval, then ends.
+type paced struct {
+	ctx      context.Context
+	lines    []string
+	interval time.Duration
+	rest     strings.Reader
+}
+
+func (p *paced) Read(b []byte) (int, error) {
+	if p.rest.Len() == 0 {
+		if len(p.lines) == 0 {
+			return 0, io.EOF
+		}
+		// The fake's own pace: in the bubble it moves the fake clock, and waits for
+		// nothing.
+		select {
+		case <-time.After(p.interval):
+		case <-p.ctx.Done():
+			return 0, p.ctx.Err()
+		}
+		p.rest.Reset(p.lines[0] + "\n")
+		p.lines = p.lines[1:]
+	}
+	return p.rest.Read(b)
+}
+
+// A body that sends a line every two seconds for a minute is not stalled by a wait
+// of three: a read that is sending lines is not failing (G26).
+func TestABodyThatSendsSlowlyIsNotStalled(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		var lines []string
+		for n := range 30 {
+			lines = append(lines, logstest.Stamped(time.Duration(n)*time.Second, strconv.Itoa(n)))
+		}
+		get := func(ctx context.Context, _ string, _ url.Values) (io.ReadCloser, error) {
+			return io.NopCloser(&paced{ctx: ctx, lines: lines, interval: 2 * time.Second}), nil
+		}
+
+		r := readForward(t.Context(), get, web, Options{AnswerWait: 3 * time.Second, StallWait: 3 * time.Second})
+
+		assert.Len(t, drain(r), 30)
+		assert.NoError(t, r.Err)
+	})
+}
+
+// A follow's body may send nothing for longer than the stall wait: a quiet log owes
+// no line.
+func TestAFollowIsNeverStalled(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		line := logstest.Stamped(0, "late")
+		get := func(ctx context.Context, _ string, _ url.Values) (io.ReadCloser, error) {
+			return io.NopCloser(&paced{ctx: ctx, lines: []string{line}, interval: time.Minute}), nil
+		}
+
+		r := readForward(t.Context(), get, web, Options{Follow: true, StallWait: time.Second})
+
+		assert.Equal(t, []string{"late"}, messages(drain(r)))
+		assert.NoError(t, r.Err)
+	})
 }
 
 // backwardOpts is a backward read in windows of 10 lines, with no limits.

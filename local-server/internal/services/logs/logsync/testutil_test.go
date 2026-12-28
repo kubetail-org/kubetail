@@ -64,7 +64,9 @@ func web1Backend() *logstest.Backend {
 	for n := range 60 {
 		b.Add(fmt.Sprintf("%s line %d", at(time.Duration(n)*time.Second).Format(logline.KubeletTimeFormat), n))
 	}
-	b.Refused = func(d logstest.Denial) error { return &kubelet.StatusError{Code: d.Code, Message: d.Message} }
+	b.Refused = func(d logstest.Denial) error {
+		return &kubelet.StatusError{Code: d.Code, Message: d.Message, PodGone: d.PodGone, RetryAfter: d.RetryAfter}
+	}
 	return b
 }
 

@@ -1329,6 +1329,114 @@ func TestAFailedReaderExcludesItsInstanceAndThePageGoesOn(t *testing.T) {
 	assert.Equal(t, []Exclusion{want}, pq.answer(records, Page{}, notices, pq.cursor.excluded).Excluded)
 }
 
+// A page meets what the cluster answers for web-1 through its syncer's tries. A 503
+// once is tried again, and the page shows the four lines with nothing said. A 503 on
+// each of the three tries excludes web-1 as read-failed, and a 403 as denied after
+// one request: the page shows web-2's lines. (G26, G27)
+func TestAPageTriesAFailingInstanceThenExcludesIt(t *testing.T) {
+	t.Parallel()
+	const web1 = "prod/web-1/app"
+	for _, tc := range []struct {
+		name     string
+		code     int
+		answers  int
+		requests int
+		seconds  []int
+		reason   refusal.Code
+	}{
+		{"a 503 once", http.StatusServiceUnavailable, 1, 2, []int{0, 3, 5, 12}, ""},
+		{"a 503 on every try", http.StatusServiceUnavailable, 3, 3, []int{3, 12}, refusal.CodeReadFailed},
+		{"a 403", http.StatusForbidden, 1, 1, []int{3, 12}, refusal.CodeDenied},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s := webServer()
+			s.SetRefusal(web1, &logstest.Denial{Code: tc.code, Message: "no"})
+			// The request is counted before the hook runs: web-1 is refused tc.answers
+			// times, then served.
+			s.OnRequest = func(int) {
+				if len(s.RequestsOf(web1)) > tc.answers {
+					s.SetRefusal(web1, nil)
+				}
+			}
+			svc, _ := serviceOver(t, sharedMirror(t), s)
+			svc.set.pageTries.Waits = []time.Duration{time.Millisecond, time.Millisecond}
+
+			resp, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, PageFrom: PageFromFirst, Until: timeAt(time.Minute)})
+			require.NoError(t, err)
+
+			assert.Equal(t, tc.seconds, secondsOf(resp.Records))
+			assert.Len(t, s.RequestsOf(web1), tc.requests)
+			if tc.reason == "" {
+				assert.Empty(t, resp.Notices)
+				assert.Nil(t, resp.Excluded)
+				return
+			}
+			require.Len(t, resp.Excluded, 1)
+			assert.Equal(t, webStream.key, resp.Excluded[0].Stream)
+			assert.Equal(t, webStream.gen.instance, resp.Excluded[0].Instance)
+			assert.Equal(t, tc.reason, resp.Excluded[0].Reason)
+			assert.Equal(t, []Notice{excludedNotice(resp.Excluded[0])}, resp.Notices)
+		})
+	}
+}
+
+// web-1 sends 10:00:00, its body breaks, and the next try is answered for good: a 403,
+// or its pod gone. The page shows the line the first try saved beside web-2's, and
+// excludes web-1 as denied, or leaves it out with nothing said. (G26, G27)
+func TestAPageKeepsTheLinesATrySavedBeforeItsInstanceEnded(t *testing.T) {
+	t.Parallel()
+	const web1 = "prod/web-1/app"
+	for _, tc := range []struct {
+		name   string
+		denial logstest.Denial
+		reason refusal.Code
+	}{
+		{"a 403", logstest.Denial{Code: http.StatusForbidden, Message: "no"}, refusal.CodeDenied},
+		{"the pod gone", logstest.Denial{Code: http.StatusNotFound, Message: `pods "web-1" not found`, PodGone: true}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s := webServer()
+			// web-2 is served once web-1's first body has broken, so the break is web-1's.
+			broke := make(chan struct{})
+			open := sync.OnceFunc(func() { close(broke) })
+			s.OnRequest = func(n int) {
+				s.Mu.Lock()
+				key := s.Keys[n]
+				s.Mu.Unlock()
+				switch {
+				case key != web1:
+					<-broke
+				case len(s.RequestsOf(web1)) == 1:
+					s.BreakNext(1)
+				default:
+					s.SetRefusal(web1, &tc.denial)
+					open()
+				}
+			}
+			svc, _ := serviceOver(t, sharedMirror(t), s)
+			t.Cleanup(open)
+			svc.set.pageTries.Waits = []time.Duration{time.Millisecond, time.Millisecond}
+
+			resp, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, PageFrom: PageFromFirst, Until: timeAt(time.Minute)})
+			require.NoError(t, err)
+
+			assert.Equal(t, []int{0, 3, 12}, secondsOf(resp.Records))
+			assert.Len(t, s.RequestsOf(web1), 2)
+			if tc.reason == "" {
+				assert.Empty(t, resp.Notices)
+				assert.Nil(t, resp.Excluded)
+				return
+			}
+			require.Len(t, resp.Excluded, 1)
+			assert.Equal(t, webStream.key, resp.Excluded[0].Stream)
+			assert.Equal(t, tc.reason, resp.Excluded[0].Reason)
+			assert.Equal(t, []Notice{excludedNotice(resp.Excluded[0])}, resp.Notices)
+		})
+	}
+}
+
 // A page of two lines that web-2 fills leaves out web-1's 10:00:05, read before its
 // reader failed, or before the cluster denied it. The page does not exclude web-1,
 // or that line would never be shown: the next page gives it and meets the failure.
@@ -1544,6 +1652,78 @@ func TestAPageWithLinesWhoseEveryInstanceIsExcludedIsAPage(t *testing.T) {
 			back := pq.cursor.cursorBack(pq.readerResults)
 			assert.Empty(t, back.positions)
 			assert.Equal(t, pq.cursor.excluded, back.excluded)
+		})
+	}
+}
+
+// A view of web-1 alone: it sends 10:00:00, then its body breaks and every later try
+// is a 503. The page is not an error: it shows the line and excludes web-1. The
+// view's next request, sent with that exclusion, is read-failed and asks the cluster
+// for nothing. (G26, G29, G35)
+func TestAPageThatExcludesItsOnlyInstanceKeepsTheLinesItRead(t *testing.T) {
+	t.Parallel()
+	const web1 = "prod/web-1/app"
+	s := webServer()
+	s.BreakNext(1)
+	s.OnRequest = func(n int) {
+		if n > 0 {
+			s.SetRefusal(web1, &logstest.Denial{Code: http.StatusServiceUnavailable, Message: "no"})
+		}
+	}
+	svc, _ := serviceOver(t, sharedMirror(t), s)
+	svc.set.pageTries.Waits = []time.Duration{time.Millisecond, time.Millisecond}
+	req := FetchRequest{Scope: web1Scope, PageFrom: PageFromFirst, Until: timeAt(time.Minute)}
+
+	resp, err := svc.Fetch(t.Context(), "7", req)
+	require.NoError(t, err)
+
+	assert.Equal(t, []int{0}, secondsOf(resp.Records))
+	require.Len(t, resp.Excluded, 1)
+	assert.Equal(t, webStream.key, resp.Excluded[0].Stream)
+	assert.Equal(t, refusal.CodeReadFailed, resp.Excluded[0].Reason)
+	assert.Equal(t, []Notice{excludedNotice(resp.Excluded[0])}, resp.Notices)
+	assert.Nil(t, resp.Page.Next)
+	assert.Len(t, s.RequestsOf(web1), 3)
+
+	req.Excluded = []string{resp.Excluded[0].Encode()}
+	_, err = svc.Fetch(t.Context(), "7", req)
+
+	r, ok := refusal.As(err)
+	require.True(t, ok, "%v", err)
+	assert.Equal(t, refusal.CodeReadFailed, r.Code)
+	assert.Equal(t, []refusal.Stream{webStream.key}, streamsOf(err))
+	assert.Len(t, s.RequestsOf(web1), 3)
+}
+
+// A page whose every instance the cluster will not serve is an error, through the
+// syncers' tries: unauthorized where each answers 403, read-failed naming each where
+// each answers 503 on every try. (G35)
+func TestAPageWhoseEveryInstanceTheClusterRefusesIsAnError(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		status  int
+		code    refusal.Code
+		streams []refusal.Stream
+	}{
+		{"a 403 for each", http.StatusForbidden, refusal.CodeUnauthorized, nil},
+		{"a 503 on every try of each", http.StatusServiceUnavailable, refusal.CodeReadFailed, []refusal.Stream{webStream.key, web2Stream.key}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s := webServer()
+			for _, key := range []string{"prod/web-1/app", "prod/web-2/app"} {
+				s.SetRefusal(key, &logstest.Denial{Code: tc.status, Message: "no"})
+			}
+			svc, _ := serviceOver(t, sharedMirror(t), s)
+			svc.set.pageTries.Waits = []time.Duration{time.Millisecond, time.Millisecond}
+
+			_, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, PageFrom: PageFromFirst, Until: timeAt(time.Minute)})
+
+			r, ok := refusal.As(err)
+			require.True(t, ok, "%v", err)
+			assert.Equal(t, tc.code, r.Code)
+			assert.Equal(t, tc.streams, streamsOf(err))
 		})
 	}
 }

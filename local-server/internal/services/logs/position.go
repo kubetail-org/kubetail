@@ -132,8 +132,9 @@ func (c pageCursor) far() *logstore.Pos {
 // backward read can spend its budget on empty windows, and the next page must start
 // past them, not read them again (G19, G30). No reader goes on from past cut: a
 // reader that read beyond it, to its own stop or a line the size or a cap left out,
-// goes on from cut, so the next page gives that line (G18). So does a Failed reader
-// the page did not exclude, whose edge lies past the line the page left out (G26).
+// goes on from cut, so the next page gives that line (G18). So does a reader stopped
+// Failed, or at a denied End, that the page did not exclude: its read's edge lies
+// past the line the page left out (G26).
 //
 // A position is never looser than the one it came with: a reader reads on from past
 // it, so a line it passed lies farther. An instance that passed no line keeps the

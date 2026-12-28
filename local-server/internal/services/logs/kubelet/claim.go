@@ -22,6 +22,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -41,11 +42,13 @@ const maxStatusBody = 4 << 10
 // StatusError is a request the API server refused: its HTTP code and the message
 // its Status carried, cleaned as a line is. PodGone is the API server's own
 // answer that the pod does not exist, a NotFound for pods: a kubelet or a proxy
-// answering 404 says nothing of the pod.
+// answering 404 says nothing of the pod. RetryAfter is how long its Retry-After
+// asks the caller to wait, zero with none.
 type StatusError struct {
-	Code    int
-	Message string
-	PodGone bool
+	Code       int
+	Message    string
+	PodGone    bool
+	RetryAfter time.Duration
 }
 
 func (e *StatusError) Error() string {
@@ -237,13 +240,26 @@ func statusOf(resp *http.Response, u *url.URL) *StatusError {
 		err = json.Unmarshal(raw, &status) // a body that is no Status has no message
 	}
 	return &StatusError{
-		Code:    resp.StatusCode,
-		Message: logline.StripControl(safe.String(status.Message)),
+		Code:       resp.StatusCode,
+		Message:    logline.StripControl(safe.String(status.Message)),
+		RetryAfter: retryAfter(resp.Header.Get("Retry-After")),
 		PodGone: err == nil && len(raw) <= maxStatusBody && resp.StatusCode == http.StatusNotFound &&
 			status.Kind == "Status" && status.Reason == "NotFound" &&
 			status.Details.Group == "" && status.Details.Kind == "pods" && status.Details.Name != "" &&
 			strings.HasSuffix(u.EscapedPath(), "/pods/"+url.PathEscape(status.Details.Name)+"/log"),
 	}
+}
+
+// retryAfter is the wait a Retry-After header of whole seconds asks for, as the API
+// server writes it, zero for any other value. A wait past MaxInt32 seconds, however
+// many digits, is capped there, so it cannot overflow: no read waits that long.
+func retryAfter(header string) time.Duration {
+	if header == "" || strings.Trim(header, "0123456789") != "" {
+		return 0
+	}
+	// Digits alone fail only out of range, where ParseInt answers MaxInt32.
+	n, _ := strconv.ParseInt(header, 10, 32)
+	return time.Duration(n) * time.Second
 }
 
 // body is a response's body that ends its request's context once closed, and

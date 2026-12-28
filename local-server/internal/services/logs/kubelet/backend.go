@@ -19,6 +19,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/refusal"
 )
@@ -53,8 +54,9 @@ type Failure int
 const (
 	// failNone is a read that ended clean.
 	FailNone Failure = iota
-	// failFatal is the cluster refusing the user's credentials, or Kubetail no
-	// longer connecting to it: it fails the whole page or follow.
+	// failFatal is the cluster refusing the user's credentials, Kubetail no longer
+	// connecting to it, or its connection reaching another server than the claim's:
+	// it fails the whole page or follow.
 	FailFatal
 	// failDenied is a 403: access to pods/log is granted per namespace, so it is
 	// this stream's alone.
@@ -65,9 +67,9 @@ const (
 	// failGone is the API server's answer that the stream's pod is deleted, as a
 	// rollout's are, so its log is finished rather than failed.
 	FailGone
-	// failTransient is a 5xx, a 408, a 429 or a transport error, which a follow
-	// retries: a request the server timed out or throttled says nothing about
-	// the log.
+	// failTransient is a 5xx, a 408, a 429, a transport error, or a GET that did
+	// not answer or stalled, which a read tries again: a request the server timed
+	// out or throttled says nothing about the log.
 	FailTransient
 	// failLimit is a second too loud to read: the stream stops there, and the page
 	// is cut at it.
@@ -84,7 +86,7 @@ func FailureKind(err error) Failure {
 	case errors.As(err, &loud):
 		// Checked first: an error that is not a StatusError is otherwise transient.
 		return FailLimit
-	case errors.Is(err, ErrRevoked):
+	case errors.Is(err, ErrRevoked), errors.Is(err, cluster.ErrIdentityMismatch):
 		return FailFatal
 	case !errors.As(err, &se) || se.Code >= http.StatusInternalServerError,
 		se.Code == http.StatusRequestTimeout, se.Code == http.StatusTooManyRequests:
@@ -108,5 +110,8 @@ func FatalError(err error) error {
 	if se, ok := errors.AsType[*StatusError](err); ok {
 		return refusal.New(refusal.CodeUnauthorized, "the cluster refused to show this log: "+se.Error())
 	}
-	return ErrRevoked
+	if errors.Is(err, ErrRevoked) {
+		return ErrRevoked
+	}
+	return err
 }

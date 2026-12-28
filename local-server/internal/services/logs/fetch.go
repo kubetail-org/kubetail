@@ -72,7 +72,7 @@ func (s *Service) Fetch(ctx context.Context, id cluster.ClusterID, req FetchRequ
 	// Exclude each instance whose reader failed, or that the cluster denied.
 	excluded, err := pq.excludeStopped(records, current)
 	if err != nil {
-		return FetchResponse{}, err // coverage:ignore step 8 task 5 builds a read that fails
+		return FetchResponse{}, err
 	}
 	notices = append(excluded, notices...)
 	// Stamp the chunks the page's lines came from, so the janitor leaves them.

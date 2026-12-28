@@ -107,7 +107,8 @@ func newSyncer(reg *Registry, row int64, inst Instance) *syncer {
 // follow and no handle. It holds the row (Store.Hold) for as long as it runs. For each
 // request it finds the live gap the demand stands in as the file holds it now, and
 // reads it forward or backward; a gap filled while the demand waited ends Covered with
-// no request. A failure of the file is the request's error.
+// no request. A read that fails is tried again under the caller's Tries (tried). A
+// failure of the file is the request's error.
 func (s *syncer) run(ctx context.Context) {
 	defer close(s.done)
 	defer s.reg.file.Hold(s.row)()
@@ -136,7 +137,7 @@ func (s *syncer) serve(ctx context.Context, req request) (a answer) {
 	readCtx, cancel := context.WithCancel(req.ctx)
 	defer cancel()
 	defer context.AfterFunc(ctx, cancel)()
-	a.o, a.err = s.cover(readCtx, req.h, req.d)
+	a.o, a.err = s.tried(readCtx, req.h, req.d)
 	return a
 }
 

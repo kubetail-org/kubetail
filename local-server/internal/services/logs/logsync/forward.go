@@ -60,6 +60,9 @@ import (
 //     range past that line.
 //   - A demand whose ctx ends stops the read at the line it is on. What the read
 //     received is written, and the rest of the gap stays a live gap.
+//   - A read that fails writes what it received, linked to nothing above, and answers
+//     a failedTry, which tried judges: its edge is the last line written, and it
+//     proves the range before the first, as a covered read does.
 //
 // The read also stops once it has written d.Want lines that d.Keep keeps: the rest of
 // the gap stays a live gap.
@@ -71,7 +74,7 @@ func (s *syncer) forward(ctx context.Context, h *Handle, d Demand, e edges) (Out
 	if err != nil {
 		return Outcome{}, err
 	}
-	o := kubelet.Options{Limits: h.caller.Limits}
+	o := kubelet.Options{Limits: h.caller.Limits, AnswerWait: h.caller.Tries.AnswerWait, StallWait: h.caller.Tries.StallWait}
 	switch {
 	case e.from != nil:
 		o.Since = logline.Bound{At: cursorAt(log, e.from.Pos), Inclusive: true}
@@ -150,10 +153,14 @@ func (s *syncer) forward(ctx context.Context, h *Handle, d Demand, e edges) (Out
 	if err := kubelet.FatalError(r.Err); err != nil {
 		return Outcome{}, err
 	}
+	// A read that failed short of what the demand asked is written as far as it got,
+	// and tried judges the failure.
+	failed := !filled && r.Err != nil
 	switch {
 	case filled:
-	case r.Err != nil:
-		panic("not implemented: step 8") // coverage:ignore step 8 builds a failed read
+	case kubelet.FailureKind(r.Err) == kubelet.FailLimit:
+		panic("not implemented: step 9") // coverage:ignore step 9 builds a read stopped at a loud second
+	case failed:
 	case r.Short:
 		panic("not implemented: step 9") // coverage:ignore step 9 builds a read cut at a limit
 	case !joined:
@@ -161,7 +168,7 @@ func (s *syncer) forward(ctx context.Context, h *Handle, d Demand, e edges) (Out
 	case e.past != nil && !reached:
 		panic("not implemented: step 11") // coverage:ignore step 11 builds a log that no longer serves the chunk past the gap
 	}
-	if reached {
+	if reached && !failed {
 		b.fill.Next = &e.past.Pos
 	}
 	atEnd := !filled && r.AtEnd
@@ -179,6 +186,9 @@ func (s *syncer) forward(ctx context.Context, h *Handle, d Demand, e edges) (Out
 	out := Outcome{Ending: Covered}
 	if b.first != nil {
 		out.prove(d.At.Next(), b.first.Prev())
+	}
+	if failed {
+		return Outcome{}, &failedTry{error: r.Err, edge: b.last, from: passedAt(b.last), kept: kept, proved: out.Proved, previous: log.Previous}
 	}
 	// past is the first place past the last line the read served.
 	past := d.At.Next()
@@ -212,6 +222,8 @@ type edges struct {
 	// is that line as the file holds it, nil when the file holds it no longer.
 	from *PassedLine
 	held *logstore.Line
+	// up is the demand's up as the file holds it, nil when it holds it no longer.
+	up *logstore.Line
 	// past is the line of the chunk past the gap that the read meets first, in the
 	// demand's direction: newer, that chunk's first line; older, its last. Nil when
 	// the demand's range ends before it or no chunk is there.
@@ -228,6 +240,9 @@ func edgesOf(rd logstore.Reader, row int64, d Demand, gap logstore.Gap) (edges, 
 	if d.From != nil && d.From.Pos == d.At {
 		e.from = d.From
 		e.held, err = lineAt(rd, row, d.At)
+	}
+	if err == nil && d.up != nil {
+		e.up, err = lineAt(rd, row, *d.up)
 	}
 	// past is the place of the chunk's line past the gap, nil with none in d's range.
 	var past *logstore.Pos

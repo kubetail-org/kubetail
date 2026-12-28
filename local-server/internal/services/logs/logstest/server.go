@@ -82,11 +82,14 @@ var ErrBroken = errors.New("connection reset")
 // PodGone is the API server's own answer that the pod does not exist: a Status
 // of reason NotFound naming the pod. Late is a failure the kubelet met once its answer
 // had begun: the status is a 200, and the message ends the body, after the log's lines.
+// RetryAfter, whole seconds, is the wait the refusal's Retry-After asks for, none for
+// zero.
 type Denial struct {
-	Code    int
-	Message string
-	PodGone bool
-	Late    bool
+	Code       int
+	Message    string
+	PodGone    bool
+	Late       bool
+	RetryAfter time.Duration
 }
 
 func (d Denial) Error() string { return fmt.Sprintf("%d %s", d.Code, d.Message) }
@@ -418,6 +421,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	a := s.serve(key, q, follows)
 	if a.refused != nil && !a.refused.Late {
 		w.Header().Set("Content-Type", "application/json")
+		if a.refused.RetryAfter > 0 {
+			w.Header().Set("Retry-After", strconv.Itoa(int(a.refused.RetryAfter/time.Second)))
+		}
 		w.WriteHeader(a.refused.Code)
 		if a.refused.PodGone {
 			pod := strings.Split(r.URL.Path, "/")[6]

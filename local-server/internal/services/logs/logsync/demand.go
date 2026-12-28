@@ -56,6 +56,9 @@ type Demand struct {
 	// Want kept lines past At, plus one.
 	Want int
 	Keep func(ts int64, message string) bool
+	// up is the saved line a backward try links up to over the empty windows an
+	// earlier try proved below it, nil with none.
+	up *logstore.Pos
 }
 
 // Ending is how a demand ended.

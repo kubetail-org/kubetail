@@ -14,20 +14,23 @@
 
 package logsync
 
-//lint:file-ignore U1000 the engine's skeleton: a body not built yet is what calls this
-
 import (
 	"context"
+	"errors"
+	"fmt"
+	"slices"
 	"time"
 
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/kubelet"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstore"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/refusal"
 )
 
-// Tries is how a caller's read is tried again after a transient failure. A server's
-// Retry-After replaces a wait; one longer than the waits left fails the demand at
-// once. A try starts from the last place proved, not the last line received.
+// Tries is how a caller's read is tried again after a transient failure. The zero
+// Tries is one try, whose GETs wait for ever.
 type Tries struct {
-	// AnswerWait is how long a try waits for its response to start.
+	// AnswerWait is how long a GET waits for its response to start.
 	AnswerWait time.Duration
 	// StallWait is how long an open response may send nothing while lines are owed.
 	StallWait time.Duration
@@ -43,13 +46,125 @@ var PageTries = Tries{
 	Waits:      []time.Duration{250 * time.Millisecond, 500 * time.Millisecond},
 }
 
-// tried runs read under t. A transient failure is tried again after the next wait,
-// from the last place proved: forward the last line written, backward the last window
-// that completed. A try that waits AnswerWait for its response, or StallWait on an
-// open one while lines are owed, has failed. The tries spent, the demand ends Failed
-// with the edge the reads reached. A failure that is not transient is not tried again:
-// a 403 or a gone pod ends Ended, a 401 or a revoked claim is an error. A read sending
-// lines is not failing, however long it takes.
-func (s *syncer) tried(ctx context.Context, t Tries, read func(ctx context.Context, from logstore.Pos) (Outcome, error)) (Outcome, error) {
-	panic("not implemented: step 8")
+// wait is how long to wait before the next try, once try, counted from 0, has failed
+// with err. It is false when no try follows: the tries are spent, or err's
+// Retry-After is longer than the waits not yet taken, or ends past ctx's deadline.
+// Any other Retry-After replaces the wait.
+func (t Tries) wait(ctx context.Context, try int, err error) (time.Duration, bool) {
+	if try >= len(t.Waits) {
+		return 0, false
+	}
+	wait := t.Waits[try]
+	if se, ok := errors.AsType[*kubelet.StatusError](err); ok && se.RetryAfter > 0 {
+		var left time.Duration
+		for _, w := range t.Waits[try:] {
+			left += w
+		}
+		deadline, hasDeadline := ctx.Deadline()
+		if se.RetryAfter > left || hasDeadline && time.Now().Add(se.RetryAfter).After(deadline) {
+			return 0, false
+		}
+		wait = se.RetryAfter
+	}
+	return wait, true
+}
+
+// failedTry is a read that failed with the error it holds, a failure that is neither
+// fatal nor a limit. It saved every line up to edge, the last place it proved, nil
+// with none, kept lines that the demand's test keeps, and proved the ranges in proved
+// empty, oldest first. from is the line at edge, nil when edge is a moment a backward
+// read's empty windows began at, and up then the saved line above them, nil with none.
+// previous is whether it read a previous instance's log.
+type failedTry struct {
+	error
+	edge     *logstore.Pos
+	from     *PassedLine
+	up       *logstore.Pos
+	kept     int
+	proved   []Proved
+	previous bool
+}
+
+// passedAt is the line at p, nil with none.
+func passedAt(p *logstore.Pos) *PassedLine {
+	if p == nil {
+		return nil
+	}
+	return &PassedLine{Pos: *p}
+}
+
+// tried serves d under the tries of h's caller. A transient failure is tried again
+// after the next wait, from the last place proved: forward the last line written,
+// backward the oldest line of the last window that completed, or the start of the
+// empty windows that completed below it, so a window that broke is read again whole.
+// The tries spent, the demand ends Failed. A failure that is not transient is not
+// tried again: a 403 or a gone pod ends Ended, any other status ends Failed at once,
+// and a 401 or a revoked claim is an error. Ended or Failed, the outcome has the edge
+// the reads reached and every range they proved, so the caller reads the lines they
+// saved. A read sending lines is not failing, however long it takes: only a GET that
+// does not answer, or a body that stalls, fails it.
+func (s *syncer) tried(ctx context.Context, h *Handle, d Demand) (Outcome, error) {
+	// done is what the failed tries wrote and proved.
+	var done Outcome
+	for try := 0; ; try++ {
+		o, err := s.cover(ctx, h, d)
+		f, failed := errors.AsType[*failedTry](err)
+		if !failed {
+			if err != nil {
+				return Outcome{}, err
+			}
+			o.Proved = joinProved(d.Dir, done.Proved, o.Proved)
+			return o, nil
+		}
+		done.Proved = joinProved(d.Dir, done.Proved, f.proved)
+		if f.edge != nil {
+			// The next try goes on from the edge, a line the file holds or a place a try
+			// proved: the handle holds what its demand wrote.
+			done.Edge = f.edge
+			d.At, d.From, d.up, d.Want = *f.edge, f.from, f.up, max(d.Want-f.kept, 0)
+		}
+		kind := kubelet.FailureKind(f.error)
+		switch {
+		case kind == kubelet.FailEnded && f.previous:
+			panic("not implemented: step 11") // coverage:ignore step 11 builds a previous log the node removed
+		case kind == kubelet.FailDenied:
+			done.Ending = Ended
+			done.Cause = fmt.Errorf("%w: %w", refusal.New(refusal.CodeDenied, "the cluster refused to show this log"), f.error)
+			return done, nil
+		case kind == kubelet.FailGone:
+			done.Ending, done.Cause = Ended, f.error
+			return done, nil
+		case kind == kubelet.FailTransient:
+			if wait, ok := h.caller.Tries.wait(ctx, try, f.error); ok {
+				if err := sleep(ctx, wait); err != nil {
+					return Outcome{}, err
+				}
+				continue
+			}
+		}
+		done.Ending = Failed
+		done.Cause = fmt.Errorf("%w: %w", refusal.New(refusal.CodeReadFailed, "reading this log failed"), f.error)
+		return done, nil
+	}
+}
+
+// joinProved is the ranges an earlier try proved and those a later one did, oldest
+// first: a later try reads on the demand's way.
+func joinProved(dir logline.Direction, earlier, later []Proved) []Proved {
+	if dir == logline.Older {
+		return slices.Concat(later, earlier)
+	}
+	return slices.Concat(earlier, later)
+}
+
+// sleep waits d, or ends with ctx's error.
+func sleep(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
