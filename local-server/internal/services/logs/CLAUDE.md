@@ -134,7 +134,7 @@ owns the log store and is the cluster service's `CacheFileOwner`.
     is written once it ends. `AtEnd` goes only on a completed first window. A backward read stops
     between windows (`Options.More`), never inside one.
   - A first page's two reads fill the newer first; the older links up to its first line
-    (`streamFill.up`).
+    (`logsync.Demand.Up`).
 - **A page never passes lines a stream did not read**: a Cut stop becomes the cut, and one with
   no edge fails the page (`errCutWithNoEdge`) unless the connection's retirement cut it
   (`errReplaced`). A read that fails part way on a transient failure

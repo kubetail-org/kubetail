@@ -73,16 +73,16 @@ func TestAWindowWhoseEndHasPassedIsNotLive(t *testing.T) {
 	t.Parallel()
 	c := pageCursor{window: resolvedWindow{Window: Window{Until: timeAt(time.Second)}}}
 
-	assert.False(t, c.live(at(time.Second)))
-	assert.False(t, c.live(at(time.Minute)))
+	assert.False(t, c.live(at(time.Second), 0))
+	assert.False(t, c.live(at(time.Minute), 0))
 
 	// A span of After ends the window that much later, and past an open Until it is
 	// measured from the first page's clock.
 	spanned := pageCursor{window: resolvedWindow{Window: Window{Until: timeAt(time.Second), After: Padding{Span: 10 * time.Second}}}}
-	assert.False(t, spanned.live(at(11*time.Second)))
-	assert.False(t, spanned.live(at(time.Minute)))
+	assert.False(t, spanned.live(at(11*time.Second), 0))
+	assert.False(t, spanned.live(at(time.Minute), 0))
 	fromClock := pageCursor{window: resolvedWindow{Window: Window{After: Padding{Span: time.Second}}, resolvedAt: at(10 * time.Second)}}
-	assert.False(t, fromClock.live(at(11*time.Second)))
+	assert.False(t, fromClock.live(at(11*time.Second), 0))
 }
 
 var updateCursors = flag.Bool("update-cursors", false, "add the fixtures testdata/cursors.json lacks")
@@ -180,6 +180,29 @@ func goldenCursors() []goldenCursor {
 			return with(last, before, after)
 		}()},
 		{name: "with exclusions", want: excluding},
+		{name: "with a counted padding passed", want: func() pageCursor {
+			c := with(first, positionAt(webStream, 5))
+			c.window.Before, c.window.After = Padding{Lines: 3}, Padding{Lines: 2}
+			c.start = logline.Bound{At: logline.MomentAt(*c.window.Since), Inclusive: true}
+			c.padLeft, c.padPassed = 2, 3
+			return c
+		}()},
+		{name: "with a counted padding's edge", want: func() pageCursor {
+			c := with(first, positionAt(webStream, 5))
+			c.window.Before, c.window.After = Padding{Lines: 3}, Padding{Lines: 2}
+			c.window.Since = timeAt(4 * time.Second)
+			c.start = logline.Bound{At: logline.MomentAt(*c.window.Since), Inclusive: true}
+			c.padLeft = 2
+			c.padEdge = &paddingEdge{line: new(web2Stream.instanceCursor().At(passedAt(3).Pos))}
+			return c
+		}()},
+		{name: "with the edge of a counted padding that holds no line", want: func() pageCursor {
+			c := with(last, positionAt(webStream, 5))
+			c.window.After = Padding{Lines: 2}
+			c.start = logline.Bound{At: logline.MomentAt(*c.window.Until), Inclusive: true}
+			c.padEdge = &paddingEdge{after: true}
+			return c
+		}()},
 	}
 }
 
@@ -294,6 +317,7 @@ func TestACursorNoPageWroteIsRefused(t *testing.T) {
 		window    = `"window":{"before":{},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"}`
 		head      = `{"schemaVersion":1,"direction":"newer",` + window
 		since     = `{"schemaVersion":1,"direction":"newer","window":{"since":"2026-10-08T10:00:00Z","before":{},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"}`
+		counted   = `{"schemaVersion":1,"direction":"newer","window":{"since":"2026-10-08T10:00:00Z","before":{"lines":3},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"},"start":{"at":"2026-10-08T10:00:00Z","inclusive":true}`
 		until     = `{"schemaVersion":1,"direction":"older","window":{"until":"2026-10-08T10:01:00Z","before":{},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"}`
 		names     = `"namespace":"prod","pod":"web-1","container":"app","containerID":"containerd://a"`
 		line      = names + `,"time":"2026-10-08T10:00:05Z","ordinal":0`
@@ -318,6 +342,17 @@ func TestACursorNoPageWroteIsRefused(t *testing.T) {
 		{"crossed bounds", deflated(t, `{"schemaVersion":1,"direction":"newer","window":{"since":"2026-10-08T10:01:00Z","until":"2026-10-08T10:00:00Z","before":{},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"}}`)},
 		{"a bound no line can have", deflated(t, `{"schemaVersion":1,"direction":"newer","window":{"since":"1500-01-01T00:00:00Z","before":{},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"}}`)},
 		{"padding owed past its limit", deflated(t, head+`,"paddingLeft":501}`)},
+		{"padding passed past its limit", deflated(t, head+`,"paddingPassed":501}`)},
+		{"padding owed past its window's count", deflated(t, `{"schemaVersion":1,"direction":"newer","window":{"until":"2026-10-08T10:01:00Z","before":{},"after":{"lines":1},"resolvedAt":"2026-10-08T11:00:00Z"},"paddingLeft":2}`)},
+		{"padding owed on a side with no count", deflated(t, counted+`,"paddingLeft":1}`)},
+		{"padding passed past its window's count", deflated(t, counted+`,"paddingPassed":4}`)},
+		{"padding passed on a side with no count", deflated(t, head+`,"paddingPassed":1}`)},
+		{"padding passed on a side whose edge it holds", deflated(t, counted+`,"paddingPassed":1,"paddingEdge":{}}`)},
+		{"a padding's edge on a side with no count", deflated(t, counted+`,"paddingEdge":{"after":true}}`)},
+		{"a padding's edge in the range", deflated(t, counted+`,"paddingEdge":{"line":{`+line+`}}}`)},
+		{"a padding's edge that is no line", deflated(t, counted+`,"paddingEdge":{"line":{`+names+`,"time":"2026-10-08T09:59:59Z","ordinal":0,"atCut":true}}}`)},
+		{"a padding's edge with no ordinal", deflated(t, counted+`,"paddingEdge":{"line":{`+names+`,"time":"2026-10-08T09:59:59Z"}}}`)},
+		{"a padding's edge with no instance", deflated(t, counted+`,"paddingEdge":{"line":{"namespace":"prod","pod":"web-1","container":"app","containerID":"","time":"2026-10-08T09:59:59Z","ordinal":0}}}`)},
 		{"a negative count of moves", deflated(t, head+`,"moves":-1}`)},
 		{"a start no line can have", deflated(t, head+`,"start":{"at":"1500-01-01T00:00:00Z"}}`)},
 		{"a start with an open since", deflated(t, head+`,"start":{"at":"2026-10-08T10:00:00Z","inclusive":true}}`)},
@@ -381,6 +416,7 @@ func TestACursorAPageCouldWriteDecodes(t *testing.T) {
 		{"a start an open until's padding widens, going older", `{"schemaVersion":1,"direction":"older","window":{"before":{},"after":{"span":60000000000},"resolvedAt":"2026-10-08T10:00:10Z"},"start":{"at":"2026-10-08T10:01:10Z","inclusive":true}}`},
 		{"a position before a since past the clock, in its padding", `{"schemaVersion":1,"direction":"newer","window":{"since":"2026-10-08T10:00:12Z","before":{"span":1000000000},"after":{"lines":1},"resolvedAt":"2026-10-08T10:00:10Z"},"start":{"at":"2026-10-08T10:00:09Z","inclusive":true},"positions":[{"namespace":"prod","pod":"web-1","container":"app","containerID":"containerd://a","time":"2026-10-08T10:00:09Z","ordinal":0}]}`},
 		{"a position in the span padding", `{"schemaVersion":1,"direction":"newer","window":{"since":"2026-10-08T10:00:05Z","before":{"span":5000000000},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"},"start":{"at":"2026-10-08T10:00:00Z","inclusive":true},"positions":[{` + line + `}]}`},
+		{"padding owed and passed at its window's counts", `{"schemaVersion":1,"direction":"newer","window":{"since":"2026-10-08T10:00:00Z","until":"2026-10-08T10:01:00Z","before":{"lines":3},"after":{"lines":1},"resolvedAt":"2026-10-08T11:00:00Z"},"start":{"at":"2026-10-08T10:00:00Z","inclusive":true},"paddingLeft":1,"paddingPassed":3}`},
 		{"a start padding moves outward", `{"schemaVersion":1,"direction":"newer","window":{"since":"2026-10-08T10:00:00Z","before":{"span":30000000000},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"},"start":{"at":"2026-10-08T09:59:30Z","inclusive":true}}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -422,9 +458,9 @@ func randomText(r *rand.Rand, chars string, n int) string {
 }
 
 // The largest cursor a page writes fits maxCursorBytes, its JSON and its string: a
-// scope at maxScopeBytes, and a position and an exclusion for each of MaxStreams
-// containers' two instances with every field at its longest. So encode never writes a
-// cursor decodeCursor refuses.
+// scope at maxScopeBytes, counted paddings at their largest, and a position and an
+// exclusion for each of MaxStreams containers' two instances with every field at its
+// longest. So encode never writes a cursor decodeCursor refuses.
 func TestTheLargestCursorAPageWritesFits(t *testing.T) {
 	t.Parallel()
 	const nameChars = "abcdefghijklmnopqrstuvwxyz0123456789-."
@@ -455,6 +491,7 @@ func TestTheLargestCursorAPageWritesFits(t *testing.T) {
 			c, err := firstCursor(FetchRequest{
 				Scope: scope, PageFrom: PageFromFirst,
 				Since: timeAt(0), Until: timeAt(time.Minute),
+				Before: Padding{Lines: MaxPageSize}, After: Padding{Lines: MaxPageSize},
 			}, at(time.Hour))
 			require.NoError(t, err)
 			c.positions = map[instanceKey]position{}
@@ -479,7 +516,7 @@ func TestTheLargestCursorAPageWritesFits(t *testing.T) {
 				})
 			}
 			c.excluded = mergeExclusions(c.excluded, nil)
-			c.padLeft, c.moves = MaxPageSize, maxMoves-1
+			c.padLeft, c.padPassed, c.moves = MaxPageSize, MaxPageSize, maxMoves-1
 
 			s := c.encode()
 			assert.LessOrEqual(t, len(c.json()), maxCursorBytes)

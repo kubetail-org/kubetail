@@ -89,7 +89,9 @@ func TestServicePagesJoinUnderSmallLimits(t *testing.T) {
 // checkStableTraversal pages c through p to the end of its window and answers what
 // broke the rules of stable history: a line lost, repeated or out of order, a page
 // over its caps, a request echoed wrong, a cursor that does not move or is missing
-// either way, or a notice the page does not owe.
+// either way, or a notice the page does not owe. A first page that says a limit or a
+// loud second cut its counted padding behind may leave out that padding's farthest
+// lines, and only those (G3).
 func checkStableTraversal(ctx context.Context, p pager, c stableCase) problems {
 	var found problems
 	s := c.w.sides(c.req.Window, c.req.Grep, firstWorldCursor(c.req, c.now))
@@ -103,6 +105,16 @@ func checkStableTraversal(ctx context.Context, p pager, c stableCase) problems {
 		slices.Reverse(want)
 	}
 	live := c.w.firstPage(c.req, c.now).live
+	// A counted Before that finds fewer lines than it asks for is said once (G4).
+	short := c.req.Since != nil && c.req.Before.Lines > len(s.before)
+	saidShort := 0
+	// count is the lines of padding the first page reads behind its bound, and behind
+	// those the view holds, farthest first, as want begins.
+	count, behind := c.req.Before.Lines, s.before
+	if dir == logline.Older {
+		count, behind = c.req.After.Lines, s.after
+	}
+	saidCut := 0
 
 	// A page may find no line and still move on (G19), so a traversal can take more
 	// pages than it gives lines. The fuse is the test's, generous over the lines the
@@ -129,6 +141,18 @@ func checkStableTraversal(ctx context.Context, p pager, c stableCase) problems {
 		}
 		checkCaps(req, resp, &found)
 		checkRan(c.req, req, c.now, resp, &found)
+		for _, n := range resp.Notices {
+			if !paddingCutBy(n) {
+				if n.Code == refusal.CodePaddingShort {
+					saidShort++
+				}
+				continue
+			}
+			saidCut++
+			if pages > 0 || count == 0 {
+				found.add("page %d says %s: %s, though no counted padding behind its first page was read (G3)", pages, n.Code, n.Message)
+			}
+		}
 
 		next, back := resp.Page.Next, resp.Page.Prev
 		if dir == logline.Older {
@@ -174,8 +198,32 @@ func checkStableTraversal(ctx context.Context, p pager, c stableCase) problems {
 		req = c.then[pages%len(c.then)]
 		req.Cursor = next
 	}
-	sameRecords(got, want, &found)
+	// A cut padding leaves out its farthest lines: those before the traversal's first
+	// line, or all of the padding.
+	cut := 0
+	for saidCut > 0 && cut < len(behind) && (len(got) == 0 || !recordsEqual(got[0], want[cut])) {
+		cut++
+	}
+	switch {
+	case saidCut > 1:
+		found.add("the traversal says its padding was cut %d times, want at most 1 (G3)", saidCut)
+	case saidCut == 1 && cut == 0 && len(behind) == count:
+		found.add("the traversal says its padding was cut, yet gives its farthest line (G3)")
+	}
+	sameRecords(got, want[cut:], &found)
+	// A cut said in place of a short Before stands for it: the read never reached the
+	// view's oldest line.
+	if want := map[bool]int{true: 1}[short && !(saidCut > 0 && dir == logline.Newer)]; saidShort != want {
+		found.add("the traversal says padding-short %d times, want %d (G4)", saidShort, want)
+	}
 	return found
+}
+
+// paddingCutBy is whether n says a first page's counted padding was cut short of its
+// count: padding-short for a limit, or a loud second (G3, G23, G24).
+func paddingCutBy(n Notice) bool {
+	return n.Code == refusal.CodePaddingShort && n.Reason != "" ||
+		n.Code == refusal.CodeStreamSkipped && n.Reason == refusal.CodeTooLoud
 }
 
 func sameToken(a, b *string) bool { return a != nil && b != nil && *a == *b }
@@ -273,6 +321,22 @@ func TestTheStableCheckCatchesABrokenPager(t *testing.T) {
 			}
 		}
 	}
+	// padded's first page holds its two lines of Before, 0s a and 3s c; shortBefore's
+	// view holds one line of the three its Before asks for; paddedFromLast's first page
+	// holds its two lines of After, 5s b and 12s d.
+	padded := FetchRequest{Since: timeAt(4 * time.Second), Until: timeAt(time.Minute), Before: Padding{Lines: 2}, PageSize: 2}
+	shortBefore := FetchRequest{Since: timeAt(time.Second), Until: timeAt(time.Minute), Before: Padding{Lines: 3}, PageSize: 2}
+	paddedFromLast := FetchRequest{Until: timeAt(4 * time.Second), After: Padding{Lines: 2}, PageFrom: PageFromLast, PageSize: 2}
+	loud := Notice{Code: refusal.CodeStreamSkipped, Message: "loud", Reason: refusal.CodeTooLoud}
+	// cut keeps what keep picks of page's lines and adds the notices said.
+	cut := func(page int, keep func([]logline.Record) []logline.Record, said ...Notice) func(answer) {
+		return onPage(page, func(a answer) {
+			a.Records = keep(a.Records)
+			a.Notices = append(a.Notices, said...)
+		})
+	}
+	all := func(r []logline.Record) []logline.Record { return r }
+	notFirst := func(r []logline.Record) []logline.Record { return r[1:] }
 	for _, tc := range []struct {
 		name string
 		req  FetchRequest
@@ -466,6 +530,45 @@ func TestTheStableCheckCatchesABrokenPager(t *testing.T) {
 			name: "one cursor both ways", req: FetchRequest{Until: timeAt(time.Minute), PageSize: 1},
 			after: onPage(1, func(a answer) { a.Page.Prev = a.Page.Next }),
 			want:  "page 1 hands out one cursor both ways (G19)",
+		},
+		{name: "a padding a limit cuts", req: padded, after: cut(0, notFirst, limitCut)},
+		{name: "a padding a loud second cuts", req: padded, after: cut(0, notFirst, loud)},
+		{name: "a padding cut to none", req: padded, after: cut(0, func([]logline.Record) []logline.Record { return nil }, limitCut)},
+		{
+			name: "from the end, a padding a limit cuts", req: paddedFromLast,
+			after: cut(0, func(r []logline.Record) []logline.Record { return r[:1] }, limitCut),
+		},
+		{name: "a padding line lost, not said", req: padded, after: cut(0, notFirst), want: "record 0 is"},
+		{
+			name: "a cut padding without its nearest line", req: padded,
+			after: cut(0, func(r []logline.Record) []logline.Record { return r[:1] }, limitCut),
+			want:  "record 1 is",
+		},
+		{
+			name: "a cut padding and a range line lost", req: padded,
+			after: func(a answer) {
+				cut(0, notFirst, limitCut)(a)
+				cut(1, notFirst)(a)
+			},
+			want: "record 1 is",
+		},
+		{name: "a cut said of a full padding", req: padded, after: cut(0, all, limitCut), want: "yet gives its farthest line (G3)"},
+		{name: "a cut said twice", req: padded, after: cut(0, notFirst, limitCut, loud), want: "was cut 2 times"},
+		{name: "a cut said past the first page", req: padded, after: cut(1, all, limitCut), want: "page 1 says padding-short"},
+		{name: "a cut said of no padding", req: closed, after: cut(0, all, loud), want: "page 0 says stream-skipped"},
+		{name: "a short Before", req: shortBefore},
+		{
+			name: "a short Before, not said", req: shortBefore,
+			after: onPage(0, func(a answer) { a.Notices = []Notice{} }),
+			want:  "padding-short 0 times, want 1 (G4)",
+		},
+		{
+			name: "a short Before, a cut said in its place", req: shortBefore,
+			after: onPage(0, func(a answer) { a.Notices = []Notice{limitCut} }),
+		},
+		{
+			name: "a short Before, a cut said beside it", req: shortBefore, after: cut(0, all, limitCut),
+			want: "padding-short 1 times, want 0 (G4)",
 		},
 		{
 			name: "a page that fails", req: closed,

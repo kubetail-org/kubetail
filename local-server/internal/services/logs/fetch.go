@@ -257,17 +257,27 @@ type pageQuery struct {
 	// readerResults is how each stream's reader went, in the streams' order, once
 	// collectLines returns.
 	readerResults []readerResult
+	// padResults is how each stream's read of a first page's counted padding behind it
+	// went, in the streams' order, nil for any other page (readBothWays).
+	padResults []readerResult
+	// padding is what the page found of that padding, once joinPadding has put its
+	// lines in front of readerResults'.
+	padding pagePadding
 }
 
 // pageStream is one instance a page reads: resolveScope's stream, its row in the file,
 // the page's handle on its syncer, its share of the query's limits, which the handle's
-// demands spend, and its far bound, nil for none.
+// demands spend, and its far bound, nil for none. padSyncer and padLimits are the same
+// for the read of a first page's counted padding behind, nil on any other page.
 type pageStream struct {
 	stream
 	row    int64
 	syncer *logsync.Handle
 	limits *kubelet.Limits
 	far    *logstore.Pos
+
+	padSyncer *logsync.Handle
+	padLimits *kubelet.Limits
 }
 
 // keepLine is the page's test of a line: the grep inside the range, and every line in
@@ -290,6 +300,10 @@ func (spec pageSpec) keepLine(ts int64, message string) bool {
 // cursor's. It keeps what it took in streams, in G11's order of instances, as it goes,
 // so release gives back a failed call's too. The scope's reading of the mirror has
 // ended: a reading holds one of the mirror's connections.
+//
+// A first page that reads both ways takes a second handle on each syncer for its
+// padding's read, with limits of its own: padQuotaShare of quota, which the range's
+// read cannot spend (G3, G24).
 func (pq *pageQuery) takeSyncers(ctx context.Context, backend kubelet.Backend, tries logsync.Tries, quota kubelet.Quota) error {
 	if len(pq.resolved.streams) == 0 {
 		return nil
@@ -312,6 +326,13 @@ func (pq *pageQuery) takeSyncers(ctx context.Context, backend kubelet.Backend, t
 	if err != nil {
 		return err
 	}
+	var padLimits []*kubelet.Limits
+	if pq.readsBothWays() {
+		padQuota := quota
+		padQuota.Query = quota.Query / padQuotaShare
+		quota.Query -= padQuota.Query
+		padLimits = kubelet.QueryLimits(padQuota, read)
+	}
 	limits := kubelet.QueryLimits(quota, read)
 	far := pq.cursor.far()
 	for i, st := range streams {
@@ -323,15 +344,39 @@ func (pq *pageQuery) takeSyncers(ctx context.Context, backend kubelet.Backend, t
 		if err != nil {
 			return err
 		}
+		// Kept before the second handle is taken, so release gives back the first.
 		pq.streams = append(pq.streams, pageStream{stream: st, row: ids[i], syncer: h, limits: l, far: far})
+		if padLimits == nil {
+			continue
+		}
+		ps := &pq.streams[len(pq.streams)-1]
+		ps.padLimits = padLimits[len(pq.streams)-1]
+		if ps.padSyncer, err = pq.reg.Syncer(ids[i], st.syncerInstance(), logsync.Caller{Backend: backend, Limits: ps.padLimits, Tries: tries}); err != nil { // coverage:ignore the registry closes between a stream's two handles only in a race
+			return err
+		}
 	}
 	return nil
 }
 
-// release gives back each stream's syncer.
+// padQuotaShare is the part of a page's download budget kept for the read of a first
+// page's counted padding behind: one in padQuotaShare.
+const padQuotaShare = 4
+
+// readsBothWays is whether the page is a first page with a counted padding behind it,
+// which it reads both ways from the range's bound (readBothWays). A cursor that holds
+// the padding's edge is of a later page.
+func (pq *pageQuery) readsBothWays() bool {
+	c := pq.cursor
+	return len(c.positions) == 0 && c.countedIn(c.dir.Back()) != 0
+}
+
+// release gives back each stream's syncers.
 func (pq *pageQuery) release() {
 	for _, ps := range pq.streams {
 		ps.syncer.Release()
+		if ps.padSyncer != nil {
+			ps.padSyncer.Release()
+		}
 	}
 }
 
@@ -340,23 +385,42 @@ func (pq *pageQuery) release() {
 func (pq *pageQuery) readers() []lineReader {
 	out := make([]lineReader, len(pq.streams))
 	for i, ps := range pq.streams {
-		start := pq.cursor.startOf(ps.stream)
-		out[i] = sharingReader{limits: ps.limits, lineReader: &reader{
-			file:      pq.reg.File(),
-			syncer:    ps.syncer,
-			st:        ps.stream,
-			row:       ps.row,
-			at:        start.at,
-			from:      start.from,
-			hole:      start.hole,
-			dir:       pq.cursor.dir,
-			far:       ps.far,
-			keep:      pq.keep,
-			budget:    pq.budget,
-			lookBytes: pq.lookBytes,
-		}}
+		out[i] = sharingReader{limits: ps.limits, lineReader: pq.reader(ps, pq.cursor.dir)}
 	}
 	return out
+}
+
+// reader is ps's reader going dir from its place in the cursor. Going the page's way
+// it stops at the stream's far bound, or takes the counted padding ahead (padCount).
+// Going the other way it reads a first page's counted padding behind (readBothWays),
+// from the place where the page's own reader starts, over the padding's own handle and
+// with no walk budget: the count bounds it, and the range's reads would otherwise
+// spend the budget and cut it short.
+func (pq *pageQuery) reader(ps pageStream, dir logline.Direction) *reader {
+	start := pq.cursor.startOf(ps.stream)
+	r := &reader{
+		file:      pq.reg.File(),
+		syncer:    ps.syncer,
+		st:        ps.stream,
+		row:       ps.row,
+		at:        start.at,
+		from:      start.from,
+		hole:      start.hole,
+		dir:       dir,
+		keep:      pq.keep,
+		budget:    pq.budget,
+		lookBytes: pq.lookBytes,
+	}
+	w := pq.cursor.window
+	if dir != pq.cursor.dir {
+		r.syncer, r.far, r.budget = ps.padSyncer, pq.cursor.farIn(dir, w.counted(dir)), nil
+		return r
+	}
+	r.far = ps.far
+	if pq.cursor.countedIn(dir) != 0 && pq.cursor.padLeft > 0 {
+		r.pad = &padCount{beyond: func(ts int64) bool { return w.side(ts) == sideIn(dir) }, left: pq.cursor.padLeft}
+	}
+	return r
 }
 
 // sharingReader is a page's reader of one stream, which reads no more for the page once
@@ -374,14 +438,92 @@ func (r sharingReader) next(ctx context.Context, n int) (readerResult, error) {
 
 // collectLines runs one reader per stream and keeps how each went (readerResults). A
 // reader walks the file's saved lines and has its syncer read each gap from the
-// cluster.
+// cluster. A first page whose counted padding lies behind it reads both ways
+// (readBothWays).
 func (pq *pageQuery) collectLines(ctx context.Context) error {
+	if pq.readsBothWays() {
+		return pq.readBothWays(ctx)
+	}
 	readerResults, err := pq.readAll(ctx, pq.readers())
 	if err != nil {
 		return err
 	}
 	pq.readerResults = readerResults
 	return nil
+}
+
+// readBothWays reads a first page whose counted padding lies behind it both ways from
+// the range's bound it starts at, one reader per stream each way (G3): the range the
+// page's way, as readers does, and the padding the other, each stream's reader taking
+// the padding's count. Both share the page's resolve of the scope, so they read the
+// same streams. Each has limits of its own (takeSyncers), which its readers share as
+// they end. The reads going newer run first, so each read going older sizes its windows
+// from the lines they saved, and links up to the first line the one going newer found
+// of its instance (reader.up): the file then holds one span across the bound. An
+// instance whose first read excludes it is read no more. It keeps the range's reads as
+// readerResults, with the padding's lines in front (joinPadding).
+func (pq *pageQuery) readBothWays(ctx context.Context) error {
+	dir := pq.cursor.dir
+	count := pq.cursor.window.counted(dir.Back())
+	// read reads every stream going way. before is the results of the read that ran
+	// first, nil for that read itself.
+	read := func(way logline.Direction, before []readerResult) ([]readerResult, error) {
+		lineReaders := make([]lineReader, len(pq.streams))
+		for i, ps := range pq.streams {
+			r := pq.reader(ps, way)
+			var lr lineReader = r
+			limits := ps.limits
+			if way != dir {
+				lr, limits = countReader{lineReader: r, n: count}, ps.padLimits
+			}
+			if before != nil {
+				if before[i].first != nil {
+					r.up = &before[i].first.Pos
+				}
+				if _, excluded := before[i].exclusion(); excluded {
+					lr = endedReader{st: r.st, stop: stop{kind: before[i].stop.kind, cause: before[i].stop.cause}}
+				}
+			}
+			lineReaders[i] = sharingReader{limits: limits, lineReader: lr}
+		}
+		return pq.readAll(ctx, lineReaders)
+	}
+	newer, err := read(logline.Newer, nil)
+	if err != nil {
+		return err
+	}
+	older, err := read(logline.Older, newer)
+	if err != nil {
+		return err
+	}
+	pq.readerResults, pq.padResults = newer, older
+	if dir == logline.Older {
+		pq.readerResults, pq.padResults = older, newer
+	}
+	pq.joinPadding()
+	return nil
+}
+
+// countReader is a reader that takes n lines whatever its caller asks: a first page's
+// padding behind takes its count.
+type countReader struct {
+	lineReader
+	n int
+}
+
+func (r countReader) next(ctx context.Context, _ int) (readerResult, error) {
+	return r.lineReader.next(ctx, r.n)
+}
+
+// endedReader is the reader of an instance a page reads no more: it gives no line, and
+// stops as the read that excluded the instance did, at no edge of its own.
+type endedReader struct {
+	st   stream
+	stop stop
+}
+
+func (r endedReader) next(context.Context, int) (readerResult, error) {
+	return readerResult{st: r.st, stop: r.stop}, nil
 }
 
 // readAll runs readers side by side, each until it has the page's lines plus one, and
@@ -450,6 +592,11 @@ func (pq *pageQuery) readAll(ctx context.Context, readers []lineReader) ([]reade
 // log the node removed, a first line over the page's byte cap, and on the window's
 // last page a hole no line carried. excludeStopped adds the instances the page
 // excludes.
+//
+// The page ends at the last line its counted padding ahead owes, or at the edge a first
+// page found of the padding ahead (cutAtEdge): either is the window's end. On a first
+// page its counted padding behind comes first, with its notices (joinPadding). A
+// counted Before that the page finds short says padding-short (G3, G4).
 func (pq *pageQuery) cut() (records []logline.Record, at *mergePlace, notices []Notice) {
 	for _, rr := range pq.readerResults {
 		if rr.hole != nil {
@@ -463,6 +610,8 @@ func (pq *pageQuery) cut() (records []logline.Record, at *mergePlace, notices []
 	}
 	records = mergeLines(runs, dir, pq.req.PageSize+1)
 	records, at = cutAtStops(records, pq.readerResults, dir)
+	records = pq.cursor.cutAtCount(records)
+	records, pastEdge := pq.cursor.cutAtEdge(records, pq.readerResults, pq.resolved.streams)
 	ranks := ranksOf(pq.readerResults)
 	if len(records) > pq.req.PageSize {
 		records = records[:pq.req.PageSize]
@@ -472,7 +621,142 @@ func (pq *pageQuery) cut() (records []logline.Record, at *mergePlace, notices []
 	if len(kept) < len(records) {
 		at = new(mergePlaceOf(ranks, kept[len(kept)-1]))
 	}
-	return kept, at, append(pq.tooLoud(at), notices...)
+	padNotices := pq.padding.notices
+	owed := pq.cursor.padLeft
+	ahead, _ := pq.cursor.paddingIn(kept)
+	endsWindow := pastEdge && len(kept) == len(records) || owed > 0 && ahead == owed
+	if endsWindow {
+		// What a reader read past the window's end is past it.
+		at = nil
+	} else if owed > 0 && pq.cursor.countedIn(dir) != 0 && at == nil && dir == logline.Older && pq.readToEnd() {
+		padNotices = append(slices.Clone(padNotices), paddingShort())
+	}
+	return kept, at, slices.Concat(padNotices, pq.tooLoud(at), notices)
+}
+
+// readToEnd is whether every reader reached the end of its window or its instance's
+// lines, or stopped in a way that excludes it.
+func (pq *pageQuery) readToEnd() bool {
+	return !slices.ContainsFunc(pq.readerResults, func(rr readerResult) bool {
+		_, excluded := rr.exclusion()
+		return rr.stop.kind != stopFar && rr.stop.kind != stopEnd && !excluded
+	})
+}
+
+// paddingShort is the notice of a counted Before that found fewer lines than it asked
+// for: the window starts at the oldest line the view can read (G4).
+func paddingShort() Notice {
+	return Notice{Code: refusal.CodePaddingShort, Message: "the view holds fewer lines before since than the padding asks for"}
+}
+
+// joinPadding puts a first page's counted padding behind in front of each stream's
+// range (readBothWays), and keeps what it found of it (pagePadding). The padding is
+// the count's lines nearest the bound across the streams (G3). Its farthest line is the
+// window's edge that way, or the range's bound where it holds none. A Before that
+// comes up short of its count with no cut says padding-short (G4); an After owes the
+// rest, and has no edge yet.
+//
+// A read that stopped short of the count, for any reason but its log's end, ends the
+// padding there, and no page reads past it (paddingStop). The page says why: a loud
+// second is named (G23), a limit says padding-short with the reason read-limit (G24),
+// and a read that failed says it with the failure's reason and its container (G26).
+func (pq *pageQuery) joinPadding() {
+	back := pq.cursor.dir.Back()
+	count := pq.cursor.window.counted(back)
+	pads := slices.Clone(pq.padResults)
+	runs := make([][]logline.Record, len(pads))
+	for i, pr := range pads {
+		runs[i] = pr.records
+		pads[i].stop = pq.paddingStop(pr, pq.readerResults[i])
+	}
+	padding, cut := cutAtStops(mergeLines(runs, back, count), pads, back)
+	pad := pagePadding{}
+	switch {
+	// A cut past the count's last line leaves out none of the padding.
+	case len(padding) == count:
+	case cut != nil:
+		pad.notices = []Notice{paddingCut(pq.padResults[cut.rank])}
+	case back == logline.Older:
+		pad.notices = []Notice{paddingShort()}
+	default:
+		pad.afterOwed = count - len(padding)
+	}
+	if pad.afterOwed == 0 {
+		pad.edge = &paddingEdge{after: back == logline.Newer}
+		if len(padding) > 0 {
+			pad.edge.line = new(logline.CursorOf(padding[len(padding)-1]))
+		}
+	}
+	taken := countByInstance(padding)
+	for i, pr := range pq.padResults {
+		pq.readerResults[i] = joinedResult(pr, pq.readerResults[i], taken[keyOf(pr.st)], back)
+	}
+	pq.padding = pad
+}
+
+// paddingStop is how pr, one stream's read of a first page's counted padding behind,
+// stops the padding, rr being the stream's read of the range. A read that failed, or
+// that the cluster denied, cuts the padding where it stopped, or at the range's bound
+// where it proved nothing: the page may not exclude its instance, and the next page
+// reads away from the failure, so nothing else would say the padding lacks its lines.
+// An instance neither read found a line of is excluded by this page, and cuts nothing
+// (G26).
+func (pq *pageQuery) paddingStop(pr, rr readerResult) stop {
+	if _, excluded := pr.exclusion(); !excluded {
+		return pr.stop
+	}
+	if len(pr.records) == 0 && len(rr.records) == 0 {
+		return stop{kind: stopEnd}
+	}
+	edge := pr.stop.edge
+	if edge == nil {
+		edge = new(pq.cursor.startOf(pr.st).at)
+	}
+	return stop{kind: stopCut, edge: edge, cause: pr.stop.cause}
+}
+
+// paddingCut is the notice of a counted padding that pr's read ended short of its
+// count: the padding ends there (G3). A loud second is named as on any page (G23). A
+// read that failed is padding-short with the failure's reason and its container (G26),
+// and a limit padding-short with the reason read-limit (G24).
+func paddingCut(pr readerResult) Notice {
+	if l, loud := errors.AsType[kubelet.LoudSecond](pr.stop.cause); loud {
+		return loudSecondNotice(pr.st, l)
+	}
+	if e, excluded := pr.exclusion(); excluded {
+		return Notice{Code: refusal.CodePaddingShort, Message: "the padding ends where this container's read failed: " + e.Message, Stream: new(e.Stream), Reason: e.Reason}
+	}
+	return Notice{Code: refusal.CodePaddingShort, Message: "the page's read limits ended the padding before its count", Reason: refusal.CodeReadLimit}
+}
+
+// joinedResult is rr, a first page's read of one stream's range, with the take lines
+// nearest the bound of pr, its read of the padding behind going back, in front: as if
+// one reader had read the stream from the padding's edge. An instance pr's read alone
+// excludes stops as pr did.
+func joinedResult(pr, rr readerResult, take int, back logline.Direction) readerResult {
+	out := rr
+	_, rangeExcluded := rr.exclusion()
+	if _, excluded := pr.exclusion(); excluded && !rangeExcluded {
+		out.stop = pr.stop
+	}
+	if take == 0 {
+		return out
+	}
+	records, passed := slices.Clone(pr.records[:take]), slices.Clone(pr.passed[:take])
+	slices.Reverse(records)
+	slices.Reverse(passed)
+	out.records, out.passed = append(records, rr.records...), append(passed, rr.passed...)
+	out.first = &pr.passed[take-1]
+	if out.last == nil {
+		out.last = &pr.passed[0]
+	}
+	// Oldest first: the padding lies older than the range when its read went older.
+	older, newer := pr.chunks, rr.chunks
+	if back == logline.Newer {
+		older, newer = newer, older
+	}
+	out.chunks = slices.Concat(older, newer)
+	return out
 }
 
 // tooLoud is the stream-skipped notice of each instance the page leaves a loud second
@@ -498,10 +782,16 @@ func (pq *pageQuery) tooLoud(at *mergePlace) []Notice {
 		second := loud.At.UnixNano()
 		inside := pq.cursor.dir == logline.Older && second <= at.pos.TS && at.pos.TS < second+int64(time.Second)
 		if rank == at.rank && *rr.stop.edge == at.pos || rank != at.rank && inside {
-			notices = append(notices, Notice{Code: refusal.CodeStreamSkipped, Message: loud.Error(), Stream: new(rr.st.lineKey()), Reason: refusal.CodeTooLoud})
+			notices = append(notices, loudSecondNotice(rr.st, loud))
 		}
 	}
 	return notices
+}
+
+// loudSecondNotice is the stream-skipped notice of st's instance, which a page leaves the
+// loud second of.
+func loudSecondNotice(st stream, loud kubelet.LoudSecond) Notice {
+	return Notice{Code: refusal.CodeStreamSkipped, Message: loud.Error(), Stream: new(st.lineKey()), Reason: refusal.CodeTooLoud}
 }
 
 // excludeStopped excludes the instance of each reader that stopped Failed, as
@@ -591,7 +881,7 @@ func (pq *pageQuery) stamp(ctx context.Context, records []logline.Record) {
 // nextCursors is the page's place after its readers' results and records, the lines
 // the page shows, its cursors carrying handedOn (pageCursor.nextCursors).
 func (pq *pageQuery) nextCursors(records []logline.Record, cut *mergePlace, viewMoved bool, handedOn []Exclusion, now time.Time) Page {
-	return pq.cursor.nextCursors(pq.readerResults, records, cut, viewMoved, handedOn, now)
+	return pq.cursor.nextCursors(pq.readerResults, records, cut, pq.padding, viewMoved, handedOn, now)
 }
 
 // answer is the response: the request as it ran, the first page's clock, the page's

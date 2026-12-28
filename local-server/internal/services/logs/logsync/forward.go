@@ -238,7 +238,8 @@ type edges struct {
 	// is that line as the file holds it, nil when the file holds it no longer.
 	from *PassedLine
 	held *logstore.Line
-	// up is the demand's up as the file holds it, nil when it holds it no longer.
+	// up is the demand's Up as the file holds it, nil when it holds it no longer or it is
+	// no longer the gap's newer edge.
 	up *logstore.Line
 	// past is the line of the chunk past the gap that the read meets first, in the
 	// demand's direction: newer, that chunk's first line; older, its last. Nil when
@@ -257,8 +258,8 @@ func edgesOf(rd logstore.Reader, row int64, d Demand, gap logstore.Gap) (edges, 
 		e.from = d.From
 		e.held, err = lineAt(rd, row, d.At)
 	}
-	if err == nil && d.up != nil {
-		e.up, err = lineAt(rd, row, *d.up)
+	if err == nil && d.Up != nil && gap.Before != nil && *gap.Before == *d.Up {
+		e.up, err = lineAt(rd, row, *d.Up)
 	}
 	// past is the place of the chunk's line past the gap, nil with none in d's range.
 	var past *logstore.Pos

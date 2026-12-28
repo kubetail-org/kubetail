@@ -687,3 +687,30 @@ func TestADemandOlderGivesBackWhatItDidNotSpend(t *testing.T) {
 	require.Positive(t, l.Spent)
 	assert.Equal(t, before+(1<<20)-l.Spent, l.Pool.Load())
 }
+
+// With 10:00:50 to 10:00:59 saved, a read going newer from half past 10:00:44 found
+// 10:00:50 first, so it proved the stretch between empty. A demand going older from the
+// same moment links up to that line (Up), and the file holds one span. A line Up that
+// is not the gap's newer edge links nothing.
+func TestADemandOlderLinksUpToTheLineAReadGoingNewerFoundFirst(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		up    logstore.Pos
+		spans []logstore.Span
+	}{
+		{"the gap's edge", posAt(50), []logstore.Span{{From: posAt(29), To: posAt(59)}}},
+		{"inside the chunk", posAt(55), []logstore.Span{{From: posAt(29), To: posAt(44)}, {From: posAt(50), To: posAt(59)}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			reg, row := savedRegistry(t, noJanitor, servesWeb1, logstore.Fill{Lines: web1Lines(50, 59)})
+			d := older(fromHalfPast(44), 10)
+			d.Up = &tc.up
+
+			_, err := handleOn(t, reg, row, web1Backend()).Cover(t.Context(), d)
+			require.NoError(t, err)
+			assert.Equal(t, tc.spans, spansOf(t, reg, row))
+		})
+	}
+}

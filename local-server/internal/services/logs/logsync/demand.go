@@ -56,9 +56,12 @@ type Demand struct {
 	// Want kept lines past At, plus one.
 	Want int
 	Keep func(ts int64, message string) bool
-	// up is the saved line a backward try links up to over the empty windows an
-	// earlier try proved below it, nil with none.
-	up *logstore.Pos
+	// Up is the saved line a backward read links its first window up to, nil with
+	// none: the line just past the gap, where a read proved the stretch from At to it
+	// empty. A first page's read going newer proves it for the one going older from the
+	// same place (G3), and an earlier try for the empty windows it read below the line.
+	// A read links up only while the line is the gap's newer edge.
+	Up *logstore.Pos
 }
 
 // Ending is how a demand ended.

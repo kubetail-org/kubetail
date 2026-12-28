@@ -22,6 +22,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstore"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/refusal"
 )
 
@@ -180,4 +181,80 @@ func TestASincePastTheClockMovesToIt(t *testing.T) {
 	} {
 		assert.Equal(t, *w.Since, *resolveWindow(w, now).Since, "a Since before the clock, or with no After past an open Until, stays")
 	}
+}
+
+// A counted padding lies past the range's bound, which a first page reads both ways
+// from: the edge behind a page with a count behind it is the bound. An open Since has
+// no padding before it, and with an open Until the range ends before the first page's
+// clock (G2, G3, G4).
+func TestACountedPaddingLiesPastTheRangesBound(t *testing.T) {
+	t.Parallel()
+	moment := func(d time.Duration) logline.Bound {
+		return logline.Bound{At: logline.MomentAt(at(d)), Inclusive: true}
+	}
+	clock := logline.Bound{At: logline.MomentAt(at(10 * time.Second))}
+	for _, tc := range []struct {
+		name          string
+		w             Window
+		before, after int
+		newer, older  logline.Bound
+	}{
+		{"both counted", Window{Since: timeAt(3 * time.Second), Until: timeAt(5 * time.Second), Before: Padding{Lines: 2}, After: Padding{Lines: 4}}, 2, 4, moment(3 * time.Second), moment(5 * time.Second)},
+		{"no count before an open Since", Window{Until: timeAt(5 * time.Second), Before: Padding{Lines: 2}}, 0, 0, logline.Bound{}, moment(5 * time.Second)},
+		{"a count after an open Until", Window{Since: timeAt(3 * time.Second), After: Padding{Lines: 1}}, 0, 1, moment(3 * time.Second), clock},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := resolvedWindow{Window: tc.w, resolvedAt: at(10 * time.Second)}
+			assert.Equal(t, tc.before, w.counted(logline.Older))
+			assert.Equal(t, tc.after, w.counted(logline.Newer))
+			if tc.before != 0 {
+				assert.Equal(t, tc.newer, w.edgeBehind(logline.Newer))
+			}
+			if tc.after != 0 {
+				assert.Equal(t, tc.older, w.edgeBehind(logline.Older))
+			}
+			assert.Equal(t, tc.newer, w.rangeEdge(logline.Older))
+			assert.Equal(t, tc.older, w.rangeEdge(logline.Newer))
+		})
+	}
+	assert.Equal(t, logline.Bound{}, resolvedWindow{}.rangeEdge(logline.Newer), "an open window has no bound")
+}
+
+// A page toward a counted padding that owes lines reads with no far bound going older,
+// and going newer up to the first page's clock, or Until past it: past it a counted
+// After fills by polls. Once the padding owes none, the far bound is the range's
+// (G3, G5).
+func TestAPageTowardACountedPaddingIsBoundByItsCount(t *testing.T) {
+	t.Parallel()
+	w := resolvedWindow{Since: timeAt(3 * time.Second), Until: timeAt(5 * time.Second), Before: Padding{Lines: 2}, After: Padding{Lines: 2}, resolvedAt: at(10 * time.Second)}
+	far := func(d time.Duration, dir logline.Direction) *logstore.Pos {
+		return new(logline.StreamPos(logline.Bound{At: logline.MomentAt(at(d)), Inclusive: true}, logline.Cursor{}, dir.Back()))
+	}
+
+	newer := pageCursor{window: w, dir: logline.Newer, padLeft: 2}
+	assert.Equal(t, far(10*time.Second, logline.Newer), newer.far())
+	newer.padLeft = 0
+	assert.Equal(t, far(5*time.Second, logline.Newer), newer.far())
+	late := newer
+	late.window.Until, late.padLeft = timeAt(time.Minute), 1
+	assert.Equal(t, far(time.Minute, logline.Newer), late.far(), "an Until past the clock")
+
+	older := pageCursor{window: w, dir: logline.Older, padLeft: 1}
+	assert.Nil(t, older.far())
+	older.padLeft = 0
+	assert.Equal(t, far(3*time.Second, logline.Older), older.far())
+}
+
+// A page ends after the last line its counted padding ahead owes, which ends the window
+// (G3).
+func TestAPageEndsAtTheLastLineItsCountOwes(t *testing.T) {
+	t.Parallel()
+	c := pageCursor{window: resolvedWindow{Window: Window{Until: timeAt(time.Second), After: Padding{Lines: 2}}}, dir: logline.Newer, padLeft: 2}
+	assert.Equal(t, []int{0, 1, 2, 3}, secondsOf(c.cutAtCount(webLines(0, 1, 2, 3, 4))))
+	assert.Equal(t, []int{0, 1, 2}, secondsOf(c.cutAtCount(webLines(0, 1, 2))), "short of the count")
+	c.padLeft = 0
+	assert.Equal(t, []int{0, 1}, secondsOf(c.cutAtCount(webLines(0, 1))), "a count owing none was cut at the range's bound")
+
+	ahead, behind := c.window.paddingIn(logline.Older, webLines(0, 1, 2, 3))
+	assert.Equal(t, []int{0, 2}, []int{ahead, behind}, "going older the After is behind")
 }

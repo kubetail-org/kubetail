@@ -81,12 +81,13 @@ type features struct {
 	backward bool // pages from the end, and Prev
 	live     bool // windows whose end is open or past the clock, and Follow
 	span     bool // padding by span
+	count    bool // padding by count
 }
 
-var everything = features{several: true, backward: true, live: true, span: true}
+var everything = features{several: true, backward: true, live: true, span: true, count: true}
 
 // built is what the Service builds so far, which the seeded runs against it generate.
-var built = features{several: true, backward: true, span: true}
+var built = features{several: true, backward: true, span: true, count: true}
 
 // seeds is how many worlds a seeded test generates: fewer under -short.
 func seeds(full int) int {
@@ -270,16 +271,43 @@ func (g gen) request(w world) FetchRequest {
 	// Never Before an open Since: its page says empty-padding (G4), and the checks take
 	// no notice but a byte cap's.
 	if g.built.span && req.Since != nil && g.pad.Float64() < 0.3 {
-		req.Before = Padding{Span: g.span()}
+		req.Before = g.padding(5)
 	}
+	// A counted After that the lines past Until do not fill keeps the window live (G5).
 	if g.built.span && (req.Until != nil || g.built.live) && g.pad.Float64() < 0.3 {
-		req.After = Padding{Span: g.span()}
+		most := 5
+		if !g.built.live {
+			most = min(most, w.linesAfter(*req.Until))
+		}
+		req.After = g.padding(most)
 	}
 	if g.built.backward && g.chance(0.5) {
 		req.PageFrom = PageFromLast
 	}
 	g.caps(&req)
 	return req
+}
+
+// padding is a count of up to most lines, where counts are built and most is one or
+// more, or else a span.
+func (g gen) padding(most int) Padding {
+	if g.built.count && most > 0 && g.pad.Float64() < 0.5 {
+		return Padding{Lines: 1 + g.pad.IntN(most)}
+	}
+	return Padding{Span: g.span()}
+}
+
+// linesAfter is how many lines of every instance the view reads are stamped after t.
+func (w world) linesAfter(t time.Time) int {
+	n := 0
+	for _, in := range w.read(nil) {
+		for _, l := range in.lines {
+			if l.readable() && l.ts.After(t) {
+				n++
+			}
+		}
+	}
+	return n
 }
 
 // span is a span of padding of up to five seconds: often across a line or two, now and
@@ -359,7 +387,8 @@ func windowsEqual(a, b Window) bool {
 // checkCaps checks one page against req's caps: no more lines than its size, and
 // messages that sum to no more than its byte cap but for a first line alone over it,
 // which a page-byte-limit-exceeded notice says (G9). No other notice is owed over
-// stable history.
+// stable history but padding-short and a padding's loud second, which the traversal
+// checks (G3, G4).
 func checkCaps(req FetchRequest, resp FetchResponse, found *problems) {
 	size, most := capOf(req.PageSize, DefaultPageSize, MaxPageSize), capOf(req.MaxPageBytes, MaxPageBytesCap, MaxPageBytesCap)
 	if len(resp.Records) > size {
@@ -374,6 +403,9 @@ func checkCaps(req FetchRequest, resp FetchResponse, found *problems) {
 	}
 	over, said := len(resp.Records) == 1 && bytes > most, 0
 	for _, n := range resp.Notices {
+		if n.Code == refusal.CodePaddingShort || paddingCutBy(n) {
+			continue
+		}
 		if n.Code != refusal.CodePageByteLimitExceeded {
 			found.add("a page says %s: %s", n.Code, n.Message)
 			continue

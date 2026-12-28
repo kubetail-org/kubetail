@@ -121,7 +121,7 @@ func (s *syncer) tried(ctx context.Context, h *Handle, d Demand) (Outcome, error
 			// The next try goes on from the edge, a line the file holds or a place a try
 			// proved: the handle holds what its demand wrote.
 			done.Edge = f.edge
-			d.At, d.From, d.up, d.Want = *f.edge, f.from, f.up, max(d.Want-f.kept, 0)
+			d.At, d.From, d.Up, d.Want = *f.edge, f.from, f.up, max(d.Want-f.kept, 0)
 		}
 		kind := kubelet.FailureKind(f.error)
 		switch {

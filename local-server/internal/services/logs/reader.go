@@ -61,8 +61,15 @@ type reader struct {
 	// included. A logline.StreamPos is a place a read starts strictly past, so the two
 	// agree only for an inclusive moment, whose bound sits at an ordinal no line holds.
 	// Every bound a page gives is one (pageCursor.far).
-	far  *logstore.Pos
+	far *logstore.Pos
+	// pad is the counted padding ahead, nil with none. Its last line ends the reader as
+	// a far bound does.
+	pad  *padCount
 	keep func(ts int64, message string) bool
+	// up is the first line the instance's read the other way found, going newer from
+	// the place this one starts at, nil with none: a demand at that place links up to it
+	// (logsync.Demand.Up).
+	up *logstore.Pos
 	// from is the line the reader goes on from, nil when it starts at no line.
 	from *logsync.PassedLine
 	// hole is a hole the reader owes a line it has not given yet: one it passed with
@@ -72,10 +79,23 @@ type reader struct {
 	// proved is the ranges the last demand proved empty, which the next walk alone
 	// crosses.
 	proved []logsync.Proved
+	// budget is the page's walk budget, nil for the read of a first page's counted
+	// padding behind, which takes every line it reads and so reads no more than its
+	// count.
 	budget *walkBudget
 	// lookBytes is what one look for a hole may read.
 	lookBytes int64
 }
+
+// padCount is a counted padding a reader moves into: beyond is whether a line stamped
+// ts lies in it, and left the lines of it the reader may still read.
+type padCount struct {
+	beyond func(ts int64) bool
+	left   int
+}
+
+// filled is whether p is a padding whose lines are all taken.
+func (p *padCount) filled() bool { return p != nil && p.left == 0 }
 
 // stop is why a reader's walk stopped. edge is where a Cut, a Failed or a Replaced
 // walk stopped, nil when it proved nothing, which a Cut never is; cause says why it
@@ -182,12 +202,12 @@ var errCutWithNoEdge = errors.New("logs: a demand ended cut with no edge")
 // stops it Failed, with its edge and cause. One that was Cut, at a limit or a loud
 // second, stops it Cut, with its edge and cause: the page is cut there and the next
 // page reads on. Each stops it once a last walk has read the lines the read saved up
-// to its edge (G26). Where that walk fills the reader, or spends the page's budget,
-// its own stop stands: the page has what it needs of the instance, and the next page
-// meets the ending again. Where that walk meets a gap before the edge, the file lost
-// lines the read saved: a Cut reader demands the gap again, and a Failed one stops at
-// the last line it reached. A Cut reader whose read's lines are all dropped is cut
-// at its last line, and fails the call with none.
+// to its edge (G26). Where that walk fills the reader, takes the last line of its
+// counted padding, or spends the page's budget, its own stop stands: the page has what
+// it needs of the instance, and the next page meets the ending again. Where that walk
+// meets a gap before the edge, the file lost lines the read saved: a Cut reader demands
+// the gap again, and a Failed one stops at the last line it reached. A Cut reader whose
+// read's lines are all dropped is cut at its last line, and fails the call with none.
 //
 // Every cut has an edge: a line, or going older the start of an empty window the read
 // proved, or a loud second's end or start, which are no line. It lies no farther than
@@ -256,7 +276,7 @@ func (r *reader) walkToStop(ctx context.Context, n int) (readerResult, error) {
 					ended.edge = new(res.last.Pos)
 				}
 			}
-			if res.stop.kind != stopFull && res.stop.kind != stopCut {
+			if res.stop.kind != stopFull && res.stop.kind != stopCut && !r.pad.filled() {
 				res.stop = ended
 			}
 		}
@@ -341,8 +361,8 @@ func (r *reader) walk(rd logstore.Reader, cov logstore.Coverage, n int, res *rea
 		// The walk stops once its next place passes the bound, not once it stands at
 		// it: a bound that reads every line of its moment going older sits before
 		// ordinal 0, where no line is, so a walk at the moment's first line never
-		// stands at it.
-		if r.far != nil && comparePosIn(r.dir, next, *r.far) > 0 {
+		// stands at it. The last line of a counted padding ends the walk the same way.
+		if r.pad.filled() || r.far != nil && comparePosIn(r.dir, next, *r.far) > 0 {
 			res.stop = stop{kind: stopFar}
 			return nil, nil
 		}
@@ -406,6 +426,9 @@ func (r *reader) walk(rd logstore.Reader, cov logstore.Coverage, n int, res *rea
 			return nil, nil
 		}
 		d := logsync.Demand{At: r.at, Dir: r.dir, From: r.from, Far: r.far, Want: n - len(res.records), Keep: r.keep}
+		if r.from == nil {
+			d.Up = r.up
+		}
 		return &d, nil
 	}
 }
@@ -460,7 +483,8 @@ func (r *reader) crossProved(p logsync.Proved, g logstore.Gap) logstore.Pos {
 // readTo reads the lines past r.at up to to, the way r reads, which one span holds,
 // until res holds n records or a line spends the walk's budget, which it answers. It
 // adds each line the caller's test keeps to res, and moves the reader past the lines it
-// read: to to itself where it stopped at neither.
+// read: to to itself where it stopped at neither. It stops at the line that takes the
+// last of the counted padding ahead, and stays there.
 func (r *reader) readTo(rd logstore.Reader, to logstore.Pos, n int, res *readerResult) (bool, error) {
 	// Only the last line read needs a sum, so it is taken once the read ends.
 	var last logstore.Line
@@ -474,8 +498,11 @@ func (r *reader) readTo(rd logstore.Reader, to logstore.Pos, n int, res *readerR
 			res.records = append(res.records, r.st.record(l))
 			res.passed = append(res.passed, logsync.PassedLineOf(l))
 		}
+		if r.pad != nil && r.pad.beyond(l.TS) {
+			r.pad.left--
+		}
 		spent = !r.budget.take(int64(len(l.Message)))
-		return len(res.records) < n && !spent
+		return len(res.records) < n && !spent && !r.pad.filled()
 	})
 	if err != nil {
 		return false, err
@@ -484,7 +511,7 @@ func (r *reader) readTo(rd logstore.Reader, to logstore.Pos, n int, res *readerR
 		r.at, r.from = last.Pos, new(logsync.PassedLineOf(last))
 		res.last = r.from
 	}
-	if len(res.records) < n && !spent {
+	if len(res.records) < n && !spent && !r.pad.filled() {
 		r.at = to
 	}
 	return spent, nil

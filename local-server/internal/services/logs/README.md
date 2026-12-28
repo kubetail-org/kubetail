@@ -338,6 +338,25 @@ A count is counted over the merged lines of the view, not per container. As page
 from the bound they deliver up to the count in all, and no more. A count is 0 to 500 lines and
 a span 0 to 7 days.
 
+A first page reads the counted padding behind the bound it starts from. Where that padding
+ends is the window's edge on that side, and its cursors carry it: no later page reads past it,
+whichever way it reads. A line written behind the pages after the first page is a late line
+(G12), beyond the count. Forward pages do not show it. Pages back toward the edge may still show
+one stamped at or nearer than the edge, by an instance the first page did not read, such as a
+container restarted since.
+
+A limit, a loud second or a failed read can end that read short of its count. The padding then
+ends there, and it is not read again. The page says so:
+
+- `padding-short` with the reason `read-limit` for a limit (G24);
+- the loud second's notice (G23);
+- `padding-short` with the failure's reason and its container for a read that failed (G26). Lines
+  of other containers past that place are left out with it. A failed read of an instance none of
+  the page's reads found a line of ends nothing: the page excludes the instance.
+
+The padding's read has a quarter of the bytes the page's containers share to itself, which the
+range's read cannot spend (G24).
+
 Example: `Until` 10:00:04, `After` of 2 lines, `PageSize` 1. Four pages show 10:00:00, 10:00:03,
 10:00:05 and 10:00:12. The last two are padding, and the last page has no `Next`.
 
@@ -689,6 +708,10 @@ the page needs a read from gets one. To keep that, each instance has a reserve t
 budget cannot spend: one line toward newer lines, or one second of log toward older ones. A
 try that fails has spent its reserve, and the next try gets another.
 
+A first page that reads a counted padding behind its bound keeps a quarter of the shared bytes
+for that read (G3). Each instance's own limits, on its bytes and its requests, hold for each of
+the two reads apart.
+
 A read also passes its budget by what it must read to find where to stop: the second of the
 line it goes on from, the line it is in when the budget runs out, a window it reads again
 smaller. Each is at most one second of log, so at most 1 MiB. So the most a page downloads is
@@ -747,6 +770,8 @@ view. The page goes on with the others.** Guarantee, any history.
   page meets it.
 - The page that excludes an instance keeps the lines of it that it read, up to where the read
   stopped, and names the instance in a `stream-excluded` notice.
+- A first page's read of its counted padding that fails ends the padding there, and the page
+  says so (G3). The next page reads away from that failure, so it would not meet it.
 
 Example: `web-1`'s node answers 503 three times. The page shows 10:00:03 and 10:00:12, names
 `web-1` in a `stream-excluded` notice, and `Excluded` lists it.
@@ -1322,6 +1347,8 @@ the message gets its rest as a line at that part's time, as G49 says of a rest s
 | A previous log the cluster no longer serves | A `stream-skipped` notice, with what the log file holds of it (G22) |
 | An instance was excluded | A `stream-excluded` notice and the `Excluded` list. The viewer shows a warning (G26 to G32) |
 | A second too loud for a page to read | A `stream-skipped` notice, `too-loud` (G23) |
+| A first page's counted padding ended short of its count, at a limit, a loud second or a failed read | `padding-short` with its reason, or the loud second's notice. The padding ends there (G3) |
+| A line was written into a counted padding after the first page read it | It is a late line, beyond the count. Forward pages do not show it. Pages back toward the edge may, where an instance the first page did not read wrote it (G3, G12) |
 | A message over 16 KiB | It ends with `…`. The record's count of cut bytes leaves this cut out (G8) |
 | A line arrived late | It is on a later forward page, out of timestamp order. A backward page does not show it (G12) |
 | A clock went backward inside one instance | Nothing (G17) |

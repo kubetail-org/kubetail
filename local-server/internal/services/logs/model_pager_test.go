@@ -71,6 +71,12 @@ func (p *modelPager) Fetch(_ context.Context, _ cluster.ClusterID, req FetchRequ
 	if len(page.records) == 1 && len(page.records[0].Message) > ran.MaxPageBytes {
 		notices = append(notices, Notice{Code: refusal.CodePageByteLimitExceeded, Message: "the first line alone is over the page's byte cap"})
 	}
+	// A counted Before short of its count is said by the page that finds it: the first
+	// going newer, the last going older (G4).
+	short := view.Since != nil && view.Before.Lines > len(p.w.sides(view.Window, view.Grep, cur).before)
+	if short && (cur.dir == logline.Newer && req.Cursor == nil || cur.dir == logline.Older && !page.more) {
+		notices = append(notices, Notice{Code: refusal.CodePaddingShort, Message: "fewer lines lie before since than the padding asks for"})
+	}
 	return FetchResponse{Request: ran, ResolvedAt: cur.resolvedAt, Records: page.records, Notices: notices, Page: p.cursorsOf(view, cur, page)}, nil
 }
 
