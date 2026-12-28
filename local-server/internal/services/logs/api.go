@@ -63,12 +63,14 @@ type Window struct {
 
 // Notice is something this page wants the caller to know: a Code, and a Message
 // for people. It is about this page alone; a continuation carries none forward,
-// and raises its own. Stream is the container it names, nil for none. Exclusion
+// and raises its own. Stream is the container it names, nil for none. Reason is
+// set on a stream-skipped notice alone: why the container was skipped. Exclusion
 // is set on a stream-excluded notice alone: the instance the page excluded.
 type Notice struct {
 	Code      refusal.Code
 	Message   string
 	Stream    *refusal.Stream
+	Reason    refusal.Code
 	Exclusion *Exclusion
 }
 

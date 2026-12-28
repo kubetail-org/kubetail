@@ -100,7 +100,8 @@ A second with more than 1 MiB of log is a **loud second**.
 
 - **The container stops at that second.** Going older, the page is cut at the second's top.
   Going newer, it is cut at the second's last nanosecond, with the lines the read took before the
-  limit.
+  limit. A page going older reads none of the second, and shows only the lines of it the file
+  already held above the stretch left unread.
 - **The page names the container in a `stream-skipped` notice** with the reason `too-loud`.
 - **A loud second is never an error.** A view whose only container is too loud answers a page
   with no lines, the notice, and a cursor. The next page reads past the second.
@@ -118,7 +119,7 @@ A second with more than 1 MiB of log is a **loud second**.
 Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 
 1. **The query's shared limits**, handed to each demand, and the short page.
-   Status: In review ([#2907](https://github.com/kubetail-org/kubetail/pull/2907)).
+   Status: Done ([#2907](https://github.com/kubetail-org/kubetail/pull/2907)).
 
    - A page's quota is a service setting (`settings.quota`, `kubelet.DefaultQuota`), so a test
      sets small limits. `takeSyncers` divides one `kubelet.QueryLimits` among the instances it
@@ -136,7 +137,24 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
      line reads back from its edge, so a cursor going newer may now hold a cut.
    - Nothing in the syncer ends a demand Cut yet: these are tested over readers and syncers a
      test scripts. Task 3 makes the syncer spend and cut.
-2. **The loud second's notice.** Status: Planned.
+2. **The loud second's notice.** Status: In review ([#2908](https://github.com/kubetail-org/kubetail/pull/2908)).
+
+   - A reader stopped Cut whose cause is a loud second (`kubelet.LoudSecond`) and whose edge
+     is the page's cut names its instance in a `stream-skipped` notice, the cause its message
+     and `too-loud` its reason (`pageQuery.tooLoud`, `LogNotice.reason`). One whose edge lies
+     past the cut, another reader's or a full page's, names nothing: the page that reaches
+     the edge meets the stop again and names it once. Going older, another
+     reader's cut inside the loud second names it at once: the reader goes on from there, and
+     its next read may not meet the limit again. A Cut with any other cause is a limit's, and names nothing.
+   - The cut, the cursors and the page with no line are task 1's: a loud second excludes
+     nothing, and a view whose only instance is too loud answers the notice and a cursor.
+   - Going older, a reader cut at a loud second walks the file down to the second's end alone
+     (`reader.walkToEdge`): a line of it saved below the stretch left unread is not on the
+     page, and one the reader took above that stretch stays. A Cut edge past the reader's far
+     bound, a loud second's across the window's edge, is the bound (`reader.cutEdge`), so no
+     cursor holds a place outside the window.
+   - Nothing in the syncer ends a demand Cut at a loud second yet: these are tested over
+     reader results and syncers a test scripts, going older and going newer.
 3. **Spend and cut.** The syncer spends a demand's limits and ends Cut with an edge, at a limit
    or at a loud second. Status: Planned.
 

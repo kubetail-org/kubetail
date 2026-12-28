@@ -171,7 +171,7 @@ func (s sample) action() tools.LogsReadAction {
 		read.Lines = append(read.Lines, logsinput.ReadLine(rec))
 	}
 	for _, n := range s.resp.Notices {
-		row := logs.Notice{Code: n.Code, Message: logline.ForModel(n.Message), Stream: n.Stream}
+		row := logs.Notice{Code: n.Code, Message: logline.ForModel(n.Message), Stream: n.Stream, Reason: n.Reason}
 		read.Notices = append(read.Notices, tools.LogsNoticeOf(row))
 	}
 	if len(s.records) > 0 {

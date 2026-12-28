@@ -18,6 +18,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"slices"
 	"strings"
@@ -1651,6 +1652,405 @@ func TestAViewWhoseOnlyInstanceIsCutBeforeItsFirstLineAnswersAPage(t *testing.T)
 	require.NotNil(t, resp.Page.Prev)
 	edge := passedAt(58).Pos
 	assert.Equal(t, readerStart{at: edge}, cursorOf(t, *resp.Page.Prev).startOf(webStream))
+}
+
+// loudAt is the loud second at second s.
+func loudAt(s int) kubelet.LoudSecond {
+	return kubelet.LoudAt(at(time.Duration(s) * time.Second))
+}
+
+// tooLoudAt is rr stopped Cut at the top of the loud second at second s, past its last
+// line, as a backward read leaves it.
+func tooLoudAt(rr readerResult, s int) readerResult {
+	rr = cutPast(rr, s)
+	rr.stop.cause = loudAt(s)
+	return rr
+}
+
+// tooLoudNotice is the stream-skipped notice of st cut by the loud second at second s.
+func tooLoudNotice(st stream, s int) Notice {
+	return Notice{Code: refusal.CodeStreamSkipped, Message: loudAt(s).Error(), Stream: new(st.lineKey()), Reason: refusal.CodeTooLoud}
+}
+
+// A continuation going older over web-1 and web-2, where web-1 has a loud second at
+// 10:00:30, is cut at that second's top and names web-1 in a stream-skipped notice
+// whose message says too loud. It excludes nothing, and its Prev reads web-1 on below
+// the second (G23).
+func TestAPageCutAtALoudSecondNamesItsInstance(t *testing.T) {
+	t.Parallel()
+	c := olderFrom(map[instanceKey]position{keyOf(webStream): positionAt(webStream, 55), keyOf(web2Stream): positionAt(web2Stream, 59)})
+	c.window.resolvedAt = closed
+	pq := webView()
+	pq.cursor = c
+	pq.readerResults = []readerResult{tooLoudAt(readerRead(webStream, stopCut, 50, 40), 30), readerRead(web2Stream, stopFull, 45, 35, 20)}
+
+	records, cut, notices := pq.cut()
+	excluded, err := pq.excludeStopped(records, pq.resolved.streams)
+	require.NoError(t, err)
+	page := pq.nextCursors(records, cut, false, nil, closed)
+
+	assert.Equal(t, []int{50, 45, 40, 35}, secondsOf(records))
+	assert.Equal(t, []Notice{tooLoudNotice(webStream, 30)}, notices)
+	assert.Empty(t, excluded)
+	require.NotNil(t, page.Prev)
+	assert.Equal(t, position{Cursor: webStream.instanceCursor().At(passedAt(30).Pos), atCut: true},
+		cursorOf(t, *page.Prev).positions[keyOf(webStream)])
+}
+
+// A page going newer, where web-1 has a loud second at 10:00:30, keeps the line of
+// that second web-1's read took before the limit, is cut past every line of the
+// second's last nanosecond and names web-1. Its Next reads web-1 on past the second:
+// its reader demands from that place, and the syncer reads from strictly past it,
+// which is the next second's start, so the read neither downloads the loud second
+// again nor meets its limit there (G23).
+func TestAPageReadNewerIsCutAtALoudSecondsEndAndReadsOnPastIt(t *testing.T) {
+	t.Parallel()
+	edge := logstore.Pos{TS: at(31*time.Second).UnixNano() - 1, Ord: math.MaxInt}
+	web1 := readerRead(webStream, stopCut, 10, 30)
+	web1.stop.edge, web1.stop.cause = &edge, loudAt(30)
+	pq := webView()
+	pq.cursor = newerFrom(nil)
+	pq.readerResults = []readerResult{web1, readerRead(web2Stream, stopFull, 15, 25, 40)}
+
+	records, cut, notices := pq.cut()
+	next, ok := pq.cursor.cursorAhead(pq.readerResults, records, cut, false, closed)
+
+	assert.Equal(t, []int{10, 15, 25, 30}, secondsOf(records))
+	assert.Equal(t, []Notice{tooLoudNotice(webStream, 30)}, notices)
+	require.True(t, ok)
+	assert.Equal(t, map[instanceKey]position{
+		keyOf(webStream):  {Cursor: webStream.instanceCursor().At(edge), atCut: true},
+		keyOf(web2Stream): positionAt(web2Stream, 25),
+	}, next.positions)
+
+	file, row := readerFile(t)
+	s := &scriptedSyncer{cover: func(logsync.Demand) (logsync.Outcome, error) {
+		return logsync.Outcome{Ending: logsync.Ended}, nil
+	}}
+	_, err := web1ReaderFrom(next, file, row, s).next(t.Context(), 10)
+	require.NoError(t, err)
+	require.Len(t, s.demands, 1)
+	assert.Equal(t, posAt(31*time.Second), s.demands[0].At.Next())
+}
+
+// web1ReaderFrom is the reader of web-1's app a page from c runs, over file's row and
+// s, keeping every line.
+func web1ReaderFrom(c pageCursor, file *logstore.Store, row int64, s *scriptedSyncer) *reader {
+	start := c.startOf(web1Stream())
+	return &reader{
+		file: file, syncer: s, st: web1Stream(), row: row, at: start.at, from: start.from, dir: c.dir, far: c.far(),
+		keep: func(int64, string) bool { return true },
+	}
+}
+
+// web1Page is the page of pageSize lines c answers over web-1 alone, read by
+// web1ReaderFrom, at closed.
+func web1Page(t *testing.T, c pageCursor, pageSize int, file *logstore.Store, row int64, s *scriptedSyncer) FetchResponse {
+	t.Helper()
+	pq := webView()
+	pq.req.PageSize, pq.cursor, pq.resolved.streams = pageSize, c, []stream{web1Stream()}
+	results, err := pq.readAll(t.Context(), []lineReader{web1ReaderFrom(c, file, row, s)})
+	require.NoError(t, err)
+	pq.readerResults = results
+	records, cut, notices := pq.cut()
+	return pq.answer(records, pq.nextCursors(records, cut, false, nil, closed), notices, nil)
+}
+
+// tooLoudOver is cover, a syncer's answer, with its Cut caused by the loud second at
+// second s.
+func tooLoudOver(cover func(logsync.Demand) (logsync.Outcome, error), s int) func(logsync.Demand) (logsync.Outcome, error) {
+	return func(d logsync.Demand) (logsync.Outcome, error) {
+		o, err := cover(d)
+		o.Cause = loudAt(s)
+		return o, err
+	}
+}
+
+// olderPages is the records and the notices of the pages read older from c, of
+// pageSize lines each, over file's row and s, up to the last.
+func olderPages(t *testing.T, c pageCursor, pageSize int, file *logstore.Store, row int64, s *scriptedSyncer) (records []logline.Record, notices [][]Notice) {
+	t.Helper()
+	for range 10 {
+		resp := web1Page(t, c, pageSize, file, row, s)
+		records, notices = append(resp.Records, records...), append(notices, resp.Notices)
+		if resp.Page.Prev == nil {
+			return records, notices
+		}
+		c = cursorOf(t, *resp.Page.Prev)
+	}
+	t.Fatal("the pages read older do not end")
+	return nil, nil
+}
+
+// Pages going older, whose file already holds lines of web-1's loud second at 10:00:30
+// from an earlier read, hold none of them: a reader stops above them on its way to the
+// edge at the second's start, so they take no room on a page. The page cut at the
+// second names web-1 once, and the next reads on below it. A page full before the
+// second names nothing, and the next meets the second again (G23).
+func TestPagesReadOlderHoldNoSavedLineOfALoudSecondAndNameItOnce(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name     string
+		pageSize int
+		// named is the page that names web-1.
+		named int
+	}{
+		{"with room to spare", 10, 0},
+		{"with room for the lines above the second alone", 5, 0},
+		{"full before the second", 4, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			file, row := readerFile(t)
+			saved := logstore.Fill{Stream: row, Lines: []logstore.Line{web1Line(30), {Pos: posAt(30500 * time.Millisecond), Message: "loud"}}}
+			_, err := file.Write(t.Context(), []logstore.Fill{saved}, false)
+			require.NoError(t, err)
+			s := &scriptedSyncer{}
+			s.cover = func(d logsync.Demand) (logsync.Outcome, error) {
+				switch {
+				case d.At.Compare(posAt(30*time.Second)) <= 0:
+					return logsync.Outcome{Ending: logsync.Ended}, nil
+				case d.At.Compare(posAt(31*time.Second)) <= 0:
+					return tooLoudOver(cutOlderAt(t, file, row, 30, 1, 0), 30)(d)
+				}
+				return tooLoudOver(cutOlderAt(t, file, row, 30, 31, 35), 30)(d)
+			}
+			c, err := firstCursor(FetchRequest{Until: timeAt(time.Minute), PageFrom: PageFromLast}, closed)
+			require.NoError(t, err)
+
+			records, notices := olderPages(t, c, tc.pageSize, file, row, s)
+
+			assert.Equal(t, web1Records(31, 35), records)
+			for i, ns := range notices {
+				if i == tc.named {
+					assert.Equal(t, []Notice{tooLoudNotice(web1Stream(), 30)}, ns, "page %d", i)
+				} else {
+					assert.Empty(t, ns, "page %d", i)
+				}
+			}
+		})
+	}
+}
+
+// Pages going older, whose file holds web-1's lines at 10:00:30.800 and 10:00:30.900,
+// inside its loud second, up to 10:00:35 in one span, show those two lines whatever
+// the page size: a reader walks down into the second before its demand below meets the
+// limit there, and keeps what the file held. The page cut at the second names web-1
+// once, and the pages below give every line once (G18, G23).
+func TestPagesReadOlderKeepTheSavedLinesAboveALoudSecondsUnreadStretch(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name     string
+		pageSize int
+		// named is the page that names web-1.
+		named int
+	}{
+		{"on the page cut at the second", 10, 0},
+		{"on a page full inside the second", 6, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			file, row := readerFile(t)
+			saved := web1Fill(row, 31, 35)
+			saved.Lines = append([]logstore.Line{
+				{Pos: posAt(30800 * time.Millisecond), Message: "loud"}, {Pos: posAt(30900 * time.Millisecond), Message: "loud"},
+			}, saved.Lines...)
+			_, err := file.Write(t.Context(), []logstore.Fill{saved}, false)
+			require.NoError(t, err)
+			s := &scriptedSyncer{}
+			s.cover = func(d logsync.Demand) (logsync.Outcome, error) {
+				switch {
+				case d.At.Compare(posAt(35*time.Second)) > 0:
+					return logsync.Outcome{Ending: logsync.Covered, Proved: []logsync.Proved{{From: posAt(35 * time.Second).Next(), To: d.At.Prev()}}}, nil
+				case d.At.Compare(posAt(30*time.Second)) > 0:
+					return logsync.Outcome{Ending: logsync.Cut, Edge: new(posAt(30 * time.Second)), Cause: loudAt(30)}, nil
+				}
+				return writesOlder(t, file, row)(d)
+			}
+			c, err := firstCursor(FetchRequest{Since: timeAt(20 * time.Second), Until: timeAt(time.Minute), PageFrom: PageFromLast}, closed)
+			require.NoError(t, err)
+
+			records, notices := olderPages(t, c, tc.pageSize, file, row, s)
+
+			inside := []logline.Record{line("web-1", "app", 30800*time.Millisecond, "loud"), line("web-1", "app", 30900*time.Millisecond, "loud")}
+			assert.Equal(t, slices.Concat(web1Records(20, 29), inside, web1Records(31, 35)), records)
+			for i, ns := range notices {
+				if i == tc.named {
+					assert.Equal(t, []Notice{tooLoudNotice(web1Stream(), 30)}, ns, "page %d", i)
+				} else {
+					assert.Empty(t, ns, "page %d", i)
+				}
+			}
+		})
+	}
+}
+
+// A loud second across the window's bound cuts the page at the bound, not past it: the
+// second's end going newer lies past Until, its start going older before Since, and a
+// cursor holds no place outside the window. The page names web-1 and hands on a cursor
+// whose page reads nothing, names nothing and ends the traversal (G19, G23).
+func TestAPageCutAtALoudSecondAcrossTheWindowsBoundHandsOnACursorInsideIt(t *testing.T) {
+	t.Parallel()
+	bound := at(30500 * time.Millisecond)
+	for _, tc := range []struct {
+		name    string
+		req     FetchRequest
+		cover   func(*testing.T, *logstore.Store, int64) func(logsync.Demand) (logsync.Outcome, error)
+		records []logline.Record
+		cursor  func(Page) *string
+		at      logstore.Pos
+	}{
+		{
+			"newer, past Until", FetchRequest{Until: &bound, PageFrom: PageFromFirst},
+			func(t *testing.T, file *logstore.Store, row int64) func(logsync.Demand) (logsync.Outcome, error) {
+				return func(d logsync.Demand) (logsync.Outcome, error) {
+					_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 26, 30)}, false)
+					require.NoError(t, err)
+					edge := logstore.Pos{TS: at(31*time.Second).UnixNano() - 1, Ord: math.MaxInt}
+					proved := []logsync.Proved{{From: d.At.Next(), To: posAt(26 * time.Second).Prev()}, {From: posAt(30 * time.Second).Next(), To: edge}}
+					return logsync.Outcome{Ending: logsync.Cut, Edge: &edge, Proved: proved}, nil
+				}
+			},
+			web1Records(26, 30), func(p Page) *string { return p.Next },
+			logstore.Pos{TS: bound.UnixNano(), Ord: math.MaxInt},
+		},
+		{
+			"older, before Since", FetchRequest{Since: &bound, Until: timeAt(time.Minute), PageFrom: PageFromLast},
+			func(t *testing.T, file *logstore.Store, row int64) func(logsync.Demand) (logsync.Outcome, error) {
+				return cutOlderAt(t, file, row, 30, 31, 35)
+			},
+			web1Records(31, 35), func(p Page) *string { return p.Prev },
+			logstore.Pos{TS: bound.UnixNano()},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			file, row := readerFile(t)
+			s := &scriptedSyncer{cover: tooLoudOver(tc.cover(t, file, row), 30)}
+			c, err := firstCursor(tc.req, closed)
+			require.NoError(t, err)
+
+			resp := web1Page(t, c, 10, file, row, s)
+
+			assert.Equal(t, tc.records, resp.Records)
+			assert.Equal(t, []Notice{tooLoudNotice(web1Stream(), 30)}, resp.Notices)
+			require.NotNil(t, tc.cursor(resp.Page))
+			on := cursorOf(t, *tc.cursor(resp.Page))
+			assert.Equal(t, readerStart{at: tc.at}, on.startOf(webStream))
+
+			// The cursor ends the traversal: the page it answers reads nothing and names
+			// nothing again.
+			demands := len(s.demands)
+			resp = web1Page(t, on, 10, file, row, s)
+
+			assert.Len(t, s.demands, demands)
+			assert.Empty(t, resp.Records)
+			assert.Empty(t, resp.Notices)
+			assert.Nil(t, tc.cursor(resp.Page))
+		})
+	}
+}
+
+// A page going older from web-1's line at 10:00:40, whose reader is cut at the loud
+// second at 10:00:30 before its first line, names web-1. Its Prev reads on below the
+// second, and its Next, having no line to read back from, from the second's start
+// (G18, G23).
+func TestAContinuationCutAtALoudSecondBeforeItsFirstLineReadsBothWaysFromTheSecond(t *testing.T) {
+	t.Parallel()
+	file, row := readerFile(t)
+	s := &scriptedSyncer{cover: tooLoudOver(cutOlderAt(t, file, row, 30, 1, 0), 30)}
+	c := olderFrom(map[instanceKey]position{keyOf(web1Stream()): positionAt(web1Stream(), 40)})
+	c.window.resolvedAt = closed
+
+	resp := web1Page(t, c, 10, file, row, s)
+
+	assert.Empty(t, resp.Records)
+	assert.Equal(t, []Notice{tooLoudNotice(web1Stream(), 30)}, resp.Notices)
+	require.NotNil(t, resp.Page.Prev)
+	require.NotNil(t, resp.Page.Next)
+	assert.Equal(t, readerStart{at: posAt(30 * time.Second)}, cursorOf(t, *resp.Page.Prev).startOf(webStream))
+	assert.Equal(t, readerStart{at: posAt(30 * time.Second)}, cursorOf(t, *resp.Page.Next).startOf(webStream))
+}
+
+// A first page from the end of a view of web-1 alone, whose first window is a loud
+// second, answers no line and no error: the notice, and a Prev that reads on below the
+// second (G23).
+func TestAViewOfOneTooLoudStreamAnswersThePage(t *testing.T) {
+	t.Parallel()
+	c, err := firstCursor(FetchRequest{Until: timeAt(time.Minute), PageFrom: PageFromLast}, closed)
+	require.NoError(t, err)
+	pq := webView()
+	pq.cursor, pq.resolved.streams = c, []stream{webStream}
+	pq.readerResults = []readerResult{tooLoudAt(readerRead(webStream, stopCut), 59)}
+
+	records, cut, notices := pq.cut()
+	excluded, err := pq.excludeStopped(records, pq.resolved.streams)
+	require.NoError(t, err)
+	resp := pq.answer(records, pq.nextCursors(records, cut, false, nil, closed), append(excluded, notices...), nil)
+
+	assert.Empty(t, resp.Records)
+	assert.Equal(t, []Notice{tooLoudNotice(webStream, 59)}, resp.Notices)
+	assert.Empty(t, resp.Excluded)
+	require.NotNil(t, resp.Page.Prev)
+	assert.Equal(t, readerStart{at: passedAt(59).Pos}, cursorOf(t, *resp.Page.Prev).startOf(webStream))
+}
+
+// A page that ends anywhere but at a loud second has no stream-skipped notice. A loud
+// second past its cut is the next page's to name, once (G23); a cut at a limit names
+// nothing, whatever its cause (G24).
+func TestAPageThatEndsBeforeALoudSecondNamesNothing(t *testing.T) {
+	t.Parallel()
+	web1 := readerRead(webStream, stopCut, 50, 40)
+	atLimit := cutPast(web1, 30)
+	atLimit.stop.cause = errors.New("the stream's bytes are spent")
+	for _, tc := range []struct {
+		name       string
+		pageSize   int
+		web1, web2 readerResult
+		records    []int
+		cut        mergePlace
+	}{
+		{"at another instance's nearer cut", 10, tooLoudAt(web1, 30), cutPast(readerRead(web2Stream, stopCut, 45), 35),
+			[]int{50, 45, 40}, mergePlace{rank: 1, pos: passedAt(35).Pos}},
+		{"at a full page", 2, tooLoudAt(web1, 30), readerRead(web2Stream, stopFull, 45, 35),
+			[]int{50, 45}, mergePlace{rank: 1, pos: passedAt(45).Pos}},
+		{"at a limit", 10, atLimit, readerRead(web2Stream, stopFull, 45, 35),
+			[]int{50, 45, 40, 35}, mergePlace{rank: 0, pos: passedAt(30).Pos}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			pq := webView()
+			pq.req.PageSize, pq.cursor = tc.pageSize, olderFrom(nil)
+			pq.readerResults = []readerResult{tc.web1, tc.web2}
+
+			records, cut, notices := pq.cut()
+
+			assert.Equal(t, tc.records, secondsOf(records))
+			assert.Equal(t, &tc.cut, cut)
+			assert.Empty(t, notices)
+		})
+	}
+}
+
+// Going older, a page full at web-2's line at 10:00:30.500, inside web-1's loud second
+// at 10:00:30, names web-1: web-1 goes on from that line, and its next read, which ends
+// there, counts only the bytes below, so no later page is sure to name the second (G23).
+func TestAPageCutInsideAnotherInstancesLoudSecondNamesIt(t *testing.T) {
+	t.Parallel()
+	inside := logsync.PassedLine{Pos: posAt(30500 * time.Millisecond)}
+	web2 := readerRead(web2Stream, stopFull, 45)
+	web2.records = append(web2.records, line("web-2", "app", 30500*time.Millisecond, "inside"), line("web-2", "app", 30400*time.Millisecond, "below"))
+	web2.passed = append(web2.passed, inside, logsync.PassedLine{Pos: posAt(30400 * time.Millisecond)})
+	web2.last = &web2.passed[len(web2.passed)-1]
+	pq := webView()
+	pq.req.PageSize, pq.cursor = 3, olderFrom(nil)
+	pq.readerResults = []readerResult{tooLoudAt(readerRead(webStream, stopCut, 40), 30), web2}
+
+	records, cut, notices := pq.cut()
+
+	assert.Len(t, records, 3)
+	assert.Equal(t, &mergePlace{rank: 1, pos: inside.Pos}, cut)
+	assert.Equal(t, []Notice{tooLoudNotice(webStream, 30)}, notices)
 }
 
 // A page whose every instance is excluded, with no line to show, is an error, which

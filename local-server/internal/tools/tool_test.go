@@ -174,6 +174,15 @@ func TestAnExclusionsMessageIsCleanOnTheWire(t *testing.T) {
 	assert.Equal(t, "dial https://[redacted]@node-1:10250/logsrefused", got.Message)
 }
 
+// A stream-skipped notice's reason reaches the wire, and a notice with none carries
+// none.
+func TestANoticesReasonReachesTheWire(t *testing.T) {
+	t.Parallel()
+	got := LogsNoticeOf(logs.Notice{Code: refusal.CodeStreamSkipped, Message: "too loud", Reason: refusal.CodeTooLoud})
+	assert.Equal(t, new("too-loud"), got.Reason)
+	assert.Nil(t, LogsNoticeOf(logs.Notice{Code: refusal.CodePaddingShort}).Reason)
+}
+
 // A notice's own message reaches the wire with no credential, as its exclusion's does. (G10)
 func TestANoticesMessageIsCleanOnTheWire(t *testing.T) {
 	t.Parallel()
