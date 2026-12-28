@@ -435,12 +435,14 @@ func LogsPaddingOf(p logs.Padding) LogsPadding {
 }
 
 // LogsNotice is something a page or a follow said, by code. Stream is the
-// container it names, nil for none; Exclusion is set on a stream-excluded notice of
-// a page alone, and a row never keeps one.
+// container it names, nil for none; Reason is set on a stream-skipped notice alone;
+// Exclusion is set on a stream-excluded notice of a page alone, and a row never
+// keeps one.
 type LogsNotice struct {
 	Code      string         `json:"code"`
 	Message   string         `json:"message"`
 	Stream    *LogsStream    `json:"stream,omitempty"`
+	Reason    *string        `json:"reason,omitempty"`
 	Exclusion *LogsExclusion `json:"-"`
 }
 
@@ -470,6 +472,9 @@ func LogsNoticeOf(n logs.Notice) LogsNotice {
 	out := LogsNotice{Code: string(n.Code), Message: logline.ForModel(n.Message)}
 	if n.Stream != nil {
 		out.Stream = new(LogsStreamOf(*n.Stream, ""))
+	}
+	if n.Reason != "" {
+		out.Reason = new(string(n.Reason))
 	}
 	if n.Exclusion != nil {
 		out.Exclusion = new(LogsExclusionOf(*n.Exclusion))

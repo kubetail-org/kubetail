@@ -669,7 +669,11 @@ history.
 
 The page is cut at that second, and the next page reads on past it. A page that reads toward
 newer lines may hold the lines of that second it read before the limit. A page that reads
-toward older lines holds none. The lines left out are on no later page of that direction.
+toward older lines reads none of it. The lines left out are on no later page of that direction.
+
+Which lines of a loud second a page shows is not fixed. A page may also hold lines of that
+second the log file already had, from an earlier page or a tail, so two traversals can differ
+there. Every line a traversal leaves out lies in a second one of its notices names.
 
 A loud second is never an error, and it excludes nothing. A view whose only container is too
 loud answers a page with no lines, the notice and a cursor.

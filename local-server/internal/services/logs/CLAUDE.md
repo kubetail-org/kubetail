@@ -11,8 +11,7 @@ A **tail** is the cursor tail a caller opens (`TailFromCursor`, `cursorTail`,
 [`docs/read-contracts/go.md`](../../../../apps/desktop/docs/read-contracts/go.md)). A **tailer** is one
 stream's following read beneath it, shared by every tail of that stream.
 
-Each sub-package (`logline`, `refusal`, `iso8601`, `kubelet`, `logstore`, `logsync`,
-`logstest`) is a leaf beneath `logs`; none imports it. The root `.gitignore` ignores `logs`
+Each sub-package is a leaf beneath `logs`; none imports it. The root `.gitignore` ignores `logs`
 folders, so this package has its own exception there.
 
 ## The file (`logstore`)
@@ -91,10 +90,10 @@ words. The sentinels a scope raises (`ErrNoCache`, `ErrSyncing`, `ErrTooMany`) l
   - A backward read checks its limits only between windows; a window begun or replaced past them
     is the one-second window. A forward read is cut inside its GET, never before its first line in
     range.
-  - **Every cut has an edge**: a line, or an empty window's start (`streamFill.stop`, where the
-    walk stops).
+  - **Every cut has an edge**: a line, an empty window's start or a loud second's end or start.
   - A second past 1 MiB is a `LoudSecond`. The page is cut at that second, names the stream in a
-    `stream-skipped` notice, and is never refused for it.
+    `stream-skipped` notice, and is never refused for it. Going older it reads none of it. A cut's
+    edge past the far bound is the bound (`reader.cutEdge`).
   - A tail's fill reads under `FollowLimits`, reads every second whole and is cut only at a
     second's end.
 
@@ -190,5 +189,4 @@ on kind (`_kind_test.go`); change those first. A `kubelet` test sets `Refused` t
 `kubelet`'s claim tests carry a smaller one.
 `breakFile` fails a log file's statements from under the service (a raising trigger fails a write,
 a dropped table every read of it); `logstore`'s tests do the same with `refuse`, `refuseClose` and
-`alter`. A test package keeps its own copies of the one-line helpers (`at`, `line`, `lineAt`)
-rather than importing them.
+`alter`. A test package keeps its own copies of the one-line helpers (`at`, `line`).

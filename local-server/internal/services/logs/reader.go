@@ -19,9 +19,12 @@ package logs
 import (
 	"context"
 	"errors"
+	"math"
 	"slices"
 	"sync/atomic"
+	"time"
 
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/kubelet"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstore"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logsync"
@@ -187,7 +190,8 @@ var errCutWithNoEdge = errors.New("logs: a demand ended cut with no edge")
 // at its last line, and fails the call with none.
 //
 // Every cut has an edge: a line, or going older the start of an empty window the read
-// proved, which is no line. A Cut demand with none fails the call.
+// proved, or a loud second's end or start, which are no line. It lies no farther than
+// the reader's far bound (cutEdge). A Cut demand with none fails the call.
 func (r *reader) walkToStop(ctx context.Context, n int) (readerResult, error) {
 	res := readerResult{st: r.st}
 	var asked *logstore.Pos
@@ -221,7 +225,7 @@ func (r *reader) walkToStop(ctx context.Context, n int) (readerResult, error) {
 			if o.Edge == nil {
 				return readerResult{}, errCutWithNoEdge
 			}
-			ended = stop{kind: stopCut, edge: o.Edge, cause: o.Cause}
+			ended = stop{kind: stopCut, edge: r.cutEdge(*o.Edge), cause: o.Cause}
 		case logsync.Live:
 			panic("not implemented: step 12")
 		default: // Replaced
@@ -261,6 +265,21 @@ func (r *reader) walkToStop(ctx context.Context, n int) (readerResult, error) {
 	}
 }
 
+// cutEdge is where a reader whose demand ended Cut at edge stops: edge, or the reader's
+// far bound where edge lies past it. A loud second's edge is that second's end or
+// start, which can lie past the window, and a cursor holds no place outside it
+// (position.atCut). The read proved the stretch up to edge, so at the bound the reader
+// stands past every line of the bound's timestamp (isCutPlace).
+func (r *reader) cutEdge(edge logstore.Pos) *logstore.Pos {
+	if r.far == nil || comparePosIn(r.dir, edge, *r.far) <= 0 {
+		return &edge
+	}
+	if r.dir == logline.Older {
+		return &logstore.Pos{TS: r.far.TS, Ord: 0}
+	}
+	return &logstore.Pos{TS: r.far.TS, Ord: math.MaxInt}
+}
+
 // walkFile is one walk of the file into res (walk), the chunks it read, and the
 // demand to send, nil with none. It tells the syncer it has walked.
 func (r *reader) walkFile(ctx context.Context, n int, res *readerResult) ([]logstore.Chunk, *logsync.Demand, error) {
@@ -281,10 +300,19 @@ func (r *reader) walkFile(ctx context.Context, n int, res *readerResult) ([]logs
 // walkToEdge is one walk of the file into res up to the edge of o, an Ended, a Failed
 // or a Cut demand's, the chunks it read, and the gap it stopped at before the edge,
 // nil with none. It crosses what o proved.
+//
+// Going older, a walk to a loud second's edge, its start, stops above the second. The
+// file can hold lines of the second below the stretch the read left, from a read going
+// newer. A page that filled among them would go on from below that stretch, and no
+// page would name the second (G23). A reader that already took lines of the second
+// stands inside it, so this walk reads no line, and the page keeps those lines.
 func (r *reader) walkToEdge(ctx context.Context, n int, res *readerResult, o logsync.Outcome) ([]logstore.Chunk, *logsync.Demand, error) {
 	far := r.far
 	defer func() { r.far = far }()
 	edge := *o.Edge
+	if loud, ok := errors.AsType[kubelet.LoudSecond](o.Cause); ok && o.Ending == logsync.Cut && r.dir == logline.Older {
+		edge = logstore.Pos{TS: loud.At.Add(time.Second).UnixNano()}
+	}
 	if far != nil {
 		edge = nearerIn(r.dir, edge, *far)
 	}

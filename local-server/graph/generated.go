@@ -755,6 +755,7 @@ type ComplexityRoot struct {
 		Code      func(childComplexity int) int
 		Exclusion func(childComplexity int) int
 		Message   func(childComplexity int) int
+		Reason    func(childComplexity int) int
 		Stream    func(childComplexity int) int
 	}
 
@@ -4383,6 +4384,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.LogNotice.Message(childComplexity), true
+	case "LogNotice.reason":
+		if e.ComplexityRoot.LogNotice.Reason == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LogNotice.Reason(childComplexity), true
 	case "LogNotice.stream":
 		if e.ComplexityRoot.LogNotice.Stream == nil {
 			break
@@ -9270,6 +9277,8 @@ func (ec *executionContext) childFields_LogNotice(ctx context.Context, field gra
 		return ec.fieldContext_LogNotice_message(ctx, field)
 	case "stream":
 		return ec.fieldContext_LogNotice_stream(ctx, field)
+	case "reason":
+		return ec.fieldContext_LogNotice_reason(ctx, field)
 	case "exclusion":
 		return ec.fieldContext_LogNotice_exclusion(ctx, field)
 	}
@@ -22953,6 +22962,29 @@ func (ec *executionContext) fieldContext_LogNotice_stream(_ context.Context, fie
 		},
 	}
 	return fc, nil
+}
+
+func (ec *executionContext) _LogNotice_reason(ctx context.Context, field graphql.CollectedField, obj *tools.LogsNotice) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_LogNotice_reason(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Reason, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_LogNotice_reason(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("LogNotice", field, false, false, "String")
 }
 
 func (ec *executionContext) _LogNotice_exclusion(ctx context.Context, field graphql.CollectedField, obj *tools.LogsNotice) (ret graphql.Marshaler) {
@@ -44074,6 +44106,11 @@ func (ec *executionContext) _LogNotice(ctx context.Context, sel ast.SelectionSet
 			}
 		case "stream":
 			out.Values[i] = ec._LogNotice_stream(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "reason":
+			out.Values[i] = ec._LogNotice_reason(ctx, field, obj)
 			if out.Values[i] == graphql.RequiredNull {
 				out.Invalids++
 			}

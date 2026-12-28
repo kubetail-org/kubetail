@@ -18,6 +18,7 @@ package logs
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"regexp"
@@ -441,9 +442,6 @@ func (pq *pageQuery) readAll(ctx context.Context, readers []lineReader) ([]reade
 // excludes.
 func (pq *pageQuery) cut() (records []logline.Record, at *mergePlace, notices []Notice) {
 	for _, rr := range pq.readerResults {
-		if rr.stop.kind == stopCut && rr.stop.cause != nil {
-			panic("not implemented: step 9") // coverage:ignore step 9 builds a stop at a limit or a loud second
-		}
 		if rr.hole != nil {
 			panic("not implemented: step 11") // coverage:ignore step 11 builds holes
 		}
@@ -464,7 +462,36 @@ func (pq *pageQuery) cut() (records []logline.Record, at *mergePlace, notices []
 	if len(kept) < len(records) {
 		at = new(mergePlaceOf(ranks, kept[len(kept)-1]))
 	}
-	return kept, at, notices
+	return kept, at, append(pq.tooLoud(at), notices...)
+}
+
+// tooLoud is the stream-skipped notice of each instance the page leaves a loud second
+// of, its message the stop's cause, and none for a page that ends anywhere else (G23):
+//
+//   - the instance whose loud second is the page's cut at;
+//   - going older, an instance whose loud second holds at, another reader's. It goes on
+//     from at, inside the second, and a read that ends there counts only the bytes
+//     below, so it may not meet the limit again.
+//
+// A loud second past the cut is named by the page that reaches it, where its reader
+// meets the stop again, so no notice repeats.
+func (pq *pageQuery) tooLoud(at *mergePlace) []Notice {
+	if at == nil {
+		return nil
+	}
+	var notices []Notice
+	for rank, rr := range pq.readerResults {
+		loud, ok := errors.AsType[kubelet.LoudSecond](rr.stop.cause)
+		if !ok || rr.stop.kind != stopCut {
+			continue
+		}
+		second := loud.At.UnixNano()
+		inside := pq.cursor.dir == logline.Older && second <= at.pos.TS && at.pos.TS < second+int64(time.Second)
+		if rank == at.rank && *rr.stop.edge == at.pos || rank != at.rank && inside {
+			notices = append(notices, Notice{Code: refusal.CodeStreamSkipped, Message: loud.Error(), Stream: new(rr.st.lineKey()), Reason: refusal.CodeTooLoud})
+		}
+	}
+	return notices
 }
 
 // excludeStopped excludes the instance of each reader that stopped Failed, as

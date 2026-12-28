@@ -299,7 +299,7 @@ checks page order, traversal completeness, both directions and cursor progress:
 | --- | --- |
 | Page order | Every two adjacent records are in G11's order |
 | Traversal completeness | A stable traversal equals the model's result, at every page size and byte cap (G18) |
-| Both directions | A forward and a backward traversal of stable history give the same lines, but those G23 leaves out |
+| Both directions | A forward and a backward traversal of stable history give the same lines, but those of a second a notice names (G23) |
 | Cursor progress | Every `Prev` and `Next` page moves the traversal, and none hands back its cursor (G19) |
 | Exclusion | An exclusion a request carries gives no line, from the kubelet or the file (G29) |
 | Tail continuity | Over continuous history, a tail sends each line once (G38) |
