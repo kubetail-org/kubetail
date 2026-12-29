@@ -260,13 +260,10 @@ describe('RightSidebar', () => {
     expect(panelWidth()).toBe('1600px');
   });
 
-  it.each<[AppMode, string]>([
-    ['chat', '240px'],
-    ['dashboard', '320px'],
-  ])('in %s mode, opens at %s', (mode, width) => {
+  it.each<AppMode>(['chat', 'dashboard'])('in %s mode, opens at its 240px minimum', (mode) => {
     renderPanel({ mode });
     clickToggle();
-    expect(panelWidth()).toBe(width);
+    expect(panelWidth()).toBe('240px');
   });
 
   it('keeps its width per mode, since the two hold different things', () => {

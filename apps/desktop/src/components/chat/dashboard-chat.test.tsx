@@ -33,10 +33,9 @@ vi.mock('@/components/shell/onboarding', () => ({
 }));
 
 // The panes and the strip have suites of their own; here they report what they were handed.
-const { paneProps, tabsState, activeCluster } = vi.hoisted(() => ({
+const { paneProps, tabsState } = vi.hoisted(() => ({
   paneProps: { current: null as Record<string, unknown> | null },
   tabsState: { active: undefined as string | undefined, markDeleted: vi.fn(), newChat: vi.fn() },
-  activeCluster: { current: undefined } as { current: unknown },
 }));
 vi.mock('@/components/chat/chat-pane', () => ({
   ChatPane: (props: Record<string, unknown>) => {
@@ -54,7 +53,6 @@ vi.mock('./chat-tabs', async (importOriginal) => ({
   ChatTabs: () => <div data-testid="chat-tabs" />,
 }));
 vi.mock('@/lib/dashboard-chat-tabs', () => ({ useDashboardChatTabs: () => tabsState }));
-vi.mock('@/lib/active-cluster', () => ({ useActiveCluster: () => ({ cluster: activeCluster.current }) }));
 // The providers of what a new chat starts with subscribe; each has a suite of its own.
 vi.mock('@/lib/models', () => ({
   ModelsProvider: ({ children }: { children: React.ReactNode }) => children,
@@ -84,12 +82,9 @@ function render(path = '/dashboard') {
 
 const search = (router: { state: { location: { search: Record<string, unknown> } } }) => router.state.location.search;
 
-const cluster = (name: string) => ({ id: 'cl1', spec: { name, source: { kubeconfig: null } } });
-
 beforeEach(() => {
   paneProps.current = null;
   tabsState.active = undefined;
-  activeCluster.current = cluster('kind-kubetail');
   vi.clearAllMocks();
 });
 
@@ -113,23 +108,8 @@ describe('DashboardChat', () => {
 
     expect(paneProps.current).toMatchObject({ mode: 'dashboard', oneLine: true });
     expect(paneProps.current).not.toHaveProperty('chatID');
-    expect(screen.getByRole('heading')).toHaveTextContent('Ask about kind-kubetail');
-    expect(screen.getByText('To ask about a pod, node or event, pick Ask about in its menu.')).toBeInTheDocument();
-  });
-
-  it('asks about your cluster while the window has none', async () => {
-    activeCluster.current = undefined;
-    await render();
     expect(screen.getByRole('heading')).toHaveTextContent('Ask about your cluster');
-  });
-
-  // The cluster's name is the cluster's text: an invisible character in it is spelled.
-  it('draws the cluster’s name through VisibleText, truncated on its line', async () => {
-    activeCluster.current = cluster('prod\u200b');
-    await render();
-    const name = screen.getByTitle('An invisible character').parentElement!;
-    expect(name).toHaveClass('truncate');
-    expect(screen.getByText('Ask about')).toHaveClass('shrink-0');
+    expect(screen.getByText('To ask about a pod, node or event, pick Ask about in its menu.')).toBeInTheDocument();
   });
 
   it('opens the active tab’s chat, whose composer says Reply', async () => {

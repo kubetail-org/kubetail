@@ -37,8 +37,8 @@ afterEach(() => {
 
 // jsdom loads no CSS and lays nothing out, so every element reads as changing instantly at
 // no width; this gives the panel a computed transition, by default its 200ms slide, and the
-// width it starts at, which the returned setter moves. The contents hold the 256px open width.
-function stubPanelTransition(transition: Partial<CSSStyleDeclaration> = SLIDE, startWidth = 256) {
+// width it starts at, which the returned setter moves. The contents hold the 200px open width.
+function stubPanelTransition(transition: Partial<CSSStyleDeclaration> = SLIDE, startWidth = 200) {
   let width = startWidth;
   const isPanel = (el: Element) => (el as HTMLElement).dataset.testid === 'left-sidebar-panel';
   const computed = window.getComputedStyle;
@@ -47,7 +47,7 @@ function stubPanelTransition(transition: Partial<CSSStyleDeclaration> = SLIDE, s
   );
   const isContents = (el: HTMLElement) => el.dataset.testid === 'left-sidebar-contents';
   vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
-    if (isContents(this)) return 256;
+    if (isContents(this)) return 200;
     return isPanel(this) ? width : 0;
   });
   return (px: number) => {
@@ -168,12 +168,12 @@ describe('LeftSidebarPanel', () => {
   it('closes to no width, keeping its contents at the open width so they slide out', () => {
     stubPanelTransition();
     const { rerender } = render(<LeftSidebarPanel open nav={<div>nav-content</div>} />);
-    expect(panel().style.width).toBe('256px');
+    expect(panel().style.width).toBe('200px');
     expect(panel()).not.toHaveAttribute('inert');
 
     rerender(<LeftSidebarPanel open={false} nav={<div>nav-content</div>} />);
     expect(panel().style.width).toBe('0px');
-    expect(contents().style.width).toBe('256px');
+    expect(contents().style.width).toBe('200px');
     // The library's `flex-1` would make the row's width its basis, and reflow it.
     expect(contents()).toHaveClass('flex-none');
     expect(contents()).not.toHaveClass('flex-1');
@@ -296,7 +296,7 @@ describe('LeftSidebarPanel', () => {
     fireEvent.transitionCancel(panel(), { propertyName: 'width' });
     expect(screen.queryByRole('separator', { name: 'Resize sidebar' })).not.toBeInTheDocument();
 
-    setPanelWidth(256);
+    setPanelWidth(200);
     fireEvent.transitionEnd(panel(), { propertyName: 'width' });
     expect(handle()).toBeInTheDocument();
   });
@@ -305,12 +305,12 @@ describe('LeftSidebarPanel', () => {
   it('offers its handle once it has slid open to its cap', () => {
     const setPanelWidth = stubPanelTransition(SLIDE, 0);
     localStorage.setItem('kubetail:sidebar-width', '480');
-    const ui = (open: boolean) => <LeftSidebarPanel open={open} room={{ css: '256px', px: () => 256 }} />;
+    const ui = (open: boolean) => <LeftSidebarPanel open={open} room={{ css: '200px', px: () => 200 }} />;
     const { rerender } = render(ui(false));
     rerender(ui(true));
-    expect(panel().style.maxWidth).toBe('256px');
-    expect(contents().style.maxWidth).toBe('256px');
-    setPanelWidth(256);
+    expect(panel().style.maxWidth).toBe('200px');
+    expect(contents().style.maxWidth).toBe('200px');
+    setPanelWidth(200);
     fireEvent.transitionEnd(panel(), { propertyName: 'width' });
     expect(handle()).toBeInTheDocument();
   });

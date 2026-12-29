@@ -26,8 +26,8 @@ import { ResizeHandle } from '@/components/primitives/resize-handle';
 import type { LeftSidebarRoom } from '@/components/shell/right-sidebar';
 import { usePersistedSize } from '@/lib/persisted-size';
 
-// Drag-resize bounds (px); `initial` matches the library's 16rem.
-const WIDTH = { min: 200, max: 480, initial: 256 };
+// Drag-resize bounds (px). A first open leaves the page the most room.
+const WIDTH = { min: 200, max: 480, initial: 200 };
 const WIDTH_KEY = 'sidebar-width';
 
 // Closes the popups opened from `root`, leaving any opened elsewhere: a Base UI popup's

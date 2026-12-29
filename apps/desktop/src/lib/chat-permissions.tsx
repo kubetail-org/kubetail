@@ -66,10 +66,10 @@ export type ChatPermissions = {
   revoke: (use: ChatPermissionRuleUse) => Promise<void>;
 };
 
-/** The rules `chatID`'s actions used. */
-export function useChatPermissions(chatID: string): ChatPermissions {
+/** The rules `chatID`'s actions used. A chat not yet started watches nothing. */
+export function useChatPermissions(chatID: string | undefined): ChatPermissions {
   const { data, phase } = useFoldedSubscription(
-    { query: ChatPermissionsStateWatchDocument, variables: { chatID } },
+    { query: ChatPermissionsStateWatchDocument, variables: { chatID: chatID ?? '' }, pause: chatID === undefined },
     stateWatchReducer((next: ChatPermissionsStateWatchSubscription) => next.chatPermissionsStateWatch),
     // The panel remounts on each chat it opens; a shared stream would hand it no snapshot.
     { unshared: true },
@@ -87,7 +87,8 @@ export function useChatPermissions(chatID: string): ChatPermissions {
       if (revoking.current.has(id)) return;
       revoking.current.add(id);
       try {
-        if (place === 'Chat') await removeChatRule(chatID, id);
+        // A chat lists a rule of its own only once it exists.
+        if (place === 'Chat') await removeChatRule(chatID!, id);
         else await removeAlwaysRule(rule);
       } finally {
         revoking.current.delete(id);

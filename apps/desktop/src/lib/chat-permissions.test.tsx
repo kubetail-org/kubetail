@@ -37,7 +37,7 @@ const { chatGrantsContext } = await import('@/lib/chat-grants');
 const { useChatPermissions } = await import('./chat-permissions');
 
 type Reduce = (prev: unknown, frames: unknown[]) => unknown;
-let lastArgs: { variables?: { chatID: string } } | undefined;
+let lastArgs: { variables?: { chatID: string }; pause?: boolean } | undefined;
 let lastReducer: Reduce | undefined;
 let lastOptions: { unshared?: boolean } | undefined;
 
@@ -59,7 +59,7 @@ const ruleUse = (id: string, place: 'Chat' | 'Always'): ChatPermissionRuleUse =>
 });
 const kube = { target: 'Kubernetes', applicable: 2, unused: 1, used: [ruleUse('r1', 'Chat')] };
 
-function render(chatID: string, data?: unknown) {
+function render(chatID: string | undefined, data?: unknown) {
   useFoldedSubscriptionMock.mockImplementation((args, reduce, options) => {
     lastArgs = args;
     lastReducer = reduce;
@@ -77,10 +77,16 @@ beforeEach(() => {
 describe('useChatPermissions', () => {
   it("watches the chat's rules on a connection of its own", () => {
     const { result } = render('c1', [kube]);
-    expect(lastArgs).toMatchObject({ variables: { chatID: 'c1' } });
+    expect(lastArgs).toMatchObject({ variables: { chatID: 'c1' }, pause: false });
     expect(lastOptions).toEqual({ unshared: true });
     expect(result.current.targets).toEqual([kube]);
     expect(result.current.phase).toBe('live');
+  });
+
+  it('watches nothing for a chat not yet started', () => {
+    const { result } = render(undefined);
+    expect(lastArgs).toMatchObject({ pause: true });
+    expect(result.current.targets).toBeUndefined();
   });
 
   it('takes each frame whole', () => {

@@ -22,28 +22,15 @@
 import { useNavigate } from '@tanstack/react-router';
 
 import { ChatPane, NewChatPane } from '@/components/chat/chat-pane';
-import { VisibleText } from '@/components/primitives/visible-text';
-import { useActiveCluster } from '@/lib/active-cluster';
-import { displayName } from '@/lib/clusters';
 import { useDashboardChatTabs } from '@/lib/dashboard-chat-tabs';
 
 import { ChatTabs, PANEL_ID, SELECTED_TAB_ID } from './chat-tabs';
 
-// What fills a chat not yet started. The cluster's name is the cluster's text.
+// What fills a chat not yet started.
 function FirstOpen() {
-  const { cluster } = useActiveCluster();
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-1.5 px-8 text-center">
-      <h2 className="flex max-w-full text-[15px]/[22px] font-medium text-foreground">
-        <span className="shrink-0 whitespace-pre">Ask about </span>
-        {cluster ? (
-          <span className="truncate">
-            <VisibleText text={displayName(cluster)} />
-          </span>
-        ) : (
-          'your cluster'
-        )}
-      </h2>
+      <h2 className="text-[15px]/[22px] font-medium text-foreground">Ask about your cluster</h2>
       <p className="text-[13px]/5 text-muted-foreground">
         To ask about a pod, node or event, pick Ask about in its menu.
       </p>

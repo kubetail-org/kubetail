@@ -19,6 +19,7 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import type { PermissionMode } from '@/gql/graphql';
+import { keptScope, keepScope } from '@/lib/approval-scope';
 import type { ChatClusterRequest, ChatMessage, ChatSandboxAction, ChatToolCall } from '@/lib/chats';
 import { SHOWS_OWN_ERROR } from '@/lib/graphql/refusal';
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
@@ -122,6 +123,7 @@ const fake = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  sessionStorage.clear();
   readiness.ready = true;
   fetched.length = 0;
   markdownRenders.length = 0;
@@ -165,10 +167,11 @@ type DrawProps = {
 
 // A grantable request's scope menu, and a pick from it as the user makes one.
 const allow = () => screen.getByRole('combobox', { name: 'Allow' });
+// An option's name is its label, then the rule it writes.
 const pick = async (label: string) => {
   const user = userEvent.setup();
   await user.click(allow());
-  await user.click(await screen.findByRole('option', { name: label }));
+  await user.click(await screen.findByRole('option', { name: (name) => name.startsWith(label) }));
 };
 // The scopes the menu offers, read with it open; it closes again.
 const offeredScopes = async () => {
@@ -616,14 +619,22 @@ describe('ChatTranscript', () => {
     expect(screen.getByText('the answer')).toBeInTheDocument();
   });
 
-  it('draws the question and the answer at 16/26, and the work around them as it was', () => {
+  it('draws the question and the answer at 15/24, and the work around them as it was', () => {
     draw([
       msg({ id: 'm1', role: 'User', content: [{ type: 'text', text: 'why?' }] }),
       msg({ id: 'm2', seq: 2, thinking: 'the pod question', finishedAt: '2026-11-15T10:00:05Z' }),
     ]);
-    expect(screen.getByText('why?')).toHaveClass('text-base/6.5');
-    expect(screen.getByText('the answer').closest('.text-base\\/6\\.5')).not.toBeNull();
-    expect(screen.getByText('Worked for 5s').closest('.text-base\\/6\\.5')).toBeNull();
+    expect(screen.getByText('why?')).toHaveClass('text-[15px]/6');
+    expect(screen.getByText('the answer').closest('.text-\\[15px\\]\\/6')).not.toBeNull();
+    expect(screen.getByText('Worked for 5s').closest('.text-\\[15px\\]\\/6')).toBeNull();
+  });
+
+  it('draws the question and the answer at 14/22 in the dashboard', () => {
+    draw([msg({ id: 'm1', role: 'User', content: [{ type: 'text', text: 'why?' }] }), msg({ id: 'm2', seq: 2 })], {
+      mode: 'dashboard',
+    });
+    expect(screen.getByText('why?')).toHaveClass('text-sm/5.5');
+    expect(screen.getByText('the answer').closest('.text-sm\\/5\\.5')).not.toBeNull();
   });
 
   it('skips a complete message with nothing to say about itself, whatever its role', () => {
@@ -3224,6 +3235,26 @@ describe('ChatTranscript', () => {
       expect(approve()).toBeEnabled();
     });
 
+    // The decision row draws controls alone: the body says why Approve waits.
+    it('says in the body that Approve waits on the folded rest', async () => {
+      const long = `${'\n'.repeat(30)}rm -rf ~`;
+      draw([
+        waiting(
+          call({
+            action: { ...call().action!, command: { ...call().action!.command!, text: long } },
+            approval: { id: 'ap-1', status: 'Pending', duration: null },
+          }),
+        ),
+      ]);
+      const body = screen.getByTestId('request-body');
+      expect(body).toHaveTextContent('Show all of the request to approve it');
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: /Show the rest/ }));
+      });
+      expect(request()).not.toHaveTextContent('Show all of the request');
+    });
+
     // The fold button stays against the command it unfolds; once the rest is
     // shown, the line sits directly under the whole command.
     it('draws the directory after Show the rest on a folded command', async () => {
@@ -4569,10 +4600,7 @@ describe('ChatTranscript', () => {
       await act(async () => {
         fireEvent.click(approve());
       });
-      expect(sendMock).toHaveBeenCalledWith(
-        { id: 'w-1', decision: 'Chat' },
-        { additionalTypenames: ['PermissionRule'], ...SHOWS_OWN_ERROR },
-      );
+      expect(sendMock).toHaveBeenCalledWith({ id: 'w-1', decision: 'Once' }, SHOWS_OWN_ERROR);
     });
 
     it("ends a dry run's heading with (dry run)", () => {
@@ -4656,15 +4684,20 @@ describe('ChatTranscript', () => {
     });
 
     // A grantable action offers four scopes in a menu beside Approve, starting
-    // on this chat. Picking one sends nothing: Approve sends the pick.
-    it('offers four scopes from this chat beside Approve, which sends the one picked', async () => {
+    // on Once. Picking one sends nothing: Approve sends the pick.
+    it('offers four scopes from Once beside Approve, which sends the one picked', async () => {
       draw([waitingOn([clusterWrite()])]);
       const names = within(request())
         .getAllByRole('button')
         .map((b) => b.textContent);
       expect(names).toEqual(['Approve', 'Deny']);
-      expect(allow()).toHaveTextContent('This chat');
-      expect(await offeredScopes()).toEqual(['Once', 'This command', 'This chat', 'Always']);
+      expect(allow()).toHaveTextContent('Once');
+      expect(await offeredScopes()).toEqual([
+        'Once',
+        expect.stringMatching(/^This command/),
+        expect.stringMatching(/^This chat/),
+        expect.stringMatching(/^Always/),
+      ]);
 
       await pick('This command');
       expect(allow()).toHaveTextContent('This command');
@@ -4677,24 +4710,102 @@ describe('ChatTranscript', () => {
       expect(allow()).toBeDisabled();
     });
 
-    // The rule the picked scope writes is drawn under the menu, in the words
-    // Settings uses. Once writes none.
-    it('draws the rule the picked scope writes, and none for Once', async () => {
+    // The menu starts on the scope the chat keeps: the one it last approved
+    // with, but never Always.
+    const answers = (approvalDecide: boolean) => sendMock.mockResolvedValueOnce({ data: { approvalDecide } });
+    const clickApprove = async () => {
+      await act(async () => {
+        fireEvent.click(approve());
+      });
+    };
+
+    it('starts on the scope last approved in its chat, and keeps the one approved', async () => {
+      keepScope('c1', 'Command');
+      keepScope('c2', 'Chat');
       draw([waitingOn([clusterWrite()])]);
-      expect(request()).toHaveTextContent('Allow writes in dev / web');
+      expect(allow()).toHaveTextContent('This command');
 
-      await pick('This command');
-      expect(request()).toHaveTextContent('Allow delete of core pods in dev / web for this command');
-      expect(request()).not.toHaveTextContent('Allow writes in dev / web');
-
-      await pick('Always');
-      expect(request()).toHaveTextContent('Allow writes in dev / web');
-
-      await pick('Once');
-      expect(request()).not.toHaveTextContent(/Allow (writes|delete)/);
+      await pick('This chat');
+      answers(true);
+      await clickApprove();
+      expect(keptScope('c1')).toBe('Chat');
     });
 
-    it("draws a rule's line through VisibleText", () => {
+    it('keeps no scope on a Deny', async () => {
+      keepScope('c1', 'Command');
+      draw([waitingOn([clusterWrite()])]);
+      await pick('This chat');
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Deny' }));
+      });
+      expect(keptScope('c1')).toBe('Command');
+    });
+
+    it('keeps no Always', async () => {
+      draw([waitingOn([clusterWrite()])]);
+      await pick('Always');
+      answers(true);
+      await clickApprove();
+      expect(keptScope('c1')).toBe('Once');
+    });
+
+    // A refusal hands the buttons back, and a false answer had no turn waiting:
+    // neither approved anything.
+    it('keeps no scope whose decision was refused or answered false', async () => {
+      const { unmount } = draw([waitingOn([clusterWrite()])]);
+      await pick('This chat');
+      sendMock.mockResolvedValueOnce({ error: { networkError: new Error('server unreachable'), graphQLErrors: [] } });
+      await clickApprove();
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Deny' }));
+      });
+      expect(keptScope('c1')).toBe('Once');
+
+      unmount();
+      draw([waitingOn([clusterWrite({ approval: { id: 'w-2', status: 'Pending', duration: null } })])]);
+      await pick('This chat');
+      answers(false);
+      await clickApprove();
+      expect(keptScope('c1')).toBe('Once');
+    });
+
+    // A key on the closed menu picks a scope without drawing its rule.
+    it('keeps no scope wider than Once whose rule the menu never drew', async () => {
+      const { unmount } = draw([waitingOn([clusterWrite()])]);
+      const user = userEvent.setup();
+      allow().focus();
+      await user.keyboard('t');
+      expect(allow()).toHaveAttribute('aria-expanded', 'false');
+      expect(allow()).toHaveTextContent('This command');
+      answers(true);
+      await clickApprove();
+      expect(keptScope('c1')).toBe('Once');
+
+      unmount();
+      keepScope('c1', 'Chat');
+      draw([waitingOn([clusterWrite({ approval: { id: 'w-2', status: 'Pending', duration: null } })])]);
+      allow().focus();
+      await user.keyboard('o');
+      expect(allow()).toHaveTextContent('Once');
+      answers(true);
+      await clickApprove();
+      expect(keptScope('c1')).toBe('Once');
+    });
+
+    // In the menu each scope draws the rule it writes, in the words Settings
+    // uses. Once writes none. The request itself draws no rule.
+    it('draws in the menu the rule each scope writes, and none for Once', async () => {
+      draw([waitingOn([clusterWrite()])]);
+      expect(request()).not.toHaveTextContent(/Allow (writes|delete)/);
+      expect(await offeredScopes()).toEqual([
+        'Once',
+        'This commandAllow delete of core pods in dev / web for this command',
+        'This chatAllow writes in dev / web',
+        'AlwaysAllow writes in dev / web',
+      ]);
+    });
+
+    it('draws a rule through VisibleText', async () => {
       draw([
         waitingOn([
           clusterWrite({
@@ -4702,9 +4813,11 @@ describe('ChatTranscript', () => {
           }),
         ]),
       ]);
-      const mark = within(request()).getByText('\\u{200B}');
+      await userEvent.setup().click(allow());
+      const option = within(await screen.findByRole('listbox')).getByRole('option', { name: /^This chat/ });
+      const mark = within(option).getByText('\\u{200B}');
       expect(mark.tagName).toBe('MARK');
-      expect(mark.closest('p')).toHaveTextContent('Allow writes in "say \\"hi\\"');
+      expect(option).toHaveTextContent('Allow writes in "say \\"hi\\"');
     });
 
     // An answer that writes a rule names the rules' type, so the lists of them

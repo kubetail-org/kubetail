@@ -111,7 +111,7 @@ export function ContextPanel() {
             />
             <Row icon={FolderClosed} label="Workspace" value={workspace} />
           </ul>
-          {inScope && chatId !== undefined && <ContextPanelPermissions chatID={chatId} clusterID={clusterID} />}
+          {inScope && <ContextPanelPermissions chatID={chatId} clusterID={clusterID} />}
         </div>
       </div>
       {/* Below the scroller, at a height of its own, so a card coming or going moves nothing
