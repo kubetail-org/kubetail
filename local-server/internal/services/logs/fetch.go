@@ -549,9 +549,10 @@ func (pq *pageQuery) readBothWays(ctx context.Context) error {
 				}
 			}
 			// An instance Seen placed starts from the caller's line, which is past the
-			// padding behind: it gives none of it.
+			// padding behind: it gives none of it, and the range's read alone says
+			// whether the page is past the instance (joinedResult).
 			if _, placed := pq.cursor.positions[keyOf(r.st)]; placed && way != dir {
-				lr = endedReader{st: r.st, stop: stop{kind: stopEnd}}
+				lr = endedReader{st: r.st, stop: stop{kind: stopEnd}, past: true}
 			}
 			lineReaders[i] = sharingReader{limits: limits, lineReader: lr}
 		}
@@ -585,14 +586,16 @@ func (r countReader) next(ctx context.Context, _ int) (readerResult, error) {
 }
 
 // endedReader is the reader of an instance a page reads no more: it gives no line, and
-// stops as the read that excluded the instance did, at no edge of its own.
+// stops as stop says, at no edge of its own. past is the page being past the instance
+// (readerResult.past).
 type endedReader struct {
 	st   stream
 	stop stop
+	past bool
 }
 
 func (r endedReader) next(context.Context, int) (readerResult, error) {
-	return readerResult{st: r.st, stop: r.stop}, nil
+	return readerResult{st: r.st, stop: r.stop, past: r.past}, nil
 }
 
 // readAll runs readers side by side, each until it has the page's lines plus one, and

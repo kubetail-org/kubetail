@@ -656,7 +656,7 @@ func TestAnExcludedInstanceGetsNoPosition(t *testing.T) {
 	assert.Equal(t, map[instanceKey]position{keyOf(web2Stream): positionAt(web2Stream, 3)}, next.positions)
 	assert.Equal(t, []Exclusion{exclusionOf(webStream)}, next.excluded)
 
-	back := c.cursorBack(results)
+	back := c.cursorBack(results, pagePadding{})
 	assert.Equal(t, map[instanceKey]position{keyOf(web2Stream): positionAt(web2Stream, 3)}, back.positions)
 }
 
@@ -697,13 +697,13 @@ func TestACursorBackOverACountedPaddingOwesWhatThePagesPassed(t *testing.T) {
 	results := []readerResult{readerRead(webStream, stopFar), readerRead(web2Stream, stopFull, 12)}
 	results[1].first = results[1].last
 
-	back := c.cursorBack(results)
+	back := c.cursorBack(results, pagePadding{})
 	assert.Equal(t, []int{1, 2}, []int{back.padLeft, back.padPassed})
 	assert.Equal(t, position{Cursor: webStream.instanceCursor().At(logstore.Pos{TS: passedAt(5).Pos.TS, Ord: math.MaxInt}), atCut: true}, back.positions[keyOf(webStream)])
 	assert.Equal(t, positionAt(web2Stream, 12), back.positions[keyOf(web2Stream)])
 
 	c.dir, c.window.Since, c.window.Before = logline.Older, timeAt(6*time.Second), Padding{Lines: 3}
-	assert.Equal(t, logstore.Pos{TS: passedAt(5).Pos.TS - 1, Ord: math.MaxInt}, c.cursorBack(results).positions[keyOf(webStream)].Pos(), "going newer from the moment before")
+	assert.Equal(t, logstore.Pos{TS: passedAt(5).Pos.TS - 1, Ord: math.MaxInt}, c.cursorBack(results, pagePadding{}).positions[keyOf(webStream)].Pos(), "going newer from the moment before")
 }
 
 // A page toward the edge a first page found of a counted padding ends at the edge's
