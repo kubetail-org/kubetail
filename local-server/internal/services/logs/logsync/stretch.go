@@ -41,44 +41,58 @@ var errFileClosed = fmt.Errorf("logsync: the file closed: %w", logstore.ErrClose
 // since is the place the follow's stretch lies past: Committed, else start before the
 // first commit, else the log's beginning. Coverage takes it as its tail, so a follow
 // from the beginning has every gap of the row Tailed until it commits.
-func (f *follow) since() logstore.Pos { return f.sinceAt(f.tail.Committed()) }
-
-// sinceAt is since with committed as the follow's Committed.
-func (f *follow) sinceAt(committed *logstore.Pos) logstore.Pos {
-	switch {
-	case committed != nil:
-		return *committed
-	case f.start != nil:
-		return *f.start
+func (r *followRead) since() logstore.Pos {
+	switch c := r.tail.Committed(); {
+	case c != nil:
+		return *c
+	case r.start != nil:
+		return *r.start
 	}
 	return logstore.Oldest
 }
 
-// look is everything a demand's look at the follow needs, read together: changed, which
-// closes when the state next changes, the state's connected, since, held, the last
-// line received and not saved, nil when the file holds every line received, and the
-// state's failure, which is no error of the look.
-func (f *follow) look() (changed <-chan struct{}, connected bool, since logstore.Pos, held *logstore.Pos, failure error) {
-	// Loaded before the state is read, so no change between the two is missed.
-	if c := f.changed.Load(); c != nil {
-		changed = *c
-	}
-	if state := f.state.Load(); state != nil {
-		connected, failure = state.Connected, state.Failure
-	}
-	// Received is read first, so a commit between the two reads is not taken for a
-	// line still held.
-	received, committed := f.received.Load(), f.tail.Committed()
-	if received != nil && (committed == nil || received.Compare(*committed) > 0) {
+// places is the read's two places as of one moment: since, and held, the last line
+// the follow has received and not saved, nil when the file holds every line received.
+func (r *followRead) places() (since logstore.Pos, held *logstore.Pos) {
+	// Received is loaded first, so a commit between the two is not taken for a line
+	// still held.
+	received := r.received.Load()
+	since = r.since()
+	if received != nil && received.Compare(since) > 0 {
 		held = received
 	}
-	return changed, connected, f.sinceAt(committed), held, failure
+	return since, held
+}
+
+// look is everything a demand's look at the follow needs, of one view: the read it
+// writes now, changed, which closes when the follow publishes its next view, the
+// state's connected, since, held, the last line received and not saved, nil when the
+// file holds every line received, and the state's failure, which is no error of the
+// look. A read whose writer has failed is nil, not connected and holds nothing.
+func (f *follow) look() (read *followRead, changed <-chan struct{}, connected bool, since logstore.Pos, held *logstore.Pos, failure error) {
+	for {
+		v := f.view.Load()
+		since, held = v.read.places()
+		// A view published since is looked at instead: no answer joins a connection to
+		// a commit that came after it ended.
+		if f.view.Load() != v { // coverage:ignore a view published between two loads, which no test can order
+			continue
+		}
+		select {
+		case <-v.read.tail.Failed():
+			// The writer saves none of what the read holds, and the follow reads from a
+			// new place once it has seen so. Until then it is no read a demand waits on.
+			return nil, v.changed, false, since, nil, v.state.Failure
+		default:
+			return v.read, v.changed, v.state.Connected, since, held, v.state.Failure
+		}
+	}
 }
 
 // followSince is the follow's since, nil with no follow.
 func (s *syncer) followSince() *logstore.Pos {
 	if f := s.follow.Load(); f != nil {
-		return new(f.since())
+		return new(f.read().since())
 	}
 	return nil
 }
@@ -113,9 +127,10 @@ type view struct {
 	// connected and failure are the follow's state.
 	connected bool
 	failure   error
-	// awaited is the last line the follow held when the demand first looked, which the
-	// demand waits for it to save, nil when it held none the demand reads toward. A
-	// demand waits for one line: every line the follow receives after lies past it.
+	// awaited is the last line the follow's read held when the demand first looked at
+	// it, which the demand waits for it to save, nil when it held none the demand reads
+	// toward. A demand waits for one line of a read: every line the read receives after
+	// lies past it.
 	awaited *logstore.Pos
 	// unsaved is the commit wait's timer having fired, and disconnected the timer of
 	// the wait for a follow that is not connected.
@@ -193,11 +208,11 @@ func (h *Handle) atFollow(ctx context.Context, d Demand) (Outcome, bool, error) 
 	if f == nil {
 		return Outcome{}, false, nil
 	}
-	v := view{dir: d.Dir, next: d.At.Next(), follows: h.follows.Load()}
+	v := view{dir: d.Dir, next: d.At.Next(), follows: h.holds(f)}
 	if d.Dir == logline.Older {
 		v.next = d.At.Prev()
 	}
-	if v.next.Compare(f.since()) <= 0 {
+	if v.next.Compare(f.read().since()) <= 0 {
 		return Outcome{}, false, nil
 	}
 	// A closed file refuses the demand, though its follow is still there.
@@ -208,18 +223,28 @@ func (h *Handle) atFollow(ctx context.Context, d Demand) (Outcome, bool, error) 
 	// commits is the file's bus, listened to from the first wait on.
 	var commits *conflate.Receiver[int64, struct{}]
 	var unsaved, disconnected <-chan time.Time
+	// read is the follow's read the demand last looked at.
+	var read *followRead
 	for {
 		// A demand whose ctx has ended gets no answer, whatever the follow would give.
 		if err := ctx.Err(); err != nil {
 			return Outcome{}, true, err
 		}
+		v.ended = h.ended(file)
+		var changes <-chan struct{}
+		var looked *followRead
+		looked, changes, v.connected, v.since, v.held, v.failure = f.look()
+		// Checked after the look: a follow takes itself from its syncer before it
+		// publishes its last view, so no answer is of an ended follow.
 		if h.s.follow.Load() != f {
 			// Another follow, or none, has the stretch now.
 			return h.atFollow(ctx, d)
 		}
-		v.ended = h.ended(file)
-		var changes <-chan struct{}
-		changes, v.connected, v.since, v.held, v.failure = f.look()
+		if looked != read {
+			// The read before dropped the line the demand awaited: it waits afresh.
+			read, unsaved = looked, nil
+			v.awaited, v.unsaved = nil, false
+		}
 		st, o, err := v.decide()
 		switch st {
 		case stepAnswer:

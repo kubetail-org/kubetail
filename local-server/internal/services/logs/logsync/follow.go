@@ -14,15 +14,17 @@
 
 package logsync
 
-//lint:file-ignore U1000 the engine's skeleton: a body not built yet is what calls this
-
 import (
 	"context"
+	"errors"
+	"fmt"
+	"math"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/kubelet"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstore"
 )
 
@@ -32,31 +34,105 @@ import (
 // committed is the file's: a gap the janitor leaves below it is a live gap like any
 // other, since the follow will not send those lines again.
 type follow struct {
-	// start is where it reads on from: the later of the newest saved line and its
-	// first holder's edge, nil for the log's beginning.
+	// view is the follow as of now. run's goroutine alone replaces it (publish), and
+	// anyone loads it.
+	view atomic.Pointer[followView]
+	// holders counts the Followings not yet released, under the registry's mu.
+	holders int
+	stop    context.CancelFunc
+	// done closes once run has returned, the chunk closed and the claim given back.
+	done chan struct{}
+
+	// The rest is run's alone. next is where the next GET reads on from. handed is
+	// the last line of the read handed to its writer, nil before the first. failures
+	// counts the failed tries since one worked. stalls counts the reads from now in a
+	// row that saved no line before the writer failed them too.
+	next     place
+	handed   *logstore.Pos
+	failures int
+	stalls   int
+}
+
+// followView is a follow as of one moment. It never changes: the follow publishes
+// another in its place and closes changed. Whoever answers from a view and then waits
+// on its changed misses no change between the two.
+type followView struct {
+	// read is the stretch the follow writes now, replaced when it cannot join the
+	// line it went on from or the file's writer falls behind.
+	read  *followRead
+	state FollowState
+	// changed closes when the follow publishes its next view. A line received or
+	// saved publishes none: those are the read's places, and a commit pings the
+	// file's bus.
+	changed chan struct{}
+}
+
+// followRead is one stretch of a follow's lines in the file, and what the follow has
+// received of it. A view names one read, so the three are of one stretch. A follow
+// that drops lines it received takes another read over the same writer, so a demand
+// that waited on the dropped lines looks again.
+type followRead struct {
+	// start is where it reads on from, nil for the log's beginning: the later of the
+	// newest saved line and the first holder's edge, the end of a moment the follow
+	// could not join at, or the moment the writer fell behind.
 	start *logstore.Pos
 	// tail is its writer, whose Committed is the last line saved. Coverage takes
 	// Committed as its tail, or start before the first commit. A follow from the log's
 	// beginning has neither until it commits, and coverage then marks the row's every
 	// gap Tailed.
 	tail *logstore.Tail
-	// received is the last line taken off the wire, nil before the first. Between
-	// Committed and received the follow holds lines the file does not.
+	// received is the last line taken off the wire that the follow holds or has
+	// handed to the writer, nil before the first. Between Committed and received the
+	// follow holds lines the file does not.
 	received atomic.Pointer[logstore.Pos]
-	state    atomic.Pointer[FollowState]
-	// changed closes when state changes, and is replaced.
-	changed atomic.Pointer[chan struct{}]
-	holders int
-	stop    context.CancelFunc
-	done    chan struct{}
+
+	// The rest is run's alone. fromNow is a read begun where the writer fell behind
+	// or failed. settled is its chunk closed, or the close given up on.
+	fromNow bool
+	settled bool
+}
+
+// newFollow is a follow that reads on from next, its first read from next's place
+// written by tail.
+func newFollow(next place, tail *logstore.Tail) *follow {
+	f := &follow{next: next, done: make(chan struct{})}
+	f.view.Store(&followView{read: &followRead{start: next.at, tail: tail}, changed: make(chan struct{})})
+	return f
+}
+
+// read is the stretch the follow writes now.
+func (f *follow) read() *followRead {
+	return f.view.Load().read
+}
+
+// publish replaces the follow's view with a copy that change has changed, and wakes
+// whoever waits on the old one. run's goroutine alone calls it.
+func (f *follow) publish(change func(*followView)) {
+	old := f.view.Load()
+	v := *old
+	v.changed = make(chan struct{})
+	change(&v)
+	f.view.Store(&v)
+	close(old.changed)
+}
+
+// place is where a GET reads on from: after at, nil for the log's beginning, or with
+// line, from the line at at, whose message is message. The GET joins that line, and
+// sends from the line past it.
+type place struct {
+	at      *logstore.Pos
+	line    bool
+	message string
 }
 
 // FollowState is how a follow's read is going. Connected is a GET open now. A failure
 // sets FailingSince, the first failed try of the run of failures, and Failure, the
-// last; a try that has worked clears both. A try has worked when it saved a line, or
-// kept its connection open for Timing.Steady with no error.
+// last; a try that has worked clears both. A try has worked when it handed the file a
+// line, or kept its connection open for Timing.Steady with no error. Ended is the
+// follow having ended: it reads no more, and its state changes no more.
 type FollowState struct {
 	Connected    bool
+	Ended        bool
 	FailingSince time.Time
 	Failure      error
 }
@@ -64,7 +140,7 @@ type FollowState struct {
 // Following is one holder's hold on its instance's follow. The holder owes Release.
 type Following struct {
 	f *follow
-	s *syncer
+	h *Handle
 	// released makes a second Release do nothing.
 	released sync.Once
 }
@@ -76,39 +152,544 @@ type Following struct {
 // A new follow starts at the later of from and the instance's newest saved line, read
 // when it starts: a page may have saved past the edge since the probe. That one place
 // is its GET's start (its second, by sinceTime, never tailLines) and the line it joins,
-// as a forward read joins, and writes as one where it does not. A follow already
-// running is joined: a second holder starts no second GET.
+// as a forward read joins. Joined at the newest saved line, it extends that line's
+// chunk; a follow that cannot join leaves the rest of that line's moment to a demand.
+// A follow already running is joined: a second holder starts no second GET.
 //
 // A new follow claims the cluster through the registry's OpenBackend and holds the
 // claim until it ends; one it cannot take fails the start. The follow writes in
-// batches, each commit pinging the file's bus. A failed GET is tried again under
-// Timing's backoff for as long as a holder remains; a revoked claim is a failure no
-// try mends. A finished instance's follow ends with its chunk closed at its last
-// line. One the file's writer cannot keep up with closes its chunk and reads again
-// from now.
+// batches, each commit pinging the file's bus. A failed try is tried again under
+// Timing's backoff for as long as a holder remains, from the last line handed to the
+// file. A fatal failure, as a revoked claim or another server, is one no try mends:
+// the follow reports it and ends. A finished instance's follow ends with its chunk
+// closed at its last line, as does one whose instance moved. One the file's writer
+// cannot keep up with, or whose write fails, closes its chunk and reads again from
+// now. Once the registry's close has begun no follow starts and none is joined.
 func (h *Handle) Follow(ctx context.Context, from *Edge) (*Following, error) {
-	panic("not implemented: step 12")
+	s, reg := h.s, h.s.reg
+	select {
+	case s.followTurn <- struct{}{}:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	defer func() { <-s.followTurn }()
+	switch f, err := s.joinFollow(ctx); {
+	case err != nil:
+		return nil, err
+	case f != nil:
+		h.holdFollow(f, 1)
+		return &Following{f: f, h: h}, nil
+	}
+	b, release, err := reg.open(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("logsync: claiming the cluster for a follow: %w", err)
+	}
+	// The follow starts on the syncer's loop, between two requests. A fill the loop is
+	// serving sampled since with no follow, and has no bound at a follow's start: one
+	// published beside it could commit lines the fill then reads again.
+	var f *follow
+	if ended := s.turn(ctx, func() { f, err = s.startFollow(ctx, from, b, release) }); ended != nil {
+		err = ended
+	}
+	if err != nil {
+		release()
+		return nil, err
+	}
+	h.holdFollow(f, 1)
+	return &Following{f: f, h: h}, nil
 }
 
-// run is the follow's read over b and its tries, until no holder is left and the grace
-// has run out, or the instance finishes.
+// startFollow starts a follow of the syncer's instance over b and publishes it, with
+// one holder. The follow's run gives the claim back through release; a start that
+// fails leaves it to the caller.
+func (s *syncer) startFollow(ctx context.Context, from *Edge, b kubelet.Backend, release func()) (*follow, error) {
+	reg := s.reg
+	p, prev, err := s.followStart(ctx, from)
+	if err != nil {
+		return nil, err
+	}
+	tail, err := reg.file.OpenTail(s.row, prev, p.at == nil)
+	if err != nil { // coverage:ignore the file read the start a moment ago, and only its close fails an open
+		return nil, err
+	}
+	f := newFollow(p, tail)
+	f.holders = 1
+
+	reg.mu.Lock()
+	defer reg.mu.Unlock()
+	// A caller that gave up while the start waited publishes none.
+	err = ctx.Err()
+	if reg.closed {
+		err = errClosing
+	}
+	if err != nil {
+		_ = tail.Close(ctx, nil)
+		return nil, err
+	}
+	runCtx, stop := context.WithCancel(reg.ctx)
+	f.stop = stop
+	s.follow.Store(f)
+	// A follow holds its syncer, and so its row, as a handle does.
+	s.handles++
+	reg.running.Go(func() {
+		// The claim is given back before done closes, so the last release returns with
+		// none out.
+		defer close(f.done)
+		defer release()
+		f.run(runCtx, s, b)
+	})
+	return f, nil
+}
+
+// errClosing is a follow asked for once the registry's close has begun.
+var errClosing = fmt.Errorf("logsync: the registry is closing: %w", logstore.ErrClosed)
+
+// joinFollow takes a hold on the syncer's running follow and returns it, nil with
+// none. Once the registry's close has begun it takes none: that follow is ending. Nor
+// does a caller whose ctx has ended, however long it waited for its turn or the lock.
+func (s *syncer) joinFollow(ctx context.Context) (*follow, error) {
+	s.reg.mu.Lock()
+	defer s.reg.mu.Unlock()
+	f := s.follow.Load()
+	switch {
+	case s.reg.closed:
+		return nil, errClosing
+	case ctx.Err() != nil:
+		return nil, ctx.Err()
+	case f == nil:
+		return nil, nil
+	}
+	f.holders++
+	s.handles++
+	return f, nil
+}
+
+// followStart is where a new follow reads on from: the later of from and the row's
+// newest saved line. prev is that saved line where the follow starts at it, whose
+// chunk the follow extends.
+func (s *syncer) followStart(ctx context.Context, from *Edge) (p place, prev *logstore.Pos, err error) {
+	var newest *logstore.Line
+	err = s.reg.file.Read(ctx, func(rd logstore.Reader) error {
+		chunks, err := rd.Chunks(s.row)
+		if err != nil || len(chunks) == 0 {
+			return err
+		}
+		last := chunks[0].To
+		for _, c := range chunks[1:] {
+			last = logstore.MaxPos(last, c.To)
+		}
+		newest, err = lineAt(rd, s.row, last)
+		return err
+	})
+	switch {
+	case err != nil:
+		return place{}, nil, err
+	case from != nil && (newest == nil || from.At.Compare(newest.Pos) > 0):
+		return place{at: new(from.At), line: !from.Moment, message: from.Message}, nil, nil
+	case newest != nil:
+		return place{at: &newest.Pos, line: true, message: newest.Message}, &newest.Pos, nil
+	}
+	return place{}, nil, nil
+}
+
+// tryEnd is how one GET of a follow ended.
+type tryEnd int
+
+const (
+	// tryFailed is a GET that failed: the follow tries again after its backoff.
+	tryFailed tryEnd = iota
+	// tryAgain is a follow that reads again from now: at once, or after a backoff
+	// where the read it left saved nothing either.
+	tryAgain
+	// tryEnded is a follow that ends: its instance finished or moved, its claim
+	// failed, or its last holder let go.
+	tryEnded
+)
+
+// errFollowEnded is a follow's GET that ended clean while its instance runs on.
+var errFollowEnded = errors.New("logsync: the cluster ended the follow of a running container")
+
+// run is the follow's read over b and its tries, until its last holder lets go, its
+// instance finishes or moves, or a failure is fatal. An ended follow is the syncer's
+// no longer: its stretch is a demand's, and the next caller starts another.
 func (f *follow) run(ctx context.Context, s *syncer, b kubelet.Backend) {
-	panic("not implemented: step 12")
+	defer f.leave(s)
+	defer f.closeTail(s)
+	defer f.setConnected(false)
+	for {
+		end, err := f.try(ctx, s, b)
+		var wait time.Duration
+		switch {
+		case end == tryEnded:
+			return
+		case end == tryAgain && f.stalls == 0:
+			continue
+		case end == tryAgain:
+			// The read it left saved nothing either: the writer is failing, and a GET
+			// for each batch it refuses would hammer the kubelet.
+			wait = backoff(s.reg.timing, f.stalls-1)
+		default:
+			if fatal := kubelet.FatalError(err); fatal != nil {
+				f.failed(fatal)
+				return
+			}
+			wait = backoff(s.reg.timing, f.failures)
+			f.failures++
+		}
+		f.failed(err)
+		if f.rest(ctx, s, wait) != nil {
+			return
+		}
+	}
+}
+
+// rest waits d before the follow's next try, or ends with ctx's error. A batch the
+// writer fails meanwhile is cut from the follow's stretch at once: no line may come
+// to say so. A writer that fails read after read stretches the wait to its own
+// backoff, whatever the GETs before handed it.
+func (f *follow) rest(ctx context.Context, s *syncer, d time.Duration) error {
+	until := time.Now().Add(d)
+	t := time.NewTimer(d)
+	defer t.Stop()
+	for {
+		select {
+		case <-t.C:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-f.read().tail.Failed():
+			if err := f.readFromNow(s); err != nil {
+				return err // coverage:ignore only the registry's close or the file's ends a settle, and ctx ends first
+			}
+			if f.stalls > 0 {
+				if stalled := time.Now().Add(backoff(s.reg.timing, f.stalls-1)); stalled.After(until) {
+					until = stalled
+					t.Reset(time.Until(until))
+				}
+			}
+		}
+	}
+}
+
+// leave takes the ended follow from its syncer, then wakes whoever waits on it: a
+// demand looks again, and finds its stretch another follow's or the queue's. Its last
+// view's changed is closed too, so one who loads that view waits on nothing.
+func (f *follow) leave(s *syncer) {
+	s.reg.mu.Lock()
+	s.follow.CompareAndSwap(f, nil)
+	s.reg.mu.Unlock()
+	f.publish(func(v *followView) {
+		v.state.Ended = true
+		close(v.changed)
+	})
+}
+
+// backoff is the wait before a follow's next try, after failures failed tries in a
+// row before the last: Retry, doubled for each, up to RetryCap.
+func backoff(t Timing, failures int) time.Duration {
+	wait := min(t.Retry, t.RetryCap)
+	for range failures {
+		wait = min(wait*2, t.RetryCap)
+	}
+	return wait
+}
+
+// try is one GET of the follow, from f.next, until it ends: how it ended, and for a
+// failed one, why. run tells a fatal failure from one to try again.
+func (f *follow) try(ctx context.Context, s *syncer, b kubelet.Backend) (tryEnd, error) {
+	log, err := s.locateServed(ctx)
+	switch {
+	case errors.Is(err, errMoved):
+		return tryEnded, nil
+	case err != nil:
+		return tryFailed, err
+	}
+	from := f.next
+	answered := make(chan struct{})
+	o := kubelet.Options{Follow: true, AnswerWait: PageTries.AnswerWait, OnAnswer: func() { close(answered) }}
+	if from.at != nil {
+		o.Since = logline.Bound{At: cursorAt(log, *from.at), Inclusive: from.line}
+	}
+	r := b.Forward(ctx, log, o)
+	defer drain(r)
+
+	// A hand-over, and the locate before it, outlives the follow's stop by WriteGrace:
+	// what the follow received is written though its last holder let go meanwhile.
+	wctx, stopWrites := outlive(ctx, s.reg.timing.WriteGrace)
+	defer stopWrites()
+	ret := s.reg.file.Retention()
+	var buf []logstore.Line
+	var bytes int64
+	// hand gives the writer buf, which holds a line, once the mirror shows the instance
+	// where the GET asked for it.
+	hand := func() error {
+		if err := s.servesAsRead(wctx, log); err != nil {
+			return err
+		}
+		if err := f.write(wctx, ret.WriteWait, buf); err != nil {
+			return err
+		}
+		last := buf[len(buf)-1]
+		f.next, f.handed = place{at: &last.Pos, line: true, message: last.Message}, &last.Pos
+		buf, bytes = nil, 0
+		f.worked()
+		return nil
+	}
+	// notHanded is how a try ends whose hand-over failed with err. The follow holds
+	// buf's lines no longer, and its GET is over.
+	notHanded := func(err error) (tryEnd, error) {
+		f.drop()
+		switch {
+		case errors.Is(err, errMoved), ctx.Err() != nil:
+			return tryEnded, nil
+		case errors.Is(err, errBehind):
+			if f.readFromNow(s) != nil {
+				// The registry is closing.
+				return tryEnded, nil
+			}
+			return tryAgain, err
+		}
+		// The locate failed: the next try reads on from the last line handed.
+		return tryFailed, err
+	}
+	// joined is the read's first line having been looked at. skip is the moment whose
+	// lines this try leaves to a demand: the one it could not join at.
+	joined, skip := !from.line, int64(math.MinInt64)
+	var steady <-chan time.Time
+	// lines is nil once the read's lines have closed.
+	lines := r.Lines.Chan()
+	for {
+		var it kubelet.Item
+		var ok bool
+		if len(buf) > 0 {
+			// A batch takes the lines that come at once, up to its size, then goes to the
+			// writer.
+			more := false
+			if lines != nil && len(buf) < ret.WriteBatch && bytes < ret.WriteBatchBytes {
+				select {
+				case it, ok = <-lines:
+					more = true
+				default:
+				}
+			}
+			if !more {
+				if err := hand(); err != nil {
+					return notHanded(err)
+				}
+				continue
+			}
+		} else {
+			if lines == nil {
+				break
+			}
+			select {
+			case <-answered:
+				answered = nil
+				steady = time.After(s.reg.timing.Steady)
+				f.setConnected(true)
+				continue
+			case <-steady:
+				steady = nil
+				f.worked()
+				continue
+			case <-f.read().tail.Failed():
+				// The writer took a batch and did not save it: the follow holds lines
+				// no commit will bring, with no line to come that would say so.
+				return notHanded(fmt.Errorf("%w: %w", errBehind, f.read().tail.Err()))
+			case it, ok = <-lines:
+			}
+		}
+		if !ok {
+			lines = nil
+			continue
+		}
+		l := lineOf(it)
+		if !joined {
+			joined = true
+			if l.Pos == *from.at && l.Message == from.message {
+				continue
+			}
+			// The line it went on from is gone, or another took its place: the rest of
+			// its moment is a demand's, which can replace it.
+			skip = from.at.TS
+			if f.cutAt(s, logstore.Pos{TS: skip, Ord: math.MaxInt}, false) != nil {
+				return tryEnded, nil // coverage:ignore only the registry's close or the file's ends a settle
+			}
+		}
+		if l.TS <= skip {
+			continue
+		}
+		buf = append(buf, l)
+		bytes += int64(len(l.Message))
+		f.read().received.Store(&l.Pos)
+	}
+	// The read's ending is set once its lines close.
+	drain(r)
+	if ctx.Err() != nil {
+		return tryEnded, nil
+	}
+	if r.Err != nil {
+		return tryFailed, r.Err
+	}
+	// The GET is over, and the mirror may take its time to answer.
+	f.setConnected(false)
+	// A GET that ended clean ends the follow where its instance finished or moved.
+	switch now, ok, err := s.reg.locate(ctx, s.inst); {
+	case err != nil:
+		return tryFailed, err
+	case !ok || now.Key != log.Key || now.Previous != log.Previous || now.Finished:
+		return tryEnded, nil
+	}
+	return tryFailed, errFollowEnded
+}
+
+// errBehind is a hand-over the file's writer did not take within Retention.WriteWait,
+// refused, or took and did not save.
+var errBehind = errors.New("logsync: the file's writer fell behind the follow")
+
+// write hands lines to the follow's writer, waiting at most wait for it to take them.
+func (f *follow) write(ctx context.Context, wait time.Duration, lines []logstore.Line) error {
+	ctx, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	if err := f.read().tail.Write(ctx, lines); err != nil {
+		return fmt.Errorf("%w: %w", errBehind, err)
+	}
+	return nil
+}
+
+// drop is the follow giving up the lines it received and did not hand the writer, as
+// its GET ends: one view says both, so no demand finds it connected and holding none.
+// The read is another over the same writer, so a demand that waited on a dropped line
+// looks again.
+func (f *follow) drop() {
+	old := f.read()
+	r := &followRead{start: old.start, tail: old.tail, fromNow: old.fromNow}
+	r.received.Store(f.handed)
+	f.publish(func(v *followView) { v.read, v.state.Connected = r, false })
+}
+
+// readFromNow leaves the read the writer fell behind on or failed, and reads from now.
+// The stretch from the last line saved to now is a live gap, which a demand reads.
+func (f *follow) readFromNow(s *syncer) error {
+	old := f.read()
+	if err := f.cutAt(s, logstore.Pos{TS: time.Now().UnixNano()}.Prev(), true); err != nil {
+		return err
+	}
+	if old.fromNow && old.tail.Committed() == nil {
+		f.stalls++
+	} else {
+		f.stalls = 0
+	}
+	return nil
+}
+
+// cutAt closes the follow's chunk at the last line the writer saved, and starts a new
+// read past start with a writer of its own, whose first chunk links to nothing. It
+// holds no line from then on. The new read starts no lower than the old one saved up
+// to: a start below, as a node's fast clock gives, would give a demand back lines the
+// file holds. An error is the old chunk's close given up on, and the read stays.
+func (f *follow) cutAt(s *syncer, start logstore.Pos, fromNow bool) error {
+	old := f.read()
+	// The old read's stretch is the follow's until its writes have landed or failed.
+	if err := f.settle(s, old); err != nil {
+		return err
+	}
+	tail, err := s.reg.file.OpenTail(s.row, nil, false)
+	if err != nil {
+		return err // coverage:ignore the registry closes its file only once every follow has ended
+	}
+	start = logstore.MaxPos(start, old.since())
+	f.publish(func(v *followView) { v.read = &followRead{start: &start, tail: tail, fromNow: fromNow} })
+	f.next, f.handed = place{at: &start}, nil
+	return nil
+}
+
+// settle closes r's chunk at the last line handed to its writer, and waits until the
+// writer has saved or failed every line of it: until then the stretch is the follow's,
+// and no demand reads it. The wait outlasts the follow's holders. Only the registry's
+// close ends it, WriteGrace after the writer has taken the close (Tail.Close hands it
+// over whatever its ctx says), or the file's: the error then.
+func (f *follow) settle(s *syncer, r *followRead) error {
+	if r.settled {
+		return nil
+	}
+	r.settled = true
+	ctx, stop := outlive(s.reg.ctx, s.reg.timing.WriteGrace)
+	defer stop()
+	// A failed write is a settled one: a close that fails so leaves the chunk to the
+	// janitor's next sweep.
+	if err := r.tail.Close(ctx, nil); ctx.Err() != nil || errors.Is(err, logstore.ErrClosed) {
+		return fmt.Errorf("logsync: closing the follow's chunk: %w", errors.Join(err, context.Cause(ctx)))
+	}
+	return nil
+}
+
+// closeTail closes the follow's chunk at the last line it handed the writer.
+func (f *follow) closeTail(s *syncer) {
+	_ = f.settle(s, f.read())
+}
+
+// setConnected says whether a GET is open now.
+func (f *follow) setConnected(on bool) {
+	if f.view.Load().state.Connected != on {
+		f.publish(func(v *followView) { v.state.Connected = on })
+	}
+}
+
+// failed reports err as the follow's failure, begun now unless it follows another.
+func (f *follow) failed(err error) {
+	f.publish(func(v *followView) {
+		if v.state.Failure == nil {
+			v.state.FailingSince = time.Now()
+		}
+		v.state.Connected, v.state.Failure = false, err
+	})
+}
+
+// worked is a try that handed the writer a line or stayed open for Timing.Steady: it
+// clears the failure, and the backoff starts again.
+func (f *follow) worked() {
+	f.failures = 0
+	if f.view.Load().state.Failure != nil {
+		f.publish(func(v *followView) { v.state.FailingSince, v.state.Failure = time.Time{}, nil })
+	}
 }
 
 // State is how the follow's read is going now. The syncer reports; a tail holds the
 // outage clock and decides.
 func (h *Following) State() FollowState {
-	panic("not implemented: step 12")
+	return h.f.view.Load().state
 }
 
-// Changed closes when the follow's state next changes, so a tail's loop wakes to look.
+// Changed closes when the follow next changes: its state, the place it reads from or
+// its end, and no line it receives or saves. A tail's loop wakes on it to look. A
+// caller takes it before it reads State, so it misses no change between the two.
 func (h *Following) Changed() <-chan struct{} {
-	panic("not implemented: step 12")
+	return h.f.view.Load().changed
 }
 
 // Release lets go of the follow. The last holder's release leaves it running for
-// Timing.Grace. A second release does nothing.
+// Timing.Grace, and with none, ends it and waits for its chunk's close. A second
+// release does nothing.
 func (h *Following) Release() {
-	panic("not implemented: step 12")
+	h.released.Do(func() {
+		s, f := h.h.s, h.f
+		h.h.holdFollow(f, -1)
+		defer s.letGo()
+		// A start waits for the close, so it finds every line this follow saved.
+		s.followTurn <- struct{}{}
+		defer func() { <-s.followTurn }()
+		s.reg.mu.Lock()
+		f.holders--
+		last := f.holders == 0
+		s.reg.mu.Unlock()
+		if !last {
+			return
+		}
+		if s.reg.timing.Grace > 0 {
+			panic("not implemented: step 17") // coverage:ignore step 17 builds the grace after the last holder
+		}
+		f.stop()
+		<-f.done
+	})
 }

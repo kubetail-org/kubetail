@@ -31,6 +31,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/kubetail-org/kubetail/local-server/internal/lib/testutil"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/kubelet"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
@@ -1125,6 +1126,155 @@ func TestAPageOlderThanAFullCountedAfterSetsNext(t *testing.T) {
 	third := walk(t, svc, second, []string{"prev"}, [][]int{{1}})
 	assert.NotNil(t, third.Page.Next)
 	assert.Nil(t, third.Page.Follow)
+}
+
+// openFollow opens a follow of row's instance, which the mirror runs, through the
+// registry of f's cache, as a tail would: from the newest line the file holds, or the
+// log's beginning. It answers the follow, released when the test ends, and its row.
+func openFollow(t testing.TB, svc *Service, f *fakeService, row logstore.Stream) (*logsync.Following, int64) {
+	t.Helper()
+	reg, err := svc.registry("7", f.active.Cache.ID, f.active.Cache.Spec.ServerUID)
+	require.NoError(t, err)
+	ids, err := reg.PutStreams(t.Context(), []logstore.Stream{row})
+	require.NoError(t, err)
+	inst := logsync.Instance{Namespace: row.Namespace, PodName: row.PodName, PodUID: row.PodUID, ContainerName: row.ContainerName, ContainerID: row.ContainerID}
+	h, err := reg.Syncer(ids[0], inst, logsync.Caller{Tries: logsync.PageTries})
+	require.NoError(t, err)
+	defer h.Release()
+	hf, err := h.Follow(t.Context(), nil)
+	require.NoError(t, err)
+	t.Cleanup(hf.Release)
+	return hf, ids[0]
+}
+
+// awaitFollow waits until the follow's state passes ok and the file behind svc holds
+// row's lines up to until, nil for none.
+func awaitFollow(t testing.TB, svc *Service, f *fakeService, hf *logsync.Following, row int64, until *logstore.Pos, ok func(logsync.FollowState) bool) {
+	t.Helper()
+	file := fileOf(t, svc, f)
+	rx, err := file.ListenForStreamChanges(row)
+	require.NoError(t, err)
+	defer rx.Close()
+	saved := func() bool {
+		if until == nil {
+			return true
+		}
+		var chunks []logstore.Chunk
+		require.NoError(t, file.Read(t.Context(), func(r logstore.Reader) error {
+			chunks, err = r.Chunks(row)
+			return err
+		}))
+		return slices.ContainsFunc(chunks, func(c logstore.Chunk) bool { return c.To.Compare(*until) >= 0 })
+	}
+	for {
+		// Taken before the state is read, so no change between the two is missed.
+		changed := hf.Changed()
+		if ok(hf.State()) && saved() {
+			return
+		}
+		select {
+		case <-changed:
+		case <-rx.Chan():
+		case <-time.After(testutil.Timeout): // coverage:ignore the failsafe arm: reaching it waits out Timeout
+			t.Fatalf("the follow never got there: %+v", hf.State())
+		}
+	}
+}
+
+// connected is a follow's state with a GET open.
+func connected(st logsync.FollowState) bool { return st.Connected }
+
+// A page going newer at a follow of web-1 that has saved its lines returns them and
+// sets Follow. After the follow's next commit, a poll returns the new line. Neither
+// asks the kubelet for web-1's log (step 12, cases 7, 8 and 14).
+func TestAPageAtAFollowReadsWhatItSaved(t *testing.T) {
+	t.Parallel()
+	const web1 = "prod/web-1/app"
+	s := webServer()
+	svc, f := serviceOver(t, sharedMirror(t), s)
+	hf, row := openFollow(t, svc, f, rowOf("web-1", "app"))
+	awaitFollow(t, svc, f, hf, row, new(posAt(5*time.Second)), connected)
+	asked := len(s.RequestsOf(web1))
+
+	page, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, PageFrom: PageFromFirst, Since: timeAt(4 * time.Second)})
+	require.NoError(t, err)
+	assert.Equal(t, []int{5, 12}, secondsOf(page.Records))
+	require.NotNil(t, page.Page.Follow)
+	assert.Nil(t, page.Page.Next)
+
+	writeWeb(s, "web-1", 13)
+	awaitFollow(t, svc, f, hf, row, new(posAt(13*time.Second)), connected)
+	polled := poll(t, svc, page.Page.Follow)
+	assert.Equal(t, []int{13}, secondsOf(polled.Records))
+	assert.NotNil(t, polled.Page.Follow)
+	assert.Len(t, s.RequestsOf(web1), asked, "the follow's GET is the only one")
+}
+
+// A page read while a follow of web-1 holds lines it has not saved shows every line
+// (G18, step 12, case 6). The writer saves the follow's lines only when a batch fills,
+// so the follow holds 10:00:00 and 10:00:05 until web-1 writes a long line, which it
+// writes once the demand of the page's reader of web-1 waits for the commit.
+func TestAPageAtAFollowHoldingLinesShowsEveryLine(t *testing.T) {
+	t.Parallel()
+	const web1 = "prod/web-1/app"
+	s := webServer()
+	s.SetRefusal(web1, &logstest.Denial{Code: http.StatusServiceUnavailable, Message: "not yet"})
+	ret := testRetention
+	ret.WriteTick, ret.WriteBatchBytes = time.Hour, 64
+	svc, f := serviceIn(t, sharedMirror(t), s, t.TempDir(), ret)
+	svc.set.timing.Retry, svc.set.timing.RetryCap, svc.set.timing.Steady = time.Millisecond, time.Millisecond, time.Hour
+	// A demand starts its wait for a commit once it listens for commits and has noted
+	// the line it waits for.
+	waiting := make(chan struct{})
+	var once sync.Once
+	svc.set.timing.After = func(d time.Duration) <-chan time.Time {
+		if d == 2*ret.WriteTick {
+			once.Do(func() { close(waiting) })
+		}
+		return time.After(d)
+	}
+	hf, row := openFollow(t, svc, f, rowOf("web-1", "app"))
+	// A follow clears its failure once it hands the writer a line: then it holds them.
+	awaitFollow(t, svc, f, hf, row, nil, func(st logsync.FollowState) bool { return st.Failure != nil })
+	s.SetRefusal(web1, nil)
+	awaitFollow(t, svc, f, hf, row, nil, func(st logsync.FollowState) bool { return st.Connected && st.Failure == nil })
+	pages := make(chan FetchResponse, 1)
+	go func() {
+		resp, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, PageFrom: PageFromFirst})
+		assert.NoError(t, err)
+		pages <- resp
+	}()
+
+	testutil.Wait(t, waiting, "the demand's wait for the commit")
+	s.Add(web1, at(13*time.Second).Format(logline.KubeletTimeFormat)+" "+strings.Repeat("x", 64))
+	select {
+	case page := <-pages:
+		assert.Equal(t, []int{0, 3, 5, 12, 13}, secondsOf(page.Records))
+		assert.NotNil(t, page.Page.Follow)
+	case <-time.After(testutil.Timeout): // coverage:ignore the failsafe arm: reaching it waits out Timeout
+		t.Fatal("the page never ended")
+	}
+}
+
+// A page's reader at a follow of web-1 that stays disconnected stops Failed after the
+// page's tries, and the page excludes web-1 (step 12, case 9).
+func TestAPageAtADisconnectedFollowExcludesItsInstance(t *testing.T) {
+	t.Parallel()
+	const web1 = "prod/web-1/app"
+	s := webServer()
+	s.SetRefusal(web1, &logstest.Denial{Code: http.StatusServiceUnavailable, Message: "the kubelet is down"})
+	svc, f := serviceOver(t, sharedMirror(t), s)
+	svc.set.pageTries.Waits = []time.Duration{time.Millisecond, time.Millisecond}
+	hf, row := openFollow(t, svc, f, rowOf("web-1", "app"))
+	awaitFollow(t, svc, f, hf, row, nil, func(st logsync.FollowState) bool { return st.Failure != nil })
+
+	resp, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, PageFrom: PageFromFirst})
+	require.NoError(t, err)
+	assert.Equal(t, []int{3, 12}, secondsOf(resp.Records))
+	require.Len(t, resp.Excluded, 1)
+	assert.Equal(t, webStream.key, resp.Excluded[0].Stream)
+	assert.Equal(t, refusal.CodeReadFailed, resp.Excluded[0].Reason)
+	assert.Contains(t, resp.Excluded[0].Message, "the kubelet is down")
 }
 
 // A page query that cannot be acquired gives back what it took and returns its error.

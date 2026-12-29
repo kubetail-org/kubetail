@@ -21,12 +21,14 @@ import (
 	"fmt"
 	"math"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/kubetail-org/kubetail/local-server/internal/lib/testutil"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/kubelet"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstest"
@@ -2336,4 +2338,100 @@ func TestAReaderCrossesARangeProvedLostWithAHole(t *testing.T) {
 
 	assert.Empty(t, res.records)
 	assert.Equal(t, gapOf(3*time.Second, 6*time.Second), res.hole)
+}
+
+// restartingSyncer is a handle whose first demand's answer a restart follows, before
+// its reader walks again.
+type restartingSyncer struct {
+	*logsync.Handle
+	restart  func()
+	outcomes []logsync.Outcome
+}
+
+func (s *restartingSyncer) Cover(ctx context.Context, d logsync.Demand) (logsync.Outcome, error) {
+	o, err := s.Handle.Cover(ctx, d)
+	if s.outcomes = append(s.outcomes, o); len(s.outcomes) == 1 {
+		s.restart()
+	}
+	return o, err
+}
+
+// A walk going older from 10:00:20 meets a follow that has saved up to 10:00:09: its
+// demand ends Covered at the follow's stretch, with no request. The container then
+// restarts at 10:00:05, and the file drops what the follow saved past that second. The
+// walk meets the gap again and sends its demand once more, which the queue answers
+// now the follow has ended: the gap past a finished instance is lost. The walk crosses
+// it and hands out what is left, and the call does not fail.
+func TestAWalkWhoseSpanAtTheFollowARestartDropsReadsOn(t *testing.T) {
+	t.Parallel()
+	file, row := readerFile(t)
+	b := logstest.NewBackend()
+	for n := range 10 {
+		b.Add(fmt.Sprintf("%s line %d", at(time.Duration(n)*time.Second).Format(logline.KubeletTimeFormat), n))
+	}
+	first, second := containerID("uid-web-1", "app", 0), containerID("uid-web-1", "app", 1)
+	var moved atomic.Bool
+	locate := func(context.Context, logsync.Instance) (kubelet.Log, bool, error) {
+		id := first
+		if moved.Load() {
+			id = second
+		}
+		return kubelet.Log{Key: web1Stream().key, Instance: id}, true, nil
+	}
+	backend := kubelet.New(b.Get)
+	open := func(context.Context) (kubelet.Backend, func(), error) { return backend, func() {}, nil }
+	timing := logsync.DefaultTiming
+	timing.Grace = 0
+	reg := logsync.NewRegistry(file, locate, open, timing)
+	t.Cleanup(func() { _ = reg.Close() })
+	inst := logsync.Instance{Namespace: "prod", PodName: "web-1", PodUID: "uid-web-1", ContainerName: "app", ContainerID: first}
+	h, err := reg.Syncer(row, inst, logsync.Caller{Backend: backend, Tries: logsync.PageTries})
+	require.NoError(t, err)
+	t.Cleanup(h.Release)
+	hf, err := h.Follow(t.Context(), nil)
+	require.NoError(t, err)
+	t.Cleanup(hf.Release)
+	newest := func() (to logstore.Pos) {
+		require.NoError(t, file.Read(t.Context(), func(rd logstore.Reader) error {
+			chunks, err := rd.Chunks(row)
+			for _, c := range chunks {
+				to = logstore.MaxPos(to, c.To)
+			}
+			return err
+		}))
+		return to
+	}
+	require.Eventually(t, func() bool { return hf.State().Connected && newest() == posAt(9*time.Second) },
+		testutil.Timeout, time.Millisecond, "the follow never saved its lines")
+	requests := len(b.Requests())
+
+	s := &restartingSyncer{Handle: h}
+	s.restart = func() {
+		assert.Len(t, b.Requests(), requests, "the first demand sent a request")
+		moved.Store(true)
+		b.Restart()
+		require.Eventually(t, func() bool { return !hf.State().Connected }, testutil.Timeout, time.Millisecond, "the follow's GET never ended")
+		last, current := rowOf("web-1", "app"), rowOf("web-1", "app")
+		last.FinishedAt = at(5 * time.Second).UnixNano()
+		current.ContainerID, current.StartedAt = second, at(5*time.Second).UnixNano()
+		last.LastID, last.CurrentID = first, second
+		current.LastID, current.CurrentID = first, second
+		_, err := file.PutStreams(t.Context(), []logstore.Stream{last, current})
+		require.NoError(t, err)
+		require.Equal(t, posAt(5*time.Second), newest(), "the restart dropped nothing")
+	}
+	from := posAt(20 * time.Second)
+	r := &reader{file: file, syncer: s, st: web1Stream(), row: row, at: from, dir: logline.Older, keep: func(int64, string) bool { return true }}
+
+	res, err := r.next(t.Context(), 20)
+	require.NoError(t, err)
+
+	require.Len(t, s.outcomes, 2)
+	assert.Equal(t, logsync.Covered, s.outcomes[0].Ending)
+	require.Len(t, s.outcomes[0].Proved, 1)
+	assert.False(t, s.outcomes[0].Proved[0].Lost)
+	assert.Equal(t, logsync.Covered, s.outcomes[1].Ending)
+	require.Len(t, s.outcomes[1].Proved, 1)
+	assert.True(t, s.outcomes[1].Proved[0].Lost)
+	assert.Equal(t, web1RecordsDown(5, 0), res.records)
 }
