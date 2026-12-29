@@ -655,8 +655,9 @@ func decodeSeen(seen []string) ([]logline.Cursor, error) {
 // a Follow. An entry positions a stream and adds none: one for an instance resolved,
 // the view's streams, does not hold is dropped. So is one outside the window
 // (holdsSeen), so its instance reads from the window's edge, or goes on from c's own
-// position: a page cursor holds no position outside its window (decodeCursor). An entry
-// that takes a position's place keeps the hole it owes (G21).
+// position: a page cursor holds no position outside its window (decodeCursor). A page
+// that finds its padding's edge merges the entries again (joinPadding). An entry that
+// takes a position's place keeps the hole it owes (G21).
 func (c pageCursor) withSeen(seen []logline.Cursor, resolved []stream) pageCursor {
 	if len(seen) == 0 {
 		return c
