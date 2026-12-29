@@ -170,6 +170,25 @@ func TestTheSnapshotRunsNoShellThatLostItsTrust(t *testing.T) {
 	assert.NoFileExists(t, filepath.Join(os.Getenv("HOME"), "ran"))
 }
 
+// The snapshot's login shell starts through systemShell, which runs outside the
+// sandbox too, so a systemShell refused runs nothing.
+func TestTheSnapshotRunsNoSystemShellThatLostItsTrust(t *testing.T) {
+	// profileTool sets the process's environment, so this test stays serial.
+	tl := profileTool(t, "bash", profile+"\ntouch \"$HOME/ran\"\n")
+	var asked []string
+	tl.trusted = func(shell string) bool {
+		asked = append(asked, shell)
+		return shell != systemShell
+	}
+
+	out, reason, _ := tl.launchDump(t.Context())
+
+	assert.Empty(t, out)
+	assert.Equal(t, shellread.ReasonNoShell, reason)
+	assert.Equal(t, []string{tl.shell, systemShell}, asked)
+	assert.NoFileExists(t, filepath.Join(os.Getenv("HOME"), "ran"))
+}
+
 // The options that say how the snapshot's own shell was started are not
 // replayed: monitor above all, which would move a command's background jobs out
 // of its process group. Nor are global aliases, which expand anywhere in a line.

@@ -87,6 +87,9 @@ pkill() {
 }
 `
 
+// systemShell sets the umask, then replaces itself with the login shell.
+const systemShell = "/bin/sh"
+
 // underUmask is sh's arguments that replace it with shell, run with args under
 // umask. Local-Server cannot set the umask around the start: its own is one for
 // every thread, and a file it made meanwhile would not be owner-only.
@@ -98,13 +101,14 @@ func underUmask(umask fs.FileMode, shell string, args []string) []string {
 // process's environment, since a command outside the sandbox sources what it
 // finds. It starts under the umask Local-Server started with, as a terminal's
 // shell would, so a profile that sets none leaves that one. reason is "" when
-// the dump arrived whole. A shell trusted refuses now is not run.
+// the dump arrived whole. Unless trusted passes both the login shell and
+// systemShell now, nothing is run.
 func (t *Tool) launchDump(ctx context.Context) (out []byte, reason string, code int) {
-	if !trustedWithin(ctx, t.trusted, t.shell) {
+	if !trustedWithin(ctx, t.trusted, t.shell) || !trustedWithin(ctx, t.trusted, systemShell) {
 		return nil, shellread.ReasonNoShell, 0
 	}
 	out, f := shellread.Read(ctx, shellread.Command{
-		Shell: "/bin/sh", Args: underUmask(t.umask, t.shell, shellread.InteractiveLogin(dumpCommand(t.kind))),
+		Shell: systemShell, Args: underUmask(t.umask, t.shell, shellread.InteractiveLogin(dumpCommand(t.kind))),
 		// DISABLE_AUTO_UPDATE, so oh-my-zsh does not stop to ask.
 		Env:   append(os.Environ(), "DISABLE_AUTO_UPDATE=true"),
 		Limit: t.snapLimit, Done: snapshotDone,
