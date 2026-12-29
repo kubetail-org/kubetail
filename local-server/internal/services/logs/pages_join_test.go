@@ -271,6 +271,43 @@ func TestTheGeneratorMakesTheHardCases(t *testing.T) {
 		assert.Zero(t, c.req.After, "seed %d: padding with none built", seed)
 		assert.Empty(t, c.req.Seen, "seed %d: Seen with none built", seed)
 		assert.Empty(t, c.req.Excluded, "seed %d: Excluded with none built", seed)
+		for _, in := range c.w.instances {
+			assert.False(t, in.restarts > 0 || in.podGone || in.previousOnly || in.waiting, "seed %d: a restart with none built", seed)
+		}
+	}
+}
+
+// The generator makes each history of instances a view meets: a container that
+// restarted once or twice, one waiting to start again, a source of the previous
+// instance alone, and a deleted pod of a name of its own or of a living pod's (G20).
+func TestTheGeneratorMakesEveryHistoryOfInstances(t *testing.T) {
+	t.Parallel()
+	made := map[string]bool{}
+	for seed := range 200 {
+		w := newGen(uint64(seed), everything).stableCase().w
+		living := map[string]bool{}
+		for _, in := range w.instances {
+			if !in.podGone {
+				living[in.Namespace+"/"+in.PodName] = true
+			}
+		}
+		for _, in := range w.instances {
+			named := living[in.Namespace+"/"+in.PodName]
+			for history, is := range map[string]bool{
+				"one restart":                          in.restarts == 1,
+				"two restarts":                         in.restarts == 2,
+				"waiting to start again":               in.waiting,
+				"the previous instance alone":          in.previousOnly,
+				"a deleted pod":                        in.podGone && !named,
+				"a deleted pod of a living pod's name": in.podGone && named,
+			} {
+				made[history] = made[history] || is
+			}
+		}
+	}
+	assert.Len(t, made, 6)
+	for history, was := range made {
+		assert.True(t, was, history)
 	}
 }
 

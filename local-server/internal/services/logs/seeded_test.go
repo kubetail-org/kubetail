@@ -84,12 +84,13 @@ type features struct {
 	count    bool // padding by count
 	seen     bool // Seen on a first page
 	excluded bool // Excluded on a first page
+	restarts bool // containers that restarted or wait to start again, Previous and deleted pods
 }
 
-var everything = features{several: true, backward: true, live: true, span: true, count: true, seen: true, excluded: true}
+var everything = features{several: true, backward: true, live: true, span: true, count: true, seen: true, excluded: true, restarts: true}
 
 // built is what the Service builds so far, which the seeded runs against it generate.
-var built = features{several: true, backward: true, span: true, count: true, seen: true, excluded: true}
+var built = features{several: true, backward: true, span: true, count: true, seen: true, excluded: true, restarts: true}
 
 // seeds is how many worlds a seeded test generates: fewer under -short.
 func seeds(full int) int {
@@ -100,22 +101,31 @@ func seeds(full int) int {
 }
 
 // gen makes random worlds and requests from one seed, within what is built. Padding,
-// Seen and Excluded are each drawn from a stream of their own, pad, seen and excluded,
-// so a seed makes one world, and one request but for its padding, its Seen and its
-// Excluded, whether they are built or not.
+// Seen, Excluded and restarts are each drawn from a stream of their own, so a seed
+// makes one world but for its restarts, and one request but for its padding, its Seen
+// and its Excluded, whether they are built or not. A restart's lines are also moments
+// the request's bounds fall on.
 type gen struct {
 	*rand.Rand
 	built    features
 	pad      *rand.Rand
 	seen     *rand.Rand
 	excluded *rand.Rand
+	restarts *rand.Rand
 }
 
 func newGen(seed uint64, built features) gen {
 	return gen{
 		rand.New(rand.NewPCG(seed, 0)), built,
 		rand.New(rand.NewPCG(seed, 1)), rand.New(rand.NewPCG(seed, 2)), rand.New(rand.NewPCG(seed, 3)),
+		rand.New(rand.NewPCG(seed, 4)),
 	}
+}
+
+// from is g drawing from r.
+func (g gen) from(r *rand.Rand) gen {
+	g.Rand = r
+	return g
 }
 
 func (g gen) chance(p float64) bool { return g.Float64() < p }
@@ -183,6 +193,7 @@ func (g gen) stableCase() stableCase {
 	if g.built.several {
 		pods = 1 + g.IntN(4)
 	}
+	restarts := g.from(g.restarts)
 	var w world
 	for p := range pods {
 		// A node's clock disagrees with the others by up to five seconds.
@@ -203,8 +214,15 @@ func (g gen) stableCase() stableCase {
 			if g.chance(0.1) {
 				n = 0 // a silent container
 			}
-			w.instances = append(w.instances, instanceOf(namespace, fmt.Sprintf("web-%d", p+1), c, 0, g.lines(start, n)...))
+			ins := []instance{instanceOf(namespace, fmt.Sprintf("web-%d", p+1), c, 0, g.lines(start, n)...)}
+			if g.built.restarts {
+				ins = restarts.history(ins[0])
+			}
+			w.instances = append(w.instances, ins...)
 		}
+	}
+	if g.built.restarts && restarts.chance(0.2) {
+		w.instances = append(w.instances, restarts.deletedPod(w))
 	}
 	// A clock inside the lines leaves the window live.
 	now := at(time.Hour)
@@ -212,6 +230,44 @@ func (g gen) stableCase() stableCase {
 		now = at(time.Duration(g.Int64N(int64(30 * time.Second))))
 	}
 	return stableCase{name: "random", w: w, req: g.request(w), now: now, then: g.then()}
+}
+
+// history is first and the instances its container ran after it, most often none: one
+// or two, each writing on from the last line before it. Now and then the container
+// waits to start again after the last, or its source reads the previous instance alone
+// (G20).
+func (g gen) history(first instance) []instance {
+	ins := []instance{first}
+	if g.chance(0.7) {
+		return ins
+	}
+	start := at(0)
+	for n := range 1 + g.IntN(2) {
+		if last := ins[n].lines; len(last) > 0 {
+			start = last[len(last)-1].ts.Add(g.step())
+		}
+		ins = append(ins, instanceOf(first.Namespace, first.PodName, first.ContainerName, n+1, g.lines(start, g.IntN(6))...))
+	}
+	ins[len(ins)-1].waiting = g.chance(0.2)
+	if g.chance(0.3) {
+		for i := range ins {
+			ins[i].previousOnly = true
+		}
+	}
+	return ins
+}
+
+// deletedPod is the app container of a deleted pod, with lines the file holds and no
+// view reads: a pod of a name of its own, or of the name of one of w's pods (G20).
+func (g gen) deletedPod(w world) instance {
+	namespace, name := "prod", "web-9"
+	if g.chance(0.5) {
+		living := w.instances[g.IntN(len(w.instances))]
+		namespace, name = living.Namespace, living.PodName
+	}
+	gone := instanceOf(namespace, name, "app", 0, g.lines(at(0), 1+g.IntN(4))...)
+	gone.podGone = true
+	return gone
 }
 
 // identicalLines is 500 identical lines at one moment, paged one by one (G11, G18).
@@ -310,16 +366,17 @@ func (g gen) request(w world) FetchRequest {
 	return req
 }
 
-// exclusions is about a third of w's instances, never every one: a view whose every
-// instance is excluded is an error (G35).
+// exclusions is about a third of the instances w's view reads, never every one: a view
+// whose every instance is excluded is an error (G35).
 func (g gen) exclusions(w world) map[instanceKey]bool {
 	out := map[instanceKey]bool{}
-	for _, in := range w.instances {
+	read := w.read(nil)
+	for _, in := range read {
 		if g.excluded.Float64() < 0.3 {
 			out[in.key()] = true
 		}
 	}
-	if len(out) == len(w.instances) {
+	if len(out) == len(read) {
 		return nil
 	}
 	return out

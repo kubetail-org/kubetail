@@ -792,6 +792,166 @@ func TestAViewMovesWhenItsInstancesChange(t *testing.T) {
 	assert.Error(t, err, "a resolve that fails fails the page")
 }
 
+// stampedLines is a line saying its second at each of seconds past 10:00, as the
+// kubelet serves it.
+func stampedLines(seconds ...int) []string {
+	out := make([]string, len(seconds))
+	for i, n := range seconds {
+		out[i] = fmt.Sprintf("%s %d", at(time.Duration(n)*time.Second).Format(logline.KubeletTimeFormat), n)
+	}
+	return out
+}
+
+// instancesOf is the runtime id of each record's instance.
+func instancesOf(records []logline.Record) []string {
+	out := make([]string, len(records))
+	for i, rec := range records {
+		out[i] = rec.ContainerID
+	}
+	return out
+}
+
+// web-1's app ran A, then B, and runs C now. A page shows B's and C's lines, B's marked
+// previous, and with Previous B's alone. It shows none of A's, though the file holds
+// some. (G20)
+func TestAPageReadsThePreviousAndTheCurrentInstance(t *testing.T) {
+	t.Parallel()
+	const key = "prod/web-1/app"
+	b, c := containerID("uid-web-1", "app", 1), containerID("uid-web-1", "app", 2)
+	for name, tc := range map[string]struct {
+		scope     Scope
+		seconds   []int
+		instances []string
+	}{
+		"a plain source":         {web1Scope, []int{3, 4, 6, 7}, []string{b, b, c, c}},
+		"a source with Previous": {podSource("web-1", true, "app"), []int{3, 4}, []string{b, b}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newLogServer()
+			s.Add(key, stampedLines(3, 4)...)
+			s.Restart(key, stampedLines(6, 7)...)
+			f := webMirror(t)
+			f.store.Apply(t, web1At(2))
+			svc, _ := serviceOver(t, f, s)
+			seed(t, svc, f, rowOf("web-1", "app"), logstore.Fill{Lines: secondLines(0, 1)})
+
+			resp, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: tc.scope, PageFrom: PageFromFirst, Until: timeAt(time.Minute)})
+			require.NoError(t, err)
+
+			assert.Equal(t, tc.seconds, secondsOf(resp.Records))
+			assert.Equal(t, tc.instances, instancesOf(resp.Records))
+			for _, rec := range resp.Records {
+				assert.Equal(t, rec.ContainerID == b, rec.Stream.Previous, "%s", describe(rec))
+			}
+		})
+	}
+}
+
+// A deleted pod's lines are on no page, though the file holds them: web-3's, and those
+// of a web-1 that another pod of its name took the place of. (G20)
+func TestAPageReadsNoDeletedPod(t *testing.T) {
+	t.Parallel()
+	svc, f := serviceOver(t, webMirror(t), webServer())
+	gone := rowOf("web-3", "app")
+	replaced := rowOf("web-1", "app")
+	replaced.PodUID, replaced.ContainerID = "uid-web-1-before", containerID("uid-web-1-before", "app", 0)
+	seed(t, svc, f, gone, logstore.Fill{Lines: secondLines(1, 2)})
+	seed(t, svc, f, replaced, logstore.Fill{Lines: secondLines(4)})
+
+	resp, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, PageFrom: PageFromFirst, Until: timeAt(time.Minute)})
+	require.NoError(t, err)
+
+	assert.Equal(t, []int{0, 3, 5, 12}, secondsOf(resp.Records), "the living pods' lines alone")
+}
+
+// web-1 restarts between two pages. The second page reads the instance the first read
+// as the previous one, goes on past its last line and shows each line once, the old
+// instance's marked previous. (G20)
+func TestAPageAfterARestartShowsEachLineOnce(t *testing.T) {
+	t.Parallel()
+	s := newLogServer()
+	s.Add("prod/web-1/app", stampedLines(0, 1, 2)...)
+	f := webMirror(t)
+	svc, _ := serviceOver(t, f, s)
+	first, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: web1Scope, PageFrom: PageFromFirst, Until: timeAt(time.Minute), PageSize: 2})
+	require.NoError(t, err)
+	require.Equal(t, []int{0, 1}, secondsOf(first.Records))
+	require.False(t, first.Records[1].Stream.Previous)
+	require.NotNil(t, first.Page.Next)
+
+	restartWeb1(t, f, s, stampedLines(5, 6)...)
+	second, err := svc.Fetch(t.Context(), "7", FetchRequest{Cursor: first.Page.Next})
+	require.NoError(t, err)
+
+	assert.Equal(t, []int{2, 5, 6}, secondsOf(second.Records))
+	old, restarted := containerID("uid-web-1", "app", 0), containerID("uid-web-1", "app", 1)
+	assert.Equal(t, []string{old, old}, instancesOf(first.Records))
+	assert.Equal(t, []string{old, restarted, restarted}, instancesOf(second.Records))
+	assert.True(t, second.Records[0].Stream.Previous)
+	assert.False(t, second.Records[1].Stream.Previous)
+	assert.Nil(t, second.Page.Next)
+}
+
+// A page ends on a line of A, past a line of B, and web-1 then restarts a second time,
+// so the view reads B and C and A no longer. The cursor goes on with them: B past the
+// line the page gave, and C from its first line, whose lines behind the cursor are
+// late. (G12, G20)
+func TestACursorPastAnInstanceNoLongerReadGoesOnWithTheViewsInstances(t *testing.T) {
+	t.Parallel()
+	const key = "prod/web-1/app"
+	a, b, c := containerID("uid-web-1", "app", 0), containerID("uid-web-1", "app", 1), containerID("uid-web-1", "app", 2)
+	s := newLogServer()
+	s.Add(key, stampedLines(0, 2, 5)...)
+	s.Restart(key, stampedLines(1, 4)...)
+	f := webMirror(t)
+	f.store.Apply(t, web1At(1))
+	svc, _ := serviceOver(t, f, s)
+	first, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: web1Scope, PageFrom: PageFromFirst, Until: timeAt(time.Minute), PageSize: 3})
+	require.NoError(t, err)
+	require.Equal(t, []int{0, 1, 2}, secondsOf(first.Records))
+	require.Equal(t, []string{a, b, a}, instancesOf(first.Records))
+
+	s.Restart(key, stampedLines(0, 3, 6)...)
+	f.store.Apply(t, web1At(2))
+	second, err := svc.Fetch(t.Context(), "7", FetchRequest{Cursor: first.Page.Next})
+	require.NoError(t, err)
+
+	assert.Equal(t, []int{0, 3, 4, 6}, secondsOf(second.Records), "B's line at 1 once, and A's at 5 on no page")
+	assert.Equal(t, []string{c, c, b, c}, instancesOf(second.Records))
+	assert.True(t, second.Records[2].Stream.Previous)
+}
+
+// A view of 100 containers, one of them restarted, pages through all 101 instances,
+// each line once. (G20)
+func TestAViewOfAHundredContainersPagesThroughEveryInstance(t *testing.T) {
+	t.Parallel()
+	const pods = 98
+	s := webServer()
+	s.Restart("prod/web-1/app", stampedLines(7)...)
+	f := webMirror(t)
+	f.store.Apply(t, web1At(1))
+	addPods(t, f, pods)
+	want := []int{0, 3, 5, 7, 12}
+	for i := range pods {
+		s.Add(fmt.Sprintf("prod/many-%d/app", i), stampedLines(20+i)...)
+		want = append(want, 20+i)
+	}
+	svc, _ := serviceOver(t, f, s)
+
+	var records []logline.Record
+	for _, page := range pagesFrom(t, svc, FetchRequest{Scope: webScope, PageFrom: PageFromFirst, Until: timeAt(time.Hour), PageSize: 10}) {
+		records = append(records, page.Records...)
+	}
+
+	assert.Equal(t, want, secondsOf(records))
+	instances := instancesOf(records)
+	slices.Sort(instances)
+	assert.Len(t, slices.Compact(instances), 101)
+	assert.True(t, records[0].Stream.Previous, "web-1's first instance is its previous")
+	assert.False(t, records[3].Stream.Previous, "its second is its current")
+}
+
 // closedRegistry is a registry over the log file of f's active cache, closed.
 func closedRegistry(t *testing.T, svc *Service, f *fakeService) *logsync.Registry {
 	t.Helper()
