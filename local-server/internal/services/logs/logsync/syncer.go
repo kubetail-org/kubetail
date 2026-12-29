@@ -54,11 +54,23 @@ type Locate func(ctx context.Context, inst Instance) (kubelet.Log, bool, error)
 type Caller struct {
 	// Backend reads over the caller's claim on the cluster.
 	Backend kubelet.Backend
-	// Limits are what the caller's reads spend. A demand that finds its gap filled
-	// spends nothing.
+	// Limits are what the caller's reads spend, all its demands together. A demand
+	// that finds its gap filled spends nothing.
 	Limits *kubelet.Limits
+	// DemandLimits, where set, builds each demand's limits in place of Limits. A tail
+	// sets it: it demands for as long as it runs, and limits its demands shared would
+	// be spent after the first of them.
+	DemandLimits func() *kubelet.Limits
 	// Tries is how a failed read is tried again.
 	Tries Tries
+}
+
+// demandLimits is the limits one demand of c reads under.
+func (c Caller) demandLimits() *kubelet.Limits {
+	if c.DemandLimits != nil {
+		return c.DemandLimits()
+	}
+	return c.Limits
 }
 
 // syncer reads one container instance's log into its row of the file. It serves its
@@ -178,16 +190,17 @@ func (s *syncer) serve(ctx context.Context, req request) (a answer) {
 	return a
 }
 
-// cover reads what d asks for of the gap it stands in, as the file holds it now. A
-// caller that has sent its GETs or spent its stream's bytes (kubelet.Limits.UsedUp)
-// reads no gap: the demand ends Cut where it stands, at d.At, or where d.At is no line
-// it read, the nearest cut place back from it (cutPlace).
+// cover reads what d asks for of the gap it stands in, as the file holds it now, under
+// l, the demand's limits. Limits that have sent their GETs or spent their stream's
+// bytes (kubelet.Limits.UsedUp) read no gap: the demand ends Cut where it stands, at
+// d.At, or where d.At is no line it read, the nearest cut place back from it
+// (cutPlace).
 //
 // retry is whether a try of d has failed. A retry reads its gap all the same, and its
 // limits cut the read past the line or the window they leave every read (G24). A
 // retry cut where it stands could stand where its reader began, and the page would
 // not move.
-func (s *syncer) cover(ctx context.Context, h *Handle, d Demand, retry bool) (Outcome, error) {
+func (s *syncer) cover(ctx context.Context, h *Handle, d Demand, l *kubelet.Limits, retry bool) (Outcome, error) {
 	// next is the first place past d.At the demand's way.
 	next := d.At.Next()
 	if d.Dir == logline.Older {
@@ -240,20 +253,20 @@ func (s *syncer) cover(ctx context.Context, h *Handle, d Demand, retry bool) (Ou
 		case inGap && gap.Tailed:
 			// A follow started past the demand's place after Cover looked.
 			return Outcome{}, errTailed
-		case inGap && !retry && h.caller.Limits.UsedUp():
+		case inGap && !retry && l.UsedUp():
 			edge := d.At
 			if e.from == nil {
 				edge = cutPlace(d.At, d.Dir)
 			}
 			return Outcome{Ending: Cut, Edge: &edge, Cause: errSpent}, nil
 		case inGap && d.Dir == logline.Older:
-			return s.backward(ctx, h, d, e)
+			return s.backward(ctx, h, d, e, l)
 		case inGap:
 			if gap.Tail != nil && (d.Far == nil || gap.Tail.Compare(*d.Far) < 0) {
 				// The gap lies below a follow's start, which reads on past it.
 				d.Far = gap.Tail
 			}
-			return s.forward(ctx, h, d, e)
+			return s.forward(ctx, h, d, e, l)
 		}
 		if held {
 			return out, nil
@@ -400,12 +413,6 @@ func (h *Handle) Cover(ctx context.Context, d Demand) (Outcome, error) {
 
 // errSyncerEnded is a demand that its syncer ended under: the registry closed.
 var errSyncerEnded = fmt.Errorf("logsync: the syncer ended: %w", logstore.ErrClosed)
-
-// SetLimits gives the handle's demands l to spend from now on. The caller sets them
-// between demands, never while one runs.
-func (h *Handle) SetLimits(l *kubelet.Limits) {
-	h.caller.Limits = l
-}
 
 // hold takes over release, which lets go of what one write of the handle's demand
 // holds. A write that commits after Release is let go at once: no walk will come.

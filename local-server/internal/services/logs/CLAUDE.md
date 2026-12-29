@@ -94,8 +94,8 @@ words. The sentinels a scope raises (`ErrNoCache`, `ErrSyncing`, `ErrTooMany`) l
   - A second past 1 MiB is a `LoudSecond`. The page is cut at that second, names the stream in a
     `stream-skipped` notice, and is never refused for it. Going older it reads none of it. A cut's
     edge past the far bound is the bound (`reader.cutEdge`).
-  - A tail's fill reads under `FollowLimits`, reads every second whole and is cut only at a
-    second's end.
+  - A tail reads under `FollowLimits`, one a live demand and one an instance's catch-up
+    page: every second whole, cut only at its end.
 
 ## The service (`logs`)
 

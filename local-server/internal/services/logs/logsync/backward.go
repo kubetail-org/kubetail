@@ -28,10 +28,10 @@ import (
 
 // backward reads the gap d stands in older from d.At, for h's caller, in windows: each
 // one GET over a stretch of the log, newest window first, its lines oldest first. e is
-// the saved lines at the gap's edges. Off the log's end, with no line above, the first
-// window reads with tailLines; under a line or a bound, it is a window of time ending
-// there, sized from the rate of the saved lines above the gap (e.near). The read
-// locates the instance before every GET.
+// the saved lines at the gap's edges, and l the demand's limits. Off the log's end,
+// with no line above, the first window reads with tailLines; under a line or a bound,
+// it is a window of time ending there, sized from the rate of the saved lines above
+// the gap (e.near). The read locates the instance before every GET.
 //
 //   - A window is written when it completes, and links up to the window newer than it,
 //     or to the line the demand goes on from where the file holds it. An empty window
@@ -55,9 +55,9 @@ import (
 //     that window is written: a window cut part way is written as an island, and the
 //     read sends no GET after. The read and its writes outlive the demand by
 //     WriteGrace.
-//   - A read that h's caller's limits or a loud second cut ends Cut (backwardRead.cut).
-//     The read spends its limits, and reads one window past them: the one-second
-//     window, so a demand whose limits are spent still reads one.
+//   - A read that l or a loud second cuts ends Cut (backwardRead.cut). The read
+//     spends its limits, and reads one window past them: the one-second window, so a
+//     demand whose limits are spent still reads one.
 //   - A read that fails drops the window it is in, and answers a failedTry, which
 //     tried judges: its edge is the oldest line written, or the start of the empty
 //     windows that completed below it, which it proves, and the next try links up
@@ -73,7 +73,7 @@ import (
 //     (replace). A whole read that never met the chunk below the gap proves that
 //     chunk's last line rotated away the same way, and marks at-beginning the oldest
 //     chunk it wrote, or with none, the chunk of the line the demand goes on from.
-func (s *syncer) backward(ctx context.Context, h *Handle, d Demand, e edges) (Outcome, error) {
+func (s *syncer) backward(ctx context.Context, h *Handle, d Demand, e edges, l *kubelet.Limits) (Outcome, error) {
 	log, err := s.locateServed(ctx)
 	if errors.Is(err, errMoved) {
 		return Outcome{Ending: Replaced}, nil
@@ -99,7 +99,7 @@ func (s *syncer) backward(ctx context.Context, h *Handle, d Demand, e edges) (Ou
 	// only after the last.
 	answers := make(chan bool, 1)
 	o := kubelet.Options{
-		Limits:     h.caller.Limits,
+		Limits:     l,
 		AnswerWait: h.caller.Tries.AnswerWait,
 		StallWait:  h.caller.Tries.StallWait,
 		// The file is to hold Want kept lines past d.At, plus one, which says more lie
@@ -217,7 +217,7 @@ func (s *syncer) backward(ctx context.Context, h *Handle, d Demand, e edges) (Ou
 		atBeginning, bottom = true, new(logstore.Oldest)
 	}
 	if atBeginning && b.up == nil && e.past != nil {
-		return s.firstAbove(ctx, h, d, b.out, e)
+		return s.firstAbove(ctx, h, d, b.out, e, l)
 	}
 	if atBeginning {
 		if err := b.write(rctx, logstore.Fill{Stream: s.row, Next: b.up, AtBeginning: true}); err != nil {
@@ -244,10 +244,10 @@ func (s *syncer) backward(ctx context.Context, h *Handle, d Demand, e edges) (Ou
 // the range between is a lost gap the reader crosses with a hole. Finding none, it
 // proves the range lost. It reads nothing past d's start, which a closed window's
 // bound can be. out is what the backward read proved.
-func (s *syncer) firstAbove(ctx context.Context, h *Handle, d Demand, out Outcome, e edges) (Outcome, error) {
+func (s *syncer) firstAbove(ctx context.Context, h *Handle, d Demand, out Outcome, e edges, l *kubelet.Limits) (Outcome, error) {
 	from := &PassedLine{Pos: e.past.Pos}
 	fd := Demand{At: e.past.Pos, Dir: logline.Newer, From: from, Far: new(d.At.Prev()), Keep: func(int64, string) bool { return true }}
-	o, err := s.forward(ctx, h, fd, edges{from: from, held: e.past})
+	o, err := s.forward(ctx, h, fd, edges{from: from, held: e.past}, l)
 	if err != nil {
 		return Outcome{}, err
 	}

@@ -1097,21 +1097,23 @@ func TestCatchingUpGivesUpAFollowThatStaysShortOfTheEdge(t *testing.T) {
 	assert.Equal(t, logstore.Pos{TS: at(12 * time.Second).UnixNano()}, tailReaderOf(t, tl, "web-2").r.at)
 }
 
-// A page that waits for a follow keeps the result of a reader whose tries are spent:
-// the page read again asks that instance nothing, and excludes it once (G27, G40).
-func TestAFailureIsKeptWhileCatchingUpWaitsForAFollow(t *testing.T) {
-	t.Parallel()
-	s := twoWebs()
-	var web2Reads atomic.Int32
-	// web-2's probe works, and every read after it fails.
-	failing := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.Contains(r.URL.Path, "/web-2/") && r.URL.Query().Has("sinceTime") && web2Reads.Add(1) > 1 {
+// web2Failing is s with web-2's probe working and every read after it failing.
+func web2Failing(s *logstest.Server) http.Handler {
+	var reads atomic.Int32
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "/web-2/") && r.URL.Query().Has("sinceTime") && reads.Add(1) > 1 {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}
 		s.ServeHTTP(w, r)
 	})
-	svc, f := serviceOver(t, sharedMirror(t), failing)
+}
+
+// A page that waits for a follow keeps the result of a reader whose tries are spent:
+// the page read again asks that instance nothing, and excludes it once (G27, G40).
+func TestAFailureIsKeptWhileCatchingUpWaitsForAFollow(t *testing.T) {
+	t.Parallel()
+	svc, f := serviceOver(t, sharedMirror(t), web2Failing(twoWebs()))
 	tl := catchingUp(t, svc, webScope, 0)
 	web1, web2 := tailReaderOf(t, tl, "web-1").r.row, tailReaderOf(t, tl, "web-2").r.row
 	file := fileOf(t, svc, f)
@@ -1139,6 +1141,56 @@ func TestAFailureIsKeptWhileCatchingUpWaitsForAFollow(t *testing.T) {
 	assert.Equal(t, "web-2", frames[len(frames)-1].Notice.Stream.PodName)
 	assert.Equal(t, int32(1), web2Demands.Load())
 	assert.Equal(t, readerDone, tailReaderOf(t, tl, "web-2").state)
+}
+
+// A kept reader demands nothing, so it takes no share of a query's bytes: on the page
+// read again, web-1 reads its backlog, under a 64 KiB query and over half of one, in
+// one GET.
+func TestAKeptReaderTakesNoShareOfAQuery(t *testing.T) {
+	t.Parallel()
+	s := newLogServer()
+	line := strings.Repeat("x", 1000)
+	for i := range 60 {
+		s.Add("prod/web-1/app", logstest.Stamped(time.Duration(i)*time.Second, line))
+	}
+	s.Add("prod/web-2/app", logstest.Stamped(3*time.Second, "c"))
+	svc, f := serviceOver(t, sharedMirror(t), web2Failing(s))
+	svc.set.quota = quotaOf(kubelet.Quota{Query: 64 << 10})
+	tl := catchingUp(t, svc, webScope, 0)
+	web1 := tailReaderOf(t, tl, "web-1").r.row
+	file := fileOf(t, svc, f)
+	// web-1's first demand finds the follow at its live end, which then saves a line.
+	svc.covering = liveOnce(web1, savedTo(t, file, web1), func(ctx context.Context) {
+		_, err := file.Write(ctx, []logstore.Fill{{Stream: web1, Lines: []logstore.Line{{TS: at(0).UnixNano(), Message: line}}, AtBeginning: true}}, false)
+		assert.NoError(t, err)
+	})
+	probes := len(s.RequestsOf("prod/web-1/app"))
+
+	lines, notices := linesOf(caughtUp(t, tl))
+
+	assert.Len(t, lines, 60)
+	assert.Equal(t, []refusal.Code{refusal.CodeStreamExcluded}, notices)
+	assert.Len(t, s.RequestsOf("prod/web-1/app"), probes+1)
+}
+
+// A live demand reads under limits of its own, not those its instance's last catch-up
+// page spent.
+func TestALiveDemandReadsUnderLimitsOfItsOwn(t *testing.T) {
+	t.Parallel()
+	svc, _ := followService(t, twoWebs())
+	tl := catchingUp(t, svc, webScope, 0)
+	caughtUp(t, tl)
+	web1 := tailReaderOf(t, tl, "web-1")
+	page := web1.pageLimits.Load()
+	require.Positive(t, page.Gets)
+	require.NoError(t, tl.follow(t.Context()))
+	runLive(t, tl)
+	require.Eventually(t, func() bool { return tl.sharing.Load() == 2 }, time.Second, time.Millisecond)
+
+	l := tl.demandLimits(web1)
+
+	assert.NotSame(t, page, l)
+	assert.Zero(t, l.Gets)
 }
 
 // An instance reaches its edge past a hole that only lines the grep rejects follow,
@@ -1706,6 +1758,20 @@ func TestALiveTailReadsNoDoneReader(t *testing.T) {
 	noFrame(t, frames)
 }
 
+// A live demand's share of a query's bytes is among the instances still read: web-1
+// stands at its log's end, so its first turn ends it, and web-2 is left with a whole
+// query.
+func TestALiveTailSharesAQueryAmongTheInstancesStillRead(t *testing.T) {
+	t.Parallel()
+	file, web1, web2 := liveFile(t, t.TempDir())
+	tl := liveTailOf(
+		liveReader(file, web1, web1Stream(), liveEnd, logstore.Newest),
+		liveReader(file, web2, web2Running(), liveEnd, fromStart))
+	runLive(t, tl)
+
+	require.Eventually(t, func() bool { return tl.sharing.Load() == 1 }, time.Second, time.Millisecond)
+}
+
 // A reader with a backlog sends a batch a turn: web-2's one line waits for no more
 // than web-1's first batch, and web-1's lines come in order.
 func TestALiveTailSendsABacklogInTurns(t *testing.T) {
@@ -1992,7 +2058,10 @@ func followedTailFrom(t *testing.T, svc *Service, f *fakeService, s *logstest.Se
 	ids, err := reg.PutStreams(t.Context(), []logstore.Stream{row})
 	require.NoError(t, err)
 	inst := logsync.Instance{Namespace: row.Namespace, PodName: row.PodName, PodUID: row.PodUID, ContainerName: row.ContainerName, ContainerID: row.ContainerID}
-	h, err := reg.Syncer(ids[0], inst, logsync.Caller{Backend: kubelet.New(s.Get), Limits: kubelet.FollowLimits(svc.set.quota, 1), Tries: logsync.PageTries})
+	// The handle's demands read under the tail's limits, as open gives them.
+	var tl *tail
+	limits := func() *kubelet.Limits { return tl.demandLimits(tl.containers[web1App].readers[0]) }
+	h, err := reg.Syncer(ids[0], inst, logsync.Caller{Backend: kubelet.New(s.Get), DemandLimits: limits, Tries: logsync.PageTries})
 	require.NoError(t, err)
 	t.Cleanup(h.Release)
 	var from *logsync.Edge
@@ -2005,7 +2074,7 @@ func followedTailFrom(t *testing.T, svc *Service, f *fakeService, s *logstest.Se
 	hf, err := h.Follow(t.Context(), from)
 	require.NoError(t, err)
 	t.Cleanup(hf.Release)
-	tl := liveTailOf(liveReader(reg.File(), ids[0], web1Stream(), h, logstore.Oldest))
+	tl = liveTailOf(liveReader(reg.File(), ids[0], web1Stream(), h, logstore.Oldest))
 	tr := tl.containers[web1App].readers[0]
 	tl.s, tr.syncer, tr.following = svc, h, hf
 	return tl
@@ -2452,6 +2521,57 @@ func TestACancelledTailEndsCleanThroughTheService(t *testing.T) {
 			assert.NoError(t, tl.Frames.Err())
 			testutil.Wait(t, f.podsDone, "the pods watch's end")
 			require.Eventually(t, func() bool { return held() == 0 }, testutil.Timeout, time.Millisecond)
+		})
+	}
+}
+
+// An instance's share of a query's bytes is among the instances still behind, and
+// its demands of one page spend it together. web-1 writes a 1000-byte line a second
+// under a 64 KiB query, and the GETs that catch it up count its shares.
+func TestCatchingUpSharesAQueryAmongTheInstancesBehind(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		lines int
+		web2  bool
+		saved []int
+		want  int
+	}{
+		{"alone, a whole query", 60, false, nil, 1},
+		{"with web-2 behind, half of one", 60, true, nil, 2},
+		{"a whole query once web-2 has caught up", 90, true, nil, 2},
+		{"two gaps of one page share it", 80, false, []int{38, 39, 40, 41}, 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s := newLogServer()
+			line := strings.Repeat("x", 1000)
+			for i := range tc.lines {
+				s.Add("prod/web-1/app", logstest.Stamped(time.Duration(i)*time.Second, line))
+			}
+			if tc.web2 {
+				s.Add("prod/web-2/app", logstest.Stamped(0, "c"))
+			}
+			svc, f := serviceOver(t, sharedMirror(t), s)
+			svc.set.quota = quotaOf(kubelet.Quota{Query: 64 << 10})
+			if tc.saved != nil {
+				lines := secondLines(tc.saved...)
+				for i := range lines {
+					lines[i].Message = line
+				}
+				seed(t, svc, f, rowOf("web-1", "app"), logstore.Fill{Lines: lines})
+			}
+			tl := catchingUp(t, svc, webScope, 0)
+			probes := len(s.RequestsOf("prod/web-1/app"))
+
+			frames := caughtUp(t, tl)
+
+			want := tc.lines
+			if tc.web2 {
+				want++
+			}
+			require.Len(t, frames, want)
+			assert.Len(t, s.RequestsOf("prod/web-1/app"), probes+tc.want)
 		})
 	}
 }

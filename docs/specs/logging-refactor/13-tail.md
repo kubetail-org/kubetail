@@ -204,7 +204,7 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 
    - `tail.open` opens the mirror's watches (`tail.watch`: the pods, each workload kind, the
      nodes where a filter names a label; their frames wait for step 14), then files each
-     instance's row, takes its handle under `kubelet.FollowLimits` and probes its edge. It
+     instance's row, takes its handle (task 4 gives it its limits) and probes its edge. It
      probes no instance the start excludes. `close` gives back the handles, the watches and
      the claim, though `open` fails. `run` catches up, then panics until task 3.
    - The probe's GETs are `kubelet.ProbeEdge`, over the reader's own GET, so each keeps the
@@ -216,9 +216,9 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
      that has not started and an instance no request serves, until steps 15 and 16 build
      their endings. A fatal failure fails the tail. Catching up names each such exclusion
      first.
-   - `tail.catchUp` runs `pageQuery` pages over the start cursor. Each page takes a handle per
-     instance still behind, under `kubelet.FollowLimits`, with the instance's edge as its far
-     bound and the grep alone as its keep. An instance is caught up when its reader stopped
+   - `tail.catchUp` runs `pageQuery` pages over the start cursor. Each page reads each
+     instance still behind over the tail's handle, with the instance's edge as its far bound
+     and the grep alone as its keep. An instance is caught up when its reader stopped
      `Far` or `End` with every line it read on the page. A reader stopped `Replaced` panics
      until step 15.
    - A reader that stops `Live` is short of its edge: a follow another tail started has yet
@@ -278,7 +278,15 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
      Through `TailFromCursor`: cases 5, 8 to 11, 14, 17, 19, 21, 25 and 26, and
      `TestTailKeepsItsGuarantees` (case 20), over seeded worlds whose containers neither
      restart nor fail.
-4. **A tail's demand.** Held writes and whole seconds, at the syncer. Status: Planned.
+4. **A tail's demand.** Held writes and whole seconds, at the syncer. Status: Done.
+   `logsync.Caller.DemandLimits` builds each demand's limits, which its tries share. A tail
+   sets it to `tail.demandLimits` where `open` takes its handles: one set of limits for the
+   handle would be spent after its first demands. The limits are `kubelet.FollowLimits`.
+   Catching up, an instance's demands of one page spend one set, a share of a query among
+   the instances behind that demand on the page. Live, each demand has its own, a share
+   among the instances still read. Catching up reads over the tail's handles, and takes
+   none of its own a page. A page keeps one `Caller.Limits` for all its demands. Every
+   caller's writes are held and unstamped.
 
 ## Acceptance cases
 

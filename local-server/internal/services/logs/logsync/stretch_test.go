@@ -736,7 +736,7 @@ func TestAQueuedDemandInTheFollowsStretchIsNoAnswer(t *testing.T) {
 	reg, row, h := followed(t, b, PageTries, nil)
 	webOneFollowedFrom30(t, reg, row, h)
 
-	_, err := h.s.cover(t.Context(), h, newerFrom(40), false)
+	_, err := h.s.cover(t.Context(), h, newerFrom(40), nil, false)
 
 	assert.ErrorIs(t, err, errTailed)
 	assert.Empty(t, b.Requests())
