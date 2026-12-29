@@ -61,12 +61,20 @@ func TestServicePagesJoinWithoutLossOrRepeat(t *testing.T) {
 	}
 }
 
-// smallQuota is limits small enough to cut most pages of a seeded world: a stream's
-// GETs and bytes, the query's bytes and the windows a few lines each. Its second is
-// the default, so no seeded line is too loud.
-var smallQuota = kubelet.Quota{
-	Second: kubelet.DefaultQuota.Second, Stream: 2 << 10, Gets: 4, Query: 4 << 10,
-	Window: 1 << 10, MinWindow: 64, Part: 64,
+// smallQuota is limits small enough to cut most pages of a seeded world of streams
+// instances: a stream's GETs and bytes, the query's bytes and the windows a few lines
+// each. Its second is the default, so no seeded line is too loud. Its query sizes
+// each instance's first window at least MinWindow, as the default's does for the
+// most instances a view reads, even on a first page that keeps a share for its
+// padding: a first window under MinWindow reads only its one-second window, and a
+// long quiet range takes a page a second.
+func smallQuota(streams int) kubelet.Quota {
+	q := kubelet.Quota{
+		Second: kubelet.DefaultQuota.Second, Stream: 2 << 10, Gets: 4, Query: 4 << 10,
+		Window: 1 << 10, MinWindow: 64, Part: 64,
+	}
+	q.Query = max(q.Query, 2*4*q.MinWindow*int64(streams))
+	return q
 }
 
 // Under limits that cut most pages, the service's pages of stable history still join
@@ -78,7 +86,7 @@ func TestServicePagesJoinUnderSmallLimits(t *testing.T) {
 			t.Parallel()
 			c := newGen(uint64(seed), built).stableCase()
 			p := newServicePager(t, c.w, c.now)
-			p.svc.set.quota = smallQuota
+			p.svc.set.quota = smallQuota(len(c.w.instances))
 			if found := checkStableTraversal(t.Context(), p, c); len(found) > 0 {
 				t.Errorf("%s, %+v:\n%s\n%s", c.name, c.req, strings.Join(found, "\n"), c.w)
 			}

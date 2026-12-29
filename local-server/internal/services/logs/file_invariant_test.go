@@ -91,7 +91,7 @@ func TestTheFileKeepsItsInvariant(t *testing.T) {
 	for seed := range seeds(50) {
 		t.Run(fmt.Sprint(seed), func(t *testing.T) {
 			t.Parallel()
-			checkTheFileKeepsItsInvariant(t, uint64(seed), kubelet.DefaultQuota)
+			checkTheFileKeepsItsInvariant(t, uint64(seed), func(int) kubelet.Quota { return kubelet.DefaultQuota })
 		})
 	}
 }
@@ -109,12 +109,13 @@ func TestTheFileKeepsItsInvariantUnderSmallLimits(t *testing.T) {
 }
 
 // checkTheFileKeepsItsInvariant pages a stable case of seed through the service under
-// quota, checks the file after every page and evicts chunks from it between pages.
-func checkTheFileKeepsItsInvariant(t *testing.T, seed uint64, quota kubelet.Quota) {
+// quota for its instances, checks the file after every page and evicts chunks from it
+// between pages.
+func checkTheFileKeepsItsInvariant(t *testing.T, seed uint64, quota func(streams int) kubelet.Quota) {
 	g := newGen(seed, built)
 	c := g.stableCase()
 	p := newServicePager(t, c.w, c.now)
-	p.svc.set.quota = quota
+	p.svc.set.quota = quota(len(c.w.instances))
 	file := fileOf(t, p.svc, p.f)
 	var broken problems
 	check := func(page int) {
