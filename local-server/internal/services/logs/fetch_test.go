@@ -4168,3 +4168,306 @@ func TestSeenBesideACursorItCannotGoWithIsRefused(t *testing.T) {
 		})
 	}
 }
+
+// previousFailure is the failure a kubelet ends a 200's body with when it cannot read
+// web-1's previous log.
+const previousFailure = "failed to open log file \"/var/log/pods/prod_web-1/app/1.log\": no such file or directory"
+
+// webPreviousStream is web-1's app as a line of its previous instance names it.
+var webPreviousStream = refusal.Stream{Namespace: "prod", PodName: "web-1", ContainerName: "app", Previous: true}
+
+// B's log is gone from the node, a 400 or a 200 whose body is the failure, and the
+// file holds half of it: the page shows that half and C's lines, either way, with a
+// stream-skipped notice that names web-1's previous log, and excludes nothing (G22).
+func TestAPageServesWhatTheFileHoldsOfAPreviousLogTheClusterNoLongerServes(t *testing.T) {
+	t.Parallel()
+	const key = "prod/web-1/app"
+	for _, reason := range []string{"a 400", "a failure in a 200's body"} {
+		for _, from := range []PageFrom{PageFromFirst, PageFromLast} {
+			t.Run(fmt.Sprintf("%s, %s", reason, from), func(t *testing.T) {
+				t.Parallel()
+				s := newLogServer()
+				// With no restart, the server has no previous log, and answers a 400.
+				if reason == "a 400" {
+					s.Add(key, stampedLines(8, 9)...)
+				} else {
+					s.Restart(key, stampedLines(8, 9)...)
+					s.SetRefusal(key+"/previous", &logstest.Denial{Code: http.StatusOK, Message: previousFailure, Late: true})
+				}
+				f := webMirror(t)
+				f.store.Apply(t, web1At(2))
+				svc, _ := serviceOver(t, f, s)
+				b := rowOf("web-1", "app")
+				b.ContainerID = containerID("uid-web-1", "app", 1)
+				seed(t, svc, f, b, logstore.Fill{Lines: secondLines(3, 4), AtBeginning: true})
+
+				resp, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: web1Scope, PageFrom: from, Until: timeAt(time.Minute)})
+				require.NoError(t, err)
+
+				assert.Equal(t, []int{3, 4, 8, 9}, secondsOf(resp.Records))
+				assert.True(t, resp.Records[0].Stream.Previous)
+				require.Len(t, resp.Notices, 1)
+				assert.Equal(t, refusal.CodeStreamSkipped, resp.Notices[0].Code)
+				assert.Equal(t, &webPreviousStream, resp.Notices[0].Stream)
+				assert.Empty(t, resp.Excluded)
+				assert.NotEmpty(t, s.RequestsOf(key+"/previous"))
+			})
+		}
+	}
+}
+
+// A previous log the cluster no longer serves is named on the page that reaches where
+// it broke off, and on no page before it (G22). Going newer, B's log breaks off after
+// 10:00:05 in a 200's body: the page that shows 10:00:05 names it. Going older, the
+// node removed B's log and the file holds 10:00:03 and 10:00:04: the page that shows
+// 10:00:04 names it, and no page after it reads the log again.
+func TestAPreviousLogTheClusterNoLongerServesIsNamedOnThePageThatReachesWhereItBrokeOff(t *testing.T) {
+	t.Parallel()
+	const key = "prod/web-1/app"
+	for _, tc := range []struct {
+		name  string
+		from  PageFrom
+		size  int
+		pages [][]int
+		named []bool
+	}{
+		{"newer, on one page", PageFromFirst, 4, [][]int{{3, 4, 5, 8}}, []bool{true}},
+		{"newer, past the page's cut", PageFromFirst, 2, [][]int{{3, 4}, {5, 8}}, []bool{false, true}},
+		{"older, past the page's cut", PageFromLast, 2, [][]int{{8, 9}, {3, 4}}, []bool{false, true}},
+		{"older, before the page's cut", PageFromLast, 3, [][]int{{4, 8, 9}, {3}}, []bool{true, false}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s := newLogServer()
+			f := webMirror(t)
+			svc, _ := serviceOver(t, f, s)
+			if tc.from == PageFromFirst {
+				s.Add(key, stampedLines(3, 4, 5)...)
+				s.Restart(key, stampedLines(8)...)
+				s.SetRefusal(key+"/previous", &logstest.Denial{Code: http.StatusOK, Message: previousFailure, Late: true})
+				f.store.Apply(t, web1At(1))
+			} else {
+				s.Add(key, stampedLines(8, 9)...)
+				f.store.Apply(t, restartedWeb1())
+				seed(t, svc, f, rowOf("web-1", "app"), logstore.Fill{Lines: secondLines(3, 4), AtBeginning: true})
+			}
+
+			req := FetchRequest{Scope: web1Scope, PageFrom: tc.from, Until: timeAt(time.Minute), PageSize: tc.size}
+			for i, want := range tc.pages {
+				resp, err := svc.Fetch(t.Context(), "7", req)
+				require.NoError(t, err)
+				assert.Equal(t, want, secondsOf(resp.Records), "page %d", i)
+				assert.Equal(t, tc.named[i], namesWebPrevious(resp.Notices), "page %d: %v", i, resp.Notices)
+				assert.Empty(t, resp.Excluded)
+				more := resp.Page.Next
+				if tc.from == PageFromLast {
+					more = resp.Page.Prev
+				}
+				if i == len(tc.pages)-1 {
+					assert.Nil(t, more)
+					break
+				}
+				require.NotNil(t, more)
+				req = FetchRequest{Cursor: more, PageSize: tc.size}
+			}
+		})
+	}
+}
+
+// namesWebPrevious is whether notices name web-1's previous log as stream-skipped.
+func namesWebPrevious(notices []Notice) bool {
+	return slices.ContainsFunc(notices, func(n Notice) bool {
+		return n.Code == refusal.CodeStreamSkipped && n.Stream != nil && *n.Stream == webPreviousStream
+	})
+}
+
+// A first page from 10:00:06 with three lines before it reads its padding back into
+// B, which finished at 10:00:05 and whose log the node removed. The padding holds the
+// two lines the file has of B, and the page names B once, though its range is past B
+// (G3, G22).
+func TestAPaddingReadIntoAPreviousLogTheClusterNoLongerServesNamesIt(t *testing.T) {
+	t.Parallel()
+	const key = "prod/web-1/app"
+	s := newLogServer()
+	s.Add(key, stampedLines(8, 9)...)
+	f := webMirror(t)
+	f.store.Apply(t, restartedWeb1())
+	svc, _ := serviceOver(t, f, s)
+	seed(t, svc, f, rowOf("web-1", "app"), logstore.Fill{Lines: secondLines(3, 4), AtBeginning: true})
+
+	resp, err := svc.Fetch(t.Context(), "7", FetchRequest{
+		Scope: web1Scope, PageFrom: PageFromFirst, Since: timeAt(6 * time.Second), Before: Padding{Lines: 3}, Until: timeAt(time.Minute),
+	})
+	require.NoError(t, err)
+
+	assert.Equal(t, []int{3, 4, 8, 9}, secondsOf(resp.Records))
+	skipped := slices.DeleteFunc(slices.Clone(resp.Notices), func(n Notice) bool { return n.Code != refusal.CodeStreamSkipped })
+	require.Len(t, skipped, 1)
+	assert.Equal(t, &webPreviousStream, skipped[0].Stream)
+	assert.Empty(t, resp.Excluded)
+}
+
+// A page past B, which finished at 10:00:05, ignores a 503 on B's log: a page from a
+// moment after it finished, one going older to such a moment, and one from a Seen line
+// of C past it. B has nothing for the page, so it excludes nothing (G22).
+func TestAPagePastAPreviousInstanceIgnoresItsFailure(t *testing.T) {
+	t.Parallel()
+	const key = "prod/web-1/app"
+	seenC := logline.Encode(logline.Cursor{Namespace: "prod", PodName: "web-1", ContainerName: "app", ContainerID: containerID("uid-web-1", "app", 1), Timestamp: at(7 * time.Second)})
+	for _, tc := range []struct {
+		name string
+		req  FetchRequest
+		want []int
+	}{
+		{"from after it finished", FetchRequest{PageFrom: PageFromFirst, Since: timeAt(6 * time.Second)}, []int{7, 8}},
+		{"going older to after it finished", FetchRequest{PageFrom: PageFromLast, Since: timeAt(6 * time.Second)}, []int{7, 8}},
+		{"from a later instance's seen line", FetchRequest{PageFrom: PageFromFirst, Seen: []string{seenC}}, []int{8}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s := newLogServer()
+			s.Add(key, stampedLines(1, 2)...)
+			s.Restart(key, stampedLines(7, 8)...)
+			s.SetRefusal(key+"/previous", &logstest.Denial{Code: http.StatusServiceUnavailable, Message: "no"})
+			f := webMirror(t)
+			f.store.Apply(t, restartedWeb1())
+			svc, _ := serviceOver(t, f, s)
+			svc.set.pageTries.Waits = []time.Duration{time.Millisecond, time.Millisecond}
+			req := tc.req
+			req.Scope, req.Until = web1Scope, timeAt(time.Minute)
+
+			resp, err := svc.Fetch(t.Context(), "7", req)
+			require.NoError(t, err)
+
+			assert.Equal(t, tc.want, secondsOf(resp.Records))
+			assert.Empty(t, resp.Notices)
+			assert.Empty(t, resp.Excluded)
+			assert.Nil(t, resp.Page.Next)
+		})
+	}
+}
+
+// A page from a Seen line of C is past B, whose log the node removed. It shows what the
+// file holds of B in its window, whether or not the file marks that span as the log's
+// beginning, and names no log of B (G22).
+func TestAPagePastAPreviousLogTheClusterNoLongerServesShowsWhatTheFileHolds(t *testing.T) {
+	t.Parallel()
+	const key = "prod/web-1/app"
+	seenC := logline.Encode(logline.Cursor{Namespace: "prod", PodName: "web-1", ContainerName: "app", ContainerID: containerID("uid-web-1", "app", 1), Timestamp: at(7 * time.Second)})
+	for _, atBeginning := range []bool{true, false} {
+		t.Run(fmt.Sprintf("at beginning %t", atBeginning), func(t *testing.T) {
+			t.Parallel()
+			s := newLogServer()
+			// With no restart, the server has no previous log, and answers a 400.
+			s.Add(key, stampedLines(7, 8)...)
+			f := webMirror(t)
+			f.store.Apply(t, restartedWeb1())
+			svc, _ := serviceOver(t, f, s)
+			seed(t, svc, f, rowOf("web-1", "app"), logstore.Fill{Lines: secondLines(3, 4), AtBeginning: atBeginning})
+
+			resp, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: web1Scope, PageFrom: PageFromFirst, Seen: []string{seenC}, Until: timeAt(time.Minute)})
+			require.NoError(t, err)
+
+			assert.Equal(t, []int{3, 4, 8}, secondsOf(resp.Records))
+			assert.Empty(t, resp.Notices)
+			assert.Empty(t, resp.Excluded)
+		})
+	}
+}
+
+// A page past B, which finished at 10:00:05, counts B toward no refusal: where the
+// cluster refuses C too, the view is refused as though it were C's alone (G35).
+func TestAPagePastAPreviousInstanceCountsItTowardNoRefusal(t *testing.T) {
+	t.Parallel()
+	const key = "prod/web-1/app"
+	for _, tc := range []struct {
+		name   string
+		status int
+		code   refusal.Code
+	}{
+		{"denied", http.StatusForbidden, refusal.CodeUnauthorized},
+		{"failed", http.StatusServiceUnavailable, refusal.CodeReadFailed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s := newLogServer()
+			s.Add(key, stampedLines(1, 2)...)
+			s.Restart(key, stampedLines(7, 8)...)
+			s.SetRefusal(key, &logstest.Denial{Code: tc.status, Message: "no"})
+			s.SetRefusal(key+"/previous", &logstest.Denial{Code: tc.status, Message: "no"})
+			f := webMirror(t)
+			f.store.Apply(t, restartedWeb1())
+			svc, _ := serviceOver(t, f, s)
+			svc.set.pageTries.Waits = []time.Duration{time.Millisecond, time.Millisecond}
+
+			_, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: web1Scope, PageFrom: PageFromFirst, Since: timeAt(6 * time.Second), Until: timeAt(time.Minute)})
+
+			r, ok := refusal.As(err)
+			require.True(t, ok, "%v", err)
+			assert.Equal(t, tc.code, r.Code)
+		})
+	}
+}
+
+// A page from the end at 10:00:07 with a line after it reads B, which finished at
+// 10:00:05 and whose log the node removed, going older. Its padding read is past B,
+// but its range's is not, so the page names B once (G3, G22).
+func TestAPaddingPastAPreviousLogTheClusterNoLongerServesLeavesTheRangesNotice(t *testing.T) {
+	t.Parallel()
+	const key = "prod/web-1/app"
+	s := newLogServer()
+	s.Add(key, stampedLines(8, 9)...)
+	f := webMirror(t)
+	f.store.Apply(t, restartedWeb1())
+	svc, _ := serviceOver(t, f, s)
+	seed(t, svc, f, rowOf("web-1", "app"), logstore.Fill{Lines: secondLines(3, 4), AtBeginning: true})
+
+	resp, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: web1Scope, PageFrom: PageFromLast, Until: timeAt(7 * time.Second), After: Padding{Lines: 1}})
+	require.NoError(t, err)
+
+	assert.Equal(t, []int{3, 4, 8}, secondsOf(resp.Records))
+	skipped := slices.DeleteFunc(slices.Clone(resp.Notices), func(n Notice) bool { return n.Code != refusal.CodeStreamSkipped })
+	require.Len(t, skipped, 1)
+	assert.Equal(t, &webPreviousStream, skipped[0].Stream)
+	assert.Empty(t, resp.Excluded)
+}
+
+// A view of B alone that the user may not read is unauthorized, unless the page is
+// past B, its padding included (G22, G35).
+func TestAViewOfAPreviousInstanceAloneTheUserMayNotReadIsUnauthorized(t *testing.T) {
+	t.Parallel()
+	const key = "prod/web-1/app"
+	for _, tc := range []struct {
+		name   string
+		since  *time.Time
+		code   refusal.Code
+		before Padding
+	}{
+		{"over its lines", nil, refusal.CodeUnauthorized, Padding{}},
+		{"past it", timeAt(6 * time.Second), "", Padding{}},
+		{"past it, with a padding over its lines", timeAt(6 * time.Second), refusal.CodeUnauthorized, Padding{Lines: 1}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s := newLogServer()
+			s.Add(key, stampedLines(1, 2)...)
+			s.Restart(key, stampedLines(7, 8)...)
+			s.SetRefusal(key+"/previous", &logstest.Denial{Code: http.StatusForbidden, Message: "forbidden"})
+			f := webMirror(t)
+			f.store.Apply(t, restartedWeb1())
+			svc, _ := serviceOver(t, f, s)
+
+			resp, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: podSource("web-1", true, "app"), PageFrom: PageFromFirst, Since: tc.since, Before: tc.before, Until: timeAt(time.Minute)})
+
+			if tc.code == "" {
+				require.NoError(t, err)
+				assert.Empty(t, resp.Records)
+				assert.Empty(t, resp.Excluded)
+				return
+			}
+			r, ok := refusal.As(err)
+			require.True(t, ok, "%v", err)
+			assert.Equal(t, tc.code, r.Code)
+		})
+	}
+}
