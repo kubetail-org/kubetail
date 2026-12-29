@@ -18,6 +18,7 @@ package logs
 
 import (
 	"context"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -128,16 +129,63 @@ type instances struct {
 	waitSince time.Time
 }
 
-// join puts tr in restart order among in's readers. Live, an instance first seen once
+// join puts tr in restart order among in's readers: before the first whose instance
+// started after its own, or else last. Only tr's stream tells the order: the readers
+// it joins may hold theirs from an earlier resolve. Live, an instance first seen once
 // the tail has sent a line of a later one is not read: tr is done.
 func (in *instances) join(tr *tailReader) {
-	panic("not implemented: step 15")
+	at := slices.IndexFunc(in.readers, func(other *tailReader) bool {
+		return startedAfter(tr.r.st, other.r.st.gen.instance)
+	})
+	if at < 0 {
+		at = len(in.readers)
+	}
+	in.readers = slices.Insert(in.readers, at, tr)
+	if in.sentAfter(tr) {
+		tr.state = readerDone
+	}
 }
 
-// turn is the reader whose lines go out now, nil with none: the earliest one not done
-// or stopped. A refusal of a later instance is kept for its turn.
+// sentAfter is whether the tail has sent a line of an instance after tr's, so tr's
+// sends no more.
+func (in *instances) sentAfter(tr *tailReader) bool {
+	at := slices.Index(in.readers, tr)
+	return slices.ContainsFunc(in.readers[at+1:], func(later *tailReader) bool { return later.sent })
+}
+
+// startedAfter is whether id names an instance of st's container that started after
+// the one st reads. The pod's status names only the container's current and last
+// instances, so one it does not name is older than both.
+func startedAfter(st stream, id string) bool {
+	if id == "" || id == st.gen.instance {
+		return false
+	}
+	switch st.ask() {
+	case askPrevious:
+		return id == st.current
+	case askNone:
+		return id == st.current || id == st.last
+	}
+	return false
+}
+
+// turn is the reader whose lines go out now, nil with none: the earliest one reading,
+// from the last that has sent a line on, since no instance before that one sends
+// again. A reader done, stopped or left passes the turn on. A refusal of a later
+// instance is kept for its turn.
 func (in *instances) turn() *tailReader {
-	panic("not implemented: step 15")
+	from := 0
+	for i, tr := range in.readers {
+		if tr.sent {
+			from = i
+		}
+	}
+	for _, tr := range in.readers[from:] {
+		if tr.state == readerReading {
+			return tr
+		}
+	}
+	return nil
 }
 
 // heldUp is the earlier reader to give up at now, nil with none: one that has held up a

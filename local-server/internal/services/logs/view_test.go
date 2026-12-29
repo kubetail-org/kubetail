@@ -1317,3 +1317,38 @@ func TestATailWhoseClusterIdentityMovesEndsAsRevoked(t *testing.T) {
 	assert.Equal(t, &errIdentityMoved, endOf(t, tl.Frames.Frames))
 	assert.NoError(t, tl.Frames.Err())
 }
+
+// A reader that left comes back done once the tail has sent a line of a later
+// instance of its container: no instance before that one sends again.
+func TestAReaderThatLeftComesBackDoneBehindASentLine(t *testing.T) {
+	t.Parallel()
+	s := webServer()
+	s.Restart("prod/web-1/app")
+	f := webMirror(t)
+	f.store.Apply(t, web1At(1))
+	svc, _ := movingService(t, f, s)
+	reg, err := svc.registry("7", f.active.Cache.ID, f.active.Cache.Spec.ServerUID)
+	require.NoError(t, err)
+	tl := newTail(svc, "7", nil, reg, pageCursor{scope: web1Scope}, nil, TailRequest{})
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(func() {
+		cancel()
+		tl.running.Wait()
+		for tr := range tl.readers() {
+			tl.releaseNow(tr.following, tr.syncer)
+		}
+	})
+	require.NoError(t, tl.reconcile(ctx, nil))
+	takeFollows(t, ctx, tl, 2)
+	in := tl.containers[web1App]
+	require.Len(t, in.readers, 2)
+	earlier, later := in.readers[0], in.readers[1]
+	tl.leave(earlier)
+	later.sent = true
+
+	require.NoError(t, tl.reconcile(ctx, nil))
+
+	assert.Equal(t, readerDone, earlier.state)
+	assert.Nil(t, earlier.syncer)
+	assert.Equal(t, readerReading, later.state)
+}
