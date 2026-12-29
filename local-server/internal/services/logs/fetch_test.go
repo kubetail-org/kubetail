@@ -893,15 +893,16 @@ func TestAPageReadsUnderTheDefaultLimits(t *testing.T) {
 	assert.Equal(t, kubelet.DefaultQuota, svc.set.quota)
 }
 
-// Under the default limits, a first page of MaxStreams instances that reads both ways
-// sizes each instance's first window of its range, a quarter of its allowance, at
-// least MinWindow. Under it, every page would read each instance's one-second window
-// alone, and a long quiet range would take a page a second (G19, G24).
+// Under the default limits, a page that reads one way sizes each instance's first
+// window, a quarter of its allowance, at least MinWindow, over the most instances a
+// view reads: MaxStreams containers, each with a previous instance too. Under it,
+// every page would read each instance's one-second window alone, and a long quiet
+// range would take a page a second (G19, G24). Only a first page reads both ways, on
+// a smaller share; it is one page, so it cannot do that.
 func TestTheDefaultLimitsSizeEveryFirstWindowAtLeastTheLeast(t *testing.T) {
 	t.Parallel()
 	q := kubelet.DefaultQuota
-	rangeQuery := q.Query - q.Query/padQuotaShare
-	allowance := min(q.Stream, rangeQuery/MaxStreams)
+	allowance := min(q.Stream, q.Query/(2*MaxStreams))
 
 	assert.GreaterOrEqual(t, allowance/4, q.MinWindow)
 }
