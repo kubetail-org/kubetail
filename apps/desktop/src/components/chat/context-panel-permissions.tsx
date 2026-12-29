@@ -112,7 +112,13 @@ function PermissionItem({ use, onRevoke }: { use: ChatPermissionRuleUse; onRevok
   );
 }
 
-export function ContextPanelPermissions({ chatID, clusterID }: { chatID: string; clusterID: string | undefined }) {
+export function ContextPanelPermissions({
+  chatID,
+  clusterID,
+}: {
+  chatID: string | undefined;
+  clusterID: string | undefined;
+}) {
   const { targets, phase, revoke } = useChatPermissions(chatID);
   const { platforms, readFailed } = useSandboxCloudAccess();
   const { openDialog } = useDialog();
@@ -164,8 +170,13 @@ export function ContextPanelPermissions({ chatID, clusterID }: { chatID: string;
             See all
           </Button>
         </div>
-        {snapshotState(phase) === 'failed' && (
-          <p className="text-[13px] text-muted-foreground">The chat’s permissions could not be read.</p>
+        {/* A chat not yet started watches nothing, so it has nothing to fail. */}
+        {chatID === undefined ? (
+          <p className="text-[13px] text-muted-foreground">No grants used yet.</p>
+        ) : (
+          snapshotState(phase) === 'failed' && (
+            <p className="text-[13px] text-muted-foreground">The chat’s permissions could not be read.</p>
+          )
         )}
         {readFailed && cloudUnknown && (
           <p className="text-[13px] text-muted-foreground">The cloud platforms’ switches could not be read.</p>

@@ -24,13 +24,13 @@ const { state, revoke, openDialog } = vi.hoisted(() => ({
     phase: 'live',
     platforms: undefined as { target: string; enabled: boolean }[] | undefined,
     cloudReadFailed: false,
-    watched: [] as string[],
+    watched: [] as (string | undefined)[],
   },
   revoke: vi.fn(),
   openDialog: vi.fn(),
 }));
 vi.mock('@/lib/chat-permissions', () => ({
-  useChatPermissions: (chatID: string) => {
+  useChatPermissions: (chatID: string | undefined) => {
     state.watched.push(chatID);
     return { targets: state.targets, phase: state.phase, revoke };
   },
@@ -102,6 +102,15 @@ describe('ContextPanelPermissions', () => {
     render(<ContextPanelPermissions chatID="chat-1" clusterID="cluster-a" />);
     expect(state.watched.at(-1)).toBe('chat-1');
     expect(screen.getByRole('region', { name: 'Permission grants' })).toBeInTheDocument();
+  });
+
+  it('on a chat not yet started, says no grant is used', async () => {
+    const user = userEvent.setup();
+    render(<ContextPanelPermissions chatID={undefined} clusterID="cluster-a" />);
+    expect(state.watched.at(-1)).toBeUndefined();
+    expect(screen.getByRole('region', { name: 'Permission grants' })).toHaveTextContent('No grants used yet.');
+    await user.click(screen.getByRole('button', { name: 'See all' }));
+    expect(openDialog).toHaveBeenCalledWith('settings', { tab: 'Permissions', clusterId: 'cluster-a' });
   });
 
   // The cluster always shows; a cloud platform only while its switch is on in this build.

@@ -57,9 +57,9 @@ vi.mock('@/lib/memories', () => ({
 }));
 
 vi.mock('./context-panel-permissions', () => ({
-  ContextPanelPermissions: ({ chatID, clusterID }: { chatID: string; clusterID: string | undefined }) => (
+  ContextPanelPermissions: ({ chatID, clusterID }: { chatID: string | undefined; clusterID: string | undefined }) => (
     <p>
-      Permissions of {chatID} on {clusterID}
+      Permissions of {chatID ?? 'new chat'} on {clusterID}
     </p>
   ),
 }));
@@ -227,8 +227,13 @@ describe('ContextPanel', () => {
     expect(screen.getByText('Permissions of chat-1 on cluster-a')).toBeInTheDocument();
   });
 
+  it('shows the permissions of a chat not yet started', () => {
+    state.params = { chatId: undefined };
+    render(<ContextPanel />);
+    expect(screen.getByText('Permissions of new chat on cluster-a')).toBeInTheDocument();
+  });
+
   it.each([
-    ['a chat not yet started', undefined, 'cluster-a'],
     ['a chat its pane does not draw', 'chat-1', null],
     ['a chat of another cluster', 'chat-1', 'cluster-b'],
   ])('shows no permissions for %s', (_, chatId, drawnIn) => {
