@@ -657,9 +657,10 @@ func paddingShort() Notice {
 // rest, and has no edge yet.
 //
 // A read that stopped short of the count, for any reason but its log's end, ends the
-// padding there, and no page reads past it (paddingStop). The page says why: a loud
-// second is named (G23), a limit says padding-short with the reason read-limit (G24),
-// and a read that failed says it with the failure's reason and its container (G26).
+// padding there, and no page reads past it (paddingStop). The padding ends at the stop
+// nearest the bound, and the page says why of that one alone: a loud second is named
+// (G23), a limit says padding-short with the reason read-limit (G24), and a read that
+// failed says it with the failure's reason and its container (G26).
 func (pq *pageQuery) joinPadding() {
 	back := pq.cursor.dir.Back()
 	count := pq.cursor.window.counted(back)

@@ -3236,6 +3236,22 @@ func TestAPaddingCutShortOfItsCountEndsAtTheCutAndSaysSo(t *testing.T) {
 	}
 }
 
+// Two padding reads that stop short, web-1's failing at 10:00:02 and web-2's cut at a
+// limit past it: the padding ends at web-1's failure, the nearer to Since, and the page
+// names it alone (G3).
+func TestAPaddingTwoReadsStopShortOfEndsAtTheNearestAndNamesItAlone(t *testing.T) {
+	t.Parallel()
+	pads := []readerResult{failedAt(readerRead(webStream, stopFailed, 3), 2), cutPast(readerRead(web2Stream, stopCut, 1), 0)}
+	pq := beforePage(beforeRange(), pads)
+
+	records, _, notices := pq.cut()
+	assert.Equal(t, []int{3, 5, 12}, secondsOf(records))
+	require.Len(t, notices, 1)
+	assert.Equal(t, refusal.CodePaddingShort, notices[0].Code)
+	assert.Equal(t, refusal.CodeReadFailed, notices[0].Reason)
+	assert.Equal(t, webStream.lineKey(), *notices[0].Stream)
+}
+
 // limitCut is the notice of a counted padding a page's read limits cut short.
 var limitCut = paddingCut(readerResult{})
 

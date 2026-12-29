@@ -354,6 +354,9 @@ ends there, and it is not read again. The page says so:
   of other containers past that place are left out with it. A failed read of an instance none of
   the page's reads found a line of ends nothing: the page excludes the instance.
 
+Where the reads of several containers stop short, the padding ends at the stop nearest the
+bound, and the page names that one alone. A stop past it leaves out no line.
+
 The padding's read has a quarter of the bytes the page's containers share to itself, which the
 range's read cannot spend (G24).
 
