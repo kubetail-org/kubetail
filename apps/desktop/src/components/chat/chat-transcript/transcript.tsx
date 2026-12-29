@@ -155,6 +155,11 @@ const FOOTER: Record<AppMode, string> = {
   chat: 'mx-auto w-full max-w-162 bg-background pb-2',
   dashboard: 'bg-background px-3 pt-2 pb-3',
 };
+// The question's and the answer's type, a step smaller in the dashboard's narrow sidebar.
+const MESSAGE_TEXT: Record<AppMode, string> = {
+  chat: 'text-[15px]/6',
+  dashboard: 'text-sm/5.5',
+};
 
 // Every message with something to say about itself: its text, the notices it
 // carried, or — for an answer its cap cut off while it was still reasoning — the
@@ -1801,7 +1806,7 @@ function Message({
       <div
         className={
           mine
-            ? 'max-w-[80%] rounded-lg bg-muted px-3 py-2 text-base/6.5 whitespace-pre-wrap'
+            ? cn('max-w-[80%] rounded-lg bg-muted px-3 py-2 whitespace-pre-wrap', MESSAGE_TEXT[mode])
             : 'w-full px-1 pt-2 text-sm *:last:mb-0'
         }
       >
@@ -1819,7 +1824,7 @@ function Message({
         {mine ? (
           text
         ) : (
-          <div className="text-base/6.5 *:last:mb-0">
+          <div className={cn('*:last:mb-0', MESSAGE_TEXT[mode])}>
             <Markdown text={text} />
           </div>
         )}
