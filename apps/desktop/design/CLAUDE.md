@@ -137,7 +137,7 @@ Each Tailwind form has one Figma encoding:
 
 | Tailwind | Figma |
 | --- | --- |
-| `<token>/NN` on a theme token, such as `bg-muted/50` | The paint is bound to the token's variable, at NN% paint opacity. |
+| `<token>/NN` on a theme token, such as `bg-muted/50` | The paint is bound to the token's variable, at NN% paint opacity. In a component other components or screens hold, a `Kubetail` variable with the alpha in each mode, at 100%; its code syntax is the class. |
 | A CSS variable whose value has alpha, such as `--app-bar-hover` | A variable whose color has that alpha in each mode. The paint is at 100%. |
 | `opacity-NN` | Layer opacity. |
 | A pair that changes alpha by scheme, such as `border-black/5 dark:border-white/5` | A `Kubetail` variable with the alpha in each mode. Its description names the classes. |
@@ -214,7 +214,7 @@ Never `record` an edited component to clear the report without that answer: reco
 - A variable imported with `importVariableByKeyAsync` lasts only for that call: `getVariableByIdAsync` returns `null` in the next, and binding `null` unbinds silently. Import it in every call that binds it.
 - Run `use_figma` calls one at a time.
 - `createAutoLayout()` and `createComponent()` frames start with a white fill. Light mode hides it; clear it, or dark mode draws white panels.
-- A paint bound to a variable below 100% is drawn opaque in an instance created through the plugin API: the instance reads the paint at 100%. The library's own `Button` (destructive, `bg-destructive/10`) does it too. Restore each one as an override on the instance layer: copy the main component's opacity onto the layer's paint, matching the layer to its main by the last segment of its `I…;…` id. Detaching such an instance keeps the 100%.
+- An instance draws a paint bound to a variable below 100% opaque, and an opacity override on the instance layer does not last. Give such a component a `Kubetail` variable with the alpha instead ([Translucent colors](#translucent-colors)). The library's own `Button` (destructive, `bg-destructive/10`) has the same fault.
 - A gradient stop bound to a variable takes the variable's alpha too, so a `from-<token>` fade cannot be one gradient. Draw it as the token's fill under a gradient mask.
 - A screen cloned in a call has no instance sublayers to find until a later call. Clone in one call, edit in the next.
 - An instance swapped to a library component has no layers to find unless that component's were read first. Read `children` on what `importComponentByKeyAsync` returns before `swapComponent`. A hidden instance has none either way.
