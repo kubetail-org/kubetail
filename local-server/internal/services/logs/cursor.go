@@ -49,8 +49,13 @@ type pageCursor struct {
 	// positions is the last line each instance passed, which it goes on from.
 	positions map[instanceKey]position
 	// padLeft is the counted padding still owed as the pages move away from the
-	// range's bound.
-	padLeft int
+	// range's bound, the way the cursor reads; padPassed is what a cursor back the way
+	// it came owes of the counted padding behind it. Each cursor back swaps the two
+	// (G3). Neither counts a padding whose edge the cursor holds (countedIn).
+	padLeft, padPassed int
+	// padEdge is where the counted padding the first page read behind it ends, nil
+	// until a first page reads one. No page reads past it.
+	padEdge *paddingEdge
 	// moves counts the pages in a row that passed no line, so each hands on a cursor
 	// of its own.
 	moves int
@@ -81,6 +86,7 @@ func firstCursor(req FetchRequest, now time.Time) (pageCursor, error) {
 		c.dir = logline.Older
 	}
 	c.start = c.window.edgeBehind(c.dir)
+	c.padLeft = c.window.counted(c.dir)
 	return c, nil
 }
 
@@ -145,6 +151,8 @@ type cursorJSON struct {
 	Start         *startJSON        `json:"start,omitempty"`
 	Positions     []positionJSON    `json:"positions,omitempty"`
 	PaddingLeft   int               `json:"paddingLeft,omitempty"`
+	PaddingPassed int               `json:"paddingPassed,omitempty"`
+	PaddingEdge   *edgeJSON         `json:"paddingEdge,omitempty"`
 	Moves         int               `json:"moves,omitempty"`
 	Follow        bool              `json:"follow,omitempty"`
 	Excluded      cursorExclusions  `json:"excluded,omitempty"`
@@ -238,6 +246,12 @@ type positionJSON struct {
 	Hole        *holeJSON `json:"hole,omitempty"`
 }
 
+// edgeJSON is a paddingEdge as JSON: its side, and its line where it has one.
+type edgeJSON struct {
+	After bool          `json:"after,omitempty"`
+	Line  *positionJSON `json:"line,omitempty"`
+}
+
 // holeJSON is a position's hole as JSON.
 type holeJSON struct {
 	After  time.Time `json:"after"`
@@ -311,9 +325,12 @@ func (j cursorJSON) cursor() (pageCursor, error) {
 		checkWindow(w) != nil,
 		j.Start != nil && !inBounds(&j.Start.At),
 		!padded && !startFits(start, rw, j.Direction),
-		j.PaddingLeft < 0 || j.PaddingLeft > MaxPageSize,
 		j.Moves < 0 || j.Moves >= maxMoves:
 		return pageCursor{}, errBadCursor
+	}
+	edge, err := j.PaddingEdge.edge(rw)
+	if err != nil {
+		return pageCursor{}, err
 	}
 	// A scope only firstCursor checked could still grow past maxScopeBytes as JSON
 	// marshals it again, escaping what the cursor spelled plainly.
@@ -322,13 +339,18 @@ func (j cursorJSON) cursor() (pageCursor, error) {
 		return pageCursor{}, errBadCursor
 	}
 	c := pageCursor{
-		scope:   scope,
-		window:  rw,
-		dir:     j.Direction,
-		padLeft: j.PaddingLeft,
-		moves:   j.Moves,
-		follow:  j.Follow,
-		start:   start,
+		scope:     scope,
+		window:    rw,
+		dir:       j.Direction,
+		padLeft:   j.PaddingLeft,
+		padPassed: j.PaddingPassed,
+		padEdge:   edge,
+		moves:     j.Moves,
+		follow:    j.Follow,
+		start:     start,
+	}
+	if c.padLeft < 0 || c.padLeft > c.countedIn(c.dir) || c.padPassed < 0 || c.padPassed > c.countedIn(c.dir.Back()) {
+		return pageCursor{}, errBadCursor
 	}
 	if len(j.Positions) > 0 {
 		c.positions = make(map[instanceKey]position, len(j.Positions))
@@ -375,6 +397,37 @@ func (j cursorJSON) cursor() (pageCursor, error) {
 	return c, nil
 }
 
+// edge is the paddingEdge j spells in w, nil for none, checked: its side has a counted
+// padding, and its line is a line of that side.
+func (j *edgeJSON) edge(w resolvedWindow) (*paddingEdge, error) {
+	if j == nil {
+		return nil, nil
+	}
+	e := &paddingEdge{after: j.After}
+	dir := logline.Older
+	if e.after {
+		dir = logline.Newer
+	}
+	if w.counted(dir) == 0 {
+		return nil, errBadCursor
+	}
+	if j.Line == nil {
+		return e, nil
+	}
+	l := j.Line
+	if l.Ordinal == nil || l.Sum != nil || l.AtCut || l.Hole != nil || !inBounds(&l.Time) {
+		return nil, errBadCursor
+	}
+	e.line = &logline.Cursor{
+		Namespace: l.Namespace, PodName: l.Pod, ContainerName: l.Container,
+		ContainerID: l.ContainerID, Timestamp: l.Time.UTC(), Ordinal: *l.Ordinal,
+	}
+	if !e.line.IsLine() || w.side(e.line.Timestamp.UnixNano()) != sideIn(dir) {
+		return nil, errBadCursor
+	}
+	return e, nil
+}
+
 // encode is c on the wire: its JSON, deflated, base64url with no padding. One window
 // named in two time zones encodes to one string.
 func (c pageCursor) encode() string {
@@ -398,10 +451,19 @@ func (c pageCursor) json() []byte {
 			Before: paddingJSON(w.Before), After: paddingJSON(w.After),
 			ResolvedAt: w.resolvedAt.UTC(),
 		},
-		PaddingLeft: c.padLeft, Moves: c.moves, Follow: c.follow,
+		PaddingLeft: c.padLeft, PaddingPassed: c.padPassed, Moves: c.moves, Follow: c.follow,
 	}
 	if !c.start.At.IsZero() {
 		j.Start = &startJSON{At: c.start.At.Timestamp.UTC(), Inclusive: c.start.Inclusive}
+	}
+	if e := c.padEdge; e != nil {
+		j.PaddingEdge = &edgeJSON{After: e.after}
+		if l := e.line; l != nil {
+			j.PaddingEdge.Line = &positionJSON{
+				Namespace: l.Namespace, Pod: l.PodName, Container: l.ContainerName,
+				ContainerID: l.ContainerID, Time: l.Timestamp.UTC(), Ordinal: new(l.Ordinal),
+			}
+		}
 	}
 	keys := slices.SortedFunc(maps.Keys(c.positions), compareInstances)
 	for _, key := range keys {
@@ -474,9 +536,12 @@ func validHole(h holeJSON) bool {
 }
 
 // isCutPlace is whether c is a place a page writes that is no line (position.atCut):
-// at its timestamp, before every line or past every line, never between two.
+// at its timestamp, before every line or past every line, never between two. At the
+// first moment a line can be stamped at, the place before every line going newer is
+// before ordinal 0 (beforeMoment).
 func isCutPlace(c logline.Cursor) bool {
-	if c.Ordinal != 0 && c.Ordinal != math.MaxInt {
+	first := c.Ordinal == -1 && c.Timestamp.Equal(logline.MinTime)
+	if c.Ordinal != 0 && c.Ordinal != math.MaxInt && !first {
 		return false
 	}
 	c.Ordinal = 0
@@ -497,14 +562,17 @@ func inWindow(t time.Time, w Window) bool {
 }
 
 // live is whether lines may still arrive inside the window at now: its end is open or
-// in the future, or its counted After is not yet filled (padLeft), which the window
-// alone cannot tell.
-func (c pageCursor) live(now time.Time) bool {
+// in the future, or its counted After still owes afterOwed lines, which the window
+// alone cannot tell (G5).
+func (c pageCursor) live(now time.Time, afterOwed int) bool {
 	w := c.window
 	if w.After.Lines == 0 {
 		if end := w.end(); !end.At.IsZero() && !end.At.Timestamp.After(now) {
 			return false
 		}
+	} else if afterOwed == 0 && (w.Until == nil || !w.Until.After(now)) {
+		// With an open Until the range ends before resolvedAt, which is never after now.
+		return false
 	}
 	panic("not implemented: step 12")
 }

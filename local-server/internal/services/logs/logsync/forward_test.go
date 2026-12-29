@@ -101,6 +101,20 @@ func TestADemandStopsAtTheLinesItKeeps(t *testing.T) {
 	assert.Equal(t, web1Lines(10, 14), lines)
 }
 
+// A read stops once it has written the lines left of the demand's counted padding,
+// here two from 10:00:13 on, though the demand wants more.
+func TestADemandStopsAtTheLastLineOfItsPadding(t *testing.T) {
+	t.Parallel()
+	reg, row := testRegistry(t, noJanitor, servesWeb1)
+	pad := &PadCount{Beyond: func(ts int64) bool { return ts >= posAt(13).TS }, Left: 2}
+
+	_, err := handleOn(t, reg, row, web1Backend()).Cover(t.Context(), Demand{At: from(10), Want: 100, Keep: keepAll, Pad: pad})
+	require.NoError(t, err)
+
+	_, lines := saved(t, reg, row)
+	assert.Equal(t, web1Lines(10, 14), lines)
+}
+
 // A demand with a far bound of 10:00:19 saves no line past it, and proves the rest of
 // its range holds none.
 func TestADemandStopsAtItsFarBound(t *testing.T) {

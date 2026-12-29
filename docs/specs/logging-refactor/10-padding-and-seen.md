@@ -54,9 +54,11 @@ padding after?
 - **With an open `Since` there is no padding before it**, and the first page says so
   (`empty-padding`).
 - **A window's edge reaches each reader as its far bound** (`pageCursor.far`). A reader reads its
-  far bound included, and a `logline.StreamPos` excluded: the two agree only for an inclusive
-  moment, the one shape the window gives now. An edge of another shape, an exclusive moment or a
-  line, first settles one contract for `reader.far` and `logsync.Demand.Far`. Otherwise the walk
+  far bound included, and a `logline.StreamPos` excluded: the two agree for an inclusive
+  moment, and for the one exclusive moment the window gives, the first page's clock under an
+  open `Until`, read going newer: its place lies before the moment's first line, where no line
+  is. An edge of another shape, an exclusive moment going older or a line, first settles one
+  contract for `reader.far` and `logsync.Demand.Far`. Otherwise the walk
   reads one place too many, and going older demands a gap outside the window or stops Cut there.
 
 ### 2. The grep and the padding
@@ -71,19 +73,53 @@ padding after?
 - **A page smaller than its padding ends inside it.** Its `Next` goes on with the count still to
   come.
 - **A counted `After` closes the window once its lines are in.** Until then the window is live.
-- **A counted `Before` that came up short** starts the window at the log's edge, and the page
+  A read toward it stops at the first page's clock, or at `Until` past it: past the clock the
+  count fills by polls (step 12).
+- **A cursor back the way it came owes what the pages before it passed** of the padding behind
+  them (`paddingPassed`), and carries what they still owe. The count it carries never passes the
+  window's: a line written late behind the pages is beyond it.
+- **A padding a first page read has an edge, not a count.** The cursor carries where it ends
+  (`paddingEdge`): its farthest line, or the range's bound where it holds none. A page toward
+  it reads to the edge line's moment and is cut at the line, whatever instances it reads: an
+  edge whose instance the page reads no more is ordered as G11 would order it. So
+  `Prev` from inside a counted `Before` stops at its farthest line, and neither counter counts
+  that padding.
+- **A counted `Before` that came up short** ends at its farthest line as any other, and the page
   says so (`padding-short`).
+- **A counted padding that ends short of its count ends there.** No page reads past it.
 
 ### 4. A first page's two reads
 
 A first page with padding before `Since` reads two ways from `Since`: the range going newer, and
-the padding going older.
+the padding going older. A first page from the end with a counted `After` reads two ways from
+`Until` the same way: the padding going newer, and the range going older.
 
 - **Both share one resolve of the scope**, so they read the same streams.
 - **The newer read goes first.** The older read then sizes its windows from the rate of the lines
   the newer read found.
 - **They join at `Since`.** The older read's first window links up to the newer read's first
-  line. So the file holds one span across `Since`, with no line twice.
+  line (`Demand.Up`), while that line is still the gap's newer edge. So the file holds one span
+  across `Since`, with no line twice.
+- **The padding's farthest line is the window's edge.** The next cursor places each instance the
+  page shows no line of at that edge, as the merge orders it.
+- **A padding read cut short of its count is not read again.** G3 is best effort, and a retry
+  would take a mechanism of its own. The padding ends at the nearest cut across its reads: the
+  page shows the range and the padding lines nearer than the cut, and the window's edge is the
+  padding's farthest line, or the range's bound where the cut leaves none.
+- **A padding read that fails cuts the padding as a limit does**, where it stopped, or at the
+  range's bound where it proved nothing. The page may hold back a line of the instance and so
+  not exclude it, and the next page reads away from the failure: nothing else would say the
+  padding lacks its lines. An instance neither read found a line of is excluded by this page,
+  and cuts nothing.
+- **The page says why the padding is short** (G23, G24, G26). A loud second is named in its
+  `too-loud` notice. A limit says `padding-short` with the reason `read-limit`, and a failed
+  read `padding-short` with the failure's reason and its container. A loud second past the
+  count's last line skips none of the padding, and is not named.
+- **A padding read takes no walk budget.** Its count bounds the lines it reads, and the range's
+  read, which spends the budget, would otherwise cut it short.
+- **A padding read has download limits of its own**: a quarter of the bytes the page's streams
+  share, and each stream's own bytes and requests again, over a second handle on each syncer. The range's read goes first going newer, and would otherwise
+  spend them.
 - **A stream both reads left out is named once.**
 - **A counted padding counts the lines of the containers the view still reads.** `web-1` fails
   three times under "up to 10:00:04, plus the next 2 lines": the page excludes `web-1`, and the
@@ -118,7 +154,20 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
    `After` set, moves to `ResolvedAt` (G2). Any other count panics until task 2. The seeded
    tests generate spans, from a random stream of their own, so a seed makes the worlds it made
    before.
-2. **Padding by count**, the two reads and their join. Status: Planned.
+2. **Padding by count**, the two reads and their join. Status: Done. A page toward a counted
+   padding takes the lines it still owes (`paddingLeft`) and ends the window at the last.
+   Going newer it reads no further than the first page's clock, or `Until` past it. A first
+   page with a count behind it reads both ways from the range's bound, the newer read first,
+   and joins the two (`Demand.Up`); from the end, a counted `After` does the same. A cursor
+   back the way it came owes what the pages passed (`paddingPassed`, a new cursor field). A
+   first page hands on where the padding it read ends (`paddingEdge`, a new cursor field), and
+   no page reads past it. A first page whose padding read ends short, at a limit, a loud
+   second or a failure, ends the padding there and says so: the loud second's notice, or
+   `padding-short` with its reason. No page reads the padding again. A short `Before` says
+   `padding-short`, on the first page going newer and the last going older. `start` and `end` still panic for a
+   count: no page reaches them, and task 4 gives them the edges. The seeded tests generate
+   counts, an `After` no larger than the lines past `Until` while live windows are not
+   built.
 3. **`Seen`.** Status: Planned.
 4. **The window with padding.** Pure, with table tests. The last panic in `window.go` goes.
    `decodeCursor` then checks a padded window's start and positions against

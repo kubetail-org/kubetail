@@ -75,8 +75,12 @@ const (
 
 	// CodeEmptyPadding is padding asked past an open bound that found no line.
 	CodeEmptyPadding Code = "empty-padding"
-	// CodePaddingShort is a counted Before that found fewer lines than it asked for.
+	// CodePaddingShort is a counted padding with fewer lines than it asked for: a
+	// Before that reached the oldest line, or a padding whose read ended short of its
+	// count, at a limit (its reason CodeReadLimit) or a failure (the failure's reason).
 	CodePaddingShort Code = "padding-short"
+	// CodeReadLimit is the reason of a read a page's read limits ended.
+	CodeReadLimit Code = "read-limit"
 	// CodePageByteLimitExceeded is a page whose first line alone is over MaxPageBytes.
 	CodePageByteLimitExceeded Code = "page-byte-limit-exceeded"
 	// CodeStreamSkipped is a stream of the scope the page could not read.

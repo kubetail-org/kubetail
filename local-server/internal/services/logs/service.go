@@ -51,7 +51,8 @@ type settings struct {
 	// pageTries are a page's tries of a failing read, and timing the syncers' waits.
 	pageTries logsync.Tries
 	timing    logsync.Timing
-	// walkBudget is the bytes one page's walks may read from the file.
+	// walkBudget is the bytes one page's walks may read from the file, and as many
+	// again the walks of a first page's counted padding behind.
 	walkBudget int64
 	// quota is the limits one page's reads from the cluster keep to.
 	quota kubelet.Quota

@@ -1597,5 +1597,157 @@
       ]
     },
     "cursor": "jJBBi9swEIX_yzvLxHagFN0KvfReemjxQdFM6LC2JCQ53iXovy9ydrNhE8OCD7ZH896n74xk__Nk_nBM4h10p5CsDwx9RvJztJyg_53hzMQpGMvQCNETFJ7EETSIw-hfJnYZaj0GjYUPULDeZSOOY42ACQFDGYrCIo78sjaIWxP7tv_WdG3Tfv_dtbqtz18ozC7LeD_u3sYHPvpYSYuCOWaOl9fIyY8nph_502r3nlwUSCLbvF4ZjheOUEjZxFyxTN5mEmfHOcmJoXOcuSgEn6QmbYoKni5Omv7WCvTq5ObPr5_QH1-kd7tZqFkXGxNC00Ihy_TY2L7S-UjizAjdKqR5gt6XQYGf7TgT0wUwPSLrKseVSGgLpLuCRDZp1RfZUHM0MjKhqK2C_osF_X0BsZOaPZTXAQA"
+  },
+  {
+    "name": "with a counted padding passed",
+    "json": {
+      "schemaVersion": 1,
+      "scope": {
+        "sources": [
+          {
+            "namespace": "prod",
+            "kind": "deployment",
+            "name": "web",
+            "containers": [
+              "app"
+            ]
+          }
+        ]
+      },
+      "window": {
+        "since": "2026-10-08T10:00:00Z",
+        "until": "2026-10-08T10:01:00Z",
+        "before": {
+          "lines": 3
+        },
+        "after": {
+          "lines": 2
+        },
+        "resolvedAt": "2026-10-08T11:00:00Z"
+      },
+      "direction": "newer",
+      "start": {
+        "at": "2026-10-08T10:00:00Z",
+        "inclusive": true
+      },
+      "positions": [
+        {
+          "namespace": "prod",
+          "pod": "web-1",
+          "container": "app",
+          "containerID": "containerd://uid-web-1-app-0",
+          "time": "2026-10-08T10:00:05Z",
+          "ordinal": 0,
+          "sum": 5
+        }
+      ],
+      "paddingLeft": 2,
+      "paddingPassed": 3
+    },
+    "cursor": "dJBNa-NADIb_y3uWie0ly6Lbwl4Weuih9NCSw8SjtKK2ZpgZx5Tg_17sfoW2gblIGj16eU7I3aMM7lZS1mDghpC7EAV8Qg5j6iSD708wN0iOrhMwYgoehCc1D4aX2IfnQayA1m9gTLIHoQtWnJqkBQEXI3bzbiZMaj5M6wW1ldjW7e-qqav6z01Tc728OxBGK9p_Hzdv470cQlqT9mpLzl8zwR2KpLNeOxOS5NAfxf8tX2DN-62Z4DVJV1YJMJkkgZCLS2WBuXI5pVrXj1mPAi5plJkQQ9aFdFFdDP7VUtWcewKvls46__-BPyvPm82ovloXKxdjVYNQdPjZ4XZJF5JXcz24JuRxAG_nHSE679UeruRQwO1Hfe1yFr-IfBkA"
+  },
+  {
+    "name": "with a counted padding's edge",
+    "json": {
+      "schemaVersion": 1,
+      "scope": {
+        "sources": [
+          {
+            "namespace": "prod",
+            "kind": "deployment",
+            "name": "web",
+            "containers": [
+              "app"
+            ]
+          }
+        ]
+      },
+      "window": {
+        "since": "2026-10-08T10:00:04Z",
+        "until": "2026-10-08T10:01:00Z",
+        "before": {
+          "lines": 3
+        },
+        "after": {
+          "lines": 2
+        },
+        "resolvedAt": "2026-10-08T11:00:00Z"
+      },
+      "direction": "newer",
+      "start": {
+        "at": "2026-10-08T10:00:04Z",
+        "inclusive": true
+      },
+      "positions": [
+        {
+          "namespace": "prod",
+          "pod": "web-1",
+          "container": "app",
+          "containerID": "containerd://uid-web-1-app-0",
+          "time": "2026-10-08T10:00:05Z",
+          "ordinal": 0,
+          "sum": 5
+        }
+      ],
+      "paddingLeft": 2,
+      "paddingEdge": {
+        "line": {
+          "namespace": "prod",
+          "pod": "web-2",
+          "container": "app",
+          "containerID": "containerd://uid-web-2-app-0",
+          "time": "2026-10-08T10:00:03Z",
+          "ordinal": 0
+        }
+      }
+    },
+    "cursor": "nJBPi9swEMW_yzvLRHaaUuZWaA-FHksPKTko1iQd1paEJMcsQd99sRay2T8hsMeZkd778Tsj9f95NH85JvEO1Cqk3gcGnZH8FHtOoH9nODNyCqZnEEL0FgoP4iwIlsPgH0d2Gao-A2HmPRR677IRx3GJgAkBu7IrCrM46-faIK4mdrr72rS60d_-tJq0Jv1lC4XJZRnen1vSejnv-eBjJR3ELZzromAOmePVrisKkZMfTmy_5zdhbe3SWxQFK5H7XCXA8cwRCimbmJcwk29TiuuHKcmJQTlOXBSCT7Ik3VQXvH221LTXnkDV0tXm1w_Qy2RptZrENvVjY0JoNBSyjB873Cx0PlpxZgBphTSNoE3ZKQRjrbjjbz5kUHeZf9rjxSfoDnr3WfTuPvr6NXop5WkA"
+  },
+  {
+    "name": "with the edge of a counted padding that holds no line",
+    "json": {
+      "schemaVersion": 1,
+      "scope": {
+        "sources": [
+          {
+            "namespace": "prod",
+            "kind": "deployment",
+            "name": "web",
+            "containers": [
+              "app"
+            ]
+          }
+        ]
+      },
+      "window": {
+        "since": "2026-10-08T10:00:00Z",
+        "until": "2026-10-08T10:01:00Z",
+        "before": {},
+        "after": {
+          "lines": 2
+        },
+        "resolvedAt": "2026-10-08T11:00:00Z"
+      },
+      "direction": "older",
+      "start": {
+        "at": "2026-10-08T10:01:00Z",
+        "inclusive": true
+      },
+      "positions": [
+        {
+          "namespace": "prod",
+          "pod": "web-1",
+          "container": "app",
+          "containerID": "containerd://uid-web-1-app-0",
+          "time": "2026-10-08T10:00:05Z",
+          "ordinal": 0,
+          "sum": 5
+        }
+      ],
+      "paddingEdge": {
+        "after": true
+      }
+    },
+    "cursor": "dJFBa-MwEIX_yzuPiR3Isui2sD30XnpoyUHxTNKhtiQkOaEE_fciNaWhbcAXa6TvPX06I40vMttHiUm9gxkIafRBYM5IfomjJJjnM5ydJQU7CgxC9AzCqzqGAUuY_NssLoPaNhicZAfC6F226iRWBGwI2JZtIZzUsT-1BHWNuO7Xf7qh7_q_D0Nv-vo9gbC4rNPP8XAZ72TvY21aCHafJVbkpK5WXhdClOSno_C__I0xfEYUAmuUMbe7w08sEYSUbcwVZvPtdHXjtCQ9CkyOixRC8Ekr6aax4PlDTjdc64Fpcq5W7v_DfP2xWa0W5a4d7GwIXQ9C1vl3dZvazkdWZyeYnpCWGWZTtoRgmdUd7vjQHvgirdUv7wMA"
   }
 ]
