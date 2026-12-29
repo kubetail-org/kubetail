@@ -111,6 +111,21 @@ func TestALiveWindowsEndSetsFollow(t *testing.T) {
 	assert.Nil(t, again.Next)
 }
 
+// A reader that stops Live at a follow's commit has reached the window's end: the
+// page sets Follow (step 12, case 7).
+func TestAPageWhoseReaderStopsLiveSetsFollow(t *testing.T) {
+	t.Parallel()
+	c := liveFrom(logline.Newer, nil)
+	results := []readerResult{readerRead(webStream, stopLive, 0, 5), readerRead(web2Stream, stopEnd, 12)}
+	records := []logline.Record{results[0].records[0], results[0].records[1], results[1].records[0]}
+
+	page := c.nextCursors(results, records, nil, true, false, c.excluded, closed)
+
+	assert.Nil(t, page.Next)
+	follow := decoded(t, page.Follow)
+	assert.Equal(t, positionAt(webStream, 5), follow.positions[keyOf(webStream)])
+}
+
 // A page at a live window's end that the view moved under, or that a cut ends short of
 // it, hands on Next: there is more to read (G19).
 func TestALiveWindowsPageWithMoreSetsNext(t *testing.T) {

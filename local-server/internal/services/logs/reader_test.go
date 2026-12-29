@@ -655,26 +655,149 @@ func TestAReaderThatFailsKeepsNoProofOfTheCall(t *testing.T) {
 	assert.Equal(t, fromStart, r.at)
 }
 
-// What a reader meets that a later step builds panics with that step.
-func TestAReaderPanicsWhereItsStepIsNotBuilt(t *testing.T) {
+// followedReader is a reader going newer from 10:00:<from> over s and web-1's file as a
+// follow that started at 10:00:30 and has saved up to 10:00:40 leaves it.
+func followedReader(t *testing.T, s *scriptedSyncer, from int) (*logstore.Store, int64, *reader) {
+	t.Helper()
+	file, row := readerFile(t)
+	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 30, 40)}, false)
+	require.NoError(t, err)
+	at := logstore.Pos{TS: posAt(time.Duration(from) * time.Second).TS, Ord: -1}
+	return file, row, web1Reader(file, row, s, at)
+}
+
+// commit saves web-1's lines at seconds from to upTo, as the follow's next commit does.
+func commit(t *testing.T, file *logstore.Store, row int64, from, upTo int) {
+	t.Helper()
+	f := web1Fill(row, from, upTo)
+	f.Prev = new(posAt(time.Duration(from-1) * time.Second))
+	_, err := file.Write(t.Context(), []logstore.Fill{f}, false)
+	require.NoError(t, err)
+}
+
+// atLiveEnd is a syncer's answer past the commit of a connected follow that holds no
+// unsaved line.
+func atLiveEnd(logsync.Demand) (logsync.Outcome, error) {
+	return logsync.Outcome{Ending: logsync.Live}, nil
+}
+
+// A reader going newer from 10:00:35 hands out 10:00:35 to 10:00:40 and stops Live,
+// with one demand past the follow's commit. After the follow's next commit, it hands
+// out the new lines. (Step 12, cases 7 and 8)
+func TestAReaderStopsLiveAtTheFollowsCommit(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct {
-		name   string
-		ending logsync.Ending
-		step   int
-	}{
-		{"live", logsync.Live, 12},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			file, row := readerFile(t)
-			s := &scriptedSyncer{cover: func(logsync.Demand) (logsync.Outcome, error) {
-				return logsync.Outcome{Ending: tc.ending}, nil
-			}}
-			r := web1Reader(file, row, s, fromStart)
-			assert.PanicsWithValue(t, fmt.Sprintf("not implemented: step %d", tc.step), func() { _, _ = r.next(t.Context(), 1) })
-		})
+	s := &scriptedSyncer{cover: atLiveEnd}
+	file, row, r := followedReader(t, s, 35)
+
+	res, err := r.next(t.Context(), 100)
+	require.NoError(t, err)
+
+	assert.Equal(t, web1Records(35, 40), res.records)
+	assert.Equal(t, stop{kind: stopLive}, res.stop)
+	require.Len(t, s.demands, 1)
+	assert.Equal(t, posAt(40*time.Second), s.demands[0].At)
+	assert.Equal(t, new(logsync.PassedLineOf(web1Line(40))), s.demands[0].From)
+
+	commit(t, file, row, 41, 42)
+	res, err = r.next(t.Context(), 100)
+	require.NoError(t, err)
+
+	assert.Equal(t, web1Records(41, 42), res.records)
+	assert.Equal(t, stop{kind: stopLive}, res.stop)
+	require.Len(t, s.demands, 2)
+	assert.Equal(t, posAt(42*time.Second), s.demands[1].At)
+}
+
+// A follow that stays disconnected proves nothing past its commit: the demand there
+// ends Failed once the page's tries are spent, and the reader stops Failed with the
+// lines the follow saved. (Step 12, case 9)
+func TestAReaderAtADisconnectedFollowStopsFailed(t *testing.T) {
+	t.Parallel()
+	cause := refusal.New(refusal.CodeReadFailed, "the follow is not connected")
+	s := &scriptedSyncer{cover: func(logsync.Demand) (logsync.Outcome, error) {
+		return logsync.Outcome{Ending: logsync.Failed, Cause: cause}, nil
+	}}
+	_, _, r := followedReader(t, s, 35)
+
+	res, err := r.next(t.Context(), 100)
+	require.NoError(t, err)
+
+	assert.Equal(t, web1Records(35, 40), res.records)
+	assert.Equal(t, stop{kind: stopFailed, cause: cause}, res.stop)
+	assert.Len(t, s.demands, 1)
+}
+
+// A reader that stands at the commit of a quiet follow stops Live on one walk and one
+// demand, where it stood. (Step 12, case 10)
+func TestAReaderAtAQuietFollowsCommitStopsAtOnce(t *testing.T) {
+	t.Parallel()
+	s := &scriptedSyncer{cover: atLiveEnd}
+	_, _, r := followedReader(t, s, 35)
+	_, err := r.next(t.Context(), 100)
+	require.NoError(t, err)
+	demands, walked := len(s.demands), s.walked
+
+	res, err := r.next(t.Context(), 100)
+	require.NoError(t, err)
+
+	assert.Empty(t, res.records)
+	assert.Equal(t, stop{kind: stopLive}, res.stop)
+	assert.Len(t, s.demands, demands+1)
+	assert.Equal(t, walked+1, s.walked)
+	assert.Equal(t, posAt(40*time.Second), r.at)
+}
+
+// A demand past the follow's commit that waited for the follow to save 10:00:41 and
+// 10:00:42 ends Covered: the reader hands out both, then stops Live at the new
+// commit. (Step 12, case 11)
+func TestAReaderHandsOutTheLinesAFollowSavedWhileItsDemandWaited(t *testing.T) {
+	t.Parallel()
+	s := &scriptedSyncer{}
+	file, row, r := followedReader(t, s, 35)
+	s.cover = func(d logsync.Demand) (logsync.Outcome, error) {
+		if len(s.demands) > 1 {
+			return atLiveEnd(d)
+		}
+		commit(t, file, row, 41, 42)
+		return logsync.Outcome{Ending: logsync.Covered}, nil
 	}
+
+	res, err := r.next(t.Context(), 100)
+	require.NoError(t, err)
+
+	assert.Equal(t, web1Records(35, 42), res.records)
+	assert.Equal(t, stop{kind: stopLive}, res.stop)
+	require.Len(t, s.demands, 2)
+	assert.Equal(t, posAt(40*time.Second), s.demands[0].At)
+	assert.Equal(t, posAt(42*time.Second), s.demands[1].At)
+}
+
+// A reader going newer from 10:00:00 demands the stretch below the follow's start as
+// any gap, then crosses into the follow's lines up to its commit. (Step 12, case 12)
+func TestAReaderDemandsTheStretchBelowAFollowsStart(t *testing.T) {
+	t.Parallel()
+	s := &scriptedSyncer{}
+	file, row, r := followedReader(t, s, 0)
+	s.cover = func(d logsync.Demand) (logsync.Outcome, error) {
+		if len(s.demands) > 1 {
+			return atLiveEnd(d)
+		}
+		f := web1Fill(row, 0, 29)
+		f.Next = new(posAt(30 * time.Second))
+		_, err := file.Write(t.Context(), []logstore.Fill{f}, false)
+		require.NoError(t, err)
+		return logsync.Outcome{Ending: logsync.Covered}, nil
+	}
+
+	res, err := r.next(t.Context(), 100)
+	require.NoError(t, err)
+
+	assert.Equal(t, web1Records(0, 40), res.records)
+	assert.Equal(t, stop{kind: stopLive}, res.stop)
+	require.Len(t, s.demands, 2)
+	assert.Equal(t, fromStart, s.demands[0].At)
+	assert.Nil(t, s.demands[0].From)
+	assert.Equal(t, posAt(40*time.Second), s.demands[1].At)
 }
 
 // failsAfter writes web-1's lines up to second upTo to row of file, as a forward read
@@ -894,13 +1017,14 @@ func TestAReaderWhosePreviousLogIsNoLongerServedHandsOutWhatTheFileHolds(t *test
 }
 
 // A reader whose instance is past its caller stops at End with no cause where its
-// demand ends Ended or Failed: the failure is no news. (G22)
+// demand ends Ended, Failed or Live: how the read ended is no news. (G22)
 func TestAReaderPastItsInstanceIgnoresItsFailure(t *testing.T) {
 	t.Parallel()
 	for name, o := range map[string]logsync.Outcome{
 		"failed":   {Ending: logsync.Failed, Cause: refusal.New(refusal.CodeReadFailed, "503")},
 		"denied":   {Ending: logsync.Ended, Cause: refusal.New(refusal.CodeDenied, "403")},
 		"unserved": {Ending: logsync.Ended, Cause: refusal.New(refusal.CodeStreamSkipped, "400")},
+		"live":     {Ending: logsync.Live},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
