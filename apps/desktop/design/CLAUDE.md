@@ -40,10 +40,10 @@ Every group on a page is a Figma section, laid out so that no two overlap. A new
 
 ```json
 {
-  "id": "cluster/cluster-status/pill",
-  "figma": { "node": "29:259", "name": "ClusterStatus/Pill", "hash": "7d7afde2c59659d4" },
+  "id": "cluster/cluster-status/verdict",
+  "figma": { "node": "29:276", "name": "ClusterStatus/Verdict", "hash": "562cf3de7d5fbaa5" },
   "code": [
-    { "path": "src/components/cluster/cluster-status/popover.tsx", "symbol": "PILL", "blob": "…" }
+    { "path": "src/components/cluster/cluster-status/popover.tsx", "symbol": "Verdict", "blob": "…" }
   ]
 }
 ```

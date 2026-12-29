@@ -32,7 +32,6 @@ import type {
   NotificationSettingsStateWatchSubscription,
   NotificationSeverity,
 } from '@/gql/graphql';
-import { TONE } from '@/lib/cluster-health';
 import { useDialogHost } from '@/lib/dialog';
 import { reportHostError } from '@/lib/error-bus';
 import { collectionWatchReducer, isAbsent } from '@/lib/graphql/collection-watch';
@@ -44,6 +43,7 @@ import { useMutationShowingOwnError } from '@/lib/graphql/use-mutation-showing-o
 import { type Send, useSend } from '@/lib/graphql/use-send';
 import { incidentOf, useIncidents } from '@/lib/incidents';
 import type { IncidentsRead } from '@/lib/incidents';
+import { TONE } from '@/lib/tone';
 
 const NotificationCollectionWatchDocument = graphql(`
   subscription NotificationCollectionWatch {

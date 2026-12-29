@@ -72,6 +72,11 @@ function section(popup: HTMLElement, title: string) {
   return within(popup).getByRole('heading', { name: title }).closest('section')!;
 }
 
+// The header's pill, found by its word.
+function headerPill(popup: HTMLElement, label: string) {
+  return within(popup).getByText(label).closest('[data-slot="badge"]');
+}
+
 // An alert sits first in the sections' scroller, out of the fixed header, so a long one
 // scrolls rather than pushing the footer out of the popup.
 function expectOverTheSections(popup: HTMLElement, alert: HTMLElement) {
@@ -504,7 +509,7 @@ describe('ClusterStatusPopover', () => {
   it('says when the cluster has no record yet', async () => {
     const { popup } = await openStatus(undefined);
     expect(popup).toHaveTextContent('Kubetail has not reached this cluster yet.');
-    expect(within(popup).getByText('Inactive')).toHaveAttribute('data-tone', 'muted');
+    expect(headerPill(popup, 'Inactive')).toHaveAttribute('data-tone', 'muted');
     expect(within(popup).queryByRole('button', { name: /retry/i })).not.toBeInTheDocument();
   });
 
@@ -526,15 +531,15 @@ describe('ClusterStatusPopover', () => {
 
   it('heads the popup with the cluster’s overall verdict and a phrase per axis', async () => {
     const { popup, rerender } = await openStatus(clusterRecord({ context: 'prod' }));
-    expect(within(popup).getByText('Healthy')).toHaveAttribute('data-tone', 'ok');
+    expect(headerPill(popup, 'Healthy')).toHaveAttribute('data-tone', 'ok');
     expect(popup).toHaveTextContent('Connection stable · cache in sync');
 
     rerender(clusterRecord({ context: 'prod', reason: 'Stale' }));
-    expect(within(popup).getByText('Degraded')).toHaveAttribute('data-tone', 'attention');
+    expect(headerPill(popup, 'Degraded')).toHaveAttribute('data-tone', 'attention');
     expect(popup).toHaveTextContent('Connection stable · cache stale');
 
     rerender(clusterRecord({ context: 'prod', connected: 'False' }));
-    expect(within(popup).getByText('Unhealthy')).toHaveAttribute('data-tone', 'error');
+    expect(headerPill(popup, 'Unhealthy')).toHaveAttribute('data-tone', 'error');
     expect(popup).toHaveTextContent('Disconnected · cache stalled');
   });
 
@@ -675,23 +680,21 @@ describe('ClusterStatusPopover', () => {
 
   it('heads a syncing cluster as syncing, its arrows turning, never degraded', async () => {
     const { popup } = await openStatus(clusterRecord({ context: 'prod', reason: 'Resyncing' }));
-    expect(within(popup).getByText('Syncing')).toHaveAttribute('data-tone', 'ok');
+    expect(headerPill(popup, 'Syncing')).toHaveAttribute('data-tone', 'ok');
     expect(within(popup).queryByText('Degraded')).not.toBeInTheDocument();
-    const arrows = within(popup).getAllByTestId('cluster-dot');
+    const arrows = within(popup).getAllByTestId('status-dot');
     expect(arrows).toHaveLength(2);
     for (const arrow of arrows) expect(arrow).toHaveAttribute('data-syncing');
-    expect(within(section(popup, 'Cache')).getByTestId('cluster-dot')).toHaveAttribute('data-syncing');
+    expect(within(section(popup, 'Cache')).getByTestId('status-dot')).toHaveAttribute('data-syncing');
   });
 
   // Green says caught up: the pill, the cache's verdict and their arrows are drawn neutral.
   it('draws a syncing cluster neutral, not green', async () => {
     const { popup } = await openStatus(clusterRecord({ context: 'prod', reason: 'Resyncing' }));
-    const pill = within(popup).getByText('Syncing');
-    expect(pill).toHaveClass('text-muted-foreground', 'bg-muted');
-    expect(pill).not.toHaveClass('text-success');
+    expect(headerPill(popup, 'Syncing')).toHaveAttribute('data-variant', 'secondary');
     const verdict = within(section(popup, 'Cache')).getByText(/^Syncing/);
     expect(verdict).toHaveClass('text-muted-foreground');
-    for (const arrow of within(popup).getAllByTestId('cluster-dot')) expect(arrow).toHaveClass('text-muted-foreground');
+    for (const arrow of within(popup).getAllByTestId('status-dot')) expect(arrow).toHaveClass('text-muted-foreground');
   });
 
   it('names a cache at its size limit and one reaching another cluster', async () => {

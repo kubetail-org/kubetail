@@ -30,7 +30,7 @@ import {
   textColumn,
 } from './common';
 import type { KindColumn } from './common';
-import { cellText, objectWith, objectWithStatus, pillVerdict } from './testutil';
+import { cellText, objectWith, objectWithStatus, pillTone } from './testutil';
 
 type Body = {
   name?: string;
@@ -134,7 +134,7 @@ describe('statusColumn', () => {
   it('draws the server’s status with its verdict and sorts by its word', () => {
     const o = objectWithStatus({ verdict: 'Paused', label: 'Suspended' }, { phase: 'Up' });
     expect(cellText(column, o)).toBe('Suspended');
-    expect(pillVerdict(column, o)).toBe('paused');
+    expect(pillTone(column, o)).toBe('muted');
     expect(column.sortValue?.(o)).toBe('Suspended');
     expect(verdict(objectWithStatus({ verdict: 'Failing', label: 'Failed' }))).toBe('failing');
   });

@@ -23,9 +23,9 @@ import { LIST_ROW } from '@/components/dashboard/row-size';
 import { VirtualTable } from '@/components/dashboard/virtual-table';
 import type { VirtualColumn } from '@/components/dashboard/virtual-table';
 import { VisibleText } from '@/components/primitives/visible-text';
-import type { ClusterCachedDataObject, StatusVerdict } from '@/lib/cluster-cached-data-objects';
-import { TONE, VERDICT_TONE } from '@/lib/cluster-health';
+import { type ClusterCachedDataObject, type StatusVerdict, VERDICT_TONE } from '@/lib/cluster-cached-data-objects';
 import { ownerOf } from '@/lib/object-owner';
+import { TONE } from '@/lib/tone';
 import { visibleTitle } from '@/lib/visible-text';
 
 const rowKey = (o: ClusterCachedDataObject) => o.uid;

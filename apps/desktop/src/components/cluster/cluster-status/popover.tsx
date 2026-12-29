@@ -23,11 +23,11 @@ import { Button } from '@kubetail/ui/elements/button';
 import { ArrowRight, Check, CircleAlert, Server, TriangleAlert } from 'lucide-react';
 import { type ReactElement, type ReactNode, type RefObject, useState } from 'react';
 
-import { ClusterDot } from '@/components/cluster/cluster-dot';
 import { DataRateSparkline } from '@/components/cluster/data-rate-sparkline';
 import { Countdown } from '@/components/primitives/countdown';
 import { RelativeTime } from '@/components/primitives/relative-time';
 import { RetryButton } from '@/components/primitives/retry-button';
+import { StatusDot } from '@/components/primitives/status-dot';
 import { VisibleText } from '@/components/primitives/visible-text';
 import {
   type NextCheckState,
@@ -37,13 +37,10 @@ import {
 } from '@/lib/cluster-diagnostics';
 import {
   type Status,
-  TONE,
-  type Tone,
   cacheFailureSummary,
   connectionFailureSummary,
   connectionStatus,
   countLabel,
-  drawnTone,
   findCondition,
   overallTone,
   syncReason,
@@ -52,16 +49,10 @@ import {
 import { type Cluster, type ClusterCacheHealth, formatRate, useClusters } from '@/lib/clusters';
 import { useDialog } from '@/lib/dialog';
 import { humanMinutes } from '@/lib/human-duration';
+import { TONE, type Tone, drawnTone } from '@/lib/tone';
 
 import { OmniboxPopover } from '../omnibox-popover';
-
-// The header's pill: the overall tone in one word.
-const PILL: Record<Tone, { label: string; className: string }> = {
-  ok: { label: 'Healthy', className: 'border-success/30 bg-success/10' },
-  attention: { label: 'Degraded', className: 'border-warning/30 bg-warning/10' },
-  error: { label: 'Unhealthy', className: 'border-destructive/30 bg-destructive/10' },
-  muted: { label: 'Inactive', className: 'border-border bg-muted' },
-};
+import { ClusterStatusPill } from './pill';
 
 // The header's subtitle, one phrase per axis.
 function summary(connection: Status, sync: Status): string {
@@ -85,7 +76,7 @@ function Section({ title, verdict, children }: { title: string; verdict?: ReactN
 // A section's verdict: the turning arrow while syncing, a check when healthy, the tone's dot
 // otherwise.
 function Verdict({ status, label = status.label }: { status: Status; label?: string }) {
-  let icon = <ClusterDot tone={status.tone} syncing={status.syncing} />;
+  let icon = <StatusDot tone={status.tone} syncing={status.syncing} />;
   if (status.tone === 'ok' && !status.syncing) icon = <Check className="size-3.5" aria-hidden />;
   return (
     <span
@@ -319,7 +310,6 @@ function Header({
   syncing?: boolean;
   subtitle: string;
 }) {
-  const shown = drawnTone(tone, syncing);
   return (
     <header className="shrink-0 space-y-0.5 px-3 py-2.5">
       <div className="flex items-center gap-2">
@@ -327,13 +317,7 @@ function Header({
         <p className="min-w-0 flex-1 truncate text-sm font-semibold" title={context}>
           <VisibleText text={context} />
         </p>
-        <span
-          data-tone={tone}
-          className={`inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs ${PILL[shown].className} ${TONE[shown].text}`}
-        >
-          <ClusterDot tone={tone} syncing={syncing} />
-          {syncing ? 'Syncing' : PILL[tone].label}
-        </span>
+        <ClusterStatusPill tone={tone} syncing={syncing} />
       </div>
       <p className="text-xs text-muted-foreground">{subtitle}</p>
     </header>

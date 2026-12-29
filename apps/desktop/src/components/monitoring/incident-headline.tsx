@@ -16,7 +16,7 @@
 // severity and signal, then its subject. The subject's label is a target's text.
 import type { ReactNode } from 'react';
 
-import { ClusterDot } from '@/components/cluster/cluster-dot';
+import { StatusDot } from '@/components/primitives/status-dot';
 import { VisibleText } from '@/components/primitives/visible-text';
 import { SEVERITY_TONE } from '@/lib/incidents';
 import type { Incident } from '@/lib/incidents';
@@ -25,7 +25,7 @@ export function IncidentHeadline({ incident, trailing }: { incident: Incident; t
   return (
     <>
       <span className="flex items-center gap-2">
-        <ClusterDot tone={SEVERITY_TONE[incident.severity]} />
+        <StatusDot tone={SEVERITY_TONE[incident.severity]} />
         <span className="flex-1 truncate font-medium">{incident.signalLabel}</span>
         {trailing}
       </span>

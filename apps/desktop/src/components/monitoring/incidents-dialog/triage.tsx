@@ -23,13 +23,13 @@ import { useState } from 'react';
 
 import { ModelPicker } from '@/components/primitives/model-picker';
 import { VisibleText } from '@/components/primitives/visible-text';
-import { TONE } from '@/lib/cluster-health';
 import { useDialog } from '@/lib/dialog';
 import { TRIAGE_ERROR_TEXT, useIncidentTriage, useMonitoringTriageModel } from '@/lib/incidents';
 import type { Incident, IncidentTriage, MonitoringTriageModel, MonitorTarget } from '@/lib/incidents';
 import { modelOf, NO_MODELS_TEXT, seedPick, useModels } from '@/lib/models';
 import type { ModelPick } from '@/lib/models';
 import { useSandbox } from '@/lib/sandbox';
+import { TONE } from '@/lib/tone';
 
 /**
  * The action is offered for an incident whose target can triage and still reaches

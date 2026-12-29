@@ -21,7 +21,7 @@ import { ActionsMenu } from '@/components/dashboard/actions-menu';
 import { Age } from '@/components/dashboard/age';
 import { DetailPane } from '@/components/dashboard/detail-pane';
 import { IncidentMarker } from '@/components/dashboard/incident-marker';
-import { StatusPill } from '@/components/dashboard/status-pill';
+import { ObjectStatusPill } from '@/components/dashboard/object-status-pill';
 import { VisibleText } from '@/components/primitives/visible-text';
 import { useClusterCachedDataEvents } from '@/lib/cluster-cached-data-events';
 import type { ClusterCachedDataObject } from '@/lib/cluster-cached-data-objects';
@@ -138,7 +138,7 @@ function Title({
       </div>
       {/* The subtitle truncates before the pill does. */}
       <div className="mt-0.5 flex h-5 min-w-0 items-center gap-2">
-        {status && <StatusPill label={status.label} verdict={status.verdict} />}
+        {status && <ObjectStatusPill label={status.label} verdict={status.verdict} />}
         <p className="min-w-0 truncate text-xs/4.5 text-muted-foreground">
           <VisibleText text={kind} />
           {owner && (

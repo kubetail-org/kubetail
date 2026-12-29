@@ -36,7 +36,6 @@ import type {
   MonitorSignalListQuery,
   MonitorTargetCollectionWatchSubscription,
 } from '@/gql/graphql';
-import type { Tone } from '@/lib/cluster-health';
 import { useClusters } from '@/lib/clusters';
 import { collectionWatchReducer, isAbsent } from '@/lib/graphql/collection-watch';
 import { eventFeedReducer } from '@/lib/graphql/event-feed';
@@ -48,6 +47,7 @@ import { useKeyedSend } from '@/lib/graphql/use-keyed-send';
 import { useMutationShowingOwnError } from '@/lib/graphql/use-mutation-showing-own-error';
 import { useSend } from '@/lib/graphql/use-send';
 import type { ModelPick } from '@/lib/models';
+import type { Tone } from '@/lib/tone';
 
 const MonitorTargetCollectionWatchDocument = graphql(`
   subscription MonitorTargetCollectionWatch {

@@ -848,10 +848,6 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
   length of time is `humanDuration` (`3h20m`), as `src/CLAUDE.md` asks. **Fix:** draw the Age
   column and `ageColumn`'s cells with `Elapsed`, and drop react-timeago if nothing else reads it.
 
-- **A status pill draws a dot of its own.** `StatusPill` draws its verdict's dot
-  (`TONE[VERDICT_TONE[verdict]].dot`) beside `ClusterDot` at another size. **Fix:** draw the dot
-  with `ClusterDot`.
-
 - **One gate for a watch's not-synced and loading states.** `ObjectsTable`, `EventsTable`, and
   `MissingKindPage` in `routes/dashboard.tsx` each draw "not synced" without an
   active cache, a spinner until the `Bookmark`, then their content, and their wording has drifted

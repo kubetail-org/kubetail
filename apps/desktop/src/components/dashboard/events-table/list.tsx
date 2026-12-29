@@ -24,7 +24,7 @@ import { VirtualTable } from '@/components/dashboard/virtual-table';
 import type { VirtualColumn } from '@/components/dashboard/virtual-table';
 import { VisibleText } from '@/components/primitives/visible-text';
 import type { ClusterCachedDataEvent } from '@/lib/cluster-cached-data-events';
-import { TONE } from '@/lib/cluster-health';
+import { TONE } from '@/lib/tone';
 import { visibleTitle } from '@/lib/visible-text';
 
 import { dotted, rowKey } from './columns';

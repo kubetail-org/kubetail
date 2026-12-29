@@ -15,7 +15,7 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
-import { TONE } from '@/lib/cluster-health';
+import { TONE } from '@/lib/tone';
 
 import { Tiles } from './tiles';
 

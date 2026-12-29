@@ -15,8 +15,8 @@
 import { screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
-import { TONE } from '@/lib/cluster-health';
 import type { Warning } from '@/lib/overview';
+import { TONE } from '@/lib/tone';
 
 import { RecentWarnings } from './recent-warnings';
 import { bodyRows, renderOnDashboard } from './testutil';

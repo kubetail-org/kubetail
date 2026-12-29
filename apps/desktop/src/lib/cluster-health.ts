@@ -16,39 +16,16 @@
 // tone, and the overall tone, the worse of the two, flagged while the cache syncs. The Clusters dialog draws the
 // axes as columns and the overall tone as its leading circle; the cluster picker
 // and the omnibox's dot show the overall tone per kubeconfig context.
-import type { StatusVerdict } from '@/lib/cluster-cached-data-objects';
 import type { Cluster, ClusterCacheHealth } from '@/lib/clusters';
+import { TONE, type Tone } from '@/lib/tone';
 
-export type Tone = 'ok' | 'attention' | 'error' | 'muted';
 // A record still named by the kubeconfig, or one whose cache outlived its context.
 export type Group = 'active' | 'orphaned';
-
-// Per tone: its severity, its dot fill and its label's colour, from @kubetail/ui's status colours.
-export const TONE: Record<Tone, { severity: number; dot: string; text: string }> = {
-  error: { severity: 3, dot: 'bg-destructive', text: 'text-destructive' },
-  attention: { severity: 2, dot: 'bg-warning', text: 'text-warning' },
-  ok: { severity: 1, dot: 'bg-success', text: 'text-success' },
-  muted: { severity: 0, dot: 'bg-muted-foreground/50', text: 'text-muted-foreground' },
-};
-
-// An object's verdict in the palette cluster health uses: green, amber, red, grey.
-export const VERDICT_TONE: Record<StatusVerdict, Tone> = {
-  ok: 'ok',
-  pending: 'attention',
-  failing: 'error',
-  paused: 'muted',
-};
 
 // `syncing` sits beside the tone, not in it: tones rank by severity, and a cache can be
 // catching up at any severity.
 export type Status = { label: string; tone: Tone; syncing?: boolean };
 export type Health = { tone: Tone; summary: string; syncing: boolean };
-
-// The tone a status is drawn in. A cache catching up at `ok` is drawn muted, since green
-// says caught up; a worse tone keeps its colour, which may be the only place it shows.
-export function drawnTone(tone: Tone, syncing: boolean): Tone {
-  return syncing && tone === 'ok' ? 'muted' : tone;
-}
 
 export function overallTone(connection: Tone, sync: Tone): Tone {
   return TONE[connection].severity >= TONE[sync].severity ? connection : sync;

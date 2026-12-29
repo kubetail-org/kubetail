@@ -21,10 +21,10 @@ import { cn } from '@kubetail/ui/lib/utils';
 import { TriangleAlert } from 'lucide-react';
 
 import { IncidentState } from '@/components/monitoring/incident-state';
-import { TONE } from '@/lib/cluster-health';
 import { useDialog } from '@/lib/dialog';
 import { SEVERITY_TONE } from '@/lib/incidents';
 import type { Incident } from '@/lib/incidents';
+import { TONE } from '@/lib/tone';
 
 // The incidents are an object's open ones, in the incident list's order.
 export function IncidentMarker({ incidents }: { incidents: readonly Incident[] }) {

@@ -14,22 +14,22 @@ This page is for people. The rules an agent follows are in [`CLAUDE.md`](CLAUDE.
 
 ```json
 {
-  "id": "dashboard/status-pill",
-  "figma": { "node": "9:148", "name": "StatusPill" },
+  "id": "dashboard/page-header",
+  "figma": { "node": "9:149", "name": "PageHeader" },
   "code": [
-    { "path": "src/components/dashboard/status-pill.tsx", "blob": "49e431f2…" }
+    { "path": "src/components/dashboard/page-header.tsx", "blob": "49e431f2…" }
   ]
 }
 ```
 
-Read it as: the Figma component `StatusPill` is drawn by `status-pill.tsx`, and they last matched when the file's fingerprint was `49e431f2…`. The full entry also holds a fingerprint of the design (`figma.hash`), taken the same day.
+Read it as: the Figma component `PageHeader` is drawn by `page-header.tsx`, and they last matched when the file's fingerprint was `49e431f2…`. The full entry also holds a fingerprint of the design (`figma.hash`), taken the same day.
 
 The manifest has a second list, `screens`, with one entry per screen on the Screens page. A screen's entry names the files that lay the screen out, such as `src/routes/dashboard.tsx` for `screens/dashboard-pods`.
 
 The fingerprint (`blob`) is what git prints for a file's contents:
 
 ```sh
-git hash-object src/components/dashboard/status-pill.tsx
+git hash-object src/components/dashboard/page-header.tsx
 ```
 
 If the output equals the `blob`, the code has not changed since the last sync. If it differs, the code has moved on.

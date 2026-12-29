@@ -20,7 +20,7 @@
 import type { ReactNode } from 'react';
 
 import { Age, ageSortValue } from '@/components/dashboard/age';
-import { StatusPill } from '@/components/dashboard/status-pill';
+import { ObjectStatusPill } from '@/components/dashboard/object-status-pill';
 import type { VirtualColumn } from '@/components/dashboard/virtual-table';
 import { VisibleText } from '@/components/primitives/visible-text';
 import { objectStatus } from '@/lib/cluster-cached-data-objects';
@@ -270,7 +270,7 @@ export function statusColumn<T>(header: string, width: number): KindColumn<T> {
     verdict: (_b, o) => objectStatus(o)?.verdict ?? 'pending',
     cell: (_b, o) => {
       const s = objectStatus(o);
-      return s ? <StatusPill label={s.label} verdict={s.verdict} /> : DASH;
+      return s ? <ObjectStatusPill label={s.label} verdict={s.verdict} /> : DASH;
     },
   };
 }

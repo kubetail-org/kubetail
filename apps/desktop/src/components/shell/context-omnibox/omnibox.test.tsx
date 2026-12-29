@@ -320,7 +320,7 @@ describe('ContextOmnibox', () => {
   });
 
   it('colours the server icon’s dot with the window’s cluster’s verdict, its summary as the title', () => {
-    const dot = () => within(statusButton()).getByTestId('cluster-dot');
+    const dot = () => within(statusButton()).getByTestId('status-dot');
     records.current = [clusterRecord({ context: 'prod' })];
     const { unmount } = render(<ContextOmnibox />);
     expect(dot()).toHaveAttribute('data-tone', 'ok');
@@ -337,7 +337,7 @@ describe('ContextOmnibox', () => {
   it('turns an arrow in place of the dot while the cluster syncs, held still under reduced motion', () => {
     records.current = [clusterRecord({ context: 'prod', reason: 'Syncing' })];
     const { unmount } = render(<ContextOmnibox />);
-    const dot = within(statusButton()).getByTestId('cluster-dot');
+    const dot = within(statusButton()).getByTestId('status-dot');
     expect(dot).toHaveAttribute('data-syncing');
     expect(dot).toHaveAttribute('data-tone', 'ok');
     expect(dot).toHaveAttribute('title', 'Active · Syncing');
@@ -346,7 +346,7 @@ describe('ContextOmnibox', () => {
 
     records.current = [clusterRecord({ context: 'prod' })];
     render(<ContextOmnibox />);
-    expect(within(statusButton()).getByTestId('cluster-dot')).not.toHaveAttribute('data-syncing');
+    expect(within(statusButton()).getByTestId('status-dot')).not.toHaveAttribute('data-syncing');
   });
 
   it('warns when the cluster is reached with its certificate unchecked', () => {

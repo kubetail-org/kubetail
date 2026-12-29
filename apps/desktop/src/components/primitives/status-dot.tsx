@@ -15,13 +15,12 @@
 import { cn } from '@kubetail/ui/lib/utils';
 
 import { SyncingIcon } from '@/components/primitives/syncing-icon';
-import { TONE, drawnTone } from '@/lib/cluster-health';
-import type { Tone } from '@/lib/cluster-health';
+import { TONE, drawnTone, type Tone } from '@/lib/tone';
 
-// A cluster's overall tone as a circle. While its cache syncs, the turning arrow in the tone's
-// drawn colour (`drawnTone`); 10px, as an 8px arrow does not read as one. `label` makes it an image of that name,
-// where nothing beside it says the verdict.
-export function ClusterDot({
+// A tone as a circle. While syncing, the turning arrow in the tone's drawn colour (`drawnTone`);
+// 10px, as an 8px arrow does not read as one. `label` makes it an image of that name, where
+// nothing beside it says the status.
+export function StatusDot({
   tone,
   syncing = false,
   title,
@@ -38,7 +37,7 @@ export function ClusterDot({
   if (syncing) {
     return (
       <span
-        data-testid="cluster-dot"
+        data-testid="status-dot"
         data-tone={tone}
         data-syncing
         title={title}
@@ -51,7 +50,7 @@ export function ClusterDot({
   }
   return (
     <span
-      data-testid="cluster-dot"
+      data-testid="status-dot"
       data-tone={tone}
       title={title}
       {...named}

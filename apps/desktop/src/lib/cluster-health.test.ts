@@ -19,7 +19,6 @@ import {
   connectionFailureSummary,
   connectionStatus,
   clusterHealth,
-  drawnTone,
   overallTone,
   syncReason,
   syncStatus,
@@ -38,16 +37,6 @@ describe('overallTone', () => {
     expect(overallTone('ok', 'attention')).toBe('attention');
     expect(overallTone('error', 'attention')).toBe('error');
     expect(overallTone('ok', 'error')).toBe('error');
-  });
-});
-
-describe('drawnTone', () => {
-  it('draws a cache catching up at ok muted, and keeps every other tone', () => {
-    expect(drawnTone('ok', true)).toBe('muted');
-    expect(drawnTone('ok', false)).toBe('ok');
-    expect(drawnTone('attention', true)).toBe('attention');
-    expect(drawnTone('error', true)).toBe('error');
-    expect(drawnTone('muted', true)).toBe('muted');
   });
 });
 

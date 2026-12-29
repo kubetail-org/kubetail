@@ -19,7 +19,7 @@
 
 import { ActionsMenu } from '@/components/dashboard/actions-menu';
 import { useAskAboutObject } from '@/components/dashboard/ask-about-object';
-import { StatusPill } from '@/components/dashboard/status-pill';
+import { ObjectStatusPill } from '@/components/dashboard/object-status-pill';
 import { Elapsed } from '@/components/primitives/elapsed';
 import { VisibleText } from '@/components/primitives/visible-text';
 import { PODS_GVR } from '@/lib/gvr';
@@ -91,7 +91,7 @@ function columns(
     {
       key: 'problem',
       header: 'Problem',
-      cell: ({ status }) => <StatusPill label={status.label} verdict={status.verdict} />,
+      cell: ({ status }) => <ObjectStatusPill label={status.label} verdict={status.verdict} />,
     },
     {
       key: 'since',

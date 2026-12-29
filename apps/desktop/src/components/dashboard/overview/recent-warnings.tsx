@@ -15,8 +15,8 @@
 // The last hour's warnings, newest first, and the way to the Events page.
 import { Elapsed } from '@/components/primitives/elapsed';
 import { VisibleText } from '@/components/primitives/visible-text';
-import { TONE } from '@/lib/cluster-health';
 import type { Overview, Warning } from '@/lib/overview';
+import { TONE } from '@/lib/tone';
 import { visibleTitle } from '@/lib/visible-text';
 
 import { OverviewCard } from './card';

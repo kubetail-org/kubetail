@@ -16,8 +16,8 @@
 import { Age } from '@/components/dashboard/age';
 import { DetailCard } from '@/components/dashboard/detail-card';
 import { DetailRow } from '@/components/dashboard/detail-row';
+import { ObjectStatusPill } from '@/components/dashboard/object-status-pill';
 import { SeenRow } from '@/components/dashboard/seen-row';
-import { StatusPill } from '@/components/dashboard/status-pill';
 import { VisibleText } from '@/components/primitives/visible-text';
 import type { ClusterCachedDataObject } from '@/lib/cluster-cached-data-objects';
 import { controllerOf } from '@/lib/object-detail';
@@ -96,7 +96,10 @@ const CONTAINER_COLUMNS: SmallColumn<PodContainer>[] = [
       </span>
     ),
   },
-  { header: 'State', cell: (c) => (c.state ? <StatusPill label={c.state.label} verdict={c.state.verdict} /> : '—') },
+  {
+    header: 'State',
+    cell: (c) => (c.state ? <ObjectStatusPill label={c.state.label} verdict={c.state.verdict} /> : '—'),
+  },
   {
     header: 'Restarts',
     className: 'tabular-nums',
