@@ -401,6 +401,12 @@ func (h *Handle) Cover(ctx context.Context, d Demand) (Outcome, error) {
 // errSyncerEnded is a demand that its syncer ended under: the registry closed.
 var errSyncerEnded = fmt.Errorf("logsync: the syncer ended: %w", logstore.ErrClosed)
 
+// SetLimits gives the handle's demands l to spend from now on. The caller sets them
+// between demands, never while one runs.
+func (h *Handle) SetLimits(l *kubelet.Limits) {
+	h.caller.Limits = l
+}
+
 // hold takes over release, which lets go of what one write of the handle's demand
 // holds. A write that commits after Release is let go at once: no walk will come.
 func (h *Handle) hold(release func()) {

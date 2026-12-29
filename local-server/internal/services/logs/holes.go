@@ -160,7 +160,7 @@ func (r *reader) lookBack(ctx context.Context, from logstore.Pos) (*logline.Gap,
 			}
 			done := false
 			err := rd.Lines(r.row, at, span.From, func(l logstore.Line) bool {
-				left -= int64(len(l.Message))
+				left -= lineCost + int64(len(l.Message))
 				kept := r.keep(l.TS, l.Message)
 				if !kept && slices.Contains(replaced, l.TS) {
 					hole = joinHoles(hole, holeOver(l.TS, l.TS))

@@ -83,8 +83,8 @@ type reader struct {
 	// proved is the ranges the last demand proved empty, which the next walk alone
 	// crosses.
 	proved []logsync.Proved
-	// budget is the page's walk budget, or that of a first page's counted padding
-	// behind for its read.
+	// budget is the page's walk budget, that of a first page's counted padding behind
+	// for its read, or that of a live reader's turn.
 	budget *walkBudget
 	// replaced is the chunks marked replaced the walk meets, as its file read holds
 	// them (meetReplaced).
@@ -230,12 +230,8 @@ func (r *reader) next(ctx context.Context, n int) (readerResult, error) {
 // then lost.
 func (r *reader) walkAndLook(ctx context.Context, n int) (readerResult, error) {
 	start := r.lookFrom
-	if start != nil {
-		h, err := r.lookBack(ctx, *start)
-		if err != nil {
-			return readerResult{}, err
-		}
-		r.hole, r.lookFrom = joinHoles(h, r.hole), nil
+	if err := r.lookFromStart(ctx); err != nil {
+		return readerResult{}, err
 	}
 	res, err := r.walkToStop(ctx, n)
 	if err != nil {
@@ -264,6 +260,36 @@ func (r *reader) walkAndLook(ctx context.Context, n int) (readerResult, error) {
 	}
 	res.hole = r.hole
 	return res, nil
+}
+
+// walkOn is one walk of a tail's reader past its place: up to n lines the caller's
+// test keeps, and the demand to send at the gap it stopped at, nil with none. A walk
+// that spends the reader's budget stops Cut, to walk on at the next call. The
+// tail sends the demand, and the reader walks again once it is answered. Its first
+// walk looks for the hole below its first line, as next does. A walk that fails ends
+// the tail, so the reader restores nothing.
+func (r *reader) walkOn(ctx context.Context, n int) (readerResult, *logsync.Demand, error) {
+	if err := r.lookFromStart(ctx); err != nil {
+		return readerResult{}, nil, err
+	}
+	res := readerResult{st: r.st}
+	_, d, err := r.walkFile(ctx, n, &res)
+	res.hole = r.hole
+	return res, d, err
+}
+
+// lookFromStart makes the look a reader going newer owes its first call, for the hole
+// before its first line (lookBack), and owes it no more.
+func (r *reader) lookFromStart(ctx context.Context) error {
+	if r.lookFrom == nil {
+		return nil
+	}
+	h, err := r.lookBack(ctx, *r.lookFrom)
+	if err != nil {
+		return err
+	}
+	r.hole, r.lookFrom = joinHoles(h, r.hole), nil
+	return nil
 }
 
 // errNoProgress is a demand leaving the reader's place in its gap, sent once more
@@ -717,7 +743,7 @@ func (r *reader) readTo(rd logstore.Reader, to logstore.Pos, n int, res *readerR
 		if r.pad != nil && r.pad.beyond(l.TS) {
 			r.pad.left--
 		}
-		spent = !r.budget.take(int64(len(l.Message)))
+		spent = !r.budget.take(lineCost + int64(len(l.Message)))
 		return len(res.records) < n && !spent && !r.pad.filled()
 	})
 	if err != nil {
@@ -811,6 +837,10 @@ func spanAt(cov logstore.Coverage, p logstore.Pos) (logstore.Span, bool) {
 // walkBudget is the bytes a page's walks may still read from the file, shared by its
 // readers. A nil budget is never spent.
 type walkBudget struct{ left atomic.Int64 }
+
+// lineCost is what a walk or a look spends on each line it reads besides its message,
+// so lines with short or empty messages spend its budget too.
+const lineCost = 64
 
 // take spends n bytes of b, and is whether any are left.
 func (b *walkBudget) take(n int64) bool {

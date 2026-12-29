@@ -19,6 +19,8 @@ package logs
 import (
 	"time"
 
+	"github.com/amorey/gobus/conflate"
+
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstore"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logsync"
@@ -67,6 +69,35 @@ type tailReader struct {
 	syncer *logsync.Handle
 	// sent is whether the tail has sent a line of the instance.
 	sent bool
+	// changes pings on each commit to the instance's row, from before the reader's
+	// first live walk.
+	changes *conflate.Receiver[int64, struct{}]
+	// demand is the reader's demand in flight, nil with none. Until its answer comes
+	// back, the reader does not walk, and its place waits at the gap.
+	demand *logsync.Demand
+	// idle is a reader at the live end, which walks again on its next wake: a commit
+	// to its row, or its follow reading from a new place. woken is a wake that came
+	// while its demand was in flight.
+	idle, woken bool
+	// covered is where the reader's last demand stood when it ended Covered or Cut,
+	// nil otherwise, and resent whether the demand after it stood there too: a third
+	// leaves the reader in the gap (errNoProgress).
+	covered *logstore.Pos
+	resent  bool
+}
+
+// ready is whether tr has a walk to make now: it reads, with no demand in flight, and
+// is not waiting for a commit.
+func (tr *tailReader) ready() bool {
+	return tr.state == readerReading && tr.demand == nil && !tr.idle
+}
+
+// unlisten closes tr's listen on its row's commits, if it has one.
+func (tr *tailReader) unlisten() {
+	if tr.changes != nil {
+		tr.changes.Close()
+		tr.changes = nil
+	}
 }
 
 // instances is one container's readers, in restart order, which only the pod's status

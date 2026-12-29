@@ -164,7 +164,8 @@ with one timestamp can lose one of them (G48).
 - **A gap in a reader's path is demanded like any gap.** The demand runs on its own goroutine, so
   a slow one holds up no other stream. Its answer comes back to the loop as an event.
 - **A tail's demand reads every second whole** (`kubelet.FollowLimits`) and is cut only at a
-  second's end. Its write is held, not stamped, until the walk returns.
+  second's end. Each live demand reads under limits of its own, as a page's does. Its write is
+  held, not stamped, until the walk returns.
 - **`MaxMessageBytes` and `ForModel` cut each message as a page's do.**
 - **A hole rides on the next line sent** ([step 11](11-previous-instances.md#4-holes)).
 - **A caller that stops taking frames delays only its own tail.** Its readers stop walking, and
@@ -244,7 +245,39 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
      cases where a rest opens with a timestamp are in `kubelet/read_test.go`. Tail tests over
      an opened tail cover cases 8, 12, 13, 15 and 18, and through `TailFromCursor` 6, 7 and
      16. Cases 5, 9 to 11, 14 at the tail, 17, 19 and 20 need the live part.
-3. **The live part.** Status: Planned.
+3. **The live part.** Status: Done.
+
+   - `tail.live` runs it over the readers that open and catching up leave in
+     `tail.containers`. `run` is `catchUp`, then `tail.follow`, then `live`.
+   - The handover: `standAtEdge` leaves each reader ready to walk, with no far bound, so the
+     edge ends catching up and not the reader. `tail.follow` then holds each reading
+     instance's follow from its edge (`Handle.Follow`), or from the log's beginning with
+     none, so a tail's own follow never runs while it catches up. `live` listens on every
+     reading reader, whether it has a walk to make at once or not.
+   - Each reader listens to its row before its first walk. A walk (`reader.walkOn`) sends up
+     to `tail.batch` lines and reads up to `tail.batchBytes` of the file, kept or not, so a
+     grep that matches little bounds a turn too. Each line read spends `lineCost` besides its
+     message, so empty lines bound it as well. A reader with more goes to the back of the
+     queue.
+   - A reader at the live end wakes on its row's next commit, or on its follow reading from
+     a new place (`Following.ReadReplaced`): the follow leaves the lines before it to a
+     demand and may commit nothing. A listen the log file closed fails the tail.
+   - A gap's demand runs on its own goroutine (`tail.demand`) and its answer comes back to
+     the loop (`tail.answered`). Covered and Cut walk again. Live waits for the row's next
+     commit, or walks at once where one came while the demand ran.
+   - A demand at the place where the last one ended Covered or Cut is sent once more, as a
+     page's is. A third fails the tail.
+   - A reader that reaches its instance's end is done, and a hole it owes is a
+     `stream-skipped` notice.
+   - `live` cancels and waits for its goroutines and closes its listens, so `tail.close` has
+     only the follows, the handles, the watches and the claim to release. Each live reader
+     goes through the service's `covering`, as a page's does, a seam for tests alone.
+   - A restart (step 15) and a failed or ended demand (step 16) still panic.
+   - Cases 22 to 28 and 30 run over a hand-built tail, and 21 and 27 over the registry's
+     follow. Case 29's ending waits for step 16; its notice is tested at the reader's end.
+     Through `TailFromCursor`: cases 5, 8 to 11, 14, 17, 19, 21, 25 and 26, and
+     `TestTailKeepsItsGuarantees` (case 20), over seeded worlds whose containers neither
+     restart nor fail.
 4. **A tail's demand.** Held writes and whole seconds, at the syncer. Status: Planned.
 
 ## Acceptance cases
@@ -335,3 +368,6 @@ makes is held to the same list.
 - A mirror event: a pod that joins or leaves (step 14).
 - A container with more than one instance (step 15).
 - A follow that reports a failure, and every ending but a cancel (step 16).
+
+A follow ends with its last holder, whatever `TailGrace`, until
+[step 17](17-lifetime.md#2-the-grace) keeps the grace.

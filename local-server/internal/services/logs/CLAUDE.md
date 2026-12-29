@@ -172,9 +172,9 @@ owns the log store and is the cluster service's `CacheFileOwner`.
   `WriteWait` closes its chunk and reads from now, or ends with no tail. Every commit pings the
   file's bus. A walk crosses a tailer's gap only up to `Tail.Committed`. From now a tailer reads
   from `sinceTime`, never `tailLines=0`.
-- **A walk that meets a live gap starts its fill on a goroutine of its own and stops**
-  (`cursorTail.fill`); the fill's end comes back to the tail's loop (`filledGap`). Until then no
-  walk reads it and its watermark waits at the gap.
+- **A live reader listens to its row before it walks**, a batch a turn (`reader.walkOn`). Its
+  demand runs on a goroutine of its own and answers the loop (`tail.answered`); until then it
+  waits at the gap.
 - **A tail's readers are one reconcile** (`cursorTail.reconcile`), run after every mirror event
   (settled by `tailSettle`), node change, reader's end or retry. A dropped reader is held for a
   backoff up to `tailRetryCap`. A source leaves the view once gone by UID (`sourcesGone`); until the
