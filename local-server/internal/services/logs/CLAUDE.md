@@ -128,13 +128,13 @@ owns the log store and is the cluster service's `CacheFileOwner`.
 - **A read is written a batch at a time as it arrives**, each batch checked against the mirror
   first and stamped.
   - A forward read is one window: its first batch links down, its last links up only when it read
-    its range whole, and it is cancelled once the stream holds the page.
+    its range whole, and is cancelled once the stream holds the page.
   - A backward read's windows arrive newest first. A window links up, and counts toward the page,
     only when it completes; one cut part way is an island linked to nothing. The read's link down
     is written once it ends. `AtEnd` goes only on a completed first window. A backward read stops
     between windows (`Options.More`), never inside one.
-  - A first page's two reads fill the newer first; the older links up to its first line
-    (`logsync.Demand.Up`).
+  - A first page reads newer first; the older links up to its first line
+    (`logsync.Demand.Up`) where Seen placed no line.
 - **A page never passes lines a stream did not read**: a Cut or Replaced stop becomes the cut,
   and a Cut with no edge fails the page (`errCutWithNoEdge`). A read that fails part way on a
   transient failure is such a stop, and the page names its stream.

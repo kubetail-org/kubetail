@@ -527,8 +527,10 @@ func (pq *pageQuery) collectLines(ctx context.Context) error {
 // same streams. Each has limits of its own (takeSyncers), which its readers share as
 // they end. The reads going newer run first, so each read going older sizes its windows
 // from the lines they saved, and links up to the first line the one going newer found
-// of its instance (reader.up): the file then holds one span across the bound. An
-// instance whose first read excludes it is read no more. It keeps the range's reads as
+// of its instance (reader.up): the file then holds one span across the bound. One
+// Seen placed links to nothing: its read going newer began at the caller's line, and
+// what lies between the bound and that line is unread. An instance whose first read
+// excludes it is read no more. It keeps the range's reads as
 // readerResults, with the padding's lines in front (joinPadding).
 func (pq *pageQuery) readBothWays(ctx context.Context) error {
 	dir := pq.cursor.dir
