@@ -34,11 +34,12 @@ const emptyPath = "/nonexistent"
 // runPath is the folders a run searches, in order, and the Read rules they
 // need: one per folder open does not read already. list is the run's PATH as
 // read at its start, each folder checked by its origin (RunCheck). Each
-// folder left out gets one log line. It reads the disk.
+// folder left out gets one debug line: the settings' PATH list shows the
+// same reason, and this runs on every command and probe. It reads the disk.
 func runPath(list []settings.PathFolder, open sandbox.FilePolicy, never []string, home string) (folders, reads []string) {
 	for _, f := range settings.NewRunCheck(open, never, home).Folders(list) {
 		if !f.Searched {
-			slog.Info("PATH folder left out of a run", "folder", f.Path, "origin", string(f.Origin), "reason", f.Reason)
+			slog.Debug("PATH folder left out of a run", "folder", f.Path, "origin", string(f.Origin), "reason", f.Reason)
 			continue
 		}
 		folders = append(folders, f.Target)
