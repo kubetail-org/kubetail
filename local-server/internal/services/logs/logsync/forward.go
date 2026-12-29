@@ -18,6 +18,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"sync/atomic"
 	"time"
 
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/kubelet"
@@ -39,23 +40,28 @@ import (
 //     neither, the position alone joins. Joined, the first batch links down to that
 //     line where the file holds it. A demand that stands past its line, across a
 //     range proved empty, reads from d.At and links nothing down.
-//   - Not joined (step 11), the read cannot tell which of its lines at that timestamp
-//     were delivered: it writes them all in a chunk linked to nothing and marked
-//     replaced, in place of every line the file holds at that timestamp. A reader that
-//     went on from one of those lines finds the mark, and gives the timestamp again
-//     (G47).
+//   - Not joined, where the GET began at or before that line's timestamp, a rotation
+//     inside the timestamp moved another line to its position. The read cannot tell
+//     which of the timestamp's lines were delivered: it reads the timestamp whole and
+//     writes its lines in place of every line the file holds there (replace), and the
+//     demand ends Covered. A reader that went on from one of those lines finds the
+//     chunk marked replaced, and gives the timestamp again (G47). The chunk past the
+//     gap is replaced the same way where the line at its first position is another.
 //   - The last batch links up only when the read reached the chunk past the gap: it
 //     returned that chunk's first line, with the message the file holds. A read cut
 //     short leaves the rest a live gap. A read that wrote no line links the line it
 //     went on from to that chunk, or from the log's first line marks that chunk
-//     at-beginning.
+//     at-beginning. A read that ended before that chunk's first line, the kubelet no
+//     longer serving it, links nothing up.
 //   - Proved holds every range the read served no line in, a range a link records
 //     included, since the janitor may evict the link's chunk before the caller walks:
 //     before its first line, between its last and the chunk past the gap, and up to
 //     d.Far. A read that returned none proves the whole range it read.
-//   - A read that went on from a saved line and began past that line's second (step
-//     11) proves the line rotated away: it writes an at-beginning chunk, linked to
-//     nothing.
+//   - A read that went on from a saved line and whose GET began past that line's
+//     timestamp proves the line rotated away: its first chunk is marked at-beginning,
+//     linked to nothing, and the range below it is a lost gap, which Proved leaves
+//     out. A GET that returned no line from the line's second on marks the chunk past
+//     the gap at-beginning instead, and with none, proves the range up to d.Far lost.
 //   - A finished instance read to its last line marks its newest chunk at-end, or
 //     with no line written, the chunk of the line it went on from, and proves the
 //     range past that line.
@@ -64,6 +70,8 @@ import (
 //   - A read that fails writes what it received, linked to nothing above, and answers
 //     a failedTry, which tried judges: its edge is the last line written, and it
 //     proves the range before the first, as a covered read does.
+//   - A read whose instance moved writes nothing more, and ends Replaced at the last
+//     line written.
 //
 // The read also stops once it has written d.Want lines that d.Keep keeps, or the lines
 // d.Pad has left: the rest of the gap stays a live gap.
@@ -79,10 +87,19 @@ import (
 // writes nothing, and the caller's walk crosses what Proved holds of the range.
 func (s *syncer) forward(ctx context.Context, h *Handle, d Demand, e edges) (Outcome, error) {
 	log, err := s.locateServed(ctx)
+	if errors.Is(err, errMoved) {
+		return Outcome{Ending: Replaced}, nil
+	}
 	if err != nil {
 		return Outcome{}, err
 	}
-	o := kubelet.Options{Limits: h.caller.Limits, AnswerWait: h.caller.Tries.AnswerWait, StallWait: h.caller.Tries.StallWait}
+	// began is the timestamp of the GET's first line, in range or not, 0 before it
+	// comes: the oldest the log holds from the second the GET asked from.
+	var began atomic.Int64
+	o := kubelet.Options{
+		Limits: h.caller.Limits, AnswerWait: h.caller.Tries.AnswerWait, StallWait: h.caller.Tries.StallWait,
+		OnOldest: func(t time.Time) { began.Store(t.UnixNano()) },
+	}
 	switch {
 	case e.from != nil:
 		o.Since = logline.Bound{At: cursorAt(log, e.from.Pos), Inclusive: true}
@@ -111,30 +128,51 @@ func (s *syncer) forward(ctx context.Context, h *Handle, d Demand, e edges) (Out
 		// The read went on from from's second, so it returned that moment whole.
 		b.fill.Prev, b.fill.Merge = &e.from.Pos, true
 	}
-	lines := r.Lines.Chan()
+	// rotated is the line the read went on from gone from the log, and the range
+	// before the read's first line a lost gap. gone is the log holding no line from
+	// that line's second up to the demand's far bound.
+	rotated, gone := false, false
+	// writeFailed is the outcome of a read whose write failed with err: Replaced at the
+	// last line written where the instance's log moved, else err.
+	writeFailed := func(err error) (Outcome, error) {
+		if !logMoved(err) {
+			return Outcome{}, err
+		}
+		out := Outcome{Ending: Replaced, Edge: b.last}
+		if b.first != nil && !rotated {
+			out.prove(d.At.Next(), b.first.Prev())
+		}
+		return out, nil
+	}
 	// The lower bound makes from the read's first line.
 	joined := e.from == nil
-	if !joined {
-		if it, ok := <-lines; ok {
-			if l := lineOf(it); l.Pos != e.from.Pos || !e.joinsFrom(l) {
-				panic("not implemented: step 11") // coverage:ignore step 11 builds a read that does not join
-			}
-			joined = true
-		}
-	}
 	kept, padded, reached, filled := 0, 0, false, false
-	for it := range lines {
+	// pastMoved is the line at the chunk past the gap's first position being another.
+	pastMoved := false
+	for it := range r.Lines.Chan() {
 		l := lineOf(it)
+		if !joined && !rotated {
+			// The read's first line.
+			switch {
+			case l.Pos == e.from.Pos && e.joinsFrom(l):
+				joined = true
+				continue
+			case began.Load() > e.from.Pos.TS:
+				rotated = true
+				b.fill = logstore.Fill{Stream: s.row, AtBeginning: true}
+			default:
+				drain(r)
+				return s.replace(ctx, wctx, h, log, e.from.Pos.TS, nil)
+			}
+		}
 		// The upper bound makes past the read's last line.
 		if e.past != nil && l.Pos == e.past.Pos {
-			if !e.joinsPast(l) {
-				panic("not implemented: step 11") // coverage:ignore step 11 builds a read that does not join
-			}
-			reached = true
+			reached = e.joinsPast(l)
+			pastMoved = !reached
 			break
 		}
 		if err := b.add(wctx, l); err != nil {
-			return Outcome{}, err
+			return writeFailed(err)
 		}
 		if d.Keep(l.TS, l.Message) {
 			kept++
@@ -156,7 +194,7 @@ func (s *syncer) forward(ctx context.Context, h *Handle, d Demand, e edges) (Out
 	if ctx.Err() != nil {
 		// The rest of the gap stays a live gap: the next demand reads it from the
 		// file's new edge.
-		if err := b.flush(wctx, false); err != nil {
+		if err := b.flush(wctx, false); err != nil && !logMoved(err) {
 			return Outcome{}, err
 		}
 		return Outcome{}, ctx.Err()
@@ -171,18 +209,29 @@ func (s *syncer) forward(ctx context.Context, h *Handle, d Demand, e edges) (Out
 	failed := !filled && r.Err != nil && !loud
 	cut := !filled && !reached && !failed && r.Short
 	switch {
-	case filled, failed, cut:
-	case !joined:
-		panic("not implemented: step 11") // coverage:ignore step 11 builds a read whose line is gone
-	case e.past != nil && !reached:
-		panic("not implemented: step 11") // coverage:ignore step 11 builds a log that no longer serves the chunk past the gap
+	case filled, failed, cut, joined, rotated:
+	case began.Load() != 0 && began.Load() <= e.from.Pos.TS:
+		// Every line the GET returned from the line's second lies before it: the
+		// timestamp holds fewer lines than it did.
+		return s.replace(ctx, wctx, h, log, e.from.Pos.TS, nil)
+	case e.past != nil:
+		// The log holds no line from the line's second up to the chunk past the gap,
+		// that chunk's first line included: the stretch up to the chunk is lost.
+		if err := s.write(wctx, h, log, logstore.Fill{Stream: s.row, Next: &e.past.Pos, AtBeginning: true}); err != nil {
+			return writeFailed(err)
+		}
+		return Outcome{Ending: Covered}, ctx.Err()
+	default:
+		// The log holds no line from the line's second up to the demand's far bound:
+		// the read links nothing to the line, which is gone.
+		rotated, gone, b.fill = true, true, logstore.Fill{Stream: s.row}
 	}
 	if reached && !failed {
 		b.fill.Next = &e.past.Pos
 	}
 	atEnd := !filled && r.AtEnd
 	if err := b.flush(wctx, atEnd); err != nil {
-		return Outcome{}, err
+		return writeFailed(err)
 	}
 	// A demand that ended during the write ends with its context's error, though the
 	// write went through.
@@ -191,9 +240,10 @@ func (s *syncer) forward(ctx context.Context, h *Handle, d Demand, e edges) (Out
 	}
 	// Proved holds every range the read served no line in, though a link records it
 	// too: the janitor may evict a link's chunk before the caller walks, and the walk
-	// would then stop at the gap it left. The range before the first line is one.
+	// would then stop at the gap it left. The range before the first line is one,
+	// unless the line the read went on from rotated away.
 	out := Outcome{Ending: Covered}
-	if b.first != nil {
+	if b.first != nil && !rotated {
 		out.prove(d.At.Next(), b.first.Prev())
 	}
 	if failed {
@@ -216,10 +266,19 @@ func (s *syncer) forward(ctx context.Context, h *Handle, d Demand, e edges) (Out
 		// The read is never cut before its first line past the one it joined, so it
 		// wrote a line.
 		out.Ending, out.Edge, out.Cause = Cut, b.last, errSpent
-	case reached:
+	case pastMoved:
+		// The read served every line before the chunk past the gap's timestamp.
+		out.prove(past, logstore.Pos{TS: e.past.TS}.Prev())
+		return s.replace(ctx, wctx, h, log, e.past.TS, out.Proved)
+	case e.past != nil:
+		// The read served every line up to the chunk past the gap, which it linked to
+		// where it reached its first line.
 		out.prove(past, e.past.Pos.Prev())
 	case d.Far != nil:
 		out.prove(past, *d.Far)
+		if gone {
+			out.Proved[len(out.Proved)-1].Lost = true
+		}
 	case atEnd:
 		// A finished instance gives no line past its last.
 		out.prove(past, logstore.Newest)
@@ -227,6 +286,42 @@ func (s *syncer) forward(ctx context.Context, h *Handle, d Demand, e edges) (Out
 		panic("not implemented: step 12") // coverage:ignore step 12 builds a read at the live end
 	}
 	return out, nil
+}
+
+// replace reads the timestamp ts of the instance whole, with a GET of its own, and
+// writes its lines in place of every line the file holds there
+// (logstore.Fill.Replace): the demand's read could not join at it. It ends Covered
+// with proved, what the demand's read proved before it.
+//
+// The read spends none of the caller's limits, since a cut would replace the
+// timestamp with part of it. One that fails answers a failedTry, and the next try
+// reads the gap again. One that finds no line there, the log rotated since the
+// demand's GET, writes nothing: the next demand finds the line gone.
+func (s *syncer) replace(ctx, wctx context.Context, h *Handle, log kubelet.Log, ts int64, proved []Proved) (Outcome, error) {
+	moment := logline.Bound{At: logline.MomentAt(time.Unix(0, ts).UTC()), Inclusive: true}
+	r := h.caller.Backend.Forward(ctx, log, kubelet.Options{Since: moment, Until: moment, AnswerWait: h.caller.Tries.AnswerWait, StallWait: h.caller.Tries.StallWait})
+	var lines []logstore.Line
+	for it := range r.Lines.Chan() {
+		lines = append(lines, lineOf(it))
+	}
+	// The read's ending is set once its lines close.
+	drain(r)
+	if err := ctx.Err(); err != nil {
+		return Outcome{}, err
+	}
+	if err := kubelet.FatalError(r.Err); err != nil {
+		return Outcome{}, err
+	}
+	if r.Err != nil {
+		return Outcome{}, &failedTry{error: r.Err, proved: proved, previous: log.Previous}
+	}
+	switch err := s.write(wctx, h, log, logstore.Fill{Stream: s.row, Lines: lines, Replace: true}); {
+	case logMoved(err):
+		return Outcome{Ending: Replaced, Proved: proved}, nil
+	case err != nil:
+		return Outcome{}, err
+	}
+	return Outcome{Ending: Covered, Proved: proved}, ctx.Err()
 }
 
 // lineOf is the kubelet's line it as the file stores it.
@@ -388,14 +483,16 @@ func outlive(ctx context.Context, grace time.Duration) (out context.Context, sto
 	}
 }
 
-// locateServed is how the kubelet serves the syncer's instance now.
+// locateServed is how the kubelet serves the syncer's instance now, errMoved when no
+// request serves it: it restarted twice, or its pod is gone or created again under its
+// name. The read then sends no GET, and its demand ends Replaced with no edge.
 func (s *syncer) locateServed(ctx context.Context) (kubelet.Log, error) {
 	log, ok, err := s.reg.locate(ctx, s.inst)
 	switch {
 	case err != nil:
 		return kubelet.Log{}, err
 	case !ok:
-		panic("not implemented: step 11") // coverage:ignore step 11 builds an instance no request serves
+		return kubelet.Log{}, errMoved
 	}
 	return log, nil
 }
@@ -403,6 +500,12 @@ func (s *syncer) locateServed(ctx context.Context) (kubelet.Log, error) {
 // errMoved is a read whose instance the mirror no longer shows where the read asked
 // for it.
 var errMoved = errors.New("logsync: the instance's log moved")
+
+// logMoved is whether err is a write refused because the instance's log moved: by the
+// mirror before it, or by the file, which holds the restart (logstore.ErrRestarted).
+func logMoved(err error) bool {
+	return errors.Is(err, errMoved) || errors.Is(err, logstore.ErrRestarted)
+}
 
 // servesAsRead is nil while the mirror shows the syncer's instance where read asked
 // for it, errMoved once it does not.
@@ -418,20 +521,19 @@ func (s *syncer) servesAsRead(ctx context.Context, read kubelet.Log) error {
 }
 
 // write files f, held for h, once the mirror shows the instance's log where the read
-// asked for it. A write ctx ended for outliving its demand fails with
-// errWriteGraceSpent.
+// asked for it, and errMoved once it does not: the write is not made. The file
+// checks again, for a restart it holds, a read of the current log (Fill.Current). A
+// write ctx ended for outliving its demand fails with errWriteGraceSpent.
 func (s *syncer) write(ctx context.Context, h *Handle, read kubelet.Log, f logstore.Fill) (err error) {
 	defer func() {
 		if cause := context.Cause(ctx); err != nil && errors.Is(cause, errWriteGraceSpent) {
 			err = cause
 		}
 	}()
-	switch err := s.servesAsRead(ctx, read); {
-	case errors.Is(err, errMoved):
-		panic("not implemented: step 11") // coverage:ignore step 11 builds a read whose log moved
-	case err != nil:
+	if err := s.servesAsRead(ctx, read); err != nil {
 		return err
 	}
+	f.Current = !read.Previous
 	w, release, err := s.reg.file.WriteHeld(ctx, []logstore.Fill{f})
 	if err != nil {
 		return err

@@ -197,6 +197,31 @@ func TestAReadersFirstLineCarriesTheHoleBehindWhereItStarted(t *testing.T) {
 	}
 }
 
+// A reader going newer that starts past a replaced timestamp whose lines the test
+// rejects, in the chunk the replacement wrote, gives the timestamp's hole to its first
+// line (G21, G47).
+func TestAReadersFirstLineCarriesAReplacedTimestampsHoleBehindIt(t *testing.T) {
+	t.Parallel()
+	file, row := readerFile(t)
+	info := logstore.Line{Pos: posAt(2 * time.Second), Message: "INFO"}
+	grown := logstore.Fill{Stream: row, Lines: []logstore.Line{info, {Pos: posAt(3 * time.Second), Message: "INFO"}, {Pos: posAt(4 * time.Second), Message: "ERROR"}}}
+	for _, f := range []logstore.Fill{{Stream: row, Lines: []logstore.Line{info}, Replace: true}, grown} {
+		_, err := file.Write(t.Context(), []logstore.Fill{f}, false)
+		require.NoError(t, err)
+	}
+	start := posAt(3 * time.Second).Prev()
+	r := web1Reader(file, row, &scriptedSyncer{cover: noDemand(t)}, start)
+	r.lookFrom, r.lookBytes = &start, testRetention.LookBytes
+	r.far = new(posAt(4 * time.Second))
+	r.keep = func(_ int64, message string) bool { return message == "ERROR" }
+
+	res, err := r.next(t.Context(), 1)
+	require.NoError(t, err)
+
+	errorRecord := line("web-1", "app", 4*time.Second, "ERROR")
+	assert.Equal(t, []logline.Record{withHole(errorRecord, gapOf(2*time.Second, 2*time.Second))}, res.records)
+}
+
 // Under a test that rejects 10:00:40, the hole rides on 10:00:41, read either way: a
 // hole before a line the test rejects is carried by the next line that passes (G21).
 func TestAHoleBeforeARejectedLineRidesOnTheNextKeptOne(t *testing.T) {
@@ -297,6 +322,67 @@ func TestALookBackStopsWithWhatItFound(t *testing.T) {
 	}
 }
 
+// A reader going older that crosses a lost gap with no line kept yet in its call owes
+// the hole, whether or not an earlier call gave a line above it: no line it keeps can
+// carry it, and the window's last page names it (G21).
+func TestAReaderGoingOlderOwesAHoleItCrossesBeforeItKeepsALine(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		keep func(int64, string) bool
+	}{
+		{"no line above kept", keepingBelow(10)},
+		{"a line above kept", rejecting(40, 41, 42, 43, 44, 45)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			file, row := rotatedFile(t, [2]int{0, 9}, [2]int{40, 49})
+			r := web1Reader(file, row, &scriptedSyncer{cover: noDemand(t)}, pastLine(45))
+			r.dir, r.keep, r.lookBytes = logline.Older, tc.keep, testRetention.LookBytes
+
+			res, err := r.next(t.Context(), 3)
+			require.NoError(t, err)
+
+			assert.Equal(t, web1RecordsDown(9, 7), res.records)
+			assert.Equal(t, holeFrom(9, 40), res.hole)
+		})
+	}
+}
+
+// A reader going older that owes a hole gives it to the oldest line it keeps at or past
+// the hole's Before, once it reads past that line or finds no other kept line there,
+// and to none older. It owes it on while a kept line lies there below it (G21, G47).
+func TestAReaderGoingOlderGivesTheHoleItOwesToTheOldestLineAtItsTimestamp(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		hole  *logline.Gap
+		keep  func(int64, string) bool
+		n     int
+		want  []logline.Record
+		owing *logline.Gap
+	}{
+		{"read past it", holeFrom(5, 5), func(int64, string) bool { return true }, 3, []logline.Record{web1Record(6), withHole(web1Record(5), holeFrom(5, 5)), web1Record(4)}, nil},
+		{"full at it", holeFrom(5, 5), func(int64, string) bool { return true }, 2, []logline.Record{web1Record(6), withHole(web1Record(5), holeFrom(5, 5))}, nil},
+		{"full above it", holeFrom(5, 5), func(int64, string) bool { return true }, 1, []logline.Record{web1Record(6)}, holeFrom(5, 5)},
+		{"full above it, the line below rejected", holeFrom(5, 5), rejecting(5), 1, []logline.Record{withHole(web1Record(6), holeFrom(5, 5))}, nil},
+		{"a hole above every line", holeFrom(7, 8), func(int64, string) bool { return true }, 2, web1RecordsDown(6, 5), holeFrom(7, 8)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			file, row := rotatedFile(t, [2]int{0, 9})
+			r := web1Reader(file, row, &scriptedSyncer{cover: noDemand(t)}, pastLine(6))
+			r.dir, r.keep, r.hole, r.lookBytes = logline.Older, tc.keep, tc.hole, testRetention.LookBytes
+
+			res, err := r.next(t.Context(), tc.n)
+			require.NoError(t, err)
+
+			assert.Equal(t, tc.want, res.records)
+			assert.Equal(t, tc.owing, res.hole)
+		})
+	}
+}
+
 // failingReads is a file whose reads fail once ok of them have run.
 type failingReads struct {
 	logsync.File
@@ -313,8 +399,9 @@ func (f *failingReads) Read(ctx context.Context, fn func(logstore.Reader) error)
 	return f.File.Read(ctx, fn)
 }
 
-// A call whose look back or walk cannot read the file fails, and the reader stays where
-// it stood, owing what it owed and still to look (G21).
+// A call whose look back, walk or look for the line an owed hole goes to cannot read the
+// file fails, and the reader stays where it stood, owing what it owed and still to look
+// (G21).
 func TestAReaderWhoseLookBackFailsStaysWhereItStood(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -322,30 +409,28 @@ func TestAReaderWhoseLookBackFailsStaysWhereItStood(t *testing.T) {
 		dir      logline.Direction
 		at       logstore.Pos
 		lookFrom *logstore.Pos
+		hole     *logline.Gap
 		// ok is the reads that run before the one that fails.
 		ok int
 	}{
-		{"newer, before its walk", logline.Newer, fromStart, new(fromStart), 0},
-		{"newer, in the walk after its look", logline.Newer, fromStart, new(fromStart), 1},
-		{"older, after its walk", logline.Older, pastLine(49), nil, 1},
+		{"newer, before its walk", logline.Newer, fromStart, new(fromStart), holeFrom(1, 3), 0},
+		{"newer, in the walk after its look", logline.Newer, fromStart, new(fromStart), holeFrom(1, 3), 1},
+		{"older, after its walk", logline.Older, pastLine(49), nil, nil, 1},
+		{"older, after its look, owing a hole", logline.Older, pastLine(49), nil, holeFrom(45, 45), 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			file, row := rotatedFile(t, [2]int{0, 9}, [2]int{40, 49})
 			r := web1Reader(file, row, &scriptedSyncer{cover: noDemand(t)}, tc.at)
 			r.file = &failingReads{File: file, ok: tc.ok}
-			r.dir, r.lookFrom = tc.dir, tc.lookFrom
-			if tc.dir == logline.Newer {
-				r.hole = holeFrom(1, 3)
-			}
-			hole := r.hole
+			r.dir, r.lookFrom, r.hole = tc.dir, tc.lookFrom, tc.hole
 
 			_, err := r.next(t.Context(), 3)
 			require.ErrorIs(t, err, errReadFailed)
 
 			assert.Equal(t, tc.at, r.at)
 			assert.Nil(t, r.from)
-			assert.Equal(t, hole, r.hole)
+			assert.Equal(t, tc.hole, r.hole)
 			assert.Equal(t, tc.lookFrom, r.lookFrom)
 		})
 	}
@@ -399,7 +484,8 @@ func web1Pages(t *testing.T, svc *Service, first FetchRequest) (records []loglin
 // Through the service, over 10:00:00 to 10:00:09, a lost gap and 10:00:40 on, the
 // record for 10:00:40 carries the hole from 10:00:09 to 10:00:40, paging either way at
 // any page size, and from a window that starts at 10:00:40. No other record carries a
-// hole, and no page names one (G21).
+// hole. Paging older a line a page, the page below 10:00:40 crosses the gap with no
+// line above it and owes the hole, so the window's last page names it again (G21).
 func TestPagesPutTheHoleOnTheLaterLine(t *testing.T) {
 	t.Parallel()
 	upTo45 := append(secondsTo(10), 40, 41, 42, 43, 44, 45)
@@ -407,13 +493,14 @@ func TestPagesPutTheHoleOnTheLaterLine(t *testing.T) {
 		name    string
 		req     FetchRequest
 		seconds []int
+		named   bool
 	}{
-		{"newer", FetchRequest{PageFrom: PageFromFirst, Until: timeAt(45 * time.Second)}, upTo45},
-		{"newer, a line a page", FetchRequest{PageFrom: PageFromFirst, Until: timeAt(45 * time.Second), PageSize: 1}, upTo45},
-		{"older", FetchRequest{PageFrom: PageFromLast, Until: timeAt(45 * time.Second)}, upTo45},
-		{"older, a line a page", FetchRequest{PageFrom: PageFromLast, Until: timeAt(45 * time.Second), PageSize: 1}, upTo45},
-		{"newer from 10:00:40", FetchRequest{PageFrom: PageFromFirst, Since: timeAt(40 * time.Second), Until: timeAt(45 * time.Second)}, []int{40, 41, 42, 43, 44, 45}},
-		{"older to 10:00:40", FetchRequest{PageFrom: PageFromLast, Until: timeAt(40 * time.Second)}, append(secondsTo(10), 40)},
+		{"newer", FetchRequest{PageFrom: PageFromFirst, Until: timeAt(45 * time.Second)}, upTo45, false},
+		{"newer, a line a page", FetchRequest{PageFrom: PageFromFirst, Until: timeAt(45 * time.Second), PageSize: 1}, upTo45, false},
+		{"older", FetchRequest{PageFrom: PageFromLast, Until: timeAt(45 * time.Second)}, upTo45, false},
+		{"older, a line a page", FetchRequest{PageFrom: PageFromLast, Until: timeAt(45 * time.Second), PageSize: 1}, upTo45, true},
+		{"newer from 10:00:40", FetchRequest{PageFrom: PageFromFirst, Since: timeAt(40 * time.Second), Until: timeAt(45 * time.Second)}, []int{40, 41, 42, 43, 44, 45}, false},
+		{"older to 10:00:40", FetchRequest{PageFrom: PageFromLast, Until: timeAt(40 * time.Second)}, append(secondsTo(10), 40), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -431,15 +518,20 @@ func TestPagesPutTheHoleOnTheLaterLine(t *testing.T) {
 			}
 			require.Equal(t, tc.seconds, secondsOf(records))
 			assert.Equal(t, want, holesOf(records), strings.Join(stamps(records), ", "))
-			assert.Empty(t, notices)
+			if tc.named {
+				assert.Equal(t, []Notice{holeNotice(web1Stream().lineKey(), *holeFrom(9, 40))}, notices)
+			} else {
+				assert.Empty(t, notices)
+			}
 		})
 	}
 }
 
 // web-1 holds an ERROR line, a lost gap, then INFO lines to the window's end. A closed
 // window with the grep ERROR gives the one line, and its last page names the hole in a
-// stream-skipped notice. A later ERROR line carries the hole instead, across pages
-// (G21).
+// stream-skipped notice, paging either way. A later ERROR line carries the hole
+// instead, across pages (G21), and paging older a line a page the last page names it
+// as well.
 func TestAHoleTheGrepHidesIsNamedByTheWindowsLastPage(t *testing.T) {
 	t.Parallel()
 	infoAt := func(seconds ...int) []logstore.Line {
@@ -452,20 +544,32 @@ func TestAHoleTheGrepHidesIsNamedByTheWindowsLastPage(t *testing.T) {
 	errorAt := func(s int) logstore.Line {
 		return logstore.Line{Pos: posAt(time.Duration(s) * time.Second), Message: fmt.Sprintf("ERROR %d", s)}
 	}
-	for _, tc := range []struct {
+	type testCase struct {
 		name     string
 		later    []logstore.Line
 		pageSize int
+		from     PageFrom
 		want     []int
 		holes    []*logline.Gap
 		notices  []Notice
-	}{
-		{"with no later match", infoAt(40, 41, 42, 43, 44, 45, 46), 0, []int{0}, []*logline.Gap{nil}, []Notice{holeNotice(web1Stream(), *holeFrom(9, 40))}},
-		{"with no later match, a line a page", infoAt(40, 41, 42, 43, 44, 45, 46), 1, []int{0}, []*logline.Gap{nil}, []Notice{holeNotice(web1Stream(), *holeFrom(9, 40))}},
-		{"with a later match", append(infoAt(40, 41), append([]logstore.Line{errorAt(42)}, infoAt(43, 44, 45, 46)...)...), 0, []int{0, 42}, []*logline.Gap{nil, holeFrom(9, 40)}, nil},
-		{"with a later match, a line a page", append(infoAt(40, 41), append([]logstore.Line{errorAt(42)}, infoAt(43, 44, 45, 46)...)...), 1, []int{0, 42}, []*logline.Gap{nil, holeFrom(9, 40)}, nil},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
+	}
+	var cases []testCase
+	for _, from := range []PageFrom{PageFromFirst, PageFromLast} {
+		// Paging older a line a page, the page below 10:00:42 crosses the gap with no
+		// line above it and owes the hole, so the window's last page names it again.
+		var named []Notice
+		if from == PageFromLast {
+			named = []Notice{holeNotice(web1Stream().lineKey(), *holeFrom(9, 40))}
+		}
+		cases = append(cases,
+			testCase{"with no later match", infoAt(40, 41, 42, 43, 44, 45, 46), 0, from, []int{0}, []*logline.Gap{nil}, []Notice{holeNotice(web1Stream().lineKey(), *holeFrom(9, 40))}},
+			testCase{"with no later match, a line a page", infoAt(40, 41, 42, 43, 44, 45, 46), 1, from, []int{0}, []*logline.Gap{nil}, []Notice{holeNotice(web1Stream().lineKey(), *holeFrom(9, 40))}},
+			testCase{"with a later match", append(infoAt(40, 41), append([]logstore.Line{errorAt(42)}, infoAt(43, 44, 45, 46)...)...), 0, from, []int{0, 42}, []*logline.Gap{nil, holeFrom(9, 40)}, nil},
+			testCase{"with a later match, a line a page", append(infoAt(40, 41), append([]logstore.Line{errorAt(42)}, infoAt(43, 44, 45, 46)...)...), 1, from, []int{0, 42}, []*logline.Gap{nil, holeFrom(9, 40)}, named},
+		)
+	}
+	for _, tc := range cases {
+		t.Run(fmt.Sprintf("%s, %s", tc.name, tc.from), func(t *testing.T) {
 			t.Parallel()
 			svc := rotatedService(t, func(row int64) []logstore.Fill {
 				return []logstore.Fill{
@@ -474,7 +578,7 @@ func TestAHoleTheGrepHidesIsNamedByTheWindowsLastPage(t *testing.T) {
 				}
 			})
 
-			records, notices := web1Pages(t, svc, FetchRequest{Grep: "ERROR", PageFrom: PageFromFirst, Until: timeAt(45 * time.Second), PageSize: tc.pageSize})
+			records, notices := web1Pages(t, svc, FetchRequest{Grep: "ERROR", PageFrom: tc.from, Until: timeAt(45 * time.Second), PageSize: tc.pageSize})
 
 			assert.Equal(t, tc.want, secondsOf(records))
 			assert.Equal(t, tc.holes, holesOf(records))
@@ -486,7 +590,7 @@ func TestAHoleTheGrepHidesIsNamedByTheWindowsLastPage(t *testing.T) {
 // The hole notice names the container and the stretch that may be missing.
 func TestAHoleNoticeNamesItsContainer(t *testing.T) {
 	t.Parallel()
-	n := holeNotice(web1Stream(), *holeFrom(9, 40))
+	n := holeNotice(web1Stream().lineKey(), *holeFrom(9, 40))
 
 	assert.Equal(t, refusal.CodeStreamSkipped, n.Code)
 	assert.Equal(t, new(web1Stream().lineKey()), n.Stream)
@@ -525,10 +629,10 @@ func TestAPagePastAReadThatCouldNotJoinCarriesAHole(t *testing.T) {
 }
 
 // Paging older, a page gives 10:00:40, cut there with a gap below it. The node then
-// rotates away what lies below. The next page crosses the lost gap and reports no
-// hole: 10:00:40 was delivered before the hole was found. A later read of 10:00:40
-// carries it (G21).
-func TestAHoleFoundBelowADeliveredLineReachesALaterRead(t *testing.T) {
+// rotates away what lies below. 10:00:40 was delivered before the hole was found, so
+// the next page, which crosses the lost gap and reaches the window's start, names the
+// hole in a notice. A later read of 10:00:40 carries it (G21).
+func TestAHoleFoundBelowADeliveredLineIsNamed(t *testing.T) {
 	t.Parallel()
 	// Unmarked, the gap below 10:00:40 is live, until a read finds the rotation.
 	file, row := readerFile(t)
@@ -552,7 +656,8 @@ func TestAHoleFoundBelowADeliveredLineReachesALaterRead(t *testing.T) {
 	next := web1Page(t, cursorOf(t, *first.Page.Prev), 10, file, row, &scriptedSyncer{cover: noDemand(t)})
 	assert.Equal(t, []int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9}, secondsOf(next.Records))
 	assert.Equal(t, make([]*logline.Gap, 10), holesOf(next.Records))
-	assert.Empty(t, next.Notices)
+	assert.Nil(t, next.Page.Prev)
+	assert.Equal(t, []Notice{holeNotice(web1Stream().lineKey(), *holeFrom(9, 40))}, next.Notices)
 
 	for _, req := range []FetchRequest{
 		{Since: timeAt(40 * time.Second), Until: timeAt(45 * time.Second), PageFrom: PageFromFirst},
@@ -564,6 +669,103 @@ func TestAHoleFoundBelowADeliveredLineReachesALaterRead(t *testing.T) {
 		require.Equal(t, []int{40}, secondsOf(later.Records))
 		assert.Equal(t, holeFrom(9, 40), later.Records[0].Gap)
 	}
+}
+
+// Paging older a line a page over ERROR lines at 10:00:08 and 10:00:09, a lost gap
+// from 10:00:09 to 10:00:40 and INFO lines from 10:00:40, the first page gives 10:00:09
+// and its Prev owes the hole. Before Prev is read, web-1 restarts twice, so the view no
+// longer reads its first instance, or the request excludes that instance. The page with
+// no reader of it names the hole (G21).
+func TestAHoleOwedAnInstanceThePageDoesNotReadIsNamed(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name     string
+		instance int
+		excluded []string
+	}{
+		{"it left the view", 2, nil},
+		{"it is excluded", 1, []string{exclusionOf(webStream).Encode()}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s := newLogServer()
+			f := webMirror(t)
+			svc, _ := serviceOver(t, f, s)
+			later := grepped(0, 40, 49)
+			later.AtBeginning = true
+			seed(t, svc, f, rowOf("web-1", "app"), grepped(0, 0, 9, 8, 9), later)
+			first, err := svc.Fetch(t.Context(), "7", FetchRequest{Sources: web1Scope.Sources, Grep: "ERROR", PageFrom: PageFromLast, Until: timeAt(45 * time.Second), PageSize: 1})
+			require.NoError(t, err)
+			require.Equal(t, []int{9}, secondsOf(first.Records))
+			require.Nil(t, first.Records[0].Gap)
+			require.NotNil(t, first.Page.Prev)
+
+			f.store.Apply(t, web1At(tc.instance))
+			next, err := svc.Fetch(t.Context(), "7", FetchRequest{Cursor: first.Page.Prev, PageSize: 1, Excluded: tc.excluded})
+			require.NoError(t, err)
+
+			assert.Empty(t, next.Records)
+			gone := web1Stream().lineKey()
+			gone.Previous = true
+			assert.Contains(t, next.Notices, holeNotice(gone, *holeFrom(9, 40)))
+		})
+	}
+}
+
+// Paging newer a line a page under a walk budget of one byte, over an ERROR line at
+// 10:00:09, a lost gap from 10:00:09 to 10:00:40 and INFO lines from 10:00:40, the page
+// that stops on 10:00:40 hands on a Next that owes the hole. web-1 restarts, and the
+// pages go on with its first instance excluded and Seen at 10:00:41. The page names
+// the hole: a Seen line takes the position's place and keeps the hole it owes (G21,
+// G33).
+func TestAHoleOwedAnExcludedInstanceOutlivesASeenLine(t *testing.T) {
+	t.Parallel()
+	f := webMirror(t)
+	svc, _ := serviceOver(t, f, newLogServer())
+	later := grepped(0, 40, 49)
+	later.AtBeginning = true
+	seed(t, svc, f, rowOf("web-1", "app"), grepped(0, 0, 9, 9), later)
+	svc.set.walkBudget = 1
+	fetch := func(req FetchRequest) FetchResponse {
+		t.Helper()
+		resp, err := svc.Fetch(t.Context(), "7", req)
+		require.NoError(t, err)
+		return resp
+	}
+
+	first := fetch(FetchRequest{Sources: web1Scope.Sources, Grep: "ERROR", PageFrom: PageFromFirst, Since: timeAt(9 * time.Second), Until: timeAt(45 * time.Second), PageSize: 1})
+	require.Equal(t, []int{9}, secondsOf(first.Records))
+	require.NotNil(t, first.Page.Next)
+	crossed := fetch(FetchRequest{Cursor: first.Page.Next, PageSize: 1})
+	require.Empty(t, crossed.Records)
+	require.NotNil(t, crossed.Page.Next)
+	require.Equal(t, holeFrom(9, 40), cursorOf(t, *crossed.Page.Next).positions[keyOf(web1Stream())].hole)
+
+	f.store.Apply(t, web1At(1))
+	seen := []string{logline.Encode(lineAt(webStream.key, 41*time.Second, 0))}
+	last := fetch(FetchRequest{Cursor: crossed.Page.Next, PageSize: 1, Excluded: []string{exclusionOf(webStream).Encode()}, Seen: seen})
+
+	assert.Empty(t, last.Records)
+	gone := web1Stream().lineKey()
+	gone.Previous = true
+	assert.Contains(t, last.Notices, holeNotice(gone, *holeFrom(9, 40)))
+}
+
+// A reader the page excludes as it fails, owing a hole no line carried, gets no
+// position, so the page names the hole though it hands on a cursor (G21).
+func TestAHoleOfAReaderThePageExcludesIsNamed(t *testing.T) {
+	t.Parallel()
+	pq := webView()
+	failed := failedAt(readerRead(webStream, stopFailed, 0), 2)
+	failed.hole = holeFrom(0, 2)
+	pq.readerResults = []readerResult{failed, readerRead(web2Stream, stopFull, 3)}
+	records, _, _ := pq.cut()
+	_, err := pq.excludeStopped(records, pq.resolved.streams)
+	require.NoError(t, err)
+
+	notices := pq.holesLeft(Page{Next: new("next")})
+
+	assert.Equal(t, []Notice{holeNotice(webStream.lineKey(), *holeFrom(0, 2))}, notices)
 }
 
 // grepped is web-1's lines of seconds from to upTo, each "INFO n" but "ERROR n" at the
@@ -610,6 +812,50 @@ func TestAPageTurnedBackGivesTheHoleAgainWithItsLine(t *testing.T) {
 	assert.Equal(t, holeFrom(9, 40), back.Records[0].Gap)
 }
 
+// A first page from the end, with a counted After of one line, gives the lines below
+// a lost gap of one instance, while the padding's one line is another's. No line in
+// the window carries the hole, so the page names it, whether or not a line of the
+// instance past the gap lies at the padding's edge (G3, G21).
+func TestAHoleBelowALineThePaddingLeftOutIsNamed(t *testing.T) {
+	t.Parallel()
+	span := func(seconds ...int) logstore.Fill {
+		var lines []logstore.Line
+		for _, s := range seconds {
+			lines = append(lines, logstore.Line{Pos: posAt(time.Duration(s) * time.Second), Message: fmt.Sprint(s)})
+		}
+		return logstore.Fill{Lines: lines, AtBeginning: true}
+	}
+	web2 := web2Stream
+	web2.gen.state, web2.current = stateRunning, web2.gen.instance
+	for _, tc := range []struct {
+		name       string
+		web1, web2 []logstore.Fill
+		seconds    []int
+		holed      stream
+		hole       *logline.Gap
+	}{
+		// The padding ends at web-2's 10:00:05, short of web-1's 10:00:06.
+		{"past the edge", []logstore.Fill{span(1, 2), span(6, 7)}, []logstore.Fill{span(3, 5, 8)}, []int{1, 2, 3, 5}, web1Stream(), holeFrom(2, 6)},
+		// The padding is web-1's 10:00:05, and web-2's 10:00:05 is left out.
+		{"at the edge", []logstore.Fill{span(3, 5, 8)}, []logstore.Fill{span(1, 2), span(5, 6, 7)}, []int{1, 2, 3, 5}, web2, holeFrom(2, 5)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := sharedMirror(t)
+			svc, _ := serviceOver(t, f, newLogServer())
+			seed(t, svc, f, rowOf("web-1", "app"), tc.web1...)
+			seed(t, svc, f, rowOf("web-2", "app"), tc.web2...)
+
+			resp, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, PageFrom: PageFromLast, Until: timeAt(4 * time.Second), After: Padding{Lines: 1}})
+			require.NoError(t, err)
+
+			assert.Equal(t, tc.seconds, secondsOf(resp.Records))
+			assert.Equal(t, []*logline.Gap{nil, nil, nil, nil}, holesOf(resp.Records))
+			assert.Equal(t, []Notice{holeNotice(tc.holed.lineKey(), *tc.hole)}, resp.Notices)
+		})
+	}
+}
+
 // Paging older a line a page under a walk budget of one byte, over ERROR lines at
 // 10:00:09 and 10:00:42, a lost gap from 10:00:09 to 10:00:40 and INFO lines at
 // 10:00:40 and 10:00:41, the page after 10:00:42 stops on 10:00:41, short of the gap.
@@ -645,10 +891,10 @@ func TestAPageTurnedBackShortOfTheHoleGivesItAgainWithItsLine(t *testing.T) {
 
 // Paging newer a line a page under a walk budget of one byte, over ERROR lines at
 // 10:00:09, 10:00:40 and 10:00:43, a lost gap from 10:00:09 to 10:00:40 and INFO lines
-// past 10:00:40, the pages stop on 10:00:40 and on each INFO line. Only 10:00:40
-// carries the hole: each page's look back stops at the line an earlier page gave
-// (G21).
-func TestPagesGoingNewerGiveAHoleOnce(t *testing.T) {
+// past 10:00:40, the pages stop on 10:00:40 and on each INFO line. 10:00:40 carries
+// the hole, and 10:00:43 none: each page's look back stops at the line an earlier page
+// gave (G21).
+func TestAPageGoingNewerLooksBackNoFurtherThanTheLineBeforeIt(t *testing.T) {
 	t.Parallel()
 	svc := rotatedService(t, func(row int64) []logstore.Fill {
 		later := grepped(row, 40, 49, 40, 43)
@@ -795,4 +1041,107 @@ func TestAHoleBehindTheWindowIsNamedOnlyOnALine(t *testing.T) {
 			assert.Empty(t, notices)
 		})
 	}
+}
+
+// stampedAt is a kubelet line stamped d past 10:00 with message.
+func stampedAt(d time.Duration, message string) string {
+	return at(d).Format(logline.KubeletTimeFormat) + " " + message
+}
+
+// messagesOf is each record's message.
+func messagesOf(records []logline.Record) []string {
+	out := make([]string, len(records))
+	for i, rec := range records {
+		out[i] = rec.Message
+	}
+	return out
+}
+
+// evictWeb1 evicts every chunk the file behind svc holds of web-1.
+func evictWeb1(t *testing.T, svc *Service, f *fakeService) {
+	t.Helper()
+	file := fileOf(t, svc, f)
+	for _, row := range rowsOf(t, svc, f, "web-1") {
+		for _, chunk := range chunksOf(t, file, row.ID) {
+			evictChunk(t, file, chunk)
+		}
+	}
+}
+
+// x and y share a timestamp, and a page ends on one of them. The file then drops
+// web-1's lines, and the node rotates x away, so the kubelet serves y first at that
+// timestamp. The next page's read cannot join the line it goes on from: it replaces
+// the timestamp with y alone. The page gives y again with the timestamp's hole, though
+// the file holds no line at the old position, then goes on; going on from x, it gives
+// the other line now at x's position (G47).
+func TestAPageGivesAReplacedTimestampAgainWithAHole(t *testing.T) {
+	t.Parallel()
+	const key = "prod/web-1/app"
+	ts := 9*time.Second + 500*time.Millisecond
+	for _, tc := range []struct {
+		name string
+		size int
+		// ended is the line the first page ends on.
+		ended string
+	}{
+		{"the page ended on y", 2, "y"},
+		{"another line at the position of x", 1, "x"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s := newLogServer()
+			s.Add(key, stampedAt(ts, "x"), stampedAt(ts, "y"), stampedAt(20*time.Second, "z"))
+			svc, f := serviceOver(t, webMirror(t), s)
+			first, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: web1Scope, PageFrom: PageFromFirst, Until: timeAt(time.Minute), PageSize: tc.size})
+			require.NoError(t, err)
+			require.Equal(t, tc.ended, first.Records[len(first.Records)-1].Message)
+			require.NotNil(t, first.Page.Next)
+
+			evictWeb1(t, svc, f)
+			s.Clear(key)
+			s.Add(key, stampedAt(ts, "y"), stampedAt(20*time.Second, "z"))
+			next, err := svc.Fetch(t.Context(), "7", FetchRequest{Cursor: first.Page.Next, PageSize: 2})
+			require.NoError(t, err)
+
+			assert.Equal(t, []string{"y", "z"}, messagesOf(next.Records))
+			assert.Equal(t, []*logline.Gap{gapOf(ts, ts), nil}, holesOf(next.Records))
+			assert.Equal(t, 0, next.Records[0].Ordinal)
+			assert.Nil(t, next.Page.Next)
+		})
+	}
+}
+
+// Going older a line a page, a page ends on m3, the last of four lines at one
+// timestamp. The file then drops web-1's lines, and the node rotates m0 away. The next
+// page's read cannot join m3 and replaces the timestamp with its three lines left.
+// Three pages give the three, none twice, and the oldest carries the timestamp's hole
+// (G19, G47).
+func TestPagesGoingOlderGiveAReplacedTimestampOnceWithTheHoleOnItsOldest(t *testing.T) {
+	t.Parallel()
+	const key = "prod/web-1/app"
+	ts := 9*time.Second + 500*time.Millisecond
+	s := newLogServer()
+	s.Add(key, stampedAt(ts, "m0"), stampedAt(ts, "m1"), stampedAt(ts, "m2"), stampedAt(ts, "m3"), stampedAt(20*time.Second, "z"))
+	svc, f := serviceOver(t, webMirror(t), s)
+	req := FetchRequest{Scope: web1Scope, PageFrom: PageFromLast, Until: timeAt(time.Minute), PageSize: 1}
+	var pages [][]string
+	var holes []*logline.Gap
+	for range 10 {
+		resp, err := svc.Fetch(t.Context(), "7", req)
+		require.NoError(t, err)
+		pages = append(pages, messagesOf(resp.Records))
+		holes = append(holes, holesOf(resp.Records)...)
+		if len(pages) == 2 {
+			evictWeb1(t, svc, f)
+			s.Clear(key)
+			s.Add(key, stampedAt(ts, "m1"), stampedAt(ts, "m2"), stampedAt(ts, "m3"), stampedAt(20*time.Second, "z"))
+		}
+		if resp.Page.Prev == nil {
+			break
+		}
+		req = FetchRequest{Cursor: resp.Page.Prev, PageSize: 1}
+	}
+
+	assert.Equal(t, [][]string{{"z"}, {"m3"}, {"m3"}, {"m2"}, {"m1"}}, pages)
+	assert.Equal(t, []*logline.Gap{nil, nil, nil, nil, gapOf(ts, ts)}, holes)
 }

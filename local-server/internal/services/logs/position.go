@@ -86,7 +86,7 @@ type readerStart struct {
 // lookFrom is where a reader going newer from s looks back from for the hole before
 // its first line (lookBack), nil for no look. The look takes in the line s goes on
 // from: a page gave one the test keeps with the hole before it, so the look stops
-// there and finds no hole twice. A line with no sum is a Seen entry, which the caller
+// there. A line with no sum is a Seen entry, which the caller
 // holds with the hole before it whatever the test: the reader looks for none. A later
 // page's position holds no mark of it, so its look passes a Seen line the test rejects
 // and gives that hole again (G21).
@@ -499,9 +499,6 @@ func (c pageCursor) positionsAhead(readerResults []readerResult, records []logli
 		if c.excludes(rr.st) {
 			continue
 		}
-		if rr.replaced {
-			panic("not implemented: step 11") // coverage:ignore step 11 builds replaced timestamps
-		}
 		key := keyOf(rr.st)
 		var withinCut func(logstore.Pos) bool
 		if cut != nil {
@@ -522,8 +519,8 @@ func (c pageCursor) positionsAhead(readerResults []readerResult, records []logli
 			reach = rr.stop.edge
 		}
 		if c.dir == logline.Older && cut != nil && rank != cut.rank && reach != nil && !withinCut(*reach) {
-			at := position{Cursor: rr.st.instanceCursor().At(cutPlace(rank, *cut)), atCut: true}
-			if came, ok := c.positions[key]; ok && came.Pos().Compare(at.Pos()) <= 0 {
+			at := position{Cursor: rr.st.instanceCursor().At(cutPlace(rank, *cut)), atCut: true, hole: owedOlder(rr, shown[key])}
+			if came, ok := c.positions[key]; ok && !rr.replaced && came.Pos().Compare(at.Pos()) <= 0 {
 				out[key] = came
 				continue
 			}
@@ -569,16 +566,33 @@ func cutPlace(rank int, cut mergePlace) logstore.Pos {
 // holeAt is the hole an instance owes its next line, going dir on from passed, the last
 // line of rr a page passed, nil with none: that of rr's first record the page left out,
 // else rr's own where rr read no line past passed. The next page crosses again a hole
-// rr crossed past passed. Going older a line carries the hole below it, so the instance
-// owes none.
+// rr crossed past passed. Going older it is owedOlder's.
 func holeAt(dir logline.Direction, rr readerResult, shown int, passed logsync.PassedLine) *logline.Gap {
 	switch {
 	case dir == logline.Older:
-		return nil
+		return owedOlder(rr, shown)
 	case shown < len(rr.records):
 		return rr.records[shown].Gap
 	case passed.Pos == rr.last.Pos:
 		return rr.hole
+	}
+	return nil
+}
+
+// owedOlder is the hole an instance going older owes once a page shows the first shown
+// of rr's records, nil with none: rr's own, else that of the first record the page left
+// out that carries one. A hole the next page finds again is joined into it, so what
+// matters is a hole found once: a replaced timestamp's, owed its oldest line, or a
+// lost gap's below a line an earlier call gave, owed the window's last page (G21, G47).
+// rr's own lies above every record the page left out.
+func owedOlder(rr readerResult, shown int) *logline.Gap {
+	if rr.hole != nil {
+		return rr.hole
+	}
+	for _, rec := range rr.records[shown:] {
+		if rec.Gap != nil {
+			return rec.Gap
+		}
 	}
 	return nil
 }
@@ -628,7 +642,8 @@ func decodeSeen(seen []string) ([]logline.Cursor, error) {
 // a Follow. An entry positions a stream and adds none: one for an instance resolved,
 // the view's streams, does not hold is dropped. So is one outside the window
 // (holdsSeen), so its instance reads from the window's edge, or goes on from c's own
-// position: a page cursor holds no position outside its window (decodeCursor).
+// position: a page cursor holds no position outside its window (decodeCursor). An entry
+// that takes a position's place keeps the hole it owes (G21).
 func (c pageCursor) withSeen(seen []logline.Cursor, resolved []stream) pageCursor {
 	if len(seen) == 0 {
 		return c
@@ -641,10 +656,11 @@ func (c pageCursor) withSeen(seen []logline.Cursor, resolved []stream) pageCurso
 		if i < 0 || !c.holdsSeen(line, resolved[i], resolved) {
 			continue
 		}
-		if p, ok := positions[key]; ok && comparePosIn(c.dir, line.Pos(), p.Pos()) <= 0 {
+		p, ok := positions[key]
+		if ok && comparePosIn(c.dir, line.Pos(), p.Pos()) <= 0 {
 			continue
 		}
-		positions[key] = position{Cursor: line}
+		positions[key] = position{Cursor: line, hole: p.hole}
 	}
 	c.positions = positions
 	return c

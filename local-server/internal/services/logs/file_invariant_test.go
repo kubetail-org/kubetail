@@ -33,8 +33,10 @@ import (
 // fileBreaks is every way one instance's part of the file breaks the file's
 // invariant: a chunk holds every line the kubelet served inside its range and no
 // other, and a link between two chunks says the kubelet held nothing between them.
-// served is every line the kubelet served of the instance, at the place it served it.
-func fileBreaks(ctx context.Context, file *logstore.Store, row int64, served []logstore.Line) (problems, error) {
+// served is each state the kubelet's log of the instance was in, oldest first: every
+// line it served then, at the place it served it. A read writes what one state served,
+// so each chunk and each link holds of one of them, the one it breaks the least.
+func fileBreaks(ctx context.Context, file *logstore.Store, row int64, served [][]logstore.Line) (problems, error) {
 	var chunks []logstore.Chunk
 	var saved []logstore.Line
 	err := file.Read(ctx, func(r logstore.Reader) error {
@@ -52,40 +54,66 @@ func fileBreaks(ctx context.Context, file *logstore.Store, row int64, served []l
 	}
 
 	var found problems
-	inChunk := func(p logstore.Pos) bool {
-		return slices.ContainsFunc(chunks, func(c logstore.Chunk) bool { return p.Compare(c.From) >= 0 && p.Compare(c.To) <= 0 })
-	}
-	for _, l := range saved {
-		if inChunk(l.Pos) && !slices.Contains(served, l) {
-			found.add("the file holds %+v inside a chunk, which the kubelet never served", l)
-		}
-	}
-	for _, l := range served {
-		if inChunk(l.Pos) && !slices.Contains(saved, l) {
-			found.add("a chunk lacks %+v, which the kubelet served inside its range", l)
-		}
-	}
 	for _, c := range chunks {
-		switch {
-		case c.Prev == nil:
-			continue
-		case c.Prev.Compare(c.From) >= 0:
-			found.add("the chunk at %+v links to %+v, not before it", c.From, *c.Prev)
-		case !slices.ContainsFunc(served, func(l logstore.Line) bool { return l.Pos == *c.Prev }):
-			found.add("the chunk at %+v links to %+v, which the kubelet never served", c.From, *c.Prev)
-		}
-		for _, l := range served {
-			if l.Compare(*c.Prev) > 0 && l.Compare(c.From) < 0 {
-				found.add("the chunk at %+v links to %+v across %+v, which the kubelet served", c.From, *c.Prev, l)
-			}
+		found = append(found, leastOf(served, func(state []logstore.Line) problems { return chunkBreaks(c, saved, state) })...)
+		if c.Prev != nil {
+			found = append(found, leastOf(served, func(state []logstore.Line) problems { return linkBreaks(c, state) })...)
 		}
 	}
 	return found, nil
 }
 
-// After every page of a random forward traversal through the service, the file holds
-// what the kubelet served and its links are true, while chunks are evicted between
-// pages; and the traversal still gives the model's lines (G18).
+// leastOf is the fewest problems check finds in one of states.
+func leastOf(states [][]logstore.Line, check func([]logstore.Line) problems) problems {
+	var least problems
+	for i, state := range states {
+		if found := check(state); i == 0 || len(found) < len(least) {
+			least = found
+		}
+	}
+	return least
+}
+
+// chunkBreaks is how c, a chunk holding saved's lines in its range, breaks with what
+// the kubelet served in state.
+func chunkBreaks(c logstore.Chunk, saved, state []logstore.Line) problems {
+	var found problems
+	inChunk := func(p logstore.Pos) bool { return p.Compare(c.From) >= 0 && p.Compare(c.To) <= 0 }
+	for _, l := range saved {
+		if inChunk(l.Pos) && !slices.Contains(state, l) {
+			found.add("the file holds %+v inside a chunk, which the kubelet never served", l)
+		}
+	}
+	for _, l := range state {
+		if inChunk(l.Pos) && !slices.Contains(saved, l) {
+			found.add("a chunk lacks %+v, which the kubelet served inside its range", l)
+		}
+	}
+	return found
+}
+
+// linkBreaks is how c's link breaks with what the kubelet served in state.
+func linkBreaks(c logstore.Chunk, state []logstore.Line) problems {
+	var found problems
+	switch {
+	case c.Prev.Compare(c.From) >= 0:
+		found.add("the chunk at %+v links to %+v, not before it", c.From, *c.Prev)
+	case !slices.ContainsFunc(state, func(l logstore.Line) bool { return l.Pos == *c.Prev }):
+		found.add("the chunk at %+v links to %+v, which the kubelet never served", c.From, *c.Prev)
+	}
+	for _, l := range state {
+		if l.Compare(*c.Prev) > 0 && l.Compare(c.From) < 0 {
+			found.add("the chunk at %+v links to %+v across %+v, which the kubelet served", c.From, *c.Prev, l)
+		}
+	}
+	return found
+}
+
+// After every page of a random traversal through the service, the file holds what the
+// kubelet served and its links are true, while chunks are evicted between pages and
+// the node rotates logs away before and between them; and the traversal still gives
+// the model's lines, or over a rotated log keeps the rules of changing history (G18,
+// G21, G47).
 func TestTheFileKeepsItsInvariant(t *testing.T) {
 	t.Parallel()
 	for seed := range seeds(50) {
@@ -108,12 +136,12 @@ func TestTheFileKeepsItsInvariantUnderSmallLimits(t *testing.T) {
 	}
 }
 
-// checkTheFileKeepsItsInvariant pages a stable case of seed through the service under
-// quota for its instances, checks the file after every page and evicts chunks from it
-// between pages.
+// checkTheFileKeepsItsInvariant pages a changing case of seed through the service
+// under quota for its instances, checks the file after every page, rotates the logs
+// the case rotates and evicts chunks from the file between pages.
 func checkTheFileKeepsItsInvariant(t *testing.T, seed uint64, quota func(streams int) kubelet.Quota) {
 	g := newGen(seed, built)
-	c := g.stableCase()
+	c := g.changingCase()
 	p := newServicePager(t, c.w, c.now)
 	p.svc.set.quota = quota(len(c.w.instances))
 	file := fileOf(t, p.svc, p.f)
@@ -128,7 +156,7 @@ func checkTheFileKeepsItsInvariant(t *testing.T, seed uint64, quota func(streams
 				broken.add("after page %d, %s has no row", page, in.id)
 				continue
 			}
-			breaks, err := fileBreaks(t.Context(), file, row, servedLines(*in))
+			breaks, err := fileBreaks(t.Context(), file, row, p.served[in.id])
 			require.NoError(t, err)
 			for _, b := range breaks {
 				broken.add("after page %d, %s: %s", page, in.id, b)
@@ -157,8 +185,15 @@ func checkTheFileKeepsItsInvariant(t *testing.T, seed uint64, quota func(streams
 		if a.Page.Next != nil {
 			evict()
 		}
+		c.rotate(p, a.page)
 	}
-	found := checkStableTraversal(t.Context(), &hookedPager{pager: p, after: after}, c)
+	hooked := &hookedPager{pager: p, after: after}
+	var found problems
+	if c.rotated() {
+		found = checkChangingTraversal(t.Context(), hooked, c, p.fileHolds(t, file))
+	} else {
+		found = checkStableTraversal(t.Context(), hooked, c.stableCase)
+	}
 	if found = append(found, broken...); len(found) > 0 {
 		t.Errorf("%s, %+v:\n%s\n%s", c.name, c.req, strings.Join(found, "\n"), c.w)
 	}
@@ -244,7 +279,7 @@ func TestTheFileCheckFindsABrokenFile(t *testing.T) {
 				require.NoError(t, err)
 			}
 
-			found, err := fileBreaks(t.Context(), file, rows[0], served)
+			found, err := fileBreaks(t.Context(), file, rows[0], [][]logstore.Line{served})
 			require.NoError(t, err)
 			assert.Len(t, found, tc.want, "%v", found)
 		})

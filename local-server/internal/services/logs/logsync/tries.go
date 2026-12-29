@@ -117,6 +117,10 @@ func (s *syncer) tried(ctx context.Context, h *Handle, d Demand) (Outcome, error
 				return Outcome{}, err
 			}
 			o.Proved = joinProved(d.Dir, done.Proved, o.Proved)
+			if o.Ending == Replaced && o.Edge == nil {
+				// What the failed tries wrote stays.
+				o.Edge = done.Edge
+			}
 			return o, nil
 		}
 		done.Proved = joinProved(d.Dir, done.Proved, f.proved)

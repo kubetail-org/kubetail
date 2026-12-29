@@ -1026,7 +1026,9 @@ func TestAPageWithNoPositionWhoseAfterIsFillingHandsOnItsWay(t *testing.T) {
 }
 
 // A page that leaves out a line carrying a hole keeps the hole in its cursor, the
-// reader's own where it passed every line it read, and none going older (G21).
+// reader's own where it passed every line it read. Going older it keeps the reader's
+// own first, which lies above every line left out: a hole found once, a replaced
+// timestamp's or one no line above carries (G21, G47).
 func TestAPositionKeepsTheHoleItsInstanceOwes(t *testing.T) {
 	t.Parallel()
 	owed := gapOf(time.Second, 3*time.Second)
@@ -1051,7 +1053,9 @@ func TestAPositionKeepsTheHoleItsInstanceOwes(t *testing.T) {
 		{"a line left out", newerFrom(nil), withHoles(readerRead(webStream, stopFull, 0, 5), nil, owed), true, owed},
 		{"a hole past every line", newerFrom(nil), owing(readerRead(webStream, stopFar, 0)), false, owed},
 		{"a hole past a line the cut left out", newerFrom(nil), owing(thenRejected(readerRead(webStream, stopFar, 0), 5)), true, nil},
-		{"going older", olderFrom(nil), withHoles(readerRead(webStream, stopFull, 5, 0), nil, owed), true, nil},
+		{"going older, a line left out", olderFrom(nil), withHoles(readerRead(webStream, stopFull, 5, 0), nil, owed), true, owed},
+		{"going older, a line left out with none", olderFrom(nil), readerRead(webStream, stopFull, 5, 0), true, nil},
+		{"going older, owing", olderFrom(nil), owing(withHoles(readerRead(webStream, stopFull, 5, 0), nil, gapOf(0, time.Second))), true, owed},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

@@ -77,20 +77,21 @@ func (h *hookedPager) Fetch(ctx context.Context, id cluster.ClusterID, req Fetch
 // names, so a seeded test never asks the engine for a behaviour no step has built. A
 // step that builds one adds it here, with what the generator makes of it.
 type features struct {
-	several  bool // several containers merged by time, on nodes whose clocks disagree
-	backward bool // pages from the end, and Prev
-	live     bool // windows whose end is open or past the clock, and Follow
-	span     bool // padding by span
-	count    bool // padding by count
-	seen     bool // Seen on a first page
-	excluded bool // Excluded on a first page
-	restarts bool // containers that restarted or wait to start again, Previous and deleted pods
+	several   bool // several containers merged by time, on nodes whose clocks disagree
+	backward  bool // pages from the end, and Prev
+	live      bool // windows whose end is open or past the clock, and Follow
+	span      bool // padding by span
+	count     bool // padding by count
+	seen      bool // Seen on a first page
+	excluded  bool // Excluded on a first page
+	restarts  bool // containers that restarted or wait to start again, Previous and deleted pods
+	rotations bool // a node rotating a log away, before a traversal and between its pages
 }
 
-var everything = features{several: true, backward: true, live: true, span: true, count: true, seen: true, excluded: true, restarts: true}
+var everything = features{several: true, backward: true, live: true, span: true, count: true, seen: true, excluded: true, restarts: true, rotations: true}
 
 // built is what the Service builds so far, which the seeded runs against it generate.
-var built = features{several: true, backward: true, span: true, count: true, seen: true, excluded: true, restarts: true}
+var built = features{several: true, backward: true, span: true, count: true, seen: true, excluded: true, restarts: true, rotations: true}
 
 // seeds is how many worlds a seeded test generates: fewer under -short.
 func seeds(full int) int {
@@ -101,24 +102,25 @@ func seeds(full int) int {
 }
 
 // gen makes random worlds and requests from one seed, within what is built. Padding,
-// Seen, Excluded and restarts are each drawn from a stream of their own, so a seed
-// makes one world but for its restarts, and one request but for its padding, its Seen
-// and its Excluded, whether they are built or not. A restart's lines are also moments
-// the request's bounds fall on.
+// Seen, Excluded, restarts and rotations are each drawn from a stream of their own, so
+// a seed makes one world but for its restarts and rotations, and one request but for
+// its padding, its Seen and its Excluded, whether they are built or not. A restart's
+// lines are also moments the request's bounds fall on.
 type gen struct {
 	*rand.Rand
-	built    features
-	pad      *rand.Rand
-	seen     *rand.Rand
-	excluded *rand.Rand
-	restarts *rand.Rand
+	built     features
+	pad       *rand.Rand
+	seen      *rand.Rand
+	excluded  *rand.Rand
+	restarts  *rand.Rand
+	rotations *rand.Rand
 }
 
 func newGen(seed uint64, built features) gen {
 	return gen{
 		rand.New(rand.NewPCG(seed, 0)), built,
 		rand.New(rand.NewPCG(seed, 1)), rand.New(rand.NewPCG(seed, 2)), rand.New(rand.NewPCG(seed, 3)),
-		rand.New(rand.NewPCG(seed, 4)),
+		rand.New(rand.NewPCG(seed, 4)), rand.New(rand.NewPCG(seed, 5)),
 	}
 }
 
@@ -268,6 +270,83 @@ func (g gen) deletedPod(w world) instance {
 	gone := instanceOf(namespace, name, "app", 0, g.lines(at(0), 1+g.IntN(4))...)
 	gone.podGone = true
 	return gone
+}
+
+// changingCase is a stable case whose world changes while it is paged: the node
+// rotates a log away between two pages (rotations). With rotations built, the node
+// has also rotated some logs before the first page, after an earlier view saved part
+// of them, so a page meets a lost gap or a replaced timestamp where it reads on from
+// what the file holds (G21, G47).
+type changingCase struct {
+	stableCase
+	rotations []rotation
+}
+
+// rotation is the node rotating away the oldest lines of the log of the case's
+// instance in, once page has been read: every line before keep is served no more.
+type rotation struct {
+	page, in, keep int
+}
+
+// rotated is whether the node rotates any log of c's world, before or while it is
+// paged.
+func (c changingCase) rotated() bool {
+	return len(c.rotations) > 0 || slices.ContainsFunc(c.w.instances, func(in instance) bool {
+		return slices.ContainsFunc(in.lines, func(l worldLine) bool { return !l.served })
+	})
+}
+
+// changingCase is a random case from stableCase, its request with no counted padding,
+// Seen or Excluded: which lines a count or a placed instance owes is a property of a
+// stable world. Each line's message is its own, so no join by position alone takes one
+// line for another (G48).
+func (g gen) changingCase() changingCase {
+	c := changingCase{stableCase: g.stableCase()}
+	if !g.built.rotations || c.name != "random" {
+		return c
+	}
+	c.req.Before.Lines, c.req.After.Lines, c.req.Seen, c.req.Excluded = 0, 0, nil, nil
+	r := g.from(g.rotations)
+	for i := range c.w.instances {
+		in := &c.w.instances[i]
+		for j := range in.lines {
+			in.lines[j].message += fmt.Sprintf(" %d", j)
+		}
+		if len(in.lines) > 1 && r.chance(0.4) {
+			r.rotateEarlier(in)
+		}
+	}
+	read := c.w.read(nil)
+	for range r.IntN(3) {
+		if len(read) == 0 {
+			break
+		}
+		in := read[r.IntN(len(read))]
+		first := slices.IndexFunc(in.lines, func(l worldLine) bool { return l.served })
+		if first < 0 || first >= len(in.lines)-1 {
+			continue
+		}
+		i := slices.IndexFunc(c.w.instances, func(o instance) bool { return o.id == in.id })
+		c.rotations = append(c.rotations, rotation{page: r.IntN(3), in: i, keep: first + 1 + r.IntN(len(in.lines)-1-first)})
+	}
+	return c
+}
+
+// rotateEarlier is in after the node rotated its log away before the first page: its
+// lines before a random one are served no more, often inside a moment. An earlier view
+// may have saved a run of them, and of the lines after.
+func (g gen) rotateEarlier(in *instance) {
+	keep := 1 + g.IntN(len(in.lines)-1)
+	for j := range keep {
+		in.lines[j].served = false
+	}
+	if g.chance(0.3) {
+		return
+	}
+	from := g.IntN(keep)
+	for j := from; j < from+1+g.IntN(len(in.lines)-from); j++ {
+		in.lines[j].saved = true
+	}
 }
 
 // identicalLines is 500 identical lines at one moment, paged one by one (G11, G18).

@@ -53,12 +53,15 @@ export function instanceKey(stream: LogLine['stream']): string {
 }
 
 // What the window holds: the lines in the order the client answered them, and every
-// held line's cursor. A line whose cursor is held is a repeat — what a page or a reopened
-// follow sends again at the edge it went on from — and is dropped.
+// held line's key by its cursor. A line whose cursor is held is a repeat — what a page or a
+// reopened follow sends again at the edge it went on from — and is dropped, unless its batch
+// gives its instance a hole at its timestamp: a read that gives a timestamp again after a
+// rotation puts a hole on its oldest line and may reuse held cursors, so each line of it
+// takes the held line's place and key.
 export class Lines {
   private items = new DoubleTailedArray<LogLine>();
 
-  private held = new Set<Cursor>();
+  private held = new Map<Cursor, number>();
 
   get length(): number {
     return this.items.length;
@@ -68,23 +71,25 @@ export class Lines {
   reset(lines: readonly LogLine[], zeroAt: number): void {
     const zero = Math.max(Math.min(zeroAt, lines.length - 1), 0);
     this.items = new DoubleTailedArray<LogLine>();
-    this.held = new Set<Cursor>();
+    this.held = new Map<Cursor, number>();
     // The lines before `zero` go in as a prepend, which keys them below 0.
     this.prepend(lines.slice(0, zero));
     this.append(lines.slice(zero));
   }
 
-  /** Adds the lines not held, each once, after the last. Answers how many it added. */
+  /** Adds the lines not held, each once, after the last. Answers how many it added; a line put in a held line's place is not one. */
   append(lines: readonly LogLine[]): number {
     const fresh = this.fresh(lines);
     this.items.append(fresh);
+    this.hold(fresh, this.length - fresh.length);
     return fresh.length;
   }
 
-  /** Adds the lines not held, each once and in their own order, before the first. Answers how many it added. */
+  /** Adds the lines not held, each once and in their own order, before the first. Answers how many it added; a line put in a held line's place is not one. */
   prepend(lines: readonly LogLine[]): number {
     const fresh = this.fresh(lines);
     this.items.prepend(fresh);
+    this.hold(fresh, 0);
     return fresh.length;
   }
 
@@ -127,11 +132,29 @@ export class Lines {
     return lines;
   }
 
+  private hold(added: readonly LogLine[], from: number): void {
+    added.forEach((line, i) => this.held.set(line.cursor, this.items.keyAt(from + i)));
+  }
+
+  // The lines not held, each cursor once. A held line's repeat that its batch gives a hole at
+  // its instance's timestamp is put in the held line's place instead.
   private fresh(lines: readonly LogLine[]): LogLine[] {
+    const holes = lines.filter((line) => line.gap !== null);
+    const added = new Set<Cursor>();
     return lines.filter((line) => {
-      if (this.held.has(line.cursor)) return false;
-      this.held.add(line.cursor);
+      const key = this.held.get(line.cursor);
+      if (key !== undefined) {
+        if (holes.some((hole) => sameMoment(hole, line))) this.items.set(this.items.indexOfKey(key), line);
+        return false;
+      }
+      if (added.has(line.cursor)) return false;
+      added.add(line.cursor);
       return true;
     });
   }
+}
+
+// Whether two lines are of one instance at one timestamp.
+function sameMoment(a: LogLine, b: LogLine): boolean {
+  return instanceKey(a.stream) === instanceKey(b.stream) && compareTimestamps(a.timestamp, b.timestamp) === 0;
 }

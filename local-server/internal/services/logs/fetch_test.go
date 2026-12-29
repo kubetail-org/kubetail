@@ -922,6 +922,87 @@ func TestACursorPastAnInstanceNoLongerReadGoesOnWithTheViewsInstances(t *testing
 	assert.True(t, second.Records[2].Stream.Previous)
 }
 
+// web-1 ran A, then B, and runs C, and the node serves B's log as the previous one.
+// Paged either way at any page size, with a counted padding into B, before A or past
+// C's last line, the pages give B's and C's lines in the window each once, and none
+// of A's (G3, G20).
+func TestTwoRestartsPagedWithACountedPaddingGiveEachLineOnce(t *testing.T) {
+	t.Parallel()
+	const key = "prod/web-1/app"
+	for _, tc := range []struct {
+		name   string
+		window Window
+		want   []int
+	}{
+		{"before the range, into B", Window{Since: timeAt(6 * time.Second), Until: timeAt(time.Minute), Before: Padding{Lines: 3}}, []int{3, 4, 5, 6, 7, 8}},
+		{"before the range, past B's first line", Window{Since: timeAt(4 * time.Second), Until: timeAt(time.Minute), Before: Padding{Lines: 5}}, []int{3, 4, 5, 6, 7, 8}},
+		{"after the range", Window{Since: timeAt(time.Second), Until: timeAt(4 * time.Second), After: Padding{Lines: 3}}, []int{3, 4, 5, 6, 7}},
+		{"both ways", Window{Since: timeAt(4 * time.Second), Until: timeAt(5 * time.Second), Before: Padding{Lines: 1}, After: Padding{Lines: 1}}, []int{3, 4, 5, 6}},
+	} {
+		for _, from := range []PageFrom{PageFromFirst, PageFromLast} {
+			for size := 1; size <= 3; size++ {
+				t.Run(fmt.Sprintf("%s, %s, %d a page", tc.name, from, size), func(t *testing.T) {
+					t.Parallel()
+					s := newLogServer()
+					s.Add(key, stampedLines(0, 1, 2)...)
+					s.Restart(key, stampedLines(3, 4, 5)...)
+					s.Restart(key, stampedLines(6, 7, 8)...)
+					f := webMirror(t)
+					f.store.Apply(t, web1At(2))
+					svc, _ := serviceOver(t, f, s)
+					svc.set.now = func() time.Time { return at(time.Hour) }
+
+					records, _ := web1Pages(t, svc, FetchRequest{Window: tc.window, PageFrom: from, PageSize: size})
+
+					assert.Equal(t, tc.want, secondsOf(records))
+				})
+			}
+		}
+	}
+}
+
+// The mirror shows web-1 restarted twice while the node has restarted it once, so the
+// log each request names is the instance before the one the view reads it as. Paged
+// newer with a counted padding, the node restarts web-1 again after the first page:
+// each later read locates its instance and finds its log moved. The pages end, in
+// order, with no error (G20, G25).
+func TestPagesAcrossARestartTheMirrorShowedEarlyEnd(t *testing.T) {
+	t.Parallel()
+	const key = "prod/web-1/app"
+	for _, tc := range []struct {
+		name   string
+		window Window
+		size   int
+	}{
+		{"after the range", Window{Since: timeAt(0), Until: timeAt(2 * time.Second), After: Padding{Lines: 2}}, 1},
+		{"after the range, two a page", Window{Since: timeAt(0), Until: timeAt(2 * time.Second), After: Padding{Lines: 2}}, 2},
+		{"both ways", Window{Since: timeAt(time.Second), Until: timeAt(2 * time.Second), Before: Padding{Lines: 1}, After: Padding{Lines: 1}}, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s := newLogServer()
+			s.Add(key, stampedLines(0, 1, 2)...)
+			s.Restart(key, stampedLines(3, 4)...)
+			f := webMirror(t)
+			f.store.Apply(t, web1At(2))
+			svc, _ := serviceOver(t, f, s)
+			svc.set.now = func() time.Time { return at(time.Hour) }
+			first, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: web1Scope, Window: tc.window, PageFrom: PageFromFirst, PageSize: tc.size})
+			require.NoError(t, err)
+			require.NotNil(t, first.Page.Next)
+
+			s.Restart(key, stampedLines(5, 6)...)
+			rest := pagesFrom(t, svc, FetchRequest{Cursor: first.Page.Next, PageSize: tc.size})
+
+			records := first.Records
+			for _, page := range rest {
+				records = append(records, page.Records...)
+			}
+			assert.True(t, slices.IsSortedFunc(records, func(a, b logline.Record) int { return a.Timestamp.Compare(b.Timestamp) }), "%v", secondsOf(records))
+		})
+	}
+}
+
 // A view of 100 containers, one of them restarted, pages through all 101 instances,
 // each line once. (G20)
 func TestAViewOfAHundredContainersPagesThroughEveryInstance(t *testing.T) {
@@ -3365,9 +3446,10 @@ func TestAFirstPagesPaddingBehindIsJoinedToItsRange(t *testing.T) {
 
 // A first page's padding behind cut short of its count ends at the cut: the page shows
 // the padding's lines nearer than the cut beside its range, and says why the padding is
-// short, padding-short for a limit and the instance's name for a loud second. The window
-// starts at the padding's farthest line, or at Since where the cut leaves no line: the
-// next cursor holds that edge, and counts none of the padding (G3, G23, G24).
+// short, padding-short for a limit or a restart and the instance's name for a loud
+// second. The window starts at the padding's farthest line, or at Since where the cut
+// leaves no line: the next cursor holds that edge, and counts none of the padding (G3,
+// G20, G23, G24).
 func TestAPaddingCutShortOfItsCountEndsAtTheCutAndSaysSo(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -3378,6 +3460,7 @@ func TestAPaddingCutShortOfItsCountEndsAtTheCutAndSaysSo(t *testing.T) {
 		edge    *paddingEdge
 	}{
 		{"at a limit", cutPast(readerRead(web2Stream, stopCut, 3), 2), []int{3, 5, 12}, limitCut, beforeEdge(&web2Stream, 3)},
+		{"at a restart", replacedAt(readerRead(web2Stream, stopReplaced, 3), 3), []int{3, 5, 12}, restartCut, beforeEdge(&web2Stream, 3)},
 		{"at a loud second", tooLoudAt(readerRead(web2Stream, stopCut, 3), 2), []int{3, 5, 12}, tooLoudNotice(web2Stream, 2), beforeEdge(&web2Stream, 3)},
 		{"before its first line", tooLoudAt(readerRead(web2Stream, stopCut), 3), []int{5, 12}, tooLoudNotice(web2Stream, 3), beforeEdge(nil, 0)},
 	} {
@@ -3434,6 +3517,15 @@ func TestAPaddingTwoReadsStopShortOfEndsAtTheNearestAndNamesItAlone(t *testing.T
 
 // limitCut is the notice of a counted padding a page's read limits cut short.
 var limitCut = paddingCut(readerResult{})
+
+// restartCut is the notice of a counted padding web-2's restart cut short.
+var restartCut = Notice{Code: refusal.CodePaddingShort, Message: "the padding ends where this container restarted", Stream: new(web2Stream.lineKey())}
+
+// replacedAt is rr stopped Replaced at second s.
+func replacedAt(rr readerResult, s int) readerResult {
+	rr.stop = stop{kind: stopReplaced, edge: new(passedAt(s).Pos)}
+	return rr
+}
 
 // A counted After behind a first page that comes up short with no cut owes the rest,
 // and has no edge yet. A padding read that fails with no line of its instance found
@@ -4475,4 +4567,31 @@ func TestAViewOfAPreviousInstanceAloneTheUserMayNotReadIsUnauthorized(t *testing
 			assert.Equal(t, tc.code, r.Code)
 		})
 	}
+}
+
+// web-1 restarts once a page's GET has gone out, before its first write: the read
+// writes nothing and ends Replaced, so the page is cut where its reader began and hands
+// on a cursor. The next page resolves both instances and gives each line once (G20).
+func TestAPageWhoseInstanceRestartsBeforeItsFirstWriteHandsOnBoth(t *testing.T) {
+	t.Parallel()
+	f := webMirror(t)
+	s := newLogServer()
+	s.Add("prod/web-1/app", "2026-10-08T10:00:01Z a1", "2026-10-08T10:00:02Z a2")
+	var restart sync.Once
+	s.OnRequest = func(int) { restart.Do(func() { restartWeb1(t, f, s, "2026-10-08T10:00:06Z b1") }) }
+	svc, _ := serviceOver(t, f, s)
+
+	first, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: web1Scope, PageFrom: PageFromFirst, Until: timeAt(time.Minute)})
+	require.NoError(t, err)
+	assert.Empty(t, first.Records)
+	require.NotNil(t, first.Page.Next)
+
+	second, err := svc.Fetch(t.Context(), "7", FetchRequest{Cursor: first.Page.Next})
+	require.NoError(t, err)
+	var messages []string
+	for _, rec := range second.Records {
+		messages = append(messages, rec.Message)
+	}
+	assert.Equal(t, []string{"a1", "a2", "b1"}, messages)
+	assert.True(t, second.Records[0].Stream.Previous)
 }

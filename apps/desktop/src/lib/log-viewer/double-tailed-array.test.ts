@@ -102,6 +102,15 @@ describe('DoubleTailedArray', () => {
     expect(keys(back)).toEqual([-3]);
   });
 
+  it('sets an element in place on either side, keeping its key', () => {
+    const arr = split();
+    arr.set(1, 'B');
+    arr.set(2, 'C');
+    expect(items(arr)).toEqual(['a', 'B', 'C', 'd']);
+    expect(keys(arr)).toEqual([-2, -1, 0, 1]);
+    expect(() => arr.set(4, 'e')).toThrow(RangeError);
+  });
+
   it('takes a batch larger than a spread allows', () => {
     const big = Array.from({ length: 300_000 }, (_, i) => i);
     const arr = new DoubleTailedArray<number>();

@@ -464,8 +464,9 @@ func TestAReaderDemandsItsFarBoundPastItsGap(t *testing.T) {
 	assert.Equal(t, r.far, s.demands[0].Far)
 }
 
-// A demand that ends Covered and leaves the reader in its gap fails the reader, which
-// would otherwise demand it for ever.
+// A demand that ends Covered and leaves the reader in its gap is sent once more, since
+// a restart can drop a span another read filled. A second that leaves it there too
+// fails the reader, which would otherwise demand it for ever.
 func TestAReaderFailsWhenACoveredDemandMovesItNowhere(t *testing.T) {
 	t.Parallel()
 	file, row := readerFile(t)
@@ -475,6 +476,80 @@ func TestAReaderFailsWhenACoveredDemandMovesItNowhere(t *testing.T) {
 
 	_, err := web1Reader(file, row, s, fromStart).next(t.Context(), 10)
 	assert.ErrorIs(t, err, errNoProgress)
+	assert.Len(t, s.demands, 2)
+}
+
+// A covered demand whose span a restart dropped before the walk meets the gap again,
+// and its second ending stands: here the instance was replaced, and the reader stops
+// where it began, its lines unread.
+func TestAReaderSendsACoveredDemandAgainWhenItsSpanIsDropped(t *testing.T) {
+	t.Parallel()
+	file, row := readerFile(t)
+	s := &scriptedSyncer{}
+	s.cover = func(logsync.Demand) (logsync.Outcome, error) {
+		if len(s.demands) == 1 {
+			return logsync.Outcome{Ending: logsync.Covered}, nil
+		}
+		return logsync.Outcome{Ending: logsync.Replaced}, nil
+	}
+
+	res, err := web1Reader(file, row, s, fromStart).next(t.Context(), 10)
+	require.NoError(t, err)
+
+	assert.Equal(t, stop{kind: stopReplaced, edge: &fromStart}, res.stop)
+	assert.Len(t, s.demands, 2)
+}
+
+// A demand that ends Replaced after its read saved 10:00:00 to 10:00:04 stops the
+// reader there, once it has handed out those lines: the page is cut at the edge (G20).
+func TestAReaderWhoseInstanceWasReplacedStopsAtTheEdge(t *testing.T) {
+	t.Parallel()
+	file, row := readerFile(t)
+	s := &scriptedSyncer{cover: stopsAfter(t, file, row, 4, logsync.Replaced, nil)}
+
+	res, err := web1Reader(file, row, s, fromStart).next(t.Context(), 10)
+	require.NoError(t, err)
+
+	assert.Equal(t, web1Records(0, 4), res.records)
+	assert.Equal(t, stop{kind: stopReplaced, edge: new(posAt(4 * time.Second))}, res.stop)
+	assert.Len(t, s.demands, 1)
+}
+
+// A demand that ends Replaced with no edge, the restart before its first write, stops
+// the reader at the last line it read from the file.
+func TestAReaderWhoseInstanceWasReplacedBeforeAWriteStopsAtItsLastLine(t *testing.T) {
+	t.Parallel()
+	file, row := readerFile(t)
+	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 2)}, false)
+	require.NoError(t, err)
+	s := &scriptedSyncer{cover: func(logsync.Demand) (logsync.Outcome, error) {
+		return logsync.Outcome{Ending: logsync.Replaced}, nil
+	}}
+
+	res, err := web1Reader(file, row, s, fromStart).next(t.Context(), 10)
+	require.NoError(t, err)
+
+	assert.Equal(t, web1Records(0, 2), res.records)
+	assert.Equal(t, stop{kind: stopReplaced, edge: new(posAt(2 * time.Second))}, res.stop)
+}
+
+// A demand that ends Replaced at 10:00:04, whose saved lines the file has since
+// dropped below it, stops the reader at the last line it reached.
+func TestAReaderWhoseReplacedReadsLinesWereDroppedStopsAtItsLastLine(t *testing.T) {
+	t.Parallel()
+	file, row := readerFile(t)
+	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 2)}, false)
+	require.NoError(t, err)
+	edge := posAt(4 * time.Second)
+	s := &scriptedSyncer{cover: func(logsync.Demand) (logsync.Outcome, error) {
+		return logsync.Outcome{Ending: logsync.Replaced, Edge: &edge}, nil
+	}}
+
+	res, err := web1Reader(file, row, s, fromStart).next(t.Context(), 10)
+	require.NoError(t, err)
+
+	assert.Equal(t, web1Records(0, 2), res.records)
+	assert.Equal(t, stop{kind: stopReplaced, edge: new(posAt(2 * time.Second))}, res.stop)
 	assert.Len(t, s.demands, 1)
 }
 
@@ -502,20 +577,49 @@ func TestAReaderFailsWhenItsFileFails(t *testing.T) {
 	assert.Equal(t, 1, s.walked)
 }
 
-// A walk whose read of the file fails fails the reader with its error.
+// A walk whose read of the file fails fails the reader with its error: of its chunks,
+// its lines, the line it goes on from at a replaced timestamp, or the lines above a
+// lost gap, or a range proved lost, it crosses going older.
 func TestAReaderFailsWhenAWalkCannotReadTheFile(t *testing.T) {
 	t.Parallel()
-	for _, table := range []string{"chunks", "lines"} {
-		t.Run(table, func(t *testing.T) {
+	c := logstore.Line{Pos: posAt(5 * time.Second), Message: "c"}
+	saved := func(row int64) []logstore.Fill {
+		return []logstore.Fill{{Stream: row, Lines: web1Lines(fromStart, nil)}}
+	}
+	for _, tc := range []struct {
+		name  string
+		table string
+		fills func(row int64) []logstore.Fill
+		set   func(r *reader)
+	}{
+		{"chunks", "chunks", saved, func(*reader) {}},
+		{"lines", "lines", saved, func(*reader) {}},
+		{"the line it goes on from", "lines", func(row int64) []logstore.Fill {
+			return []logstore.Fill{{Stream: row, Lines: []logstore.Line{c}, Replace: true}}
+		}, func(r *reader) { r.at, r.from = c.Pos, &logsync.PassedLine{Pos: c.Pos} }},
+		{"the lines above a lost gap", "lines", func(row int64) []logstore.Fill {
+			return rotated(row, [2]int{0, 9}, [2]int{40, 49})
+		}, func(r *reader) { r.at, r.dir = posAt(40*time.Second), logline.Older }},
+		{"the lines above a range proved lost", "lines", func(row int64) []logstore.Fill {
+			return []logstore.Fill{web1Fill(row, 1, 2)}
+		}, func(r *reader) {
+			r.at, r.dir = pastLine(9), logline.Older
+			r.proved = []logsync.Proved{{From: posAt(2 * time.Second).Next(), To: posAt(9 * time.Second), Lost: true}}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
 			file, row := readerFileIn(t, dir)
-			_, err := file.Write(t.Context(), []logstore.Fill{{Stream: row, Lines: web1Lines(fromStart, nil)}}, false)
-			require.NoError(t, err)
-			dropTable(t, dir, table)
-			s := &scriptedSyncer{cover: noDemand(t)}
+			for _, f := range tc.fills(row) {
+				_, err := file.Write(t.Context(), []logstore.Fill{f}, false)
+				require.NoError(t, err)
+			}
+			dropTable(t, dir, tc.table)
+			r := web1Reader(file, row, &scriptedSyncer{cover: noDemand(t)}, fromStart)
+			tc.set(r)
 
-			_, err = web1Reader(file, row, s, fromStart).next(t.Context(), 10)
+			_, err := r.next(t.Context(), 10)
 			assert.ErrorContains(t, err, "no such table")
 		})
 	}
@@ -559,7 +663,6 @@ func TestAReaderPanicsWhereItsStepIsNotBuilt(t *testing.T) {
 		ending logsync.Ending
 		step   int
 	}{
-		{"replaced", logsync.Replaced, 11},
 		{"live", logsync.Live, 12},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1931,4 +2034,182 @@ func TestAReaderGoingOlderEndsAtOldest(t *testing.T) {
 	res, err := web1OlderReader(file, row, &scriptedSyncer{cover: noDemand(t)}, logstore.Oldest).next(t.Context(), 1)
 	require.NoError(t, err)
 	assert.Equal(t, stop{kind: stopEnd}, res.stop)
+}
+
+// A reader whose line is gone from its position at a timestamp a read replaced gives
+// the timestamp's lines again, from its far side, the oldest with the timestamp's
+// hole. One that finds its line, by position and sum or by position alone, or finds no
+// replaced mark, reads on past it (G47).
+func TestAReaderGivesAReplacedTimestampAgain(t *testing.T) {
+	t.Parallel()
+	five := 5 * time.Second
+	c := logstore.Line{Pos: posAt(five), Message: "c"}
+	cRecord := line("web-1", "app", five, "c")
+	sumOf := func(message string) *logsync.PassedLine {
+		return &logsync.PassedLine{Sum: logsync.PassedLineOf(logstore.Line{Message: message}).Sum, HasSum: true}
+	}
+	hole := gapOf(five, five)
+	for _, tc := range []struct {
+		name     string
+		replaced bool
+		dir      logline.Direction
+		// ord is the ordinal of the line the reader goes on from, and from its sum.
+		ord  int
+		from *logsync.PassedLine
+		n    int
+		want []logline.Record
+	}{
+		{"its line gone from its position", true, logline.Newer, 1, sumOf("c"), 3, []logline.Record{withHole(cRecord, hole), web1Record(6), web1Record(7)}},
+		{"another line at its position", true, logline.Newer, 0, sumOf("b"), 2, []logline.Record{withHole(cRecord, hole), web1Record(6)}},
+		{"going older", true, logline.Older, 1, sumOf("c"), 1, []logline.Record{withHole(cRecord, hole)}},
+		{"its line at its position", true, logline.Newer, 0, sumOf("c"), 2, web1Records(6, 7)},
+		{"a line at its position, with no sum", true, logline.Newer, 0, &logsync.PassedLine{}, 2, web1Records(6, 7)},
+		{"no replaced mark", false, logline.Newer, 1, sumOf("b"), 2, web1Records(6, 7)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			file, row := readerFile(t)
+			fills := []logstore.Fill{web1Fill(row, 0, 4), {Stream: row, Lines: []logstore.Line{c}, Replace: tc.replaced}, web1Fill(row, 6, 9)}
+			fills[2].Prev = &c.Pos
+			for _, f := range fills {
+				_, err := file.Write(t.Context(), []logstore.Fill{f}, false)
+				require.NoError(t, err)
+			}
+			from := *tc.from
+			from.Pos = logstore.Pos{TS: c.TS, Ord: tc.ord}
+			r := web1Reader(file, row, &scriptedSyncer{cover: noDemand(t)}, from.Pos)
+			r.from, r.dir = &from, tc.dir
+
+			res, err := r.next(t.Context(), tc.n)
+			require.NoError(t, err)
+
+			assert.Equal(t, tc.want, res.records)
+			assert.Equal(t, tc.replaced && tc.want[0].Gap != nil, res.replaced)
+			assert.Nil(t, res.hole)
+		})
+	}
+}
+
+// A reader that walks into a timestamp a read replaced from outside it owes the
+// timestamp's hole: the rotation inside it dropped lines the file held there, which
+// the caller was not given. Going newer the timestamp's first line carries it, going
+// older its oldest (G21, G47).
+func TestAReaderEnteringAReplacedTimestampOwesItsHole(t *testing.T) {
+	t.Parallel()
+	five := 5 * time.Second
+	b := logstore.Line{Pos: posAt(five), Message: "b"}
+	c := logstore.Line{TS: b.TS, Ord: 1, Message: "c"}
+	hole := gapOf(five, five)
+	bRecord, cRecord := line("web-1", "app", five, "b"), line("web-1", "app", five, "c")
+	cRecord.Ordinal = 1
+	for _, tc := range []struct {
+		name string
+		dir  logline.Direction
+		at   logstore.Pos
+		n    int
+		want []logline.Record
+	}{
+		{"going newer", logline.Newer, posAt(4 * time.Second), 3, []logline.Record{withHole(bRecord, hole), cRecord, web1Record(6)}},
+		{"going older", logline.Older, posAt(6 * time.Second), 3, []logline.Record{cRecord, withHole(bRecord, hole), web1Record(4)}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			file, row := readerFile(t)
+			fills := []logstore.Fill{web1Fill(row, 0, 4), {Stream: row, Lines: []logstore.Line{b, c}, Replace: true}, web1Fill(row, 6, 9)}
+			fills[2].Prev = &c.Pos
+			for _, f := range fills {
+				_, err := file.Write(t.Context(), []logstore.Fill{f}, false)
+				require.NoError(t, err)
+			}
+			// The read proves the stretch between 10:00:04 and the replaced timestamp.
+			s := &scriptedSyncer{cover: func(d logsync.Demand) (logsync.Outcome, error) {
+				return logsync.Outcome{Ending: logsync.Covered, Proved: []logsync.Proved{{From: posAt(4 * time.Second).Next(), To: b.Pos.Prev()}}}, nil
+			}}
+			r := web1Reader(file, row, s, tc.at)
+			r.dir = tc.dir
+
+			res, err := r.next(t.Context(), tc.n)
+			require.NoError(t, err)
+
+			assert.Equal(t, tc.want, res.records)
+		})
+	}
+}
+
+// A reader going newer into one chunk that runs across a replaced timestamp gives the
+// timestamp's hole to its line there, not to the chunk's first line (G47).
+func TestAReaderGivesAReplacedTimestampsHoleToItsLineInsideAChunk(t *testing.T) {
+	t.Parallel()
+	file, row := readerFile(t)
+	x := logstore.Line{Pos: posAt(2 * time.Second), Message: "x"}
+	for _, f := range []logstore.Fill{web1Fill(row, 1, 3), {Stream: row, Lines: []logstore.Line{x}, Replace: true}} {
+		_, err := file.Write(t.Context(), []logstore.Fill{f}, false)
+		require.NoError(t, err)
+	}
+	r := web1Reader(file, row, &scriptedSyncer{cover: noDemand(t)}, posAt(time.Second).Prev())
+
+	res, err := r.next(t.Context(), 3)
+	require.NoError(t, err)
+
+	xRecord := withHole(line("web-1", "app", 2*time.Second, "x"), gapOf(2*time.Second, 2*time.Second))
+	assert.Equal(t, []logline.Record{web1Record(1), xRecord, web1Record(3)}, res.records)
+}
+
+// A reader going newer from a line the file no longer holds crosses the lost gap
+// below the log's first line with a hole from its line: the caller was given that
+// line, so the gap lies past it (G21).
+func TestAReaderGoingNewerFromALineTheFileDroppedGivesTheHoleAfterIt(t *testing.T) {
+	t.Parallel()
+	file, row := readerFile(t)
+	f := web1Fill(row, 8, 9)
+	f.AtBeginning = true
+	_, err := file.Write(t.Context(), []logstore.Fill{f}, false)
+	require.NoError(t, err)
+	r := web1Reader(file, row, &scriptedSyncer{cover: noDemand(t)}, posAt(3*time.Second))
+	r.from = &logsync.PassedLine{Pos: posAt(3 * time.Second)}
+
+	res, err := r.next(t.Context(), 2)
+	require.NoError(t, err)
+
+	assert.Equal(t, []logline.Record{withHole(web1Record(8), gapOf(3*time.Second, 8*time.Second)), web1Record(9)}, res.records)
+}
+
+// The file holds 10:00:01 and 10:00:02, and the node rotated the log to empty. Pages
+// from the end of a window closed at 10:00:09 give both lines, and the last names the
+// hole above them: the read stays inside the window, and proves the range lost (G21).
+func TestPagesOlderOverALogRotatedToEmptyNameTheHoleAboveTheFile(t *testing.T) {
+	t.Parallel()
+	for _, pageSize := range []int{0, 1} {
+		t.Run(fmt.Sprint(pageSize), func(t *testing.T) {
+			t.Parallel()
+			svc := rotatedService(t, func(row int64) []logstore.Fill { return []logstore.Fill{web1Fill(row, 1, 2)} })
+
+			records, notices := web1Pages(t, svc, FetchRequest{PageFrom: PageFromLast, Until: timeAt(9 * time.Second), PageSize: pageSize})
+
+			assert.Equal(t, []int{1, 2}, secondsOf(records))
+			assert.Equal(t, []*logline.Gap{nil, nil}, holesOf(records))
+			assert.Equal(t, []Notice{holeNotice(web1Stream().lineKey(), *holeFrom(2, 9))}, notices)
+		})
+	}
+}
+
+// A range a read proved lost, the line the reader went on from gone with no line
+// after it up to the window's end, is crossed with a hole the page names (G21).
+func TestAReaderCrossesARangeProvedLostWithAHole(t *testing.T) {
+	t.Parallel()
+	file, row := readerFile(t)
+	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 3)}, false)
+	require.NoError(t, err)
+	far := posAt(6 * time.Second)
+	s := &scriptedSyncer{cover: func(d logsync.Demand) (logsync.Outcome, error) {
+		return logsync.Outcome{Ending: logsync.Covered, Proved: []logsync.Proved{{From: d.At.Next(), To: far, Lost: true}}}, nil
+	}}
+	r := web1Reader(file, row, s, posAt(3*time.Second))
+	r.far = &far
+
+	res, err := r.next(t.Context(), 2)
+	require.NoError(t, err)
+
+	assert.Empty(t, res.records)
+	assert.Equal(t, gapOf(3*time.Second, 6*time.Second), res.hole)
 }

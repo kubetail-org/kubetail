@@ -345,11 +345,12 @@ whichever way it reads. A line written behind the pages after the first page is 
 one stamped at or nearer than the edge, by an instance the first page did not read, such as a
 container restarted since.
 
-A limit, a loud second or a failed read can end that read short of its count. The padding then
-ends there, and it is not read again. The page says so:
+A limit, a loud second, a failed read or a restart can end that read short of its count. The
+padding then ends there, and it is not read again. The page says so:
 
 - `padding-short` with the reason `read-limit` for a limit (G24);
 - the loud second's notice (G23);
+- `padding-short` with its container for a container that restarted during the read (G20);
 - `padding-short` with the failure's reason and its container for a read that failed (G26). Lines
   of other containers past that place are left out with it. A failed read of an instance none of
   the page's reads found a line of ends nothing: the page excludes the instance.
@@ -631,8 +632,8 @@ of A's.
 
 #### G21. Holes
 
-**A hole between two lines the log file holds of one instance is reported on the record of
-the later line.** Guarantee, any history.
+**A hole between two lines the log file holds of one instance is reported at least once, and
+may be reported more than once.** Guarantee, any history.
 
 A hole says that lines may be missing between two timestamps. It does not say that any are.
 
@@ -653,18 +654,18 @@ A hole with no later record to carry it is reported in a `stream-skipped` notice
 - by the page that reaches the end of the window, when no eligible line follows the hole. A
   grep that fails every later line is one cause. An empty answer and an incomplete search are
   different answers.
+- by that page too, when pages that read toward older lines find the hole below a line an
+  earlier page gave.
+- by the page where its instance leaves the view or is excluded, when a cursor owed it.
 - by a tail, before it ends.
 
-Two losses are not reported:
+A hole may be reported more than once: on more than one record, or on a record and in a notice.
+A line an earlier page gave may have carried the hole that pages toward older lines then name.
+A hole just before a `Seen` line the grep rejects can also be carried by the next line that
+passes, or named in a notice. A timestamp's hole (G47) can ride on more than one line.
 
-- Lines the cluster dropped before Kubetail saved any line of that instance leave no hole.
-  Nothing tells a log whose oldest lines were dropped from a log that begins there.
-- A hole found after the later line was delivered does not reach that caller. A page that reads
-  toward older lines has already given the record the hole belongs on. A later read of that
-  record carries it.
-
-A hole may be reported twice: one just before a `Seen` line the grep rejects can also be
-carried by the next line that passes, or named in a notice.
+Lines the cluster dropped before Kubetail saved any line of that instance leave no hole. Nothing
+tells a log whose oldest lines were dropped from a log that begins there.
 
 Example: Kubetail saved `web-1`'s lines up to 10:00:09. The cluster then dropped 10:00:10 to
 10:00:39. The record for 10:00:40 carries a hole from 10:00:09 to 10:00:40, paging either way.
@@ -1348,8 +1349,8 @@ the message gets its rest as a line at that part's time, as G49 says of a rest s
 | --- | --- |
 | The cluster dropped lines after Kubetail saved an older line of that instance | A hole on the next record of that instance (G21) |
 | The cluster dropped lines before Kubetail saved any line of that instance | Nothing (G21) |
-| A hole was found after the later line was delivered | Nothing to that caller. A later read of the record carries the hole (G21) |
-| A hole lies just before a `Seen` line the grep rejects | The next line that passes may carry it again, or a notice name it (G21) |
+| A hole was found after the later line was delivered | A `stream-skipped` notice from the page that reaches the window's end (G21) |
+| A hole lies just before a `Seen` line the grep rejects, or below a line an earlier page gave | The hole may be reported again, on another record or in a notice (G21) |
 | A traversal toward older lines, and a line written after it began | Nothing. A forward read or a new first page shows it (G12) |
 | Continuity was lost between two reads | A hole. A line may be repeated (G47) |
 | The node rotated a log between two lines with one timestamp | Nothing. One of them may be lost (G48) |
@@ -1359,7 +1360,7 @@ the message gets its rest as a line at that part's time, as G49 says of a rest s
 | A previous log the cluster no longer serves | A `stream-skipped` notice, with what the log file holds of it (G22) |
 | An instance was excluded | A `stream-excluded` notice and the `Excluded` list. The viewer shows a warning (G26 to G32) |
 | A second too loud for a page to read | A `stream-skipped` notice, `too-loud` (G23) |
-| A first page's counted padding ended short of its count, at a limit, a loud second or a failed read | `padding-short` with its reason, or the loud second's notice. The padding ends there (G3) |
+| A first page's counted padding ended short of its count, at a limit, a loud second, a failed read or a restart | `padding-short` with its reason, or the loud second's notice. The padding ends there (G3) |
 | A line was written into a counted padding after the first page read it | It is a late line, beyond the count. Forward pages do not show it. Pages back toward the edge may, where an instance the first page did not read wrote it (G3, G12) |
 | A message over 16 KiB | It ends with `…`. The record's count of cut bytes leaves this cut out (G8) |
 | A line arrived late | It is on a later forward page, out of timestamp order. A backward page does not show it (G12) |

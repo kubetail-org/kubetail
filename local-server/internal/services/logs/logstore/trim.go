@@ -58,10 +58,11 @@ func dropUnproven(ctx context.Context, st stmts, r restart) error {
 	return err
 }
 
-// unproven is whether what a tailer read for the stream id, in a chunk starting at
-// from, may be the next instance's: one that starts in or past the second id finished
-// and the next instance started in. A tailer reads the plain log, so one a restart
-// passed by follows the next instance.
+// unproven is whether what a read of the plain log returned for the stream id, in a
+// chunk starting at from, may be the next instance's: one that starts in or past the
+// second id finished and the next instance started in. A restart moves the plain log
+// to the next instance, so a tailer it passed by follows that one, and a page's read
+// begun before it may have read it.
 func unproven(ctx context.Context, st stmts, id int64, from Pos) (bool, error) {
 	var finishedAt int64
 	err := st.QueryRow(ctx, stmtSelectRestarted, id).Scan(&finishedAt)

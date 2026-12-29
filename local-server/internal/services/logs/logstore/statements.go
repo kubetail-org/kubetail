@@ -37,6 +37,11 @@ const (
 	stmtMarkAtBeginning
 	stmtMarkAtEnd
 	stmtLinkChunk
+	stmtDropLinesAt
+	stmtMoveChunksPast
+	stmtDropChunksAt
+	stmtEndChunksBefore
+	stmtUnlinkFrom
 	stmtSelectFinishedAt
 	stmtTrimLines
 	stmtTrimChunks
@@ -124,8 +129,8 @@ var statements = []sqlstmt.Statement{
 	stmtInsertChunk: sqlstmt.OnWriter(`
 		INSERT INTO chunks (
 			stream_id, pattern, from_ns, from_ord, to_ns, to_ord, prev_ns, prev_ord,
-			backend, at_beginning, at_end, is_open, byte_count
-		) VALUES (?, '', ?, ?, ?, ?, ?, ?, 'kubelet', ?, ?, ?, ?)
+			backend, at_beginning, at_end, is_open, byte_count, is_replaced
+		) VALUES (?, '', ?, ?, ?, ?, ?, ?, 'kubelet', ?, ?, ?, ?, ?)
 		ON CONFLICT (stream_id, pattern, from_ns, from_ord) DO UPDATE SET
 			at_end = CASE
 				WHEN (excluded.to_ns, excluded.to_ord) > (to_ns, to_ord) THEN excluded.at_end
@@ -137,7 +142,8 @@ var statements = []sqlstmt.Statement{
 			at_beginning = max(at_beginning, excluded.at_beginning),
 			prev_ns = coalesce(prev_ns, excluded.prev_ns),
 			prev_ord = coalesce(prev_ord, excluded.prev_ord),
-			is_open = max(is_open, excluded.is_open)
+			is_open = max(is_open, excluded.is_open),
+			is_replaced = max(is_replaced, excluded.is_replaced)
 		RETURNING id, to_ns, to_ord, at_end, is_open, byte_count`),
 	stmtMarkAtBeginning: sqlstmt.OnWriter(`
 		UPDATE chunks SET at_beginning = 1
@@ -148,6 +154,32 @@ var statements = []sqlstmt.Statement{
 	stmtLinkChunk: sqlstmt.OnWriter(`
 		UPDATE chunks SET prev_ns = ?4, prev_ord = ?5
 		WHERE stream_id = ?1 AND pattern = '' AND from_ns = ?2 AND from_ord = ?3`),
+	// Clearing the timestamp ?2 for a replacement (clearTimestamp): its lines go, a
+	// chunk that starts in it starts at its first line past it, one that lies wholly in
+	// it goes, and one that ends in it ends at its last line before it. A chunk moved off
+	// it drops its replacement mark, which was that timestamp's. A link to a line in it
+	// goes, since that line may be gone. A chunk that runs across the timestamp
+	// keeps its claim, which the new lines hold. A chunk whose start past it is another
+	// chunk's goes too (OR IGNORE): the other claims from there.
+	stmtDropLinesAt: sqlstmt.OnWriter(`DELETE FROM lines WHERE stream_id = ?1 AND ts_ns = ?2`),
+	stmtMoveChunksPast: sqlstmt.OnWriter(`
+		UPDATE OR IGNORE chunks SET at_beginning = 0, is_replaced = 0, prev_ns = NULL, prev_ord = NULL, (from_ns, from_ord) = (
+			SELECT ts_ns, ord FROM lines l
+			WHERE l.stream_id = chunks.stream_id AND l.ts_ns > ?2 AND (l.ts_ns, l.ord) <= (chunks.to_ns, chunks.to_ord)
+			ORDER BY ts_ns, ord LIMIT 1
+		)
+		WHERE stream_id = ?1 AND pattern = '' AND from_ns = ?2 AND to_ns > ?2`),
+	stmtDropChunksAt: sqlstmt.OnWriter(`DELETE FROM chunks WHERE stream_id = ?1 AND pattern = '' AND from_ns = ?2`),
+	stmtEndChunksBefore: sqlstmt.OnWriter(`
+		UPDATE chunks SET at_end = 0, (to_ns, to_ord) = (
+			SELECT ts_ns, ord FROM lines l
+			WHERE l.stream_id = chunks.stream_id AND l.ts_ns < ?2 AND (l.ts_ns, l.ord) >= (chunks.from_ns, chunks.from_ord)
+			ORDER BY ts_ns DESC, ord DESC LIMIT 1
+		)
+		WHERE stream_id = ?1 AND pattern = '' AND to_ns = ?2 AND from_ns < ?2`),
+	stmtUnlinkFrom: sqlstmt.OnWriter(`
+		UPDATE chunks SET prev_ns = NULL, prev_ord = NULL
+		WHERE stream_id = ?1 AND pattern = '' AND prev_ns = ?2`),
 	stmtSelectFinishedAt: sqlstmt.OnBoth(`SELECT finished_at FROM streams WHERE id = ?`),
 	stmtTrimLines:        sqlstmt.OnWriter(`DELETE FROM lines WHERE stream_id = ?1 AND ts_ns > ?2`),
 	stmtTrimChunks:       sqlstmt.OnWriter(`DELETE FROM chunks WHERE stream_id = ?1 AND from_ns > ?2`),
@@ -257,7 +289,7 @@ func idList(ids []int64) string {
 // chunkColumns is a chunk row as chunksOf reads it.
 const chunkColumns = `
 	id, from_ns, from_ord, to_ns, to_ord, prev_ns, prev_ord, at_beginning, at_end, is_open, byte_count,
-	coalesce(read_at, 0)`
+	coalesce(read_at, 0), is_replaced`
 
 // streamColumns is a stream row as scanStream reads it.
 const streamColumns = `

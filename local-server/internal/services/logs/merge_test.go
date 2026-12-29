@@ -93,6 +93,18 @@ func TestAPageIsCutAtAReadersStop(t *testing.T) {
 	assert.Equal(t, &mergePlace{rank: 0, pos: passedAt(3).Pos}, at)
 }
 
+// A reader stopped Replaced cuts the page at its edge as a Cut one does, so the next
+// page resolves the instances again (G20).
+func TestAPageIsCutWhereAReadersInstanceWasReplaced(t *testing.T) {
+	t.Parallel()
+	results := []readerResult{replacedAt(readerRead(webStream, stopReplaced, 0, 3), 3), readerRead(web2Stream, stopFull, 1, 3, 5)}
+	merged := mergeLines([][]logline.Record{results[0].records, results[1].records}, logline.Newer, 10)
+
+	records, at := cutAtStops(merged, results, logline.Newer)
+	assert.Equal(t, []int{0, 1, 3}, secondsOf(records))
+	assert.Equal(t, &mergePlace{rank: 0, pos: passedAt(3).Pos}, at)
+}
+
 // Of two readers stopped Cut, the page is cut at the nearer edge.
 func TestAPageIsCutAtTheNearestStop(t *testing.T) {
 	t.Parallel()

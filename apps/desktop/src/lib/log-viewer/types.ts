@@ -21,7 +21,7 @@ export type Cursor = string;
 export type LogLine = {
   /** When the line was written: RFC 3339 in UTC (`Z`), with up to nine fraction digits. */
   timestamp: string;
-  /** Names the line. A repeated line is dropped by it. */
+  /** Names the line. A repeated line is dropped by it, or takes the held line's place where its batch gives its timestamp again with a hole. */
   cursor: Cursor;
   /** The text. The library draws nothing and strips nothing: the client hands it text fit to show. */
   message: string;

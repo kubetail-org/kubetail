@@ -17,6 +17,9 @@ package logs
 import (
 	"context"
 	"fmt"
+	"maps"
+	"math"
+	"slices"
 	"time"
 
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
@@ -31,7 +34,12 @@ func holeOf(g logstore.Gap) *logline.Gap {
 	if g.After == nil || g.Before == nil {
 		return nil
 	}
-	return &logline.Gap{After: time.Unix(0, g.After.TS).UTC(), Before: time.Unix(0, g.Before.TS).UTC()}
+	return holeOver(g.After.TS, g.Before.TS)
+}
+
+// holeOver is the hole from a line stamped after to one stamped before.
+func holeOver(after, before int64) *logline.Gap {
+	return &logline.Gap{After: time.Unix(0, after).UTC(), Before: time.Unix(0, before).UTC()}
 }
 
 // joinHoles is the one hole from the older edge of a and b to the newer, either nil
@@ -56,24 +64,74 @@ func joinHoles(a, b *logline.Gap) *logline.Gap {
 // passHole gives h, a hole the walk into res crossed, nil for none, to the later of
 // the two lines it lies between (G21). Going newer that line is still ahead, so the
 // reader owes it h. Going older it is the last line res kept. With none, an earlier
-// call or page handed the line out, with the hole a look back found, and a page
-// turned back to it finds the hole again with its own look.
+// call or page handed the line out, and the reader owes h: a kept line at or past its
+// Before takes it (giveOwed), else the window's last page, or the page that reads the
+// instance no more, names it (holesLeft). The line may have carried it already.
 func (r *reader) passHole(res *readerResult, h *logline.Gap) {
-	if r.dir == logline.Newer {
-		r.hole = joinHoles(r.hole, h)
+	if n := len(res.records); r.dir == logline.Older && n > 0 {
+		res.records[n-1].Gap = joinHoles(res.records[n-1].Gap, h)
 		return
 	}
-	if n := len(res.records); n > 0 {
-		res.records[n-1].Gap = joinHoles(res.records[n-1].Gap, h)
+	r.hole = joinHoles(r.hole, h)
+}
+
+// passLostGap gives the hole of g, a lost gap the walk into res crossed, to the later
+// of the two lines it lies between (passHole). Going newer from a line, that line is
+// the older, though the file holds it no longer.
+func (r *reader) passLostGap(res *readerResult, g logstore.Gap) {
+	h := holeOf(g)
+	if h == nil && r.dir == logline.Newer && g.Before != nil && (r.from != nil || res.last != nil) {
+		// The file no longer holds the line the reader stands at, which the caller was
+		// given: the gap lies past it, not before the log's beginning.
+		h = holeOver(r.at.TS, g.Before.TS)
 	}
+	r.passHole(res, h)
+}
+
+// giveOwed gives the hole a reader going older owes, before it keeps a line stamped
+// ts, to the last line res kept where that is the oldest kept at or past the hole's
+// Before: a replaced timestamp's hole goes to its oldest line (G47).
+func (r *reader) giveOwed(res *readerResult, ts int64) {
+	n := len(res.records)
+	if r.hole == nil || n == 0 || ts >= r.hole.Before.UnixNano() || res.records[n-1].Timestamp.Before(r.hole.Before) {
+		return
+	}
+	res.records[n-1].Gap, r.hole = joinHoles(res.records[n-1].Gap, r.hole), nil
+}
+
+// settleOwed gives the hole a reader going older owes to the last line res kept, once
+// the walk has passed the last line it could go to: the file holds no line the test
+// keeps between where the walk stopped and the hole's Before.
+func (r *reader) settleOwed(ctx context.Context, res *readerResult) error {
+	n := len(res.records)
+	if r.hole == nil || n == 0 || res.records[n-1].Timestamp.Before(r.hole.Before) {
+		return nil
+	}
+	edge := logstore.Pos{TS: r.hole.Before.UnixNano()}
+	kept := false
+	if r.at.Compare(edge) > 0 {
+		err := r.file.Read(ctx, func(rd logstore.Reader) error {
+			return rd.Lines(r.row, r.at, edge, func(l logstore.Line) bool {
+				kept = r.keep(l.TS, l.Message)
+				return !kept
+			})
+		})
+		if err != nil {
+			return err
+		}
+	}
+	if !kept {
+		r.giveOwed(res, math.MinInt64)
+	}
+	return nil
 }
 
 // lookBack is the hole just below from, the place under the oldest line a reader hands
 // out: the start of one going newer, or where one going older stopped. It reads back
 // through the lines the test rejects, since their hole rides on the line above them,
-// and crosses each lost gap. It stops with what it found at a line the test keeps,
-// which carries any older hole itself, at a gap that is not lost, and once the lines it
-// read hold r.lookBytes.
+// a replaced timestamp's among them (G47), and crosses each lost gap. It stops with what
+// it found at a line the test keeps, which carries any older hole itself, at a gap that
+// is not lost, and once the lines it read hold r.lookBytes.
 func (r *reader) lookBack(ctx context.Context, from logstore.Pos) (*logline.Gap, error) {
 	var hole *logline.Gap
 	err := r.file.Read(ctx, func(rd logstore.Reader) error {
@@ -82,6 +140,12 @@ func (r *reader) lookBack(ctx context.Context, from logstore.Pos) (*logline.Gap,
 			return err
 		}
 		cov := logstore.CoverageOf(chunks, r.st.ask() != askNone, nil)
+		var replaced []int64
+		for _, c := range chunks {
+			if c.Replaced {
+				replaced = append(replaced, c.From.TS)
+			}
+		}
 		left := r.lookBytes
 		for at := from; at != logstore.Oldest; {
 			span, ok := spanAt(cov, at.Prev())
@@ -97,7 +161,11 @@ func (r *reader) lookBack(ctx context.Context, from logstore.Pos) (*logline.Gap,
 			done := false
 			err := rd.Lines(r.row, at, span.From, func(l logstore.Line) bool {
 				left -= int64(len(l.Message))
-				done = left <= 0 || r.keep(l.TS, l.Message)
+				kept := r.keep(l.TS, l.Message)
+				if !kept && slices.Contains(replaced, l.TS) {
+					hole = joinHoles(hole, holeOver(l.TS, l.TS))
+				}
+				done = left <= 0 || kept
 				return !done
 			})
 			if err != nil || done {
@@ -110,32 +178,52 @@ func (r *reader) lookBack(ctx context.Context, from logstore.Pos) (*logline.Gap,
 	return hole, err
 }
 
-// holesLeft is the stream-skipped notice of each hole a reader passed that no line
-// carried, on a page with no cursor ahead, place: it reaches the window's end, so no
-// later line will carry the hole (G21). A page with a cursor ahead keeps the hole in
-// it (positionsAhead). A hole wholly behind the window's start, which only a look back
+// holesLeft is the stream-skipped notice of each hole no line carried that no cursor
+// the page hands on owes: one a reader passed, on a page with no cursor ahead, place,
+// which reaches the window's end, or whose instance the page excludes; and one the
+// page's cursor owed an instance with no reader on the page, which left the view or is
+// excluded (G21). A page with a cursor ahead keeps a reader's hole in it
+// (positionsAhead). A hole wholly behind the window's start, which only a look back
 // found, is the window's first line's to carry: the window lost nothing.
 func (pq *pageQuery) holesLeft(place Page) []Notice {
 	ahead := place.Next
 	if pq.cursor.dir == logline.Older {
 		ahead = place.Prev
 	}
-	if ahead != nil {
-		return nil
-	}
 	start := pq.cursor.window.edgeBehind(logline.Newer).At
+	left := func(h *logline.Gap) bool {
+		return h != nil && (start.IsZero() || !h.Before.Before(start.Timestamp))
+	}
 	var notices []Notice
+	read := map[instanceKey]bool{}
 	for _, rr := range pq.readerResults {
-		if rr.hole != nil && (start.IsZero() || !rr.hole.Before.Before(start.Timestamp)) {
-			notices = append(notices, holeNotice(rr.st, *rr.hole))
+		read[keyOf(rr.st)] = true
+		if left(rr.hole) && (ahead == nil || pq.cursor.excludes(rr.st)) {
+			notices = append(notices, holeNotice(rr.st.lineKey(), *rr.hole))
+		}
+	}
+	for _, key := range slices.SortedFunc(maps.Keys(pq.cursor.positions), compareInstances) {
+		if h := pq.cursor.positions[key].hole; !read[key] && left(h) {
+			notices = append(notices, holeNotice(pq.lineKeyOf(key), *h))
 		}
 	}
 	return notices
 }
 
-// holeNotice is the stream-skipped notice of h, a hole of st's instance that no line
-// carries.
-func holeNotice(st stream, h logline.Gap) Notice {
+// lineKeyOf is the key a line of the instance key carries as the page resolved it, with
+// previous where the view no longer holds it: a plain request serves another instance.
+func (pq *pageQuery) lineKeyOf(key instanceKey) logline.StreamKey {
+	for _, st := range pq.resolved.streams {
+		if keyOf(st) == key {
+			return st.lineKey()
+		}
+	}
+	return logline.StreamKey{Namespace: key.Namespace, PodName: key.PodName, ContainerName: key.ContainerName, Previous: true}
+}
+
+// holeNotice is the stream-skipped notice of h, a hole that no line carries of the
+// instance whose lines carry key.
+func holeNotice(key logline.StreamKey, h logline.Gap) Notice {
 	msg := fmt.Sprintf("lines of this container between %s and %s may be missing", h.After.Format(time.RFC3339Nano), h.Before.Format(time.RFC3339Nano))
-	return Notice{Code: refusal.CodeStreamSkipped, Message: msg, Stream: new(st.lineKey())}
+	return Notice{Code: refusal.CodeStreamSkipped, Message: msg, Stream: new(key)}
 }

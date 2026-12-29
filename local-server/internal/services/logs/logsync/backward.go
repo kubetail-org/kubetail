@@ -62,8 +62,22 @@ import (
 //     tried judges: its edge is the oldest line written, or the start of the empty
 //     windows that completed below it, which it proves, and the next try links up
 //     over them.
+//   - A read whose instance moved, at the locate before a GET or before a window's
+//     write, stops there: the windows written stay, and it ends Replaced at the oldest
+//     line written (backwardRead.replaced).
+//   - A window that does not join a saved line stops the read (notJoined). One that
+//     holds no line at the timestamp of the line the demand goes on from proves that
+//     line rotated away, with every older one: its chunk is marked at-beginning, and
+//     the range below is a lost gap. Otherwise a rotation inside the timestamp moved
+//     another line to a saved line's position, and the read replaces the timestamp
+//     (replace). A whole read that never met the chunk below the gap proves that
+//     chunk's last line rotated away the same way, and marks at-beginning the oldest
+//     chunk it wrote, or with none, the chunk of the line the demand goes on from.
 func (s *syncer) backward(ctx context.Context, h *Handle, d Demand, e edges) (Outcome, error) {
 	log, err := s.locateServed(ctx)
+	if errors.Is(err, errMoved) {
+		return Outcome{Ending: Replaced}, nil
+	}
 	if err != nil {
 		return Outcome{}, err
 	}
@@ -127,21 +141,23 @@ func (s *syncer) backward(ctx context.Context, h *Handle, d Demand, e edges) (Ou
 	defer drain(r)
 
 	var lines []logstore.Line
+	// A window that did not join, or a write that failed, stops the read.
+	var nj *notJoined
+	var werr error
 	for it := range r.Lines.Chan() {
 		switch {
 		case it.WindowCut:
-			if err := b.island(rctx, lines, it.CutIn); err != nil {
-				return Outcome{}, err
-			}
+			werr = b.island(rctx, lines, it.CutIn)
 			lines = nil
 		case it.WindowEnd:
-			if err := b.window(rctx, lines); err != nil {
-				return Outcome{}, err
-			}
+			nj, werr = b.window(rctx, lines)
 			lines = nil
-			answers <- ctx.Err() == nil && b.kept <= d.Want
+			answers <- nj == nil && werr == nil && ctx.Err() == nil && b.kept <= d.Want
 		default:
 			lines = append(lines, lineOf(it))
+		}
+		if nj != nil || werr != nil {
+			break
 		}
 	}
 	// The read's ending is set once its lines close. A window the read ended inside is
@@ -149,10 +165,14 @@ func (s *syncer) backward(ctx context.Context, h *Handle, d Demand, e edges) (Ou
 	// running out or a failure ends one, and neither leaves a write to make.
 	drain(r)
 	switch {
+	case werr != nil:
+		return b.writeFailed(werr)
+	case nj != nil:
+		return b.unjoined(ctx, rctx, nj)
 	case ctx.Err() != nil:
 		return Outcome{}, ctx.Err()
 	case errors.Is(r.Err, errMoved):
-		panic("not implemented: step 11") // coverage:ignore step 11 builds a read whose log moved
+		return b.replaced(), nil
 	case errors.Is(r.Err, errCheck):
 		return Outcome{}, r.Err
 	}
@@ -179,23 +199,30 @@ func (s *syncer) backward(ctx context.Context, h *Handle, d Demand, e edges) (Ou
 	}
 
 	// bottom is the oldest place the read proved, nil when it proved none below its
-	// oldest window.
+	// oldest window. atBeginning is the oldest window's first line being the log's.
 	var bottom *logstore.Pos
+	atBeginning := false
 	switch {
 	case !r.Whole:
+	case e.past != nil && !b.linkedDown:
+		// The log no longer holds the last line of the chunk below the gap: its first
+		// line lies above it, and the range between is lost.
+		atBeginning = true
 	case e.past != nil:
-		if !b.linkedDown {
-			panic("not implemented: step 11") // coverage:ignore step 11 builds a read that does not join
-		}
 		bottom = new(e.past.Pos.Next())
 	case d.Far != nil:
 		bottom = d.Far
 	case r.AtBeginning:
 		// With no lower bound, the oldest window's first line is the log's.
+		atBeginning, bottom = true, new(logstore.Oldest)
+	}
+	if atBeginning && b.up == nil && e.past != nil {
+		return s.firstAbove(ctx, h, d, b.out, e)
+	}
+	if atBeginning {
 		if err := b.write(rctx, logstore.Fill{Stream: s.row, Next: b.up, AtBeginning: true}); err != nil {
-			return Outcome{}, err
+			return b.writeFailed(err)
 		}
-		bottom = new(logstore.Oldest)
 	}
 	// A demand that ended during a write ends with its context's error, though the
 	// write went through.
@@ -208,6 +235,31 @@ func (s *syncer) backward(ctx context.Context, h *Handle, d Demand, e edges) (Ou
 	slices.Reverse(b.out.Proved)
 	b.out.Ending = Covered
 	return b.out, nil
+}
+
+// firstAbove is the outcome of d, a whole backward read that wrote no line, went on
+// from none and never met the chunk below its gap, e's past: the kubelet holds no line
+// in the stretch d read. A read newer from past, up to d's start, finds the kubelet's
+// first line there, and with past's line rotated away, marks its chunk at-beginning, so
+// the range between is a lost gap the reader crosses with a hole. Finding none, it
+// proves the range lost. It reads nothing past d's start, which a closed window's
+// bound can be. out is what the backward read proved.
+func (s *syncer) firstAbove(ctx context.Context, h *Handle, d Demand, out Outcome, e edges) (Outcome, error) {
+	from := &PassedLine{Pos: e.past.Pos}
+	fd := Demand{At: e.past.Pos, Dir: logline.Newer, From: from, Far: new(d.At.Prev()), Keep: func(int64, string) bool { return true }}
+	o, err := s.forward(ctx, h, fd, edges{from: from, held: e.past})
+	if err != nil {
+		return Outcome{}, err
+	}
+	if o.Ending == Replaced {
+		return Outcome{Ending: Replaced}, nil
+	}
+	// The read newer's proof goes first: a walk crosses a range by the first proof
+	// that holds it, and only that one says the range is lost.
+	slices.Reverse(out.Proved)
+	out.Proved = append(o.Proved, out.Proved...)
+	out.Ending = Covered
+	return out, nil
 }
 
 // backwardRead is one backward read's windows as the syncer writes them.
@@ -237,6 +289,50 @@ type backwardRead struct {
 	linkedDown bool
 	// out holds what the read proved, newest first.
 	out Outcome
+}
+
+// replaced is the outcome of a read whose instance's log moved: Replaced at the
+// oldest line written, with what the windows written proved.
+func (b *backwardRead) replaced() Outcome {
+	out := b.out
+	out.Ending, out.Edge = Replaced, b.oldest
+	slices.Reverse(out.Proved)
+	return out
+}
+
+// writeFailed is the outcome of a read whose last write failed with err: Replaced
+// where the instance's log moved, else err.
+func (b *backwardRead) writeFailed(err error) (Outcome, error) {
+	if logMoved(err) {
+		return b.replaced(), nil
+	}
+	return Outcome{}, err
+}
+
+// notJoined is a window that did not join a saved line at its edge, which stops the
+// read. ts is the timestamp to replace, unless gone: the line the demand goes on from
+// is gone from the log, with every line older.
+type notJoined struct {
+	ts   int64
+	gone bool
+}
+
+// unjoined is the outcome of a read nj stopped, the windows before it written. A line
+// that is gone marks its chunk at-beginning, where the file holds it, and the range
+// below it is a lost gap. Otherwise nj's timestamp is replaced.
+func (b *backwardRead) unjoined(ctx, rctx context.Context, nj *notJoined) (Outcome, error) {
+	out := b.out
+	slices.Reverse(out.Proved)
+	if !nj.gone {
+		return b.s.replace(ctx, rctx, b.h, b.log, nj.ts, out.Proved)
+	}
+	if b.e.held != nil {
+		if err := b.write(rctx, logstore.Fill{Stream: b.s.row, Next: &b.e.from.Pos, AtBeginning: true}); err != nil {
+			return b.writeFailed(err)
+		}
+	}
+	out.Ending = Covered
+	return out, ctx.Err()
 }
 
 // cut is the outcome of r, a read a limit or a loud second cut: Cut, at r's stop. The
@@ -269,34 +365,42 @@ func (b *backwardRead) cut(r *kubelet.Read) Outcome {
 	return out
 }
 
-// window writes a completed window's lines, linked up, and counts its kept lines.
-func (b *backwardRead) window(ctx context.Context, lines []logstore.Line) error {
+// window writes a completed window's lines, linked up, and counts its kept lines. A
+// window that does not join a saved line at its edge answers a notJoined: the first
+// writes nothing, and one that met the chunk below the gap writes its lines above that
+// chunk's timestamp.
+func (b *backwardRead) window(ctx context.Context, lines []logstore.Line) (*notJoined, error) {
 	// A window off the end leaves out the moment it began in, so the first may hold
 	// no line, and the newest line is then the next window's.
 	f := logstore.Fill{Stream: b.s.row, Next: b.up, AtEnd: b.atEnd && b.up == nil}
 	if b.windows == 0 && b.e.from != nil {
 		n := len(lines)
 		if n == 0 || lines[n-1].Pos != b.e.from.Pos || !b.e.joinsFrom(lines[n-1]) {
-			panic("not implemented: step 11") // coverage:ignore step 11 builds a read that does not join
+			ts := b.e.from.Pos.TS
+			return &notJoined{ts: ts, gone: !slices.ContainsFunc(lines, func(l logstore.Line) bool { return l.TS == ts })}, nil
 		}
 		lines = lines[:n-1]
 	}
 	b.windows++
+	var stop *notJoined
 	if b.e.past != nil && len(lines) > 0 && lines[0].Pos == b.e.past.Pos {
-		if !b.e.joinsPast(lines[0]) {
-			panic("not implemented: step 11") // coverage:ignore step 11 builds a read that does not join
+		if b.e.joinsPast(lines[0]) {
+			lines = lines[1:]
+			f.Prev, f.Merge = &b.e.past.Pos, true
+			b.linkedDown = true
+		} else {
+			ts := b.e.past.TS
+			lines = slices.DeleteFunc(lines, func(l logstore.Line) bool { return l.TS == ts })
+			stop = &notJoined{ts: ts}
 		}
-		lines = lines[1:]
-		f.Prev, f.Merge = &b.e.past.Pos, true
-		b.linkedDown = true
 	}
 	f.Lines = lines
 	if err := b.write(ctx, f); err != nil {
-		return err
+		return nil, err
 	}
 	n := len(lines)
 	if n == 0 {
-		return nil
+		return stop, nil
 	}
 	b.out.prove(lines[n-1].Pos.Next(), b.top)
 	b.top = lines[0].Pos.Prev()
@@ -307,7 +411,7 @@ func (b *backwardRead) window(ctx context.Context, lines []logstore.Line) error 
 			b.kept++
 		}
 	}
-	return nil
+	return stop, nil
 }
 
 // island writes the lines of a window cut part way in the second cutIn, linked to
