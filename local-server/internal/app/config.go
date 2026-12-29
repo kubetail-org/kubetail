@@ -125,6 +125,7 @@ type Config struct {
 	// deadline, so the test fires the timeout; nil for time.After.
 	callDeadline func(d time.Duration) <-chan time.Time
 	// UserUmask is the umask the process started with, before main made it
-	// owner-only: a file Write makes for the user takes it. Zero on Windows.
+	// owner-only: a file Write or a command makes for the user takes it.
+	// Zero on Windows.
 	UserUmask fs.FileMode
 }

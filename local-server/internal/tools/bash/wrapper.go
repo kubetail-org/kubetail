@@ -14,7 +14,10 @@
 
 package bash
 
-import "strings"
+import (
+	"io/fs"
+	"strings"
+)
 
 // quote is s as one single-quoted word: a quote inside it closes the word, adds
 // an escaped quote and reopens it. That is the whole escaping rule for POSIX
@@ -23,12 +26,14 @@ func quote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
-// wrapper is what the shell runs for one command: the snapshot sourced, zsh
-// set to read bash-style text as bash would, then the command through eval
-// with stdin closed, so a prompt fails at once rather than hanging. The
-// command is quoted into it whole, so what runs is what was approved.
-func wrapper(kind, snapshot, command string) string {
+// wrapper is what the shell runs for one command: umask set, the snapshot
+// sourced, whose own umask then wins, zsh set to read bash-style text as bash
+// would, then the command through eval with stdin closed, so a prompt fails at
+// once rather than hanging. The command is quoted into it whole, so what runs is
+// what was approved.
+func wrapper(umask fs.FileMode, kind, snapshot, command string) string {
 	var b strings.Builder
+	b.WriteString(umaskLine(umask))
 	if snapshot != "" {
 		b.WriteString("source ")
 		b.WriteString(quote(snapshot))

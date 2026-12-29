@@ -17,13 +17,17 @@
 package bash
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"syscall"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/kubetail-org/kubetail/local-server/internal/tools"
 )
 
 // A quoted string reaches the shell as the one word it was, whatever it holds
@@ -109,4 +113,71 @@ func TestTheWrapperRunsWithoutASnapshot(t *testing.T) {
 	text, isError := gated(t, tl, rt, command(`echo ok`))
 	assert.False(t, isError)
 	assert.Equal(t, "ok\n", text)
+}
+
+// A file a command makes takes the umask Local-Server started with, not its
+// owner-only one. It is set before the snapshot is sourced, so no function there
+// stands in for it.
+func TestACommandRunsUnderTheStartingUmask(t *testing.T) {
+	// syscall.Umask changes the process's umask, so this test stays serial.
+	prev := syscall.Umask(0o077)
+	t.Cleanup(func() { syscall.Umask(prev) })
+
+	rt := testRuntime(t)
+	for _, kind := range shells {
+		t.Run(kind, func(t *testing.T) {
+			tl := shellTool(t, kind, "umask() { :; }\n")
+			for _, tc := range []struct{ umask, file, dir os.FileMode }{
+				{0o022, 0o644, 0o755},
+				{0o002, 0o664, 0o775},
+				{0o027, 0o640, 0o750},
+				{0o077, 0o600, 0o700},
+				{0, 0o666, 0o777},
+			} {
+				t.Run(fmt.Sprintf("%04o", tc.umask), func(t *testing.T) {
+					tl.umask = tc.umask
+					file, dir := madeModes(t, tl, rt)
+					assert.Equal(t, tc.file, file)
+					assert.Equal(t, tc.dir, dir)
+				})
+			}
+		})
+	}
+}
+
+// madeModes is the modes of a file and a directory a command of tl's makes.
+func madeModes(t *testing.T, tl *Tool, rt tools.Runtime) (file, dir os.FileMode) {
+	t.Helper()
+	made := t.TempDir()
+	text, isError := gated(t, tl, rt, command(fmt.Sprintf("cd %s && touch file && mkdir dir", quote(made))))
+	require.False(t, isError, text)
+	f, err := os.Stat(filepath.Join(made, "file"))
+	require.NoError(t, err)
+	d, err := os.Stat(filepath.Join(made, "dir"))
+	require.NoError(t, err)
+	return f.Mode().Perm(), d.Mode().Perm()
+}
+
+func TestABackgroundCommandRunsUnderTheStartingUmask(t *testing.T) {
+	t.Parallel()
+
+	tl := tool(t)
+	tl.umask = 0o027
+	rt := testRuntime(t)
+	rt.Tasks = newFakeTasks(t)
+	made := filepath.Join(t.TempDir(), "file")
+	text, isError := gated(t, tl, rt, background("touch "+quote(made)))
+	require.False(t, isError, text)
+	require.Equal(t, 0, rt.Tasks.(*fakeTasks).started[0].Wait().Code)
+	info, err := os.Stat(made)
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o640), info.Mode().Perm())
+}
+
+func TestAConsoleCommandRunsUnderTheStartingUmask(t *testing.T) {
+	t.Parallel()
+
+	tl, _ := consoleTool(t)
+	tl.umask = 0o027
+	assert.Equal(t, "0027\n", consoleEnd(t, tl, ConsoleRequest{Command: "umask"}).Output)
 }

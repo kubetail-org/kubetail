@@ -355,12 +355,6 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
   still reaches what the user can, and the change carries a dated note on the [bash security
   record](security/2026-09-18-bash-tool.md).
 
-- **Run bash under the user's umask.** `main` sets the process umask to `077`, and every command
-  bash starts inherits it, so a file an approved command makes is owner-only where the user's
-  own shell would make it `0644`. `app.Config.UserUmask` carries the umask `main` replaced, which
-  Write already applies ([security record](security/2026-09-24-write-tool.md)); bash's wrapper can
-  set it before the command runs.
-
 - **Let `deepseek-reasoner` take tools.** It is the one Chat Completions entry held back from
   tools: its documentation has said both that a round's `reasoning_content` must come back on
   the assistant message that carried the calls and that sending it back is refused, and this
