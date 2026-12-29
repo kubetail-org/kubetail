@@ -2905,6 +2905,29 @@ func TestAPageCutAtAnInstancesRequestLimitShowsTheLinesUpToIt(t *testing.T) {
 	assert.Nil(t, next.Page.Next)
 }
 
+// A view of web-1, a line a second from 10:00:00 to 10:00:09, read newer from the first
+// moment a line can be stamped at, with no GET to send: the page is cut where web-1
+// stands, before every line, and its Next shows every line (G24).
+func TestAPageFromTheLogsStartWithItsGETsSpentShowsTheLinesNext(t *testing.T) {
+	t.Parallel()
+	s := secondsServer(map[string][]int{"prod/web-1/app": tenSeconds}, nil, 0)
+	svc, _ := serviceOver(t, sharedMirror(t), s)
+	quota := quotaOf(kubelet.Quota{})
+	quota.Gets = 0
+	svc.set.quota = quota
+
+	page, err := svc.Fetch(t.Context(), "7", FetchRequest{Sources: web1Scope.Sources, PageFrom: PageFromFirst, Since: new(logline.MinTime), Until: timeAt(time.Minute)})
+	require.NoError(t, err)
+
+	assert.Empty(t, page.Records)
+	assert.Empty(t, s.RequestsOf("prod/web-1/app"))
+	require.NotNil(t, page.Page.Next)
+	svc.set.quota = quotaOf(kubelet.Quota{})
+	next, err := svc.Fetch(t.Context(), "7", FetchRequest{Cursor: page.Page.Next})
+	require.NoError(t, err)
+	assert.Equal(t, tenSeconds, secondsOf(next.Records))
+}
+
 // Reading older over web-1 and web-2, a line a second from 10:00:00 to 10:00:09, with
 // web-1's lines at 10:00:05 and from 10:00:07 saved apart, and four GETs an instance:
 // web-1 reads the gap above its saved lines and the gap between, two GETs each, then
