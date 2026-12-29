@@ -49,7 +49,22 @@ type Fill struct {
 	// line, which marks the newest chunk it wrote, or Prev's with none.
 	AtBeginning bool
 	AtEnd       bool
+	// Replace is a read that could not join at its lines' timestamp, which they all
+	// share: a rotation moved another line to a saved line's position. The lines are
+	// every line the kubelet holds at that timestamp. They take the place of the lines
+	// the file holds there, in a chunk marked replaced and linked to nothing
+	// (clearTimestamp). Prev, Next and Merge are unset. With no line it writes nothing.
+	Replace bool
+	// Current is the read having asked for the log a plain request serves, which after
+	// a restart is the next instance's. Once the file holds a restart in the second
+	// the instance finished in, a chunk that starts in that second may be the next
+	// instance's, and the write fails with ErrRestarted.
+	Current bool
 }
+
+// ErrRestarted is a write refused because its read may have read the next instance's
+// log (Fill.Current).
+var ErrRestarted = errors.New("logstore: the instance restarted where the read began")
 
 // Written is what a Write did: the chunks it wrote or extended, and the streams
 // whose fills it skipped because their row was gone.
@@ -66,6 +81,7 @@ type Written struct {
 // a page's write, every chunk written or extended is stamped read now in the same
 // transaction, since a sweep before the page's walk would otherwise take what it
 // fetched. Each stream a fill wrote lines to is pinged once the transaction commits.
+// A fill a restart leaves unproven fails the write with ErrRestarted (Fill.Current).
 func (s *Store) Write(ctx context.Context, fills []Fill, stamp bool) (Written, error) {
 	w, _, err := s.write(ctx, fills, stamp, false)
 	return w, err
@@ -156,8 +172,28 @@ func writeFills(ctx context.Context, st stmts, ret Retention, fills []Fill) ([]i
 }
 
 // writeFill files f's lines, the chunks claiming them, and the links and marks its
-// read proved, and answers the chunks it wrote.
+// read proved, and answers the chunks it wrote. A fill of the current log that a
+// restart leaves unproven is refused with ErrRestarted.
 func writeFill(ctx context.Context, st stmts, ret Retention, f Fill) ([]int64, error) {
+	if f.Current && len(f.Lines) > 0 {
+		// A read that joined a saved line read the log that holds it, so its lines are
+		// proven from there.
+		from := f.Lines[0].Pos
+		if f.Prev != nil {
+			from = *f.Prev
+		}
+		switch restarted, err := unproven(ctx, st, f.Stream, from); {
+		case err != nil:
+			return nil, err
+		case restarted:
+			return nil, ErrRestarted
+		}
+	}
+	if f.Replace && len(f.Lines) > 0 {
+		if err := clearTimestamp(ctx, st, f.Stream, f.Lines[0].TS); err != nil {
+			return nil, err
+		}
+	}
 	if err := insertLines(ctx, st, f.Stream, f.Lines); err != nil {
 		return nil, err
 	}
@@ -195,6 +231,18 @@ func writeFill(ctx context.Context, st stmts, ret Retention, f Fill) ([]int64, e
 	return ids, nil
 }
 
+// clearTimestamp clears the stream's timestamp ts for a fill that replaces it: every
+// line the file holds there goes, and no chunk starts, ends or links there
+// (stmtDropLinesAt).
+func clearTimestamp(ctx context.Context, st stmts, stream, ts int64) error {
+	for _, stmt := range []stmtID{stmtDropLinesAt, stmtMoveChunksPast, stmtDropChunksAt, stmtEndChunksBefore, stmtUnlinkFrom} {
+		if _, err := st.Exec(ctx, stmt, stream, ts); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // insertLines stores lines under the stream id; a line already stored is kept once.
 func insertLines(ctx context.Context, st stmts, stream int64, lines []Line) error {
 	for _, l := range lines {
@@ -214,7 +262,7 @@ func chunksFor(ctx context.Context, st stmts, ret Retention, f Fill) ([]Chunk, e
 		return nil, err
 	}
 	if fresh {
-		cur.AtBeginning = f.AtBeginning
+		cur.AtBeginning, cur.Replaced = f.AtBeginning, f.Replace
 	}
 	out := cutChunks(ret, cur, fresh, f.Lines)
 	out[len(out)-1].AtEnd = f.AtEnd
@@ -280,7 +328,7 @@ func putChunk(ctx context.Context, st stmts, stream int64, c Chunk) (Chunk, erro
 		prevNS, prevOrd = c.Prev.TS, c.Prev.Ord
 	}
 	err := st.QueryRow(ctx, stmtInsertChunk, stream, c.From.TS, c.From.Ord, c.To.TS, c.To.Ord,
-		prevNS, prevOrd, c.AtBeginning, c.AtEnd, c.Open, c.Bytes).
+		prevNS, prevOrd, c.AtBeginning, c.AtEnd, c.Open, c.Bytes, c.Replaced).
 		Scan(&c.ID, &c.To.TS, &c.To.Ord, &c.AtEnd, &c.Open, &c.Bytes)
 	return c, err
 }

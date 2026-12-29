@@ -21,7 +21,9 @@ here draws a row.
   or `follow`: `Line`, `Notice`, and `Ended`, the last frame.
 
 **A cursor is opaque.** The client writes every one; the library reads none and passes each
-back as it came. A line's cursor names it, and a line whose cursor is held is a repeat, dropped.
+back as it came. A line's cursor names it, and a line whose cursor is held is a repeat, dropped,
+unless its batch gives its timestamp again with a hole: then it takes the held line's place and
+key, and adds no row.
 A page cursor names where the page that way goes on. A line's cursor travels only in `seen`.
 
 The types mirror the wire's `LogRecord`, `LogsFetchResult`, `LogNotice`, `LogExclusion` and
@@ -37,7 +39,14 @@ notice. A page sent with an exclusion reads nothing of its instance, even once i
 **A line may carry a hole.** `LogLine.gap` is the stamps of the last known line before a range of
 its stream that neither the cluster nor the log cache holds, and of the first known line past it;
 null when none. Local-Server puts it on the first line past the hole that the view passes, so a repeat dropped by
-cursor drops nothing new. The library holds it as part of the line and draws nothing of it.
+cursor drops nothing new. A read that gives a timestamp again after a rotation puts a hole on its
+oldest line and may reuse held cursors. So a line with a hole is never dropped: it replaces the
+line held under its cursor, and so does each other line of its instance at that timestamp in the
+same batch. Nothing is remembered across batches: when a page boundary splits a timestamp given
+again, the lines of it on the other page keep their held versions until the view is read again.
+A held line at that timestamp whose cursor no new line reuses stays: it was in the log, and the
+hole marks that the timestamp changed. The library holds the hole as part of the line and draws
+nothing of it.
 
 ### The edges
 

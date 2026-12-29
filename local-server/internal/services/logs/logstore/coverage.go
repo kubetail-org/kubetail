@@ -61,8 +61,9 @@ func (p Pos) Prev() Pos {
 // chunk before it with nothing between, nil when it opened on a gap. AtBeginning is
 // the kubelet holding nothing older than From,
 // AtEnd To being a finished instance's last line, and Open a tailer still writing
-// into it. ReadAt is when a page last read it or a fill wrote it, in unix
-// nanoseconds, 0 when neither has.
+// into it. Replaced is a read that could not join having written it in place of the
+// lines the file held at From's timestamp (Fill.Replace). ReadAt is when a page last
+// read it or a fill wrote it, in unix nanoseconds, 0 when neither has.
 type Chunk struct {
 	ID          int64
 	From        Pos
@@ -73,6 +74,7 @@ type Chunk struct {
 	Open        bool
 	Bytes       int64
 	ReadAt      int64
+	Replaced    bool
 }
 
 // Span is a run of chunks with nothing between them: each overlaps the run or
@@ -235,7 +237,7 @@ func queryChunks(ctx context.Context, st stmts, stmt stmtID, args ...any) ([]Chu
 		var c Chunk
 		var prevNS, prevOrd sql.NullInt64
 		if err := rows.Scan(&c.ID, &c.From.TS, &c.From.Ord, &c.To.TS, &c.To.Ord, &prevNS, &prevOrd, // coverage:ignore a STRICT row always scans into these fields
-			&c.AtBeginning, &c.AtEnd, &c.Open, &c.Bytes, &c.ReadAt); err != nil {
+			&c.AtBeginning, &c.AtEnd, &c.Open, &c.Bytes, &c.ReadAt, &c.Replaced); err != nil {
 			return nil, err
 		}
 		if prevNS.Valid {

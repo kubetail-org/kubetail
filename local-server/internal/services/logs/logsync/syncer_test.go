@@ -641,3 +641,60 @@ func TestACutStandsAtACutPlace(t *testing.T) {
 		})
 	}
 }
+
+// A demand that stands in a gap the file now holds lost, past a finished instance's
+// end, sends no request and ends Covered: the walk ends at the gap.
+func TestADemandInALostGapSendsNoRequest(t *testing.T) {
+	t.Parallel()
+	reg, row := savedRegistry(t, noJanitor, servesFinishedWeb1, logstore.Fill{Lines: web1Lines(50, 59), AtEnd: true})
+	b := web1Backend()
+
+	o, err := handleOn(t, reg, row, b).Cover(t.Context(), Demand{At: posAt(59), Want: 10, Keep: keepAll})
+	require.NoError(t, err)
+
+	assert.Equal(t, Outcome{Ending: Covered}, o)
+	assert.Empty(t, b.Requests())
+}
+
+// The mirror shows web-1's restart late, so a read of its current log files the next
+// instance's first line, written in the second web-1 finished in, under web-1. Once the
+// restart is filed the line is gone from web-1, and a read of the next instance files
+// it once, under its own (G25).
+func TestALineOfTheNextInstanceFiledUnderTheLastIsReadOnceUnderItsOwn(t *testing.T) {
+	t.Parallel()
+	file, row := testFile(t, noJanitor)
+	locate := func(_ context.Context, inst Instance) (kubelet.Log, bool, error) {
+		log := web1Log
+		log.Instance = inst.ContainerID
+		return log, true, nil
+	}
+	reg := NewRegistry(file, locate, nil, DefaultTiming)
+	t.Cleanup(func() { _ = reg.Close() })
+	b := logstest.NewBackend(stamped(10*time.Second+500*time.Millisecond, "next"))
+	d := Demand{At: from(10), Far: upTo(11), Want: 10, Keep: keepAll}
+	_, err := handleOn(t, reg, row, b).Cover(t.Context(), d)
+	require.NoError(t, err)
+	_, lines := saved(t, reg, row)
+	require.Len(t, lines, 1)
+
+	next := web1
+	next.ContainerID = "id-web-1b"
+	done := logstore.Stream{
+		Namespace: web1.Namespace, PodName: web1.PodName, PodUID: web1.PodUID, ContainerName: web1.ContainerName,
+		ContainerID: web1.ContainerID, FinishedAt: at(10 * time.Second).UnixNano(), LastID: web1.ContainerID, CurrentID: next.ContainerID,
+	}
+	started := done
+	started.ContainerID, started.FinishedAt, started.StartedAt = next.ContainerID, 0, at(10*time.Second).UnixNano()
+	ids, err := reg.PutStreams(t.Context(), []logstore.Stream{done, started})
+	require.NoError(t, err)
+	h, err := reg.Syncer(ids[1], next, Caller{Backend: kubelet.New(b.Get)})
+	require.NoError(t, err)
+	t.Cleanup(h.Release)
+	_, err = h.Cover(t.Context(), d)
+	require.NoError(t, err)
+
+	_, lines = saved(t, reg, row)
+	assert.Empty(t, lines)
+	_, lines = saved(t, reg, ids[1])
+	assert.Equal(t, []logstore.Line{{TS: at(10*time.Second + 500*time.Millisecond).UnixNano(), Message: "next"}}, lines)
+}

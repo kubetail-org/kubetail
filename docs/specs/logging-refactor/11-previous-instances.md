@@ -71,17 +71,20 @@ Example: a page of `web-1` has B's and C's lines. It has no line of A.
   its own instance.
 - **A restart can drop a span a demand holds.** A demand whose gap another read filled holds that
   span until its caller walks, but a hold keeps chunks from the janitor alone: `dropUnproven`
-  still drops them. The caller's next walk meets the gap again, and its demand ends Replaced, not
-  with `errNoProgress`.
+  still drops them. The caller's next walk meets the gap again, and sends its demand once more,
+  which reads the previous log or ends Replaced. Only a second demand that moves the reader
+  nowhere is `errNoProgress`.
 
 ### 3. A rotated log
 
 A node keeps only so much of a log. What it throws away cannot be read again.
 
-- **A forward read that went on from a saved line, and whose GET began past that line's second,**
-  proves the line is gone. It writes a chunk marked at-beginning, linked to nothing.
+- **A forward read that went on from a saved line, and whose GET began past that line's
+  timestamp,** proves the line is gone. It writes a chunk marked at-beginning, linked to nothing.
 - **A backward read that reaches the kubelet's first line above the chunk below its gap** does
-  the same.
+  the same. One that finds no line down to that chunk reads newer from its last line, up to where
+  it started: a first line there is marked the same way, and with none the range is proved lost.
+  It reads nothing past where it started, which a closed window's bound can be.
 - **A read that reaches a log's beginning never links.** The stretch below is a **lost gap**.
 - **A read that does not join writes over the file.** A rotation inside a timestamp can move
   another line to a saved line's position. The read writes what it returned at that timestamp
@@ -97,8 +100,11 @@ A node keeps only so much of a log. What it throws away cannot be read again.
 - **A page that gave a timestamp again goes on from those lines.** The position it came with
   names a line that is gone, so the rule that a position is never loosened does not hold it.
 - **The viewer keeps a line given again.** It drops a record whose line cursor it already holds
-  (`Lines.fresh`), and a replacement can reuse a held cursor. A record that carries a hole is
-  never dropped: it takes the held line's place.
+  (`Lines.fresh`), and a replacement can reuse held cursors. A record that carries a hole is
+  never dropped: it takes the held line's place, and so does each other record of its instance at
+  its timestamp on that page. Nothing is remembered across pages: where a page boundary splits
+  the timestamp, its lines on the other page keep their held versions until the view is read
+  again.
 - **A finished instance read to its last line** marks its newest chunk at-end. No page reads past it
   again.
 
@@ -199,7 +205,7 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
      lands on the last line the call kept. Two holes join into one, from the older edge to the
      newer (`joinHoles`).
    - A reader going newer looks back from its start (`lookBack`), its position's line included
-     (`readerStart.lookFrom`): a line a page gave stops the look, so no hole is given twice. A
+     (`readerStart.lookFrom`): a line a page gave stops the look. A
      Seen line, which the caller holds with its hole, starts no look. A later page's look
      does not know the Seen line, so where the grep rejects it, the look passes it and gives
      its hole again, as G21 states. A reader going older looks back from where its walk
@@ -209,10 +215,10 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
      gaps as lost, and a call that looked from its start before its walk found that looks
      again.
    - A hole a reader passed that no line carried rides in the cursor (`position.hole`), and a
-     page with no cursor ahead names it in a `stream-skipped` notice (`holesLeft`), unless it
-     lies wholly behind the window's start, where only a look back finds it. A cursor going
-     older owes no hole. A page turned back gives a line again with its hole, which its look
-     from its start finds.
+     page with no cursor ahead names it in a `stream-skipped` notice (`holesLeft`), as does a
+     page that reads its instance no more: it left the view or is excluded. Neither names one
+     that lies wholly behind the window's start, where only a look back finds it. A page turned
+     back gives a line again with its hole, which its look from its start finds.
    - `holeOf` and `joinHoles` take the place of the skeleton's `holeBefore`, since a walk finds
      a hole a gap at a time.
    - The cases where a rotation or a recreated pod leaves a lost gap run through `Fetch` over a
@@ -221,7 +227,53 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
      panic.
    - Not built: paging older, a hole with no kept line above it in the window is on no record
      and in no notice.
-4. **`Locate`, the stop at a restart, and a rotated log**, in the syncer. Status: Planned.
+4. **`Locate`, the stop at a restart, and a rotated log**, in the syncer. Status: Done.
+
+   - A read locates before each GET and write. A log that moved ends it Replaced at the last
+     line it wrote going newer, or the oldest going older, with no edge when it wrote none.
+   - A write of the plain log is refused where its chunk starts in a filed restart's second
+     (`logstore.ErrRestarted`).
+   - The reader cuts the page at a Replaced edge, and where it began when there is none. A
+     first page's padding that a restart cuts says `padding-short` with its container.
+   - A forward read tells a rotation from a line that moved by the timestamp of its GET's first
+     line, in range or not.
+   - A read that does not join reads the timestamp again with a GET of its own, under no limit,
+     and writes it with `Fill.Replace`, which marks the chunk `is_replaced` (migration `0002`).
+     A chunk the replacement moves off the timestamp drops its mark.
+   - A demand standing in a lost gap ends Covered with nothing proved.
+   - A reader that went on from a line at a replaced timestamp, and finds no line at its
+     position with its sum, gives the timestamp's lines again from its far side, the oldest
+     with the hole (`findFrom`). The page goes on from those lines. A reader that walks into a
+     replaced timestamp from outside it owes the same hole (`meetReplaced`): going newer, to
+     its first line at or past the timestamp, though one chunk runs across it
+     (`reachReplaced`). A look back crosses the timestamp's lines the test rejects with its
+     hole (`lookBack`).
+   - Built from task 3's gap: going older, a hole a reader crosses before its call keeps a
+     line rides in the cursor (`position.hole`), whatever an earlier page gave above it. The
+     oldest kept line at or past its newer edge carries it (`giveOwed`, `settleOwed`); with
+     none, the window's last page names it, or the page where its instance leaves the view or
+     is excluded. A hole is never lost, but may be reported more
+     than once: a line an earlier page gave may have carried it, and a replaced timestamp's
+     hole can ride on more than one line (G21).
+   - A backward read that wrote no line and never met the chunk below its gap reads newer
+     from that chunk's last line up to where it started, and marks the kubelet's first line
+     there at-beginning (`firstAbove`). A forward read whose line is gone, with no line up to
+     its far bound, proves that range lost (`Proved.Lost`), which the walk crosses with a
+     hole either way. A lost gap past a line the file no longer holds is a hole from that
+     line.
+   - The viewer never drops a record that carries a hole: it takes the held line's place and
+     keeps its key, and so does each other record of its instance at its timestamp in the same
+     batch (`Lines.fresh`). Nothing is remembered across batches. Acceptance case 27 is in
+     `lines.test.ts`.
+   - The seeded tests generate rotations (`features.rotations`), from a stream of their own:
+     before the first page, with a run an earlier view saved or not, often inside a timestamp,
+     and between pages. `servicePager` serves what the kubelet still holds and files the
+     saved runs. `TestTheFileKeepsItsInvariant` checks each chunk and link against one state
+     of the log, and `TestChangingHistoryIsReported` checks that every line not given is
+     reported and that a line repeats only at a split timestamp.
+   - Two restarts with a served previous log, paged with a counted padding, give each line
+     once.
+   - Acceptance cases 23 to 25 run through `Fetch`. No step-11 panic is left.
 
 ## Acceptance cases
 

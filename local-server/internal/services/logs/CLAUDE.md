@@ -135,20 +135,21 @@ owns the log store and is the cluster service's `CacheFileOwner`.
     between windows (`Options.More`), never inside one.
   - A first page's two reads fill the newer first; the older links up to its first line
     (`logsync.Demand.Up`).
-- **A page never passes lines a stream did not read**: a Cut stop becomes the cut, and one with
-  no edge fails the page (`errCutWithNoEdge`) unless the connection's retirement cut it
-  (`errReplaced`). A read that fails part way on a transient failure
-  (`streamFill.shortErr`) is such a stop, and the page names its stream.
-- **A change to a read path answers to `TestServicePagesJoinWithoutLossOrRepeat` and
-  `TestTheFileKeepsItsInvariant`** (seeded, over `built`).
-- **A read that reaches its backend's beginning never links** (`rotatedAway`, shared by the filler
-  and the tailer): it writes an `at_beginning` chunk with no link, so the hole is a lost gap. →
+- **A page never passes lines a stream did not read**: a Cut or Replaced stop becomes the cut,
+  and a Cut with no edge fails the page (`errCutWithNoEdge`). A read that fails part way on a
+  transient failure is such a stop, and the page names its stream.
+- **A change to a read path answers to `TestServicePagesJoinWithoutLossOrRepeat`,
+  `TestTheFileKeepsItsInvariant` and `TestChangingHistoryIsReported`** (seeded, over `built`).
+- **A read that reaches its backend's beginning never links**: it writes an `at_beginning` chunk
+  with no link, so the hole is a lost gap. →
   [ADR: a head read never links](../../../docs/adr/2026-10-17-a-head-read-never-links.md).
 - **A record carries the hole before it** (`Record.Gap`, `holes.go`): every lost gap between it and
   its stream's last line the view passes, and one past a tailer's start once the tailer has
   committed past it. A walk gives a hole between two records to the later. Its older edge's
   record, and a tail's first line on a stream, look back past the edge under
   `Retention.LookBytes`.
+- **A timestamp a read replaced** (`is_replaced`) is given again, its oldest line with a hole
+  (G47).
 
 ### Tails (`tail.go`)
 

@@ -108,6 +108,79 @@ describe('Lines.append and Lines.prepend', () => {
   });
 });
 
+describe('a line with a hole under a held cursor', () => {
+  const holed = (cursor: string, message: string): LogLine => ({
+    ...line(cursor),
+    message,
+    gap: { after: '2026-10-14T23:59:59Z', before: '2026-10-15T00:00:00Z' },
+  });
+
+  // Case 27.
+  it('takes the held line’s place and key, and is not counted as added', () => {
+    const lines = new Lines();
+    lines.reset([line('w'), line('x')], 1);
+
+    expect(lines.append([holed('x', 'y'), line('z')])).toBe(1);
+    expect(cursors(lines)).toEqual(['w', 'x', 'z']);
+    expect(lines.at(1).message).toBe('y');
+    expect(lines.keyAt(1)).toBe(0);
+
+    expect(lines.prepend([holed('w', 'v')])).toBe(0);
+    expect(lines.at(0).message).toBe('v');
+    expect(lines.keyAt(0)).toBe(-1);
+  });
+
+  it('finds the held line after a prepend and a drop moved its index', () => {
+    const lines = new Lines();
+    lines.reset([line('b'), line('c'), line('d')], 0);
+    lines.prepend([line('a')]);
+    lines.dropFirst(2);
+
+    expect(lines.append([holed('c', 'y')])).toBe(0);
+    expect(cursors(lines)).toEqual(['c', 'd']);
+    expect(lines.at(0).message).toBe('y');
+  });
+
+  it('puts each other line of its instance at its timestamp in the batch in the held line’s place', () => {
+    const lines = new Lines();
+    lines.reset([line('c1'), line('c2'), line('c3', '2026-10-15T00:00:01Z')], 0);
+
+    const z = { ...line('c2'), message: 'z' };
+    const later = { ...line('c3', '2026-10-15T00:00:01Z'), message: 'later' };
+    expect(lines.append([holed('c1', 'y'), z, later])).toBe(0);
+    expect(cursors(lines)).toEqual(['c1', 'c2', 'c3']);
+    expect(lines.at(0).message).toBe('y');
+    expect(lines.at(1).message).toBe('z');
+    expect(lines.at(2).message).toBe('m-c3');
+  });
+
+  it('leaves another instance’s held line at its timestamp alone', () => {
+    const lines = new Lines();
+    lines.reset([line('a'), line('b', '2026-10-15T00:00:00Z', 'sidecar')], 0);
+
+    const other = { ...line('b', '2026-10-15T00:00:00Z', 'sidecar'), message: 'other' };
+    expect(lines.append([holed('a', 'y'), other])).toBe(0);
+    expect(lines.at(1).message).toBe('m-b');
+  });
+
+  it('leaves a held line alone when the repeat has no hole', () => {
+    const lines = new Lines();
+    lines.reset([line('x')], 0);
+    expect(lines.append([{ ...line('x'), message: 'other' }])).toBe(0);
+    expect(lines.at(0).message).toBe('m-x');
+  });
+
+  it('leaves the held lines of its timestamp that a later batch repeats alone', () => {
+    const lines = new Lines();
+    lines.reset([line('c0'), line('c1')], 0);
+
+    expect(lines.append([holed('c0', 'y')])).toBe(0);
+    expect(lines.append([{ ...line('c1'), message: 'z' }])).toBe(0);
+    expect(lines.at(0).message).toBe('y');
+    expect(lines.at(1).message).toBe('m-c1');
+  });
+});
+
 describe('Lines.dropFirst and Lines.dropLast', () => {
   it('answer the lines dropped in their held order, and keep the kept keys', () => {
     const lines = new Lines();

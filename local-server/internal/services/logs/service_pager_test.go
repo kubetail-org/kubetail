@@ -35,10 +35,11 @@ import (
 
 // servicePager answers pages from a Service over a mirror and a kubelet that hold a
 // world: a pod for each of its living pods, on node-a, and for each of their
-// containers the log of its newest instance and of the one before it, every line
-// served. The file holds the lines of every instance the view does not read. A first
-// page reads sources, the world's containers: a source for each pod, and another for
-// those of its containers read with Previous.
+// containers the log of its newest instance and of the one before it, each line the
+// world says the kubelet serves. The file holds the lines of every instance the view
+// does not read, and of those it reads each run of lines an earlier read saved. A
+// first page reads sources, the world's containers: a source for each pod, and another
+// for those of its containers read with Previous.
 type servicePager struct {
 	svc     *Service
 	f       *fakeService
@@ -46,12 +47,17 @@ type servicePager struct {
 	sources []ScopeSource
 	// read counts the bytes of the kubelet's bodies the service has read.
 	read *atomic.Int64
+	// logs is the kubelet's log of each instance it serves, by its id, and served
+	// every state of that log, oldest first: the lines it served, at their places.
+	logs   map[string]string
+	served map[string][][]logstore.Line
 }
 
 // newServicePager is the service over w, its first pages resolved at now.
 func newServicePager(t testing.TB, w world, now time.Time) *servicePager {
 	t.Helper()
 	kubelet := newLogServer()
+	logs := map[string]string{}
 	var sources []ScopeSource
 	objects := webNodes()
 	pods := map[string]map[string]any{}
@@ -83,11 +89,13 @@ func newServicePager(t testing.TB, w world, now time.Time) *servicePager {
 
 		log := name + "/" + in.ContainerName
 		kubelet.Add(log)
+		logs[newest.id] = log
 		if previous != nil {
-			kubelet.Add(log, kubeletLines(t, *previous)...)
+			kubelet.Add(log, kubeletLines(*previous)...)
 			kubelet.Restart(log)
+			logs[previous.id] = log + "/previous"
 		}
-		kubelet.Add(log, kubeletLines(t, *newest)...)
+		kubelet.Add(log, kubeletLines(*newest)...)
 	}
 	svc, f := serviceOver(t, newMirror(t, objects...), kubelet)
 	svc.set.now = func() time.Time { return now }
@@ -96,7 +104,62 @@ func newServicePager(t testing.TB, w world, now time.Time) *servicePager {
 	client.Transport = countingTransport{RoundTripper: client.Transport, read: read}
 	f.lease.conn.HTTPClient = &client
 	fileUnread(t, svc, f, w)
-	return &servicePager{svc: svc, f: f, kubelet: kubelet, sources: sources, read: read}
+	p := &servicePager{svc: svc, f: f, kubelet: kubelet, sources: sources, read: read, logs: logs, served: map[string][][]logstore.Line{}}
+	for _, in := range w.read(nil) {
+		p.served[in.id] = [][]logstore.Line{servedLines(*in)}
+		if !slices.ContainsFunc(in.lines, func(l worldLine) bool { return !l.served }) {
+			continue
+		}
+		p.served[in.id] = append(p.served[in.id], servingLines(*in))
+		fileSaved(t, svc, f, *in)
+	}
+	return p
+}
+
+// rotate drops the oldest lines of in's log from the kubelet, every line before its
+// keep-th, as the node rotates a log away.
+func (p *servicePager) rotate(in *instance, keep int) {
+	for j := range keep {
+		in.lines[j].served = false
+	}
+	log := p.logs[in.id]
+	p.kubelet.Clear(log)
+	p.kubelet.Add(log, kubeletLines(*in)...)
+	p.served[in.id] = append(p.served[in.id], servingLines(*in))
+}
+
+// fileSaved files each run of in's lines an earlier read saved in the file behind svc,
+// at the places the kubelet served them before it rotated any away, each run a chunk
+// linked to nothing. The first is at the log's beginning where it starts there.
+func fileSaved(t testing.TB, svc *Service, f *fakeService, in instance) {
+	t.Helper()
+	all := servedLines(in)
+	var fills []logstore.Fill
+	for j, l := range in.lines {
+		switch {
+		case !l.saved:
+		case j > 0 && in.lines[j-1].saved:
+			fills[len(fills)-1].Lines = append(fills[len(fills)-1].Lines, all[j])
+		default:
+			fills = append(fills, logstore.Fill{Lines: []logstore.Line{all[j]}, AtBeginning: j == 0})
+		}
+	}
+	file := fileOf(t, svc, f)
+	rows, err := file.PutStreams(t.Context(), []logstore.Stream{worldRow(in)})
+	require.NoError(t, err)
+	for i := range fills {
+		fills[i].Stream = rows[0]
+	}
+	_, err = file.Write(t.Context(), fills, true)
+	require.NoError(t, err)
+}
+
+// worldRow is in's row in the file.
+func worldRow(in instance) logstore.Stream {
+	return logstore.Stream{
+		Namespace: in.Namespace, PodName: in.PodName, PodUID: worldPodUID(in.Namespace, in.PodName, in.podGone),
+		ContainerName: in.ContainerName, ContainerID: in.id, NodeName: "node-a", Labels: "{}",
+	}
 }
 
 // lastTwo is the newest instance of container in a living pod and the one before it,
@@ -153,14 +216,13 @@ func worldPodUID(namespace, name string, gone bool) string {
 	return uid
 }
 
-// kubeletLines is in's lines as the kubelet serves them. The service pager serves
-// every line.
-func kubeletLines(t testing.TB, in instance) []string {
-	t.Helper()
-	out := make([]string, len(in.lines))
-	for i, l := range in.lines {
-		require.True(t, l.served, "the service pager serves every line: %s", in.id)
-		out[i] = l.ts.Format(logline.KubeletTimeFormat) + " " + l.message
+// kubeletLines is in's lines the kubelet serves, as it serves them.
+func kubeletLines(in instance) []string {
+	var out []string
+	for _, l := range in.lines {
+		if l.served {
+			out = append(out, l.ts.Format(logline.KubeletTimeFormat)+" "+l.message)
+		}
 	}
 	return out
 }
@@ -175,10 +237,7 @@ func fileUnread(t testing.TB, svc *Service, f *fakeService, w world) {
 		if len(in.lines) == 0 || slices.ContainsFunc(read, func(r *instance) bool { return r.id == in.id }) {
 			continue
 		}
-		rows, err := file.PutStreams(t.Context(), []logstore.Stream{{
-			Namespace: in.Namespace, PodName: in.PodName, PodUID: worldPodUID(in.Namespace, in.PodName, in.podGone),
-			ContainerName: in.ContainerName, ContainerID: in.id, NodeName: "node-a", Labels: "{}",
-		}})
+		rows, err := file.PutStreams(t.Context(), []logstore.Stream{worldRow(in)})
 		require.NoError(t, err)
 		_, err = file.Write(t.Context(), []logstore.Fill{{Stream: rows[0], Lines: servedLines(in)}}, true)
 		require.NoError(t, err)
@@ -246,13 +305,25 @@ func (p *servicePager) rows(t *testing.T, file *logstore.Store) map[string]int64
 	return out
 }
 
-// servedLines is every line of in as the file stores it. newServicePager serves
-// every one.
+// servedLines is every line of in as the file stores it, at the place the kubelet
+// served it before it rotated any away.
 func servedLines(in instance) []logstore.Line {
 	every := func(worldLine) bool { return true }
 	out := make([]logstore.Line, len(in.lines))
 	for i, l := range in.lines {
 		out[i] = logstore.Line{TS: l.ts.UnixNano(), Ord: ordinalOf(&in, i, every), Message: l.message}
+	}
+	return out
+}
+
+// servingLines is each line of in the kubelet serves now, at the place it serves it.
+func servingLines(in instance) []logstore.Line {
+	isServed := func(l worldLine) bool { return l.served }
+	var out []logstore.Line
+	for i, l := range in.lines {
+		if l.served {
+			out = append(out, logstore.Line{TS: l.ts.UnixNano(), Ord: ordinalOf(&in, i, isServed), Message: l.message})
+		}
 	}
 	return out
 }

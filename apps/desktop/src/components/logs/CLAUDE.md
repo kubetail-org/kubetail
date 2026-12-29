@@ -44,7 +44,7 @@ The log windows, the log viewer and its headless core, and the transcript's log 
 
 **`src/lib/log-viewer/` is the viewer's headless core**; its `README.md` is the whole statement. → [ADR: a log read is a window over a range](../../../docs/adr/2026-10-23-a-log-read-is-a-window-over-a-range.md), [ADR: a bounded log window reads its dropped lines back](../../../docs/adr/2026-10-24-a-bounded-log-window-reads-dropped-lines-back.md).
 
-- **Cursors are opaque**; a line whose cursor is held is a repeat, dropped.
+- **Cursors are opaque**; a held cursor's repeat is dropped unless its batch has a hole at its stamp.
 - `LogWindow` (`window.ts`) is React-free. **It is bounded at `maxLines`**: a page past it drops lines at one edge, never on screen, and that edge reads them back from a *seam*. A dropped key comes back on another line, so the selection prunes to `firstKey`..`firstKey + count` in a layout effect. `window.test.ts` ends in a seeded walk over `FakeClient` that checks the rules after every step.
 - `LogViewerCore` reads intent off wheel, key, pointer and touch events, never a scroll event alone. Readers take its `CoreStore` through `useCoreFields`, so they re-render only for the fields they draw.
 - `FakeClient` is the tests' client; `index.ts` does not export it, and nothing in the app imports it.

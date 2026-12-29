@@ -81,7 +81,7 @@ func (s *Service) Fetch(ctx context.Context, id cluster.ClusterID, req FetchRequ
 	pq.stamp(ctx, records)
 	// 8. Work out the next cursors from where each reader stopped, within the cut. They
 	// and the answer carry only the exclusions of instances still in the view (G31). A
-	// page with no cursor ahead names each hole no line carried (G21).
+	// page names each hole no line carried that no cursor it hands on owes (G21).
 	handedOn := exclusionsIn(pq.cursor.excluded, current)
 	place := pq.nextCursors(records, cutAt, viewMoved, handedOn, now)
 	notices = append(notices, pq.holesLeft(place)...)
@@ -747,8 +747,9 @@ func paddingShort() Notice {
 // A read that stopped short of the count, for any reason but its log's end, ends the
 // padding there, and no page reads past it (paddingStop). The padding ends at the stop
 // nearest the bound, and the page says why of that one alone: a loud second is named
-// (G23), a limit says padding-short with the reason read-limit (G24), and a read that
-// failed says it with the failure's reason and its container (G26).
+// (G23), a limit says padding-short with the reason read-limit (G24), a read that failed
+// says it with the failure's reason and its container (G26), and one a restart stopped
+// says it with its container (G20).
 //
 // A read that met a previous log the cluster no longer serves wanted lines past where
 // the log broke off, so the padding names it (G22).
@@ -813,10 +814,14 @@ func (pq *pageQuery) paddingStop(pr, rr readerResult) stop {
 // paddingCut is the notice of a counted padding that pr's read ended short of its
 // count: the padding ends there (G3). A loud second is named as on any page (G23). A
 // read that failed is padding-short with the failure's reason and its container (G26),
-// and a limit padding-short with the reason read-limit (G24).
+// a restart padding-short with its container (G20), and a limit padding-short with the
+// reason read-limit (G24).
 func paddingCut(pr readerResult) Notice {
 	if l, loud := errors.AsType[kubelet.LoudSecond](pr.stop.cause); loud {
 		return loudSecondNotice(pr.st, l)
+	}
+	if pr.stop.kind == stopReplaced {
+		return Notice{Code: refusal.CodePaddingShort, Message: "the padding ends where this container restarted", Stream: new(pr.st.lineKey())}
 	}
 	if e, excluded := pr.exclusion(); excluded {
 		return Notice{Code: refusal.CodePaddingShort, Message: "the padding ends where this container's read failed: " + e.Message, Stream: new(e.Stream), Reason: e.Reason}

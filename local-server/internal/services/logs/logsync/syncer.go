@@ -198,7 +198,10 @@ func (s *syncer) cover(ctx context.Context, h *Handle, d Demand, retry bool) (Ou
 			reaches = *gap.Before
 			out.prove(next, gap.Before.Prev())
 		case inGap && gap.Lost:
-			panic("not implemented: step 11") // coverage:ignore step 11 builds lost gaps
+			// Nothing to read, and no span to hold: another read found the gap lost, past
+			// an instance's end or below a log's beginning, while the demand waited. The
+			// walk crosses it, or ends at it, as the file now says.
+			return out, nil
 		case inGap && !retry && h.caller.Limits.UsedUp():
 			edge := d.At
 			if e.from == nil {

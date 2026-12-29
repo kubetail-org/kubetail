@@ -362,6 +362,14 @@ describe('readOn', () => {
     expect(w.readOn('after')).toBe(false);
   });
 
+  it('reads on after a page whose only line took a held line’s place', () => {
+    const w = landed(HEAD, page(0, 10), { pinToEnd: false });
+    const gap = { after: line(8).timestamp, before: line(9).timestamp };
+    w.paged(w.startPage('after') as number, pageOf([{ ...line(9), message: 'y', gap }]));
+    expect(w.lineAt(9).message).toBe('y');
+    expect(w.readOn('after')).toBe(true);
+  });
+
   it('does not read on after a page of repeats that says no more', () => {
     const w = landed(TAIL, page(10, 20, { edges: END }), { pinToEnd: false });
     w.paged(w.startPage('before') as number, page(15, 18, { edges: START }));

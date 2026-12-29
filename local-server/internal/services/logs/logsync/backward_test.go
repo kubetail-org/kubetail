@@ -19,7 +19,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"net/url"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -713,4 +715,281 @@ func TestADemandOlderLinksUpToTheLineAReadGoingNewerFoundFirst(t *testing.T) {
 			assert.Equal(t, tc.spans, spansOf(t, reg, row))
 		})
 	}
+}
+
+// A backward read stops at a restart between two windows, after the window's write,
+// and ends Replaced at that window's oldest line (G20).
+func TestADemandOlderStopsAtARestartBetweenTwoWindows(t *testing.T) {
+	t.Parallel()
+	// One locate before the read, one before each of the first two GETs, and one before
+	// the first window's write: the locate before the third GET finds the log moved.
+	reg, row := testRegistry(t, noJanitor, movesAfter(4))
+	b := web1Backend()
+
+	o, err := handleOn(t, reg, row, b).Cover(t.Context(), older(logstore.Newest, 10))
+	require.NoError(t, err)
+
+	assert.Equal(t, Outcome{Ending: Replaced, Edge: new(posAt(50)), Proved: []Proved{{From: posAt(59).Next(), To: logstore.Newest.Prev()}}}, o)
+	_, lines := saved(t, reg, row)
+	assert.Equal(t, web1Lines(50, 59), lines)
+	assert.Len(t, b.Requests(), 2)
+}
+
+// A backward read whose window's write finds the log moved ends Replaced, with no
+// edge where no window was written.
+func TestADemandOlderWhoseWriteFindsTheLogMovedEndsReplaced(t *testing.T) {
+	t.Parallel()
+	reg, row := testRegistry(t, noJanitor, movesAfter(3))
+
+	o, err := handleOn(t, reg, row, web1Backend()).Cover(t.Context(), older(logstore.Newest, 10))
+	require.NoError(t, err)
+
+	assert.Equal(t, Outcome{Ending: Replaced}, o)
+	chunks, _ := saved(t, reg, row)
+	assert.Empty(t, chunks)
+}
+
+// The file holds 10:00:00 to 10:00:09 and 10:00:40 on, and the node rotated the log,
+// which the kubelet now serves from 10:00:30: a demand going older from 10:00:40 reads
+// down to the kubelet's first line, above the chunk below its gap, and marks its oldest
+// chunk at-beginning. The range between is a lost gap (G21).
+func TestADemandOlderPastARotationLeavesALostGap(t *testing.T) {
+	t.Parallel()
+	reg, row := savedRegistry(t, noJanitor, servesWeb1, logstore.Fill{Lines: web1Lines(0, 9)}, logstore.Fill{Lines: web1Lines(40, 49)})
+	b := backendOf(secondsFrom(30, 59), nil)
+	d := older(posAt(40), 100)
+	d.From = passed(web1Line(40))
+
+	o, err := handleOn(t, reg, row, b).Cover(t.Context(), d)
+	require.NoError(t, err)
+
+	assert.Equal(t, Covered, o.Ending)
+	chunks, lines := saved(t, reg, row)
+	assert.Equal(t, slices.Concat(web1Lines(0, 9), web1Lines(30, 49)), lines)
+	cov := logstore.CoverageOf(chunks, true, nil)
+	assert.Equal(t, []logstore.Span{{From: posAt(0), To: posAt(9)}, {From: posAt(30), To: posAt(49)}}, cov.Spans)
+	gap, _ := cov.GapAt(posAt(20))
+	assert.True(t, gap.Lost)
+}
+
+// The file holds 10:00:00 to 10:00:09, and the node rotated the log, which the kubelet
+// now serves from 10:00:30, or rotated it to empty: a demand going older from 10:00:20,
+// at no line, reads no line down to the chunk below its gap. A read newer from that
+// chunk's last line, up to 10:00:20, finds none, and proves the range between lost
+// (G21). It reads nothing past 10:00:20, which a closed window's bound can be. A first
+// line written there since marks its chunk at-beginning, so the range is a lost gap.
+// Where the read newer finds the log moved, the demand ends Replaced, and where it is
+// refused, Failed.
+func TestADemandOlderUnderTheLogsFirstLineLeavesALostGap(t *testing.T) {
+	t.Parallel()
+	for name, seconds := range map[string][]int{"the first line past its start": secondsFrom(30, 59), "an empty log": nil} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			reg, row := savedRegistry(t, noJanitor, servesWeb1, logstore.Fill{Lines: web1Lines(0, 9)})
+			b := backendOf(seconds, nil)
+
+			o, err := handleOn(t, reg, row, b).Cover(t.Context(), older(*upTo(20), 100))
+			require.NoError(t, err)
+
+			assert.Equal(t, Covered, o.Ending)
+			require.NotEmpty(t, o.Proved)
+			assert.Equal(t, Proved{From: posAt(9).Next(), To: upTo(20).Prev(), Lost: true}, o.Proved[0])
+			_, lines := saved(t, reg, row)
+			assert.Equal(t, web1Lines(0, 9), lines)
+		})
+	}
+	t.Run("a first line written since", func(t *testing.T) {
+		t.Parallel()
+		b := backendOf(nil, nil)
+		reg, row := savedRegistry(t, noJanitor, after(b, 1, func() { b.Add(stamped(15*time.Second, web1Line(15).Message)) }), logstore.Fill{Lines: web1Lines(0, 9)})
+
+		o, err := handleOn(t, reg, row, b).Cover(t.Context(), older(*upTo(20), 100))
+		require.NoError(t, err)
+
+		assert.Equal(t, Covered, o.Ending)
+		chunks, lines := saved(t, reg, row)
+		assert.Equal(t, slices.Concat(web1Lines(0, 9), web1Lines(15, 15)), lines)
+		gap, _ := logstore.CoverageOf(chunks, true, nil).GapAt(posAt(12))
+		assert.True(t, gap.Lost)
+	})
+	t.Run("the log moved", func(t *testing.T) {
+		t.Parallel()
+		b := backendOf(secondsFrom(30, 59), nil)
+		locate := func(ctx context.Context, inst Instance) (kubelet.Log, bool, error) {
+			if len(b.Requests()) > 0 {
+				return kubelet.Log{}, false, nil
+			}
+			return servesWeb1(ctx, inst)
+		}
+		reg, row := savedRegistry(t, noJanitor, locate, logstore.Fill{Lines: web1Lines(0, 9)})
+
+		o, err := handleOn(t, reg, row, b).Cover(t.Context(), older(*upTo(20), 100))
+		require.NoError(t, err)
+
+		assert.Equal(t, Outcome{Ending: Replaced}, o)
+	})
+	t.Run("the read refused", func(t *testing.T) {
+		t.Parallel()
+		b := backendOf(secondsFrom(30, 59), nil)
+		reg, row := savedRegistry(t, noJanitor, after(b, 1, func() {
+			b.Script(logstest.Answer{Deny: &logstest.Denial{Code: http.StatusUnauthorized, Message: "Unauthorized"}})
+		}), logstore.Fill{Lines: web1Lines(0, 9)})
+
+		o, err := handleOn(t, reg, row, b).Cover(t.Context(), older(*upTo(20), 100))
+		require.NoError(t, err)
+
+		assert.Equal(t, Failed, o.Ending)
+		assert.ErrorContains(t, o.Cause, "401 Unauthorized")
+	})
+}
+
+// The kubelet no longer serves the timestamp of the line a demand going older goes on
+// from: the line is gone, as a rotation leaves it, and its chunk is marked
+// at-beginning, so the walk ends there.
+func TestADemandOlderUnderALineTheLogNoLongerHoldsMarksItAtBeginning(t *testing.T) {
+	t.Parallel()
+	reg, row := savedRegistry(t, noJanitor, servesWeb1, logstore.Fill{Lines: web1Lines(40, 49)})
+	d := older(posAt(40), 10)
+	d.From = passed(web1Line(40))
+
+	o, err := handleOn(t, reg, row, backendOf([]int{39}, nil)).Cover(t.Context(), d)
+	require.NoError(t, err)
+
+	assert.Equal(t, Outcome{Ending: Covered}, o)
+	chunks, _ := saved(t, reg, row)
+	require.Len(t, chunks, 1)
+	assert.True(t, chunks[0].AtBeginning)
+}
+
+// x and y share a timestamp, and the file holds y and z after it, which a reader going
+// older went on from y. The node rotates x away, so the kubelet serves y where x was:
+// the first window does not end at y's position, and the read replaces the timestamp
+// (G47).
+func TestADemandOlderThatCannotJoinReplacesTheTimestamp(t *testing.T) {
+	t.Parallel()
+	y, z := logstore.Line{TS: posAt(1).TS, Ord: 1, Message: "y"}, logstore.Line{Pos: posAt(2), Message: "z"}
+	reg, row := savedRegistry(t, noJanitor, servesWeb1, logstore.Fill{Lines: []logstore.Line{y, z}})
+	b := logstest.NewBackend(stamped(time.Second, "y"), stamped(2*time.Second, "z"))
+	d := older(y.Pos, 10)
+	d.From = passed(y)
+
+	o, err := handleOn(t, reg, row, b).Cover(t.Context(), d)
+	require.NoError(t, err)
+
+	assert.Equal(t, Outcome{Ending: Covered}, o)
+	chunks, lines := saved(t, reg, row)
+	assert.Equal(t, []logstore.Line{{Pos: posAt(1), Message: "y"}, z}, lines)
+	require.Len(t, chunks, 2)
+	assert.True(t, chunks[0].Replaced)
+	assert.Equal(t, posAt(2), chunks[1].From)
+}
+
+// The chunk below a backward read's gap ends with a line the kubelet serves as
+// another: the window writes its lines above that timestamp, linked up and not down,
+// and the read replaces the timestamp.
+func TestADemandOlderWhoseChunkBelowEndsWithAnotherLineReplacesItsTimestamp(t *testing.T) {
+	t.Parallel()
+	old := append(web1Lines(0, 8), logstore.Line{Pos: posAt(9), Message: "old"})
+	reg, row := savedRegistry(t, noJanitor, servesWeb1, logstore.Fill{Lines: old}, logstore.Fill{Lines: web1Lines(40, 49)})
+	d := older(posAt(40), 100)
+	d.From = passed(web1Line(40))
+
+	o, err := handleOn(t, reg, row, web1Backend()).Cover(t.Context(), d)
+	require.NoError(t, err)
+
+	assert.Equal(t, Covered, o.Ending)
+	chunks, lines := saved(t, reg, row)
+	assert.Equal(t, web1Lines(0, 49), lines)
+	assert.True(t, slices.ContainsFunc(chunks, func(c logstore.Chunk) bool { return c.Replaced && c.From == posAt(9) }))
+}
+
+// A demand going older whose instance no request serves sends no GET, and ends
+// Replaced with no edge.
+func TestADemandOlderWhoseInstanceNoRequestServesEndsReplaced(t *testing.T) {
+	t.Parallel()
+	reg, row := testRegistry(t, noJanitor, func(context.Context, Instance) (kubelet.Log, bool, error) { return kubelet.Log{}, false, nil })
+	b := web1Backend()
+
+	o, err := handleOn(t, reg, row, b).Cover(t.Context(), older(logstore.Newest, 10))
+	require.NoError(t, err)
+
+	assert.Equal(t, Outcome{Ending: Replaced}, o)
+	assert.Empty(t, b.Requests())
+}
+
+// locates is how many calls run makes of the Locate it is given, which finds web1
+// where web1Log says, run on a fresh file.
+func locates(run func(Locate)) int {
+	calls := 0
+	run(func(ctx context.Context, inst Instance) (kubelet.Log, bool, error) {
+		calls++
+		return servesWeb1(ctx, inst)
+	})
+	return calls
+}
+
+// movesAtLast is a Locate that finds web1's log moved at the last of the calls run
+// makes (locates).
+func movesAtLast(run func(Locate)) Locate { return movesAfter(locates(run) - 1) }
+
+// A backward read's last write, the mark at-beginning of the log's first line or of a
+// line that is gone, finds the log moved: the demand ends Replaced at the oldest line
+// written, and nothing is marked.
+func TestADemandOlderWhoseMarkFindsTheLogMovedEndsReplaced(t *testing.T) {
+	t.Parallel()
+	gone := older(posAt(40), 10)
+	gone.From = passed(web1Line(40))
+	for name, tc := range map[string]struct {
+		fills []logstore.Fill
+		b     func() *logstest.Backend
+		d     Demand
+		edge  *logstore.Pos
+	}{
+		"the log's first line": {nil, web1Backend, older(from(5), 100), new(posAt(0))},
+		"a line that is gone":  {[]logstore.Fill{{Lines: web1Lines(40, 49)}}, func() *logstest.Backend { return backendOf([]int{39}, nil) }, gone, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			locate := movesAtLast(func(locate Locate) {
+				reg, row := savedRegistry(t, noJanitor, locate, tc.fills...)
+				_, err := handleOn(t, reg, row, tc.b()).Cover(t.Context(), tc.d)
+				require.NoError(t, err)
+			})
+			reg, row := savedRegistry(t, noJanitor, locate, tc.fills...)
+
+			o, err := handleOn(t, reg, row, tc.b()).Cover(t.Context(), tc.d)
+			require.NoError(t, err)
+
+			assert.Equal(t, Replaced, o.Ending)
+			assert.Equal(t, tc.edge, o.Edge)
+			chunks, _ := saved(t, reg, row)
+			for _, c := range chunks {
+				assert.False(t, c.AtBeginning)
+			}
+		})
+	}
+}
+
+// A backward read whose last write the file fails fails the demand.
+func TestADemandOlderWhoseMarkTheFileFailsFails(t *testing.T) {
+	t.Parallel()
+	last := locates(func(locate Locate) {
+		reg, row := testRegistry(t, noJanitor, locate)
+		_, err := handleOn(t, reg, row, web1Backend()).Cover(t.Context(), older(from(5), 100))
+		require.NoError(t, err)
+	})
+	file, row := testFile(t, noJanitor)
+	calls := 0
+	locate := func(ctx context.Context, inst Instance) (kubelet.Log, bool, error) {
+		if calls++; calls == last {
+			assert.NoError(t, file.Close())
+		}
+		return servesWeb1(ctx, inst)
+	}
+	reg := NewRegistry(file, locate, nil, DefaultTiming)
+	t.Cleanup(func() { _ = reg.Close() })
+
+	_, err := handleOn(t, reg, row, web1Backend()).Cover(t.Context(), older(from(5), 100))
+
+	require.ErrorIs(t, err, logstore.ErrClosed)
 }

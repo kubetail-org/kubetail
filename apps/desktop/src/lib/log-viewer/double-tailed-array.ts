@@ -28,9 +28,7 @@ export class DoubleTailedArray<T> {
   }
 
   at(index: number): T {
-    if (!Number.isInteger(index) || index < 0 || index >= this.length) {
-      throw new RangeError(`index ${index} is outside 0..${this.length - 1}`);
-    }
+    this.check(index);
     return index < this.head.length ? this.head[this.head.length - 1 - index] : this.tail[index - this.head.length];
   }
 
@@ -49,6 +47,13 @@ export class DoubleTailedArray<T> {
   /** Unchecked: a key outside the held range answers an index outside the length. */
   indexOfKey(key: number): number {
     return key - this.keyOffset;
+  }
+
+  /** Puts `item` at `index` in place of the element there, which keeps its key. */
+  set(index: number, item: T): void {
+    this.check(index);
+    if (index < this.head.length) this.head[this.head.length - 1 - index] = item;
+    else this.tail[index - this.head.length] = item;
   }
 
   // Both add with a loop: a spread's arguments are capped, and a follow's batch is not.
@@ -78,5 +83,11 @@ export class DoubleTailedArray<T> {
     // The head is reversed, so its last elements are at its start.
     const dropped = this.head.splice(0, count - fromTail).toReversed();
     return dropped.concat(this.tail.splice(this.tail.length - fromTail));
+  }
+
+  private check(index: number): void {
+    if (!Number.isInteger(index) || index < 0 || index >= this.length) {
+      throw new RangeError(`index ${index} is outside 0..${this.length - 1}`);
+    }
   }
 }

@@ -94,17 +94,17 @@ func mergePlaceOf(ranks map[instanceKey]int, rec logline.Record) mergePlace {
 }
 
 // cutAtStops is records, merged in dir's order, cut at the nearest edge where a reader
-// stopped Cut, and that edge, nil when no reader was cut. The page keeps no line of
-// any instance past it: the cut instance is read on, and its lines must not land
-// behind ones already shown. An exclusion does not cut the page. Every Cut stop has an
-// edge (reader.walkToStop); one that is no line cuts the page all the same.
+// stopped Cut or Replaced, and that edge, nil when no reader was cut. The page keeps no
+// line of any instance past it: the cut instance is read on, and its lines must not
+// land behind ones already shown. A Replaced one is read on by the next page, which
+// resolves its instances again (G20). An exclusion does not cut the page. Every Cut
+// and Replaced stop has an edge (reader.walkToStop); one that is no line cuts the page
+// all the same.
 func cutAtStops(records []logline.Record, readerResults []readerResult, dir logline.Direction) ([]logline.Record, *mergePlace) {
 	var cut *mergePlace
 	for rank, rr := range readerResults {
 		switch rr.stop.kind {
-		case stopReplaced:
-			panic("not implemented: step 11") // coverage:ignore step 11 builds a replaced instance
-		case stopCut:
+		case stopCut, stopReplaced:
 			edge := mergePlace{rank: rank, pos: *rr.stop.edge}
 			if cut == nil || compareMergePlacesIn(dir, edge, *cut) < 0 {
 				cut = &edge

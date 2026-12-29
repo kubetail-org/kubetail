@@ -128,8 +128,13 @@ type Outcome struct {
 
 // Proved is a range of an instance's log the walk after a read may cross, From and
 // To both included: one the read proved holds no line, or the stretch of a loud second
-// it left unread. No chunk records it: a chunk starts and ends at a line.
-type Proved struct{ From, To logstore.Pos }
+// it left unread. No chunk records it: a chunk starts and ends at a line. Lost is the
+// lines that lay there rotated away, with the line the read went on from: the walk
+// crosses the range with a hole.
+type Proved struct {
+	From, To logstore.Pos
+	Lost     bool
+}
 
 // prove adds the range from from to to, both included, to what the walk after o's
 // read may cross. A range that holds no place adds nothing.

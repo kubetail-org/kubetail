@@ -15,6 +15,7 @@
 package logstore
 
 import (
+	"math"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -376,6 +377,133 @@ func TestAWriteThatCannotReadTheFileFails(t *testing.T) {
 			assert.ErrorContains(t, err, "write: ")
 			assert.ErrorContains(t, err, "no such table")
 			assert.Empty(t, positions(t, s, id))
+		})
+	}
+}
+
+// replaced is c marked replaced.
+func replaced(c Chunk) Chunk {
+	c.Replaced = true
+	return c
+}
+
+// A read that could not join at second 2 replaces what the file holds there: the
+// lines go and its own take their place, in a chunk marked replaced and linked to
+// nothing. The chunk that ended there ends before it, and the link to a line there
+// goes (G47).
+func TestAReplacementWritesOverItsTimestamp(t *testing.T) {
+	t.Parallel()
+	s := newTestStore(t)
+	id := streamOf(t, s)
+	write(t, s, Fill{Stream: id, Lines: lines(at(1, 0), at(2, 0), at(2, 1))},
+		Fill{Stream: id, Prev: new(at(2, 1)), Lines: lines(at(3, 0))})
+
+	write(t, s, Fill{Stream: id, Lines: []Line{{Pos: at(2, 0), Message: "y"}}, Replace: true})
+
+	assert.Equal(t, []Pos{at(1, 0), at(2, 0), at(3, 0)}, positions(t, s, id))
+	assert.Equal(t, []Chunk{chunk(at(1, 0), at(1, 0)), replaced(chunk(at(2, 0), at(2, 0))), chunk(at(3, 0), at(3, 0))}, chunksOfStream(t, s, id))
+	assert.Equal(t, []Line{{Pos: at(2, 0), Message: "y"}}, linesOf(t, s, id, at(2, 0)))
+}
+
+// linesOf is the stream id's lines at p's timestamp.
+func linesOf(t *testing.T, s *Store, id int64, p Pos) []Line {
+	t.Helper()
+	var out []Line
+	err := s.Read(t.Context(), func(r Reader) error {
+		return r.Lines(id, Pos{TS: p.TS - 1, Ord: math.MaxInt}, Pos{TS: p.TS, Ord: math.MaxInt}, func(l Line) bool {
+			out = append(out, l)
+			return true
+		})
+	})
+	require.NoError(t, err)
+	return out
+}
+
+// A chunk that starts at the replaced timestamp starts past it, no longer at the
+// beginning nor linked; one that lies wholly in it goes; one that runs across it keeps
+// its claim.
+func TestAReplacementMovesTheChunksThatStartInIt(t *testing.T) {
+	t.Parallel()
+	s := newTestStore(t)
+	moved, gone, across := streamOf(t, s), otherStream(t, s, "containerd://2"), otherStream(t, s, "containerd://3")
+	write(t, s, Fill{Stream: moved, Lines: lines(at(1, 0))},
+		Fill{Stream: moved, Prev: new(at(1, 0)), Lines: lines(at(2, 0), at(3, 0)), AtBeginning: true},
+		Fill{Stream: gone, Lines: lines(at(2, 0), at(2, 1))},
+		Fill{Stream: across, Lines: lines(at(1, 0), at(2, 0), at(3, 0))})
+
+	for _, id := range []int64{moved, gone, across} {
+		write(t, s, Fill{Stream: id, Lines: lines(at(2, 0)), Replace: true})
+	}
+
+	assert.Equal(t, []Chunk{chunk(at(1, 0), at(1, 0)), replaced(chunk(at(2, 0), at(2, 0))), chunk(at(3, 0), at(3, 0))}, chunksOfStream(t, s, moved))
+	assert.Equal(t, []Chunk{replaced(chunk(at(2, 0), at(2, 0)))}, chunksOfStream(t, s, gone))
+	assert.Equal(t, []Pos{at(2, 0)}, positions(t, s, gone))
+	assert.Equal(t, []Chunk{chunk(at(1, 0), at(3, 0)), replaced(chunk(at(2, 0), at(2, 0)))}, chunksOfStream(t, s, across))
+}
+
+// A chunk a replacement moves off its timestamp is no longer marked: the mark is its
+// first timestamp's, and the lines there now are another chunk's.
+func TestAChunkMovedOffAReplacedTimestampIsNotMarked(t *testing.T) {
+	t.Parallel()
+	s := newTestStore(t)
+	id := streamOf(t, s)
+	write(t, s, Fill{Stream: id, Lines: lines(at(2, 0)), Replace: true},
+		Fill{Stream: id, Lines: lines(at(2, 0), at(3, 0))})
+
+	write(t, s, Fill{Stream: id, Lines: lines(at(2, 0)), Replace: true})
+
+	assert.Equal(t, []Chunk{replaced(chunk(at(2, 0), at(2, 0))), chunk(at(3, 0), at(3, 0))}, chunksOfStream(t, s, id))
+}
+
+// otherStream files another instance of app, id, and answers its row.
+func otherStream(t *testing.T, s *Store, id string) int64 {
+	t.Helper()
+	ids, err := s.PutStreams(t.Context(), []Stream{{Namespace: "web", PodName: "api-7f9c", ContainerName: "app", ContainerID: id}})
+	require.NoError(t, err)
+	return ids[0]
+}
+
+// A read of the current log whose chunk starts in the second the instance finished,
+// where the next one started, is refused once the file holds the restart: it may be
+// the next instance's (G25). One that joined a line from before that second, or read
+// the previous log, is written.
+func TestARestartRefusesACurrentReadThatStartsInItsSecond(t *testing.T) {
+	t.Parallel()
+	s := newTestStore(t)
+	ids, err := s.PutStreams(t.Context(), restarted(5))
+	require.NoError(t, err)
+	write(t, s, Fill{Stream: ids[0], Lines: lines(at(1, 0))})
+
+	_, err = s.Write(t.Context(), []Fill{{Stream: ids[0], Lines: lines(halfPast(5, 0)), Current: true}}, false)
+	require.ErrorIs(t, err, ErrRestarted)
+	assert.Equal(t, []Pos{at(1, 0)}, positions(t, s, ids[0]))
+
+	write(t, s, Fill{Stream: ids[0], Prev: new(at(1, 0)), Lines: lines(halfPast(5, 0)), Current: true})
+	write(t, s, Fill{Stream: ids[0], Lines: lines(halfPast(5, 1))})
+	assert.Equal(t, []Pos{at(1, 0), halfPast(5, 0), halfPast(5, 1)}, positions(t, s, ids[0]))
+}
+
+// A write whose restart check or replacement the file fails fails whole.
+func TestAWriteFailsWhenTheFileFailsItsCheckOrReplacement(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		breakFile func(t *testing.T, s *Store)
+		fill      Fill
+	}{
+		"the check":       {func(t *testing.T, s *Store) { alter(t, s, `ALTER TABLE streams DROP COLUMN started_at`) }, Fill{Lines: lines(at(2, 0)), Current: true}},
+		"the replacement": {func(t *testing.T, s *Store) { refuse(t, s, "DELETE", "lines") }, Fill{Lines: lines(at(1, 0)), Replace: true}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newTestStore(t)
+			tc.fill.Stream = streamOf(t, s)
+			write(t, s, Fill{Stream: tc.fill.Stream, Lines: lines(at(1, 0))})
+			tc.breakFile(t, s)
+
+			_, err := s.Write(t.Context(), []Fill{tc.fill}, false)
+
+			require.Error(t, err)
+			assert.Equal(t, []Chunk{chunk(at(1, 0), at(1, 0))}, chunksOfStream(t, s, tc.fill.Stream))
 		})
 	}
 }
