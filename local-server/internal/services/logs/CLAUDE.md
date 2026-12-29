@@ -144,7 +144,7 @@ owns the log store and is the cluster service's `CacheFileOwner`.
 - **A read that reaches its backend's beginning never links** (`rotatedAway`, shared by the filler
   and the tailer): it writes an `at_beginning` chunk with no link, so the hole is a lost gap. →
   [ADR: a head read never links](../../../docs/adr/2026-10-17-a-head-read-never-links.md).
-- **A record carries the hole before it** (`Record.Gap`, `gaps.go`): every lost gap between it and
+- **A record carries the hole before it** (`Record.Gap`, `holes.go`): every lost gap between it and
   its stream's last line the view passes, and one past a tailer's start once the tailer has
   committed past it. A walk gives a hole between two records to the later. Its older edge's
   record, and a tail's first line on a stream, look back past the edge under

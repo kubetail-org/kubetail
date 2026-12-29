@@ -192,7 +192,35 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
      read.
    - A gap with lines on both sides, which the walk then meets, is a hole: task 3's.
 3. **Lost gaps and holes**, in the reader. Moves the cases of `kubelet/continuity_test.go` where
-   a read cannot join onto the engine's own reads. Status: Planned.
+   a read cannot join onto the engine's own reads. Status: Done.
+
+   - A walk crosses a lost gap with no demand and gives its hole to the later of the two lines
+     (`passHole`): going newer the reader owes it to its next kept line, and going older it
+     lands on the last line the call kept. Two holes join into one, from the older edge to the
+     newer (`joinHoles`).
+   - A reader going newer looks back from its start (`lookBack`), its position's line included
+     (`readerStart.lookFrom`): a line a page gave stops the look, so no hole is given twice. A
+     Seen line, which the caller holds with its hole, starts no look. A later page's look
+     does not know the Seen line, so where the grep rejects it, the look passes it and gives
+     its hole again, as G21 states. A reader going older looks back from where its walk
+     stopped below its last line. The look reads through lines the test rejects, up to
+     `Retention.LookBytes`, and stops at a kept line or a live gap.
+     Once the cluster no longer serves a previous log, the look, as the walk, takes each of its
+     gaps as lost, and a call that looked from its start before its walk found that looks
+     again.
+   - A hole a reader passed that no line carried rides in the cursor (`position.hole`), and a
+     page with no cursor ahead names it in a `stream-skipped` notice (`holesLeft`), unless it
+     lies wholly behind the window's start, where only a look back finds it. A cursor going
+     older owes no hole. A page turned back gives a line again with its hole, which its look
+     from its start finds.
+   - `holeOf` and `joinHoles` take the place of the skeleton's `holeBefore`, since a walk finds
+     a hole a gap at a time.
+   - The cases where a rotation or a recreated pod leaves a lost gap run through `Fetch` over a
+     file built as the read leaves it, since the read that writes it is task 4's.
+   - The replaced timestamp (G47), its mark and the `Replaced` ending are task 4's, and still
+     panic.
+   - Not built: paging older, a hole with no kept line above it in the window is on no record
+     and in no notice.
 4. **`Locate`, the stop at a restart, and a rotated log**, in the syncer. Status: Planned.
 
 ## Acceptance cases

@@ -2172,10 +2172,14 @@ func TestAPageReadNewerIsCutAtALoudSecondsEndAndReadsOnPastIt(t *testing.T) {
 // s, keeping every line.
 func web1ReaderFrom(c pageCursor, file *logstore.Store, row int64, s *scriptedSyncer) *reader {
 	start := c.startOf(web1Stream())
-	return &reader{
-		file: file, syncer: s, st: web1Stream(), row: row, at: start.at, from: start.from, dir: c.dir, far: c.far(),
-		keep: func(int64, string) bool { return true },
+	r := &reader{
+		file: file, syncer: s, st: web1Stream(), row: row, at: start.at, from: start.from, hole: start.hole, dir: c.dir, far: c.far(),
+		keep: func(int64, string) bool { return true }, lookBytes: testRetention.LookBytes,
 	}
+	if c.dir == logline.Newer {
+		r.lookFrom = start.lookFrom()
+	}
+	return r
 }
 
 // web1Page is the page of pageSize lines c answers over web-1 alone, read by
@@ -2188,7 +2192,8 @@ func web1Page(t *testing.T, c pageCursor, pageSize int, file *logstore.Store, ro
 	require.NoError(t, err)
 	pq.readerResults = results
 	records, cut, notices := pq.cut()
-	return pq.answer(records, pq.nextCursors(records, cut, false, nil, closed), notices, nil)
+	place := pq.nextCursors(records, cut, false, nil, closed)
+	return pq.answer(records, place, append(notices, pq.holesLeft(place)...), nil)
 }
 
 // tooLoudOver is cover, a syncer's answer, with its Cut caused by the loud second at
