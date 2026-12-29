@@ -276,16 +276,21 @@ func (g gen) request(w world) FetchRequest {
 	if g.chance(0.3) {
 		req.Grep = []string{"^a", "[bc]", "^d1", "^zz"}[g.IntN(4)]
 	}
+	var excluded map[instanceKey]bool
+	if g.built.excluded && g.excluded.Float64() < 0.2 {
+		excluded = g.exclusions(w)
+	}
 	// Never Before an open Since: its page says empty-padding (G4), and the checks take
 	// no notice but a byte cap's.
 	if g.built.span && req.Since != nil && g.pad.Float64() < 0.3 {
 		req.Before = g.padding(5)
 	}
-	// A counted After that the lines past Until do not fill keeps the window live (G5).
+	// A counted After that the lines past Until do not fill keeps the window live (G5):
+	// an excluded instance's lines fill none of it.
 	if g.built.span && (req.Until != nil || g.built.live) && g.pad.Float64() < 0.3 {
 		most := 5
 		if !g.built.live {
-			most = min(most, w.linesAfter(*req.Until))
+			most = min(most, w.linesAfter(*req.Until, excluded))
 		}
 		req.After = g.padding(most)
 	}
@@ -296,31 +301,36 @@ func (g gen) request(w world) FetchRequest {
 	if g.built.seen && req.Before == (Padding{}) && req.After == (Padding{}) && g.seen.Float64() < 0.3 {
 		req.Seen = g.seenLines(w)
 	}
-	if g.built.excluded && g.excluded.Float64() < 0.2 {
-		req.Excluded = g.exclusions(w)
+	for _, in := range w.instances {
+		if excluded[in.key()] {
+			req.Excluded = append(req.Excluded, in.exclusion(g.exclusionReason()))
+		}
 	}
 	g.caps(&req)
 	return req
 }
 
-// exclusions is an exclusion of about a third of w's instances, read-failed or
-// denied, never of every one: a view whose every instance is excluded is an error
-// (G35).
-func (g gen) exclusions(w world) []string {
-	var out []string
+// exclusions is about a third of w's instances, never every one: a view whose every
+// instance is excluded is an error (G35).
+func (g gen) exclusions(w world) map[instanceKey]bool {
+	out := map[instanceKey]bool{}
 	for _, in := range w.instances {
 		if g.excluded.Float64() < 0.3 {
-			reason := refusal.CodeReadFailed
-			if g.excluded.Float64() < 0.5 {
-				reason = refusal.CodeDenied
-			}
-			out = append(out, in.exclusion(reason))
+			out[in.key()] = true
 		}
 	}
 	if len(out) == len(w.instances) {
 		return nil
 	}
 	return out
+}
+
+// exclusionReason is read-failed or denied, at even odds.
+func (g gen) exclusionReason() refusal.Code {
+	if g.excluded.Float64() < 0.5 {
+		return refusal.CodeDenied
+	}
+	return refusal.CodeReadFailed
 }
 
 // seenLines is a Seen entry for about half of w's instances, each a line of the
@@ -353,10 +363,11 @@ func (g gen) padding(most int) Padding {
 	return Padding{Span: g.span()}
 }
 
-// linesAfter is how many lines of every instance the view reads are stamped after t.
-func (w world) linesAfter(t time.Time) int {
+// linesAfter is how many lines of every instance the view reads, but those excluded,
+// are stamped after t.
+func (w world) linesAfter(t time.Time, excluded map[instanceKey]bool) int {
 	n := 0
-	for _, in := range w.read(nil) {
+	for _, in := range w.read(excluded) {
 		for _, l := range in.lines {
 			if l.readable() && l.ts.After(t) {
 				n++

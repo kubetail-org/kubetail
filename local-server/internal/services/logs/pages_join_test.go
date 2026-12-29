@@ -262,6 +262,19 @@ func TestTheGeneratorMakesTheHardCases(t *testing.T) {
 		assert.Zero(t, c.req.Before, "seed %d: padding with none built", seed)
 		assert.Zero(t, c.req.After, "seed %d: padding with none built", seed)
 		assert.Empty(t, c.req.Seen, "seed %d: Seen with none built", seed)
+		assert.Empty(t, c.req.Excluded, "seed %d: Excluded with none built", seed)
+	}
+}
+
+// Without live windows built, the generator closes every window: a counted After the
+// view's lines fill, the lines of the instances a request excludes left out (G5).
+func TestTheGeneratorClosesEveryWindowWithoutLive(t *testing.T) {
+	t.Parallel()
+	closed := everything
+	closed.live = false
+	for seed := range seeds(2000) {
+		c := newGen(uint64(seed), closed).stableCase()
+		assert.False(t, c.w.firstPage(c.req, c.now).live, "seed %d: a live window with none built\n%v%+v", seed, c.w, c.req)
 	}
 }
 
