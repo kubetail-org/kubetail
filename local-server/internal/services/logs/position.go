@@ -390,6 +390,13 @@ func (e paddingEdge) compareIn(dir logline.Direction, pos logstore.Pos, st strea
 	return order
 }
 
+// readsBothWays is whether c is of a first page with a counted padding behind it,
+// which the page reads both ways from the range's bound (readBothWays). A cursor that
+// holds the padding's edge is of a later page.
+func (c pageCursor) readsBothWays() bool {
+	return len(c.positions) == 0 && c.countedIn(c.dir.Back()) != 0
+}
+
 // asFirstPage is c for a page that reads both ways (readsBothWays): one with no
 // position reads as a first page does, so it owes the counted padding ahead by its
 // count, and its way names the padding it reads behind it (fromLast). An edge c holds

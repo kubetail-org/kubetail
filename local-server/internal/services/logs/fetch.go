@@ -129,11 +129,16 @@ func (s *Service) acquirePageQuery(ctx context.Context, id cluster.ClusterID, sp
 	budget.left.Store(s.set.walkBudget)
 	// The page answers and hands on only the exclusions still in effect (G31).
 	spec.cursor.excluded = exclusionsIn(spec.cursor.excluded, resolved.streams)
+	// Decided on the cursor before Seen gives it positions: an instance Seen does not
+	// name reads as the cursor alone would read it (G33).
+	bothWays := spec.cursor.readsBothWays()
+	if bothWays {
+		spec.cursor = spec.cursor.asFirstPage()
+	}
 	// The streams order a Seen line at a padding edge's moment.
 	spec.cursor = spec.cursor.withSeen(spec.seen, resolved.streams)
-	pq = &pageQuery{pageSpec: spec, resolved: resolved, reg: reg, keep: spec.keepLine, budget: budget, lookBytes: s.set.lookBytes}
-	if pq.readsBothWays() {
-		pq.cursor = pq.cursor.asFirstPage()
+	pq = &pageQuery{pageSpec: spec, resolved: resolved, reg: reg, keep: spec.keepLine, budget: budget, lookBytes: s.set.lookBytes, bothWays: bothWays}
+	if bothWays {
 		pq.padBudget = &walkBudget{}
 		pq.padBudget.left.Store(s.set.walkBudget)
 	}
@@ -295,6 +300,9 @@ type pageQuery struct {
 	// padResults is how each stream's read of a first page's counted padding behind it
 	// went, in the streams' order, nil for any other page (readBothWays).
 	padResults []readerResult
+	// bothWays is whether the page reads both ways (pageCursor.readsBothWays), decided
+	// on its cursor before Seen gave it positions.
+	bothWays bool
 	// padding is what the page found of that padding, once joinPadding has put its
 	// lines in front of readerResults'.
 	padding pagePadding
@@ -362,7 +370,7 @@ func (pq *pageQuery) takeSyncers(ctx context.Context, backend kubelet.Backend, t
 		return err
 	}
 	var padLimits []*kubelet.Limits
-	if pq.readsBothWays() {
+	if pq.bothWays {
 		padQuota := quota
 		padQuota.Query = quota.Query / padQuotaShare
 		quota.Query -= padQuota.Query
@@ -396,14 +404,6 @@ func (pq *pageQuery) takeSyncers(ctx context.Context, backend kubelet.Backend, t
 // padQuotaShare is the part of a page's download budget kept for the read of a first
 // page's counted padding behind: one in padQuotaShare.
 const padQuotaShare = 4
-
-// readsBothWays is whether the page is a first page with a counted padding behind it,
-// which it reads both ways from the range's bound (readBothWays). A cursor that holds
-// the padding's edge is of a later page.
-func (pq *pageQuery) readsBothWays() bool {
-	c := pq.cursor
-	return len(c.positions) == 0 && c.countedIn(c.dir.Back()) != 0
-}
 
 // release gives back each stream's syncers.
 func (pq *pageQuery) release() {
@@ -505,7 +505,7 @@ func (r sharingReader) next(ctx context.Context, n int) (readerResult, error) {
 // cluster. A first page whose counted padding lies behind it reads both ways
 // (readBothWays).
 func (pq *pageQuery) collectLines(ctx context.Context) error {
-	if pq.readsBothWays() {
+	if pq.bothWays {
 		return pq.readBothWays(ctx)
 	}
 	readerResults, err := pq.readAll(ctx, pq.readers())
@@ -547,6 +547,11 @@ func (pq *pageQuery) readBothWays(ctx context.Context) error {
 				if _, excluded := before[i].exclusion(); excluded {
 					lr = endedReader{st: r.st, stop: stop{kind: before[i].stop.kind, cause: before[i].stop.cause}}
 				}
+			}
+			// An instance Seen placed starts from the caller's line, which is past the
+			// padding behind: it gives none of it.
+			if _, placed := pq.cursor.positions[keyOf(r.st)]; placed && way != dir {
+				lr = endedReader{st: r.st, stop: stop{kind: stopEnd}}
 			}
 			lineReaders[i] = sharingReader{limits: limits, lineReader: lr}
 		}

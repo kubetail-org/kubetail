@@ -4208,6 +4208,48 @@ func TestSeenAtACountedBeforesEdgeMomentIsHeldAsTheMergeOrdersIt(t *testing.T) {
 	assert.Equal(t, webStream.key, next.Records[0].Stream)
 }
 
+// Beside a Next with no position whose counted Before has no edge yet, Seen starts the
+// instance it names from the caller's line, and every other still reads the padding
+// behind: web-3's 10:00:03 is the Before's line (G3, G33).
+func TestSeenBesideANextWithNoPositionKeepsTheCountedBefore(t *testing.T) {
+	t.Parallel()
+	server := newLogServer()
+	for _, l := range []struct {
+		stream string
+		second int
+	}{{"prod/web-1/app", 1}, {"prod/web-3/app", 3}, {"prod/web-2/app", 6}, {"prod/web-2/app", 10}, {"prod/web-1/app", 15}, {"prod/web-1/app", 20}} {
+		server.Add(l.stream, fmt.Sprintf("%s %d", at(time.Duration(l.second)*time.Second).Format(logline.KubeletTimeFormat), l.second))
+	}
+	web1 := pod("web-1", "uid-web-1", "node-a", webReplicaSet(), container{name: "app"})
+	f := newMirror(t, append([]map[string]any{
+		workload("apps/v1", "Deployment", "web", "dep-web", nil),
+		workload("apps/v1", "ReplicaSet", "web-7d9f", "rs-web", controller("apps/v1", "Deployment", "web", "dep-web")),
+		web1,
+	}, webNodes()...)...)
+	svc, _ := serviceOver(t, f, server)
+
+	last, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, Since: timeAt(4 * time.Second), Until: timeAt(time.Minute), Before: Padding{Lines: 1}, PageFrom: PageFromLast, PageSize: 1})
+	require.NoError(t, err)
+	require.Equal(t, []int{20}, secondsOf(last.Records))
+	require.NotNil(t, last.Page.Prev)
+
+	// With web-1 gone, the page back has nothing to show and hands on a Next with no
+	// position, whose Before has no edge yet.
+	f.store.Delete(t, web1)
+	back, err := svc.Fetch(t.Context(), "7", FetchRequest{Cursor: last.Page.Prev, PageSize: 1})
+	require.NoError(t, err)
+	require.Empty(t, back.Records)
+	require.NotNil(t, back.Page.Next)
+
+	f.store.Apply(t, pod("web-2", "uid-web-2", "node-b", webReplicaSet(), container{name: "app"}))
+	f.store.Apply(t, pod("web-3", "uid-web-3", "node-a", webReplicaSet(), container{name: "app"}))
+	seen := []string{logline.Encode(lineAt(web2Stream.key, 6*time.Second, 0))}
+	next, err := svc.Fetch(t.Context(), "7", FetchRequest{Cursor: back.Page.Next, Seen: seen})
+	require.NoError(t, err)
+	assert.Equal(t, []int{3, 10}, secondsOf(next.Records))
+	assert.Empty(t, next.Notices)
+}
+
 // Beside a Next whose instances read from the window's edge, an entry for an instance
 // the view does not read puts no line behind the page: it has no Prev (G19, G33).
 func TestSeenOfAnInstanceTheViewDoesNotReadBesideANextGivesNoPrev(t *testing.T) {
