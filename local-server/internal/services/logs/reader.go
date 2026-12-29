@@ -429,6 +429,9 @@ func (r *reader) walk(rd logstore.Reader, cov logstore.Coverage, n int, res *rea
 		if r.from == nil {
 			d.Up = r.up
 		}
+		if r.pad != nil {
+			d.Pad = &logsync.PadCount{Beyond: r.pad.beyond, Left: r.pad.left}
+		}
 		return &d, nil
 	}
 }

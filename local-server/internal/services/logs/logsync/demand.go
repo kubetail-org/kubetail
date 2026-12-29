@@ -56,12 +56,31 @@ type Demand struct {
 	// Want kept lines past At, plus one.
 	Want int
 	Keep func(ts int64, message string) bool
+	// Pad is the counted padding the reader moves into, nil with none. A forward read
+	// stops once it has written the padding's lines too. A backward read reads by
+	// window, whatever the padding.
+	Pad *PadCount
 	// Up is the saved line a backward read links its first window up to, nil with
 	// none: the line just past the gap, where a read proved the stretch from At to it
 	// empty. A first page's read going newer proves it for the one going older from the
 	// same place (G3), and an earlier try for the empty windows it read below the line.
 	// A read links up only while the line is the gap's newer edge.
 	Up *logstore.Pos
+}
+
+// PadCount is a counted padding a reader moves into: Beyond is whether a line stamped
+// ts lies in it, and Left the lines of it the reader still needs.
+type PadCount struct {
+	Beyond func(ts int64) bool
+	Left   int
+}
+
+// less is p with n fewer lines left, nil for no padding.
+func (p *PadCount) less(n int) *PadCount {
+	if p == nil {
+		return nil
+	}
+	return &PadCount{Beyond: p.Beyond, Left: max(p.Left-n, 0)}
 }
 
 // Ending is how a demand ended.
