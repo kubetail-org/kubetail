@@ -634,6 +634,7 @@ func TestACutStandsAtACutPlace(t *testing.T) {
 		{"inside a timestamp, going newer", pos(ts, 3), logline.Newer, pos(ts, 0)},
 		{"before a timestamp, going older", pos(ts, -1), logline.Older, pos(ts, 0)},
 		{"inside a timestamp, going older", pos(ts, 3), logline.Older, pos(ts, math.MaxInt)},
+		{"before the first moment, going newer", pos(math.MinInt64, -1), logline.Newer, pos(math.MinInt64, -1)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
