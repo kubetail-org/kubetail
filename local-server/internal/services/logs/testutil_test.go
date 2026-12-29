@@ -844,7 +844,7 @@ func rowsOf(t *testing.T, svc *Service, f *fakeService, pod string) []logstore.S
 }
 
 // fileOf is the log file of f's active cache, for a test to read.
-func fileOf(t *testing.T, svc *Service, f *fakeService) *logstore.Store {
+func fileOf(t testing.TB, svc *Service, f *fakeService) *logstore.Store {
 	t.Helper()
 	file, err := svc.files.OpenOrCreate(int64(f.active.Cache.ID))
 	require.NoError(t, err)

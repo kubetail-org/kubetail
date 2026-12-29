@@ -153,7 +153,22 @@ After two restarts the node has removed B's log, or the kubelet answers an error
 
 Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 
-1. **Which instances a view reads.** Status: Planned.
+1. **Which instances a view reads.** Status: Done.
+
+   - The resolve and the page engine already read each container's previous and current
+     instance, of the pods the mirror holds. The task adds no product code: it pins them.
+   - Service tests cover acceptance cases 1 to 4 and 7.
+   - A cursor whose last line is of an instance a second restart made older goes on with the
+     previous instance past that line, and with the new instance from its first line. The new
+     instance's lines behind the cursor are late lines (G12).
+   - The seeded tests generate restarts (`features.restarts`): a container that restarted once
+     or twice, one waiting to start again, a source of the previous instance alone, and a
+     deleted pod of a name of its own or of a living pod's. They are drawn from a random
+     stream of their own, so a seed makes the world it made before but for them.
+   - `servicePager` serves each container's last two instances, and files the lines of every
+     instance the view does not read. A generated request excludes only instances the view
+     reads.
+   - `TestTheFileKeepsItsInvariant` runs with restarts. Rotations come with task 4.
 2. **A previous log the cluster no longer serves.** Status: Planned.
 3. **Lost gaps and holes**, in the reader. Moves the cases of `kubelet/continuity_test.go` where
    a read cannot join onto the engine's own reads. Status: Planned.

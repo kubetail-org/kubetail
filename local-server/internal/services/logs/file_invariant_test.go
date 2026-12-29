@@ -117,16 +117,18 @@ func checkTheFileKeepsItsInvariant(t *testing.T, seed uint64, quota func(streams
 	p := newServicePager(t, c.w, c.now)
 	p.svc.set.quota = quota(len(c.w.instances))
 	file := fileOf(t, p.svc, p.f)
+	// No page reads another instance: its lines stay as newServicePager filed them.
+	viewed := c.w.read(nil)
 	var broken problems
 	check := func(page int) {
 		rows := p.rows(t, file)
-		for _, in := range c.w.instances {
+		for _, in := range viewed {
 			row, ok := rows[in.id]
 			if !ok {
 				broken.add("after page %d, %s has no row", page, in.id)
 				continue
 			}
-			breaks, err := fileBreaks(t.Context(), file, row, servedLines(in))
+			breaks, err := fileBreaks(t.Context(), file, row, servedLines(*in))
 			require.NoError(t, err)
 			for _, b := range breaks {
 				broken.add("after page %d, %s: %s", page, in.id, b)
@@ -137,7 +139,7 @@ func checkTheFileKeepsItsInvariant(t *testing.T, seed uint64, quota func(streams
 	// on every run.
 	evict := func() {
 		rows := p.rows(t, file)
-		for _, in := range c.w.instances {
+		for _, in := range viewed {
 			row, ok := rows[in.id]
 			if !ok {
 				continue
