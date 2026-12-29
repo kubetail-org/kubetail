@@ -183,6 +183,20 @@ func (w resolvedWindow) side(ts int64) side {
 	return sideRange
 }
 
+// holds is whether a line stamped t lies in the window: in its range, or in a span of
+// padding. A counted padding's edge is a line a first page finds, which the cursor
+// holds (pageCursor.holdsSeen), so a line past the range on that side is not held. A
+// line past the range has a bound there, so start and end are set where they are read.
+func (w resolvedWindow) holds(t time.Time) bool {
+	switch w.side(t.UnixNano()) {
+	case sideBefore:
+		return w.Before.Lines == 0 && !t.Before(w.start().At.Timestamp)
+	case sideAfter:
+		return w.After.Lines == 0 && !t.After(w.end().At.Timestamp)
+	}
+	return true
+}
+
 // sideIn is the side of the range a read going dir moves into.
 func sideIn(dir logline.Direction) side {
 	if dir == logline.Older {

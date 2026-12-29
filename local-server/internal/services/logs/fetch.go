@@ -127,6 +127,8 @@ func (s *Service) acquirePageQuery(ctx context.Context, id cluster.ClusterID, sp
 	budget.left.Store(s.set.walkBudget)
 	// The page answers and hands on only the exclusions still in effect (G31).
 	spec.cursor.excluded = exclusionsIn(spec.cursor.excluded, resolved.streams)
+	// The streams order a Seen line at a padding edge's moment.
+	spec.cursor = spec.cursor.withSeen(spec.seen, resolved.streams)
 	pq = &pageQuery{pageSpec: spec, resolved: resolved, reg: reg, keep: spec.keepLine, budget: budget, lookBytes: s.set.lookBytes}
 	if pq.readsBothWays() {
 		pq.padBudget = &walkBudget{}
@@ -193,13 +195,17 @@ type pageSpec struct {
 	// req is the request as it ran: normalized, its Scope and Window the cursor's.
 	req    FetchRequest
 	cursor pageCursor
+	// seen is req's Seen decoded, which the cursor takes once the scope is resolved
+	// (pageCursor.withSeen).
+	seen []logline.Cursor
 	// grep is the scope's Grep compiled, nil for none.
 	grep *regexp.Regexp
 }
 
 // pageSpecOf is req, as normalizeRequest answered it, as it runs at now: its cursor is
-// req's Cursor decoded, or a first page's, either with Seen merged in and with req's
-// exclusions merged with its own. A grep that does not compile is bad-grep.
+// req's Cursor decoded, or a first page's, with req's exclusions merged with its own.
+// Seen is decoded and checked here, before anything is read. A grep that does not
+// compile is bad-grep.
 func pageSpecOf(req FetchRequest, now time.Time) (pageSpec, error) {
 	var c pageCursor
 	var err error
@@ -211,10 +217,14 @@ func pageSpecOf(req FetchRequest, now time.Time) (pageSpec, error) {
 	if err != nil {
 		return pageSpec{}, err
 	}
-	if len(req.Seen) > 0 {
-		if c, err = c.withSeen(req.Seen); err != nil { // coverage:ignore step 10 builds Seen
+	if len(req.Seen) > 0 && req.Cursor != nil {
+		if err := checkSeenBeside(c); err != nil {
 			return pageSpec{}, err
 		}
+	}
+	seen, err := decodeSeen(req.Seen)
+	if err != nil {
+		return pageSpec{}, err
 	}
 	excluded := make([]Exclusion, len(req.Excluded))
 	for i, s := range req.Excluded {
@@ -228,7 +238,21 @@ func pageSpecOf(req FetchRequest, now time.Time) (pageSpec, error) {
 		return pageSpec{}, err
 	}
 	req.Scope, req.Window = c.scope, c.window.Window
-	return pageSpec{req: req, cursor: c, grep: grep}, nil
+	return pageSpec{req: req, cursor: c, seen: seen, grep: grep}, nil
+}
+
+// checkSeenBeside refuses Seen beside c, a cursor the caller sent, as
+// conflicting-parameters where it cannot go (G33, G34). Seen goes beside no Prev, and
+// no cursor whose After is a count, which its pages share. normalizeRequest refuses
+// Seen on a first page with padding.
+func checkSeenBeside(c pageCursor) error {
+	switch {
+	case c.dir == logline.Older:
+		return refusal.New(refusal.CodeConflictingParameters, "seen goes beside a next or a follow, not a prev")
+	case c.window.After.Lines != 0:
+		return refusal.New(refusal.CodeConflictingParameters, "seen goes beside no cursor whose after is a number of lines")
+	}
+	return nil
 }
 
 // emptyPadding is the empty-padding notice of a first page that asks for Before past an
@@ -889,7 +913,7 @@ func (pq *pageQuery) stamp(ctx context.Context, records []logline.Record) {
 // nextCursors is the page's place after its readers' results and records, the lines
 // the page shows, its cursors carrying handedOn (pageCursor.nextCursors).
 func (pq *pageQuery) nextCursors(records []logline.Record, cut *mergePlace, viewMoved bool, handedOn []Exclusion, now time.Time) Page {
-	return pq.cursor.nextCursors(pq.readerResults, records, cut, pq.padding, viewMoved, handedOn, now)
+	return pq.cursor.nextCursors(pq.readerResults, records, cut, pq.padding, pq.req.Cursor == nil, viewMoved, handedOn, now)
 }
 
 // answer is the response: the request as it ran, the first page's clock, the page's

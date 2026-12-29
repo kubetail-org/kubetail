@@ -80,10 +80,11 @@ type Notice struct {
 // (PageFromLast), and every other from the window's edge. A continuation sets
 // Cursor, one of a page's Prev, Next or Follow as it came: the cursor holds the
 // scope and the window. Beside a Next or Follow it may set Seen, merged into the
-// cursor's entries, the newer line standing. PageSize is the
-// lines a page holds, 1 to MaxPageSize, 0 for DefaultPageSize. MaxMessageBytes
-// cuts each message, 0 for the service's own cap. MaxPageBytes caps the sum of a
-// page's messages, 0 for MaxPageBytesCap. The three are read on every page.
+// cursor's entries, the newer line standing. An entry outside the window positions
+// nothing. PageSize is the lines a page holds, 1 to MaxPageSize, 0 for
+// DefaultPageSize. MaxMessageBytes cuts each message, 0 for the service's own cap.
+// MaxPageBytes caps the sum of a page's messages, 0 for MaxPageBytesCap. The three
+// are read on every page.
 // ForModel, read on every page too, passes each message through logline.ForModel
 // before the cut, so the cut falls on the redacted text. ServerUID, read on every
 // page, is the one server the page may read, "" for whichever the cluster reaches:

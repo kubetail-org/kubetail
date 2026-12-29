@@ -139,9 +139,10 @@ the padding going older. A first page from the end with a counted `After` reads 
   window's start.
 - **Beside a `Next` or a `Follow`**, `Seen` merges into the cursor's own entries, the newer line
   standing. Not beside a `Prev`, and not when the window's `After` is a count.
-- **An entry outside the window positions its stream at the window's edge.** A page cursor
-  holds no position outside its window: `decodeCursor` refuses one (`inWindow`), so a `Next`
-  that kept such an entry would not decode.
+- **An entry outside the window positions nothing.** Its instance reads from the window's edge,
+  or beside a cursor from the cursor's own position. A page cursor holds no position outside its
+  window: `decodeCursor` refuses one (`inWindow`), so a `Next` that kept such an entry would not
+  decode.
 
 ## Tasks
 
@@ -168,7 +169,16 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
    count: no page reaches them, and task 4 gives them the edges. The seeded tests generate
    counts, an `After` no larger than the lines past `Until` while live windows are not
    built.
-3. **`Seen`.** Status: Planned.
+3. **`Seen`.** Status: Done. Each entry is decoded and checked as a line cursor
+   (`cursor-invalid`) and positions its instance (`withSeen`), the farther of two the way the
+   pages read standing, the newer beside a cursor's own. Each is merged once the scope is
+   resolved: one for an instance the view does not read is dropped, and so is one the window
+   does not hold, in its range, a span of padding or a counted padding up to the edge a first
+   page found, as the view's streams order the edge's moment. Beside a `Prev` or a counted
+   `After` it is `conflicting-parameters`. A page with `Seen` positions hands on a cursor back
+   the way it came, though the instance may have nothing left there to read (G19). The seeded
+   tests do not generate `Seen` yet: the model's cursor is one place for the whole view, and a
+   `Seen` entry places one instance.
 4. **The window with padding.** Pure, with table tests. The last panic in `window.go` goes.
    `decodeCursor` then checks a padded window's start and positions against
    `resolvedWindow.start` and `end`, as it checks an unpadded one, with a `Since` past

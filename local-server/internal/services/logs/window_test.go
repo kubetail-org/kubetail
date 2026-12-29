@@ -160,6 +160,38 @@ func TestALineStandsOnOneSideOfTheWindow(t *testing.T) {
 	}
 }
 
+// A window holds a line in its range or in a span of padding, each edge including its
+// moment. A line past the range on a counted padding's side is not held: that edge is a
+// line no page has found (G33).
+func TestAWindowHoldsTheLinesInItsRangeAndItsSpans(t *testing.T) {
+	t.Parallel()
+	spans := Window{Since: timeAt(3 * time.Second), Until: timeAt(5 * time.Second), Before: Padding{Span: time.Second}, After: Padding{Span: time.Second}}
+	counts := Window{Since: timeAt(3 * time.Second), Until: timeAt(5 * time.Second), Before: Padding{Lines: 2}, After: Padding{Lines: 2}}
+	openAfter := Window{After: Padding{Span: time.Second}}
+	for _, tc := range []struct {
+		name string
+		w    Window
+		ts   time.Duration
+		want bool
+	}{
+		{"in the range", counts, 4 * time.Second, true},
+		{"at the start of a span", spans, 2 * time.Second, true},
+		{"before a span", spans, 2*time.Second - time.Nanosecond, false},
+		{"at the end of a span", spans, 6 * time.Second, true},
+		{"past a span", spans, 6*time.Second + time.Nanosecond, false},
+		{"before a counted Before", counts, 3*time.Second - time.Nanosecond, false},
+		{"past a counted After", counts, 5*time.Second + time.Nanosecond, false},
+		{"at the end of a span past the clock", openAfter, 11 * time.Second, true},
+		{"past a span past the clock", openAfter, 11*time.Second + time.Nanosecond, false},
+		{"anywhere in an open window", Window{}, time.Hour, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := resolvedWindow{Window: tc.w, resolvedAt: at(10 * time.Second)}
+			assert.Equal(t, tc.want, w.holds(at(tc.ts)))
+		})
+	}
+}
+
 // With an open Until and After set, a Since at or past the first page's clock moves to
 // the clock: the range is empty, every line from the clock on is padding, and Before
 // counts back from it (G2).

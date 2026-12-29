@@ -152,8 +152,8 @@ func TestAFirstPageEchoesItsDefaults(t *testing.T) {
 }
 
 // A request that cannot be served is refused with its code, before anything is read:
-// each code G34 lists, for a request that earns it. The refusals of Seen are step 10's.
-// (G1, G34)
+// each code G34 lists, for a request that earns it (G1, G34). Seen beside a cursor it
+// cannot go with is TestSeenBesideACursorItCannotGoWithIsRefused's.
 func TestARequestThatCannotBeServedIsRefused(t *testing.T) {
 	t.Parallel()
 	pageOf := func(req FetchRequest) FetchRequest {
@@ -213,6 +213,7 @@ func TestARequestThatCannotBeServedIsRefused(t *testing.T) {
 		{name: "a scope too large for a cursor", req: pageOf(FetchRequest{Scope: scopeOfSize(maxScopeBytes + 1)}), code: refusal.CodeBadScope},
 		{name: "a cursor no page wrote", req: FetchRequest{Cursor: new("token")}, code: refusal.CodeCursorInvalid},
 		{name: "a cursor of another version", req: FetchRequest{Cursor: new(deflated(t, `{"schemaVersion":2}`))}, code: refusal.CodeCursorInvalid},
+		{name: "a seen entry no page wrote", req: pageOf(FetchRequest{Scope: web1Scope, Seen: []string{"token"}}), code: refusal.CodeCursorInvalid},
 		{name: "an exclusion no page wrote", req: pageOf(FetchRequest{Scope: web1Scope, Excluded: []string{"token"}}), code: refusal.CodeCursorInvalid},
 		{name: "too many containers", req: pageOf(FetchRequest{Scope: webScope}), code: refusal.CodeTooMany, mirror: tooMany},
 		{name: "a node label with no nodes", req: pageOf(FetchRequest{Sources: web1Scope.Sources, Filters: []ScopeFilter{{Field: FilterZone, Values: []string{"eu-1a"}}}}), code: refusal.CodeNoNodes, mirror: noNodes},
@@ -3810,6 +3811,185 @@ func TestAFirstPageReadBothWaysFailsWhenItsContextEnds(t *testing.T) {
 			_, err := svc.Fetch(ctx, "7", FetchRequest{Scope: webScope, Since: timeAt(4 * time.Second), Until: timeAt(time.Minute), Before: Padding{Lines: 2}, PageFrom: PageFromFirst})
 
 			assert.ErrorIs(t, err, context.Canceled)
+		})
+	}
+}
+
+// A first page with Seen starts each instance it names from the caller's line, and
+// every other from the window's edge, from either end. An entry for an instance the
+// view does not read adds no line, and one outside the window positions nothing, so
+// the pages go on. The first page hands on a cursor back the way it came only where an
+// entry places an instance it reads. The pages from the end carry the entries on (G19,
+// G33).
+func TestSeenStartsEachInstanceFromTheCallersLine(t *testing.T) {
+	t.Parallel()
+	seen := func(pod string, s int) string {
+		return logline.Encode(lineAt(logline.StreamKey{Namespace: "prod", PodName: pod, ContainerName: "app"}, time.Duration(s)*time.Second, 0))
+	}
+	for _, tc := range []struct {
+		name string
+		req  FetchRequest
+		want [][]int
+		back bool
+	}{
+		{"from the start", FetchRequest{Seen: []string{seen("web-1", 0)}}, [][]int{{3, 5, 12}}, true},
+		{"from the end", FetchRequest{Seen: []string{seen("web-2", 12)}, PageFrom: PageFromLast}, [][]int{{0, 3, 5}}, true},
+		{"from the end, page by page", FetchRequest{Seen: []string{seen("web-2", 12)}, PageFrom: PageFromLast, PageSize: 1}, [][]int{{5}, {3}, {0}}, true},
+		{"naming a container the view does not hold", FetchRequest{Seen: []string{seen("web-3", 0)}}, [][]int{{0, 3, 5, 12}}, false},
+		{"from the end, naming a container the view does not hold", FetchRequest{Seen: []string{seen("web-3", 0)}, PageFrom: PageFromLast}, [][]int{{0, 3, 5, 12}}, false},
+		{"outside the window", FetchRequest{Seen: []string{seen("web-2", 12)}, Until: timeAt(4 * time.Second), PageSize: 1}, [][]int{{0}, {3}}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			tc.req.PageFrom = cmp.Or(tc.req.PageFrom, PageFromFirst)
+			tc.req.Until = cmp.Or(tc.req.Until, timeAt(time.Minute))
+			pages := webPages(t, tc.req)
+			assert.Equal(t, tc.want, secondsOfPages(pages))
+			back := pages[0].Page.Prev
+			if tc.req.PageFrom == PageFromLast {
+				back = pages[0].Page.Next
+			}
+			assert.Equal(t, tc.back, back != nil, "a cursor back the way the first page came")
+			assert.Equal(t, tc.req.Seen, pages[0].Request.Seen)
+			assert.Empty(t, pages[0].Notices)
+		})
+	}
+}
+
+// Beside a Next, Seen merges into the cursor's own positions, and the newer line of
+// each instance stands (G33).
+func TestSeenBesideANextKeepsTheNewerLine(t *testing.T) {
+	t.Parallel()
+	svc, _ := serviceOver(t, sharedMirror(t), webServer())
+	first, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, Until: timeAt(time.Minute), PageFrom: PageFromFirst, PageSize: 2})
+	require.NoError(t, err)
+	require.Equal(t, []int{0, 3}, secondsOf(first.Records))
+
+	// web-1's 10:00:05 is newer than its place in the cursor, and web-2's 10:00:01
+	// older: web-1 gives nothing more, and web-2 its 10:00:12 alone.
+	seen := []string{logline.Encode(lineAt(webStream.key, 5*time.Second, 0)), logline.Encode(lineAt(web2Stream.key, time.Second, 0))}
+	next, err := svc.Fetch(t.Context(), "7", FetchRequest{Cursor: first.Page.Next, Seen: seen})
+	require.NoError(t, err)
+	assert.Equal(t, []int{12}, secondsOf(next.Records))
+}
+
+// Beside a Next still inside a counted Before, Seen holds the padding's lines up to
+// the edge the first page found: web-2's 10:00:03 is not shown again (G3, G33).
+func TestSeenBesideANextInsideACountedBeforeKeepsTheNewerLine(t *testing.T) {
+	t.Parallel()
+	svc, _ := serviceOver(t, sharedMirror(t), webServer())
+	first, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, Since: timeAt(12 * time.Second), Until: timeAt(time.Minute), Before: Padding{Lines: 3}, PageFrom: PageFromFirst, PageSize: 1})
+	require.NoError(t, err)
+	require.Equal(t, []int{0}, secondsOf(first.Records))
+
+	seen := []string{logline.Encode(lineAt(web2Stream.key, 3*time.Second, 0))}
+	next, err := svc.Fetch(t.Context(), "7", FetchRequest{Cursor: first.Page.Next, Seen: seen, PageSize: 1})
+	require.NoError(t, err)
+	assert.Equal(t, []int{5}, secondsOf(next.Records))
+}
+
+// At the moment of a counted Before's edge, Seen holds another instance's line the
+// merge orders inside the padding. web-1's and web-2's 10:00:03 are the padding, web-1's
+// first: beside the first page's Next, web-2's is not shown again (G11, G33).
+func TestSeenAtACountedBeforesEdgeMomentIsHeldAsTheMergeOrdersIt(t *testing.T) {
+	t.Parallel()
+	server := newLogServer()
+	for _, l := range []struct {
+		stream string
+		second int
+	}{{"prod/web-1/app", 3}, {"prod/web-2/app", 3}, {"prod/web-1/app", 12}, {"prod/web-2/app", 15}} {
+		server.Add(l.stream, fmt.Sprintf("%s %d", at(time.Duration(l.second)*time.Second).Format(logline.KubeletTimeFormat), l.second))
+	}
+	svc, _ := serviceOver(t, sharedMirror(t), server)
+	first, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, Since: timeAt(10 * time.Second), Until: timeAt(time.Minute), Before: Padding{Lines: 2}, PageFrom: PageFromFirst, PageSize: 1})
+	require.NoError(t, err)
+	require.Len(t, first.Records, 1)
+	require.Equal(t, webStream.key, first.Records[0].Stream)
+
+	seen := []string{logline.Encode(lineAt(web2Stream.key, 3*time.Second, 0))}
+	next, err := svc.Fetch(t.Context(), "7", FetchRequest{Cursor: first.Page.Next, Seen: seen, PageSize: 1})
+	require.NoError(t, err)
+	assert.Equal(t, []int{12}, secondsOf(next.Records))
+	require.Len(t, next.Records, 1)
+	assert.Equal(t, webStream.key, next.Records[0].Stream)
+}
+
+// Beside a Next whose instances read from the window's edge, an entry for an instance
+// the view does not read puts no line behind the page: it has no Prev (G19, G33).
+func TestSeenOfAnInstanceTheViewDoesNotReadBesideANextGivesNoPrev(t *testing.T) {
+	t.Parallel()
+	svc, _ := serviceOver(t, sharedMirror(t), webServer())
+	last, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: web1Scope, Until: timeAt(time.Minute), PageFrom: PageFromLast, Seen: []string{logline.Encode(lineAt(webStream.key, 0, 0))}})
+	require.NoError(t, err)
+	require.Empty(t, last.Records)
+	require.NotNil(t, last.Page.Next)
+
+	seen := []string{logline.Encode(lineAt(web2Stream.key, 3*time.Second, 0))}
+	next, err := svc.Fetch(t.Context(), "7", FetchRequest{Cursor: last.Page.Next, Seen: seen})
+	require.NoError(t, err)
+	assert.Equal(t, []int{0, 5}, secondsOf(next.Records))
+	assert.Nil(t, next.Page.Prev)
+}
+
+// A continuation whose only positioned instance the caller excludes still hands on a
+// Prev, though every other instance read from the window's edge. It leads to one page
+// with no lines and no Prev, which ends the way back (G19, G29).
+func TestAnExcludedInstancesPositionLeadsBackToOneEmptyPage(t *testing.T) {
+	t.Parallel()
+	svc, _ := serviceOver(t, sharedMirror(t), webServer())
+	first, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, Until: timeAt(time.Minute), PageFrom: PageFromFirst, PageSize: 1})
+	require.NoError(t, err)
+	require.Equal(t, []int{0}, secondsOf(first.Records))
+
+	next, err := svc.Fetch(t.Context(), "7", FetchRequest{Cursor: first.Page.Next, Excluded: []string{exclusionOf(webStream).Encode()}})
+	require.NoError(t, err)
+	require.Equal(t, []int{3, 12}, secondsOf(next.Records))
+	require.NotNil(t, next.Page.Prev)
+
+	back, err := svc.Fetch(t.Context(), "7", FetchRequest{Cursor: next.Page.Prev})
+	require.NoError(t, err)
+	assert.Empty(t, back.Records)
+	assert.Nil(t, back.Page.Prev)
+}
+
+// A first page from the end is a live window's newest page though Seen gives it
+// positions, so it owes a Follow, which reaches the step that builds it (G5).
+func TestAFirstPageFromTheEndWithSeenOwesALiveWindowsFollow(t *testing.T) {
+	t.Parallel()
+	svc, _ := serviceOver(t, sharedMirror(t), webServer())
+	seen := []string{logline.Encode(lineAt(web2Stream.key, 12*time.Second, 0))}
+
+	_, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, PageFrom: PageFromLast, Seen: seen})
+
+	assert.EqualError(t, err, "logs: not implemented: step 12")
+}
+
+// Seen goes beside a Next or a Follow alone: beside a Prev or a cursor whose After is
+// a count, it is conflicting-parameters, before anything is read (G33, G34).
+func TestSeenBesideACursorItCannotGoWithIsRefused(t *testing.T) {
+	t.Parallel()
+	entry := logline.Encode(lineAt(webStream.key, 0, 0))
+	base := pageCursor{scope: web1Scope, window: resolvedWindow{Window: Window{Since: timeAt(0), Until: timeAt(time.Minute)}, resolvedAt: at(time.Hour)}, dir: logline.Newer}
+	prev := base
+	prev.dir = logline.Older
+	prev.start = prev.window.end()
+	countedAfter := base
+	countedAfter.window.After, countedAfter.padLeft = Padding{Lines: 2}, 2
+	for name, c := range map[string]pageCursor{"a prev": prev, "a counted after": countedAfter} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			server := newLogServer()
+			svc, _ := serviceOver(t, sharedMirror(t), server)
+			token := c.encode()
+			_, err := decodeCursor(token)
+			require.NoError(t, err, "a cursor a page writes")
+
+			resp, err := svc.Fetch(t.Context(), "7", FetchRequest{Cursor: &token, Seen: []string{entry}})
+			r, ok := refusal.As(err)
+			require.True(t, ok, "%v", err)
+			assert.Equal(t, refusal.CodeConflictingParameters, r.Code)
+			assert.Zero(t, resp)
+			assert.Empty(t, server.Requests())
 		})
 	}
 }

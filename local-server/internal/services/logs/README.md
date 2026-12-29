@@ -582,6 +582,11 @@ A cursor is set when a line is known to lie that way. It is also set when a stre
 not read yet, because the page's budget ran out (G24). So a cursor can lead to a page with no
 lines, and that page can have a cursor again.
 
+A cursor back the way the pages came is also set when an instance holds a position that way,
+though nothing it can read lies there: the instance is excluded, or gone from the view, or no line
+lies between its position and the window's edge. Such a cursor leads to a page with no lines and
+no cursor that way.
+
 A page never hands back the cursor it was given, unless it is a `Follow`. Each `Prev` or `Next`
 page moves the traversal toward its end. It passes no unread line of the view on the way, but
 one a notice or a hole reports. A traversal of stable history over a closed window ends.
@@ -904,9 +909,9 @@ history.
   with `PageFromFirst`, the older with `PageFromLast`.
 
 Beside a `Next` or a `Follow`, `Seen` is merged into the cursor's own positions, and the newer line
-of each instance is used. `Seen` beside a `Prev` is refused. So is a page's `Seen` beside a cursor
-whose window has a counted `After`. A tail takes `Seen` beside such a cursor, since it drops the
-padding (G36).
+of each instance is used. An entry outside the window leaves the cursor's position. `Seen` beside a
+`Prev` is refused. So is a page's `Seen` beside a cursor whose window has a counted `After`. A
+tail takes `Seen` beside such a cursor, since it drops the padding (G36).
 
 Example: `Seen` names `web-1`'s 10:00:00, with `PageFromFirst`. The page shows 10:00:03,
 10:00:05 and 10:00:12.
