@@ -79,9 +79,8 @@ type reader struct {
 	// proved is the ranges the last demand proved empty, which the next walk alone
 	// crosses.
 	proved []logsync.Proved
-	// budget is the page's walk budget, nil for the read of a first page's counted
-	// padding behind, which takes every line it reads and so reads no more than its
-	// count.
+	// budget is the page's walk budget, or that of a first page's counted padding
+	// behind for its read.
 	budget *walkBudget
 	// lookBytes is what one look for a hole may read.
 	lookBytes int64

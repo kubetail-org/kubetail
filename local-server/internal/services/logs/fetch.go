@@ -128,6 +128,10 @@ func (s *Service) acquirePageQuery(ctx context.Context, id cluster.ClusterID, sp
 	// The page answers and hands on only the exclusions still in effect (G31).
 	spec.cursor.excluded = exclusionsIn(spec.cursor.excluded, resolved.streams)
 	pq = &pageQuery{pageSpec: spec, resolved: resolved, reg: reg, keep: spec.keepLine, budget: budget, lookBytes: s.set.lookBytes}
+	if pq.readsBothWays() {
+		pq.padBudget = &walkBudget{}
+		pq.padBudget.left.Store(s.set.walkBudget)
+	}
 	if err := pq.takeSyncers(ctx, kubelet.New(claim.Get), s.set.pageTries, s.set.quota); err != nil {
 		return nil, nil, err
 	}
@@ -251,8 +255,12 @@ type pageQuery struct {
 	streams []pageStream
 	// keep is the page's test of a line. It decides what fills the page; every line a
 	// read returns is written.
-	keep      func(ts int64, message string) bool
+	keep func(ts int64, message string) bool
+	// budget is what the page's walks may read from the file. padBudget is as much
+	// again for the walks of a first page's counted padding behind, nil for any other
+	// page: the range's walks cannot spend it.
 	budget    *walkBudget
+	padBudget *walkBudget
 	lookBytes int64
 	// readerResults is how each stream's reader went, in the streams' order, once
 	// collectLines returns.
@@ -394,8 +402,7 @@ func (pq *pageQuery) readers() []lineReader {
 // it stops at the stream's far bound, or takes the counted padding ahead (padCount).
 // Going the other way it reads a first page's counted padding behind (readBothWays),
 // from the place where the page's own reader starts, over the padding's own handle and
-// with no walk budget: the count bounds it, and the range's reads would otherwise
-// spend the budget and cut it short.
+// walk budget, which the range's reads cannot spend.
 func (pq *pageQuery) reader(ps pageStream, dir logline.Direction) *reader {
 	start := pq.cursor.startOf(ps.stream)
 	r := &reader{
@@ -413,7 +420,7 @@ func (pq *pageQuery) reader(ps pageStream, dir logline.Direction) *reader {
 	}
 	w := pq.cursor.window
 	if dir != pq.cursor.dir {
-		r.syncer, r.far, r.budget = ps.padSyncer, pq.cursor.farIn(dir, w.counted(dir)), nil
+		r.syncer, r.far, r.budget = ps.padSyncer, pq.cursor.farIn(dir, w.counted(dir)), pq.padBudget
 		return r
 	}
 	r.far = ps.far

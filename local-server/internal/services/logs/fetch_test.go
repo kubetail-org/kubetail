@@ -3366,20 +3366,38 @@ func TestALoudSecondPastACountedPaddingsLastLineIsNotNamed(t *testing.T) {
 	assert.Equal(t, beforeEdge(&webStream, 2), pq.padding.edge)
 }
 
-// A first page's counted padding behind is read whole however small the page's walk
-// budget: the count bounds what each read takes, and the range's read, which spends
-// the budget, would otherwise cut the padding short.
-func TestACountedPaddingBehindIsNotCutByTheWalkBudget(t *testing.T) {
-	t.Parallel()
-	svc, _ := serviceOver(t, sharedMirror(t), webServer())
-	svc.set.walkBudget = 1
-
-	resp, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, Since: timeAt(6 * time.Second), Until: timeAt(time.Minute), Before: Padding{Lines: 3}, PageFrom: PageFromFirst})
-
+// paddedByThree is a first page of web-1, with lines at 10:00:01 to 10:00:03 and
+// 10:00:10 to 10:00:19, from 10:00:10 with three lines before, under a walk budget of
+// walk bytes. A line's message is its second.
+func paddedByThree(t *testing.T, walk int64) FetchResponse {
+	t.Helper()
+	s := loudServer(map[string][]int{"prod/web-1/app": {1, 2, 3, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19}}, nil)
+	svc, _ := serviceOver(t, sharedMirror(t), s)
+	svc.set.walkBudget = walk
+	resp, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, Since: timeAt(10 * time.Second), Until: timeAt(time.Minute), Before: Padding{Lines: 3}, PageFrom: PageFromFirst})
 	require.NoError(t, err)
-	require.GreaterOrEqual(t, len(resp.Records), 3)
-	assert.Equal(t, []int{0, 3, 5}, secondsOf(resp.Records[:3]))
+	return resp
+}
+
+// A range's walk that spends its budget, here of 4 bytes, leaves a first page's counted
+// padding behind whole: the padding's walk has a budget of its own.
+func TestACountedPaddingBehindIsNotCutByTheRangesWalk(t *testing.T) {
+	t.Parallel()
+	resp := paddedByThree(t, 4)
+
+	assert.Equal(t, []int{1, 2, 3, 10, 11}, secondsOf(resp.Records))
 	assert.Empty(t, resp.Notices)
+	assert.NotNil(t, resp.Page.Next)
+}
+
+// A first page's counted padding behind whose walk spends its own budget, here of 2
+// bytes, ends there: the page says padding-short with the reason read-limit (G3).
+func TestACountedPaddingBehindIsCutByItsOwnWalkBudget(t *testing.T) {
+	t.Parallel()
+	resp := paddedByThree(t, 2)
+
+	assert.Equal(t, []int{2, 3, 10}, secondsOf(resp.Records))
+	assert.Equal(t, []Notice{limitCut}, resp.Notices)
 }
 
 // loudServer is a log server where each of logs writes a line at each of its seconds
