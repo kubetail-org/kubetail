@@ -18,7 +18,7 @@ package logs
 
 import (
 	"context"
-	"fmt"
+	"errors"
 	"iter"
 	"maps"
 	"math"
@@ -81,10 +81,57 @@ func (s *Service) TailFromCursor(ctx context.Context, id cluster.ClusterID, req 
 	}
 	frames := cluster.NewStream(ctx, func(ctx context.Context, out chan<- TailFrame) (err error) {
 		defer recoverUnbuilt(&err)
-		defer tl.close()
-		return tl.run(ctx, out)
+		return endWith(ctx, out, tl.runWhileOpen(ctx, out))
 	})
 	return TailResponse{Request: tl.req, ResolvedAt: c.window.resolvedAt, Frames: frames}, nil
+}
+
+// endWith ends a tail whose loop ended with err. A refusal is the Ended frame the
+// user reads, and no error of the tail's. So is a cluster that answers as another
+// server than the tail's, wherever the tail met it: revoked. Any other err is the
+// tail's.
+func endWith(ctx context.Context, out chan<- TailFrame, err error) error {
+	if errors.Is(err, cluster.ErrIdentityMismatch) {
+		err = errIdentityMoved
+	}
+	r, ok := refusal.As(err)
+	if !ok {
+		return err
+	}
+	return sendTailFrame(ctx, out, TailFrame{Ended: &r})
+}
+
+// runWhileOpen runs the tail for as long as its log file is open. The file's close, as a
+// cache's clear or removal or the service's close makes it, ends every wait of the
+// tail, whatever it was doing, and the tail ends with the close's cause (ending). It
+// gives back what the tail holds before it answers, so a caller slow to take the
+// tail's ending holds no claim and no watch meanwhile.
+func (t *tail) runWhileOpen(ctx context.Context, out chan<- TailFrame) error {
+	defer t.close()
+	open, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stop := context.AfterFunc(t.reg.Context(), cancel)
+	defer stop()
+	return t.ending(ctx, t.run(open, out))
+}
+
+// ending is err, how the tail's loop ended under ctx, or the cause of its log file's
+// close once the file has closed: the loop then met the close as whichever error came
+// first. An ending the tail had reached before the close stands: a refusal, one whose
+// drain the close cut short too (tail.refused), and a cluster that answers as another
+// server, which the caller must not resume on. So does the tail's own cancel.
+func (t *tail) ending(ctx context.Context, err error) error {
+	file := t.reg.Context()
+	if ctx.Err() != nil || file.Err() == nil || errors.Is(err, cluster.ErrIdentityMismatch) {
+		return err
+	}
+	if _, ok := refusal.As(err); ok {
+		return err
+	}
+	if t.refused != nil {
+		return t.refused
+	}
+	return context.Cause(file)
 }
 
 // tailStartCursor is req as it runs, its cap filled, its Since the window's and its
@@ -203,35 +250,31 @@ type tail struct {
 	// up no other, whatever its grep.
 	batch      int
 	batchBytes int64
+	// refused is the refusal the tail ends with, once a reconcile has answered one (end).
+	refused error
+	// retry is the wait to resolve the view again after a resolve the mirror could not
+	// answer (unresolved), nil once the view resolves. While it is set, no reader takes
+	// a turn.
+	retry <-chan time.Time
 	// ready is the live readers with a walk to make, in the order of their turns.
 	ready []*tailReader
-	// answers carries each demand's answer back to the loop, woke each reader with a
-	// reason to walk again, and closed each listen that has closed. follows carries
-	// the follow each joiner asked for. moved holds one ping for every mirror frame
-	// that can move the view since the loop last took it.
+	// answers carries each demand's answer back to the loop, and woke each reader with
+	// a reason to walk again. follows carries the follow each joiner asked for. moved
+	// holds one ping for every mirror frame that can move the view since the loop last
+	// took it.
 	answers chan demandAnswer
 	follows chan followAnswer
 	moved   chan struct{}
 	woke    chan *tailReader
-	closed  chan closedListen
 	// running is the goroutines the loop started: its demands, its joiners' asks for
 	// their follows and the pings of its readers' rows.
 	running sync.WaitGroup
 	// sharing is the instances the live part still reads, whose demands share one
 	// query's bytes. A demand's limits read it on the demand's goroutine.
 	sharing atomic.Int64
-	// holdClose, nil outside tests, runs before a closed listen's close goes to the
-	// loop, so a test can hold the close back.
-	holdClose func()
 	// releaseHandle gives back a handle the tail took: Handle.Release, which a test
 	// wraps to see each handle given back.
 	releaseHandle func(*logsync.Handle)
-}
-
-// closedListen is a reader's listen whose receiver, changes, has closed.
-type closedListen struct {
-	reader  *tailReader
-	changes *conflate.Receiver[int64, struct{}]
 }
 
 // demandAnswer is how one demand of a tail's reader ended.
@@ -276,7 +319,6 @@ func newTail(s *Service, id cluster.ClusterID, claim *kubelet.Claim, reg *logsyn
 		follows:    make(chan followAnswer),
 		moved:      make(chan struct{}, 1),
 		woke:       make(chan *tailReader),
-		closed:     make(chan closedListen),
 
 		releaseHandle: (*logsync.Handle).Release,
 	}
@@ -382,7 +424,7 @@ func (t *tail) fromNow() bool {
 // beginning where it holds none.
 func (t *tail) newestSaved(ctx context.Context, tr *tailReader) (readerStart, error) {
 	start := readerStart{at: logstore.Oldest}
-	err := t.reg.File().Read(ctx, func(rd logstore.Reader) error {
+	err := tr.r.file.Read(ctx, func(rd logstore.Reader) error {
 		return rd.Lines(tr.r.row, logstore.Newest, logstore.Oldest, func(l logstore.Line) bool {
 			start = readerStart{at: l.Pos, from: new(logsync.PassedLineOf(l))}
 			return false
@@ -402,7 +444,8 @@ func (t *tail) keep(_ int64, message string) bool {
 // caller that stops taking frames delays only its own tail: its readers stop walking
 // and nothing else waits for them.
 func (t *tail) run(ctx context.Context, out chan<- TailFrame) error {
-	if ended, err := t.ending(ctx, out); ended || err != nil {
+	// Open's resolve answered, or there would be no tail.
+	if err := t.end(ctx, out, nil); err != nil {
 		return err
 	}
 	if err := t.sendDeleted(ctx, out); err != nil {
@@ -853,9 +896,6 @@ const (
 	liveBatchBytes = 1 << 20
 )
 
-// errListenClosed is a live reader's listen closed by the log file, not by the tail.
-var errListenClosed = fmt.Errorf("logs: the log file closed under a live tail: %w", logstore.ErrClosed)
-
 // sendTailFrame sends f, or answers ctx's error where ctx ends first.
 func sendTailFrame(ctx context.Context, out chan<- TailFrame, f TailFrame) error {
 	select {
@@ -868,13 +908,13 @@ func sendTailFrame(ctx context.Context, out chan<- TailFrame, f TailFrame) error
 
 // live is the tail's live part. Every reading reader listens to its row's commits,
 // then the loop takes one thing at a time: a reader's wake, a demand's answer, a
-// listen's close, a joiner's follow, a ping of the view's watches, the end of a
-// settle, or the turn of the first reader with a walk to make. A reader at the live end waits for its wake,
-// and one at a gap for its demand's answer. A listen the log file closed fails the
-// tail: nothing would wake its reader. The watches' pings settle: the first of a burst
-// arms one wait of settings.settle, those after it share it, and one reconcile
-// follows. It ends with ctx or with the error that stops the tail, once the goroutines
-// it started have ended and its listens are closed.
+// joiner's follow, a ping of the view's watches, the end of a settle, a watch's end,
+// the retry of a view that did not resolve, or the turn of the first reader with a
+// walk to make. A reader at the live end waits for its wake, and one at a gap for its
+// demand's answer. The watches' pings settle: the first of a burst arms one wait of
+// settings.settle, those after it share it, and one reconcile follows. While the view
+// is unresolved, no reader takes a turn. It ends with ctx or with the error that stops
+// the tail, once the goroutines it started have ended and its listens are closed.
 func (t *tail) live(ctx context.Context, out chan<- TailFrame) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer t.running.Wait()
@@ -910,7 +950,7 @@ func (t *tail) live(ctx context.Context, out chan<- TailFrame) error {
 	close(turn)
 	for {
 		var turns <-chan struct{}
-		if len(t.ready) > 0 {
+		if len(t.ready) > 0 && t.retry == nil {
 			turns = turn
 		}
 		select {
@@ -923,13 +963,6 @@ func (t *tail) live(ctx context.Context, out chan<- TailFrame) error {
 			case tr.idle:
 				tr.idle = false
 				t.ready = append(t.ready, tr)
-			}
-		case c := <-t.closed:
-			// The tail's own unlisten closes a listen too. Its close can come once the
-			// reader has rejoined and listens again, so only the reader's current
-			// listen counts.
-			if c.reader.changes == c.changes {
-				return errListenClosed
 			}
 		case a := <-t.answers:
 			// A cancel ends a demand any way, and the tail takes none of them.
@@ -953,14 +986,15 @@ func (t *tail) live(ctx context.Context, out chan<- TailFrame) error {
 			}
 		case <-settled:
 			settled = nil
-			if err := t.reconcile(ctx, out); err != nil {
+			if err := t.end(ctx, out, t.reconcile(ctx, out)); err != nil {
 				return err
 			}
-			if ended, err := t.ending(ctx, out); ended || err != nil {
+		case <-t.retry:
+			if err := t.end(ctx, out, t.reconcile(ctx, out)); err != nil {
 				return err
 			}
 		case w := <-t.view.ended:
-			return t.watchEnded(ctx, w) // coverage:ignore a cancel ends the watches and the loop together, and the loop takes either
+			return watchEnd(ctx, w)
 		case <-turns:
 			tr := t.ready[0]
 			t.ready = t.ready[1:]
@@ -1000,13 +1034,6 @@ func (t *tail) listen(ctx context.Context, tr *tailReader) error {
 			select {
 			case _, ok := <-rx.Chan():
 				if !ok {
-					if t.holdClose != nil {
-						t.holdClose()
-					}
-					select {
-					case t.closed <- closedListen{reader: tr, changes: rx}:
-					case <-ctx.Done():
-					}
 					return
 				}
 			case <-next:
@@ -1088,49 +1115,78 @@ func (t *tail) answered(a demandAnswer) (walk bool, err error) {
 	panic("not implemented: step 16") // coverage:ignore step 16 builds a live demand that fails or ends
 }
 
-// end is the frame that ends the tail, nil when it goes on: every source gone
-// (finished), naming each once. Its readers have left the view (reconcile), a deleted
-// pod's having sent what the file holds of it. A hole no line will carry is a
-// stream-skipped notice first: one a reader kept for its next line, and one the start
-// cursor owes an instance the tail never read (unread).
-func (t *tail) end(ctx context.Context, out chan<- TailFrame) (*TailFrame, error) {
-	if !t.allGone() {
-		return nil, nil
+// end is the error that ends the tail after a reconcile that answered err, nil when
+// the tail goes on. A view whose every source is gone ends finished, naming each once.
+// A refusal, as a view past MaxStreams, ends the tail as the user reads it (endWith).
+// Either way the tail first sends what it holds: what the file holds of each instance
+// it still reads (drain). A reconcile stops a deleted pod's reader itself, but one
+// that waits for the retry stops none. A hole no line will carry is a stream-skipped
+// notice first: one a reader kept for its next line, and one the start cursor owes an
+// instance the tail never read (unread). Any other err ends the tail as it is.
+func (t *tail) end(ctx context.Context, out chan<- TailFrame, err error) error {
+	if err == nil && t.allGone() {
+		err = goneEnding(t.start.scope.Sources)
+	}
+	if _, ok := refusal.As(err); !ok {
+		return err
+	}
+	t.refused = err
+	var reading []*tailReader
+	for tr := range t.readers() {
+		if tr.state == readerReading {
+			reading = append(reading, tr)
+		}
+	}
+	if err := t.drain(ctx, out, reading); err != nil {
+		return err
 	}
 	for tr := range t.readers() {
 		if err := t.sendHole(ctx, out, tr); err != nil {
-			return nil, err
+			return err
 		}
 	}
 	for _, key := range slices.SortedFunc(maps.Keys(t.unread), compareInstances) {
 		notice := holeNotice(lineKeyOfGone(key), t.unread[key])
 		if err := sendTailFrame(ctx, out, TailFrame{Notice: &notice}); err != nil {
-			return nil, err
+			return err
 		}
 	}
-	return &TailFrame{Ended: new(goneEnding(t.start.scope.Sources))}, nil
+	return err
 }
 
-// ending sends the frame that ends the tail (end), when it ends now, and answers
-// whether it did.
-func (t *tail) ending(ctx context.Context, out chan<- TailFrame) (bool, error) {
-	f, err := t.end(ctx, out)
-	if err != nil || f == nil {
-		return false, err
+// drain sends the lines the file holds of each of readers, which read, past its place,
+// as its source goes or the tail ends: a batch a walk, up to the first gap, and no
+// further than the newest line the file held of it when drain began. A follow still
+// saves, and a tailer another tail shares outlives this one, so a busy stream would
+// otherwise keep its drain going for good. No request serves a deleted pod, and a tail
+// that ends waits for none, so the gap is not demanded, and a demand in flight is
+// cancelled, its answer dropped; what it saved is sent.
+func (t *tail) drain(ctx context.Context, out chan<- TailFrame, readers []*tailReader) error {
+	held := make([]logstore.Pos, len(readers))
+	for i, tr := range readers {
+		saved, err := t.newestSaved(ctx, tr)
+		if err != nil {
+			return err
+		}
+		held[i] = saved.at
 	}
-	return true, sendTailFrame(ctx, out, *f)
+	for i, tr := range readers {
+		if err := t.drainTo(ctx, out, tr, held[i]); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
-// drain sends the lines the file holds of tr, whose pod is deleted, past its place: a
-// batch a walk, each within a turn's bytes, up to the first gap. No request serves a
-// deleted pod, so the gap is not demanded, and a demand in flight is cancelled, its
-// answer dropped; what it saved is sent. A hole no line carried is a stream-skipped
-// notice.
-func (t *tail) drain(ctx context.Context, out chan<- TailFrame, tr *tailReader) error {
+// drainTo sends the lines the file holds of tr past its place and up to to (drain),
+// each walk within a turn's bytes. A hole no line carried is a stream-skipped notice.
+func (t *tail) drainTo(ctx context.Context, out chan<- TailFrame, tr *tailReader, to logstore.Pos) error {
 	if tr.stopDemand != nil {
 		tr.stopDemand()
 	}
 	tr.demand, tr.stopDemand = nil, nil
+	tr.r.far = &to
+	defer func() { tr.r.far = nil }()
 	for {
 		res, d, err := t.walkBatch(ctx, tr)
 		if err != nil {

@@ -329,17 +329,15 @@ func TestATailEndingNamesTheHoleOfAReaderThatLeft(t *testing.T) {
 	f.store.Delete(t, objects[3])
 	frames := reconciled(t, tl)
 	out := make(chan TailFrame, 10)
-	ended, err := tl.ending(t.Context(), out)
+	err := tl.end(t.Context(), out, nil)
 	close(out)
 	for frame := range out {
 		frames = append(frames, frame)
 	}
 
-	require.NoError(t, err)
-	assert.True(t, ended)
-	require.Len(t, frames, 2)
+	assert.Equal(t, goneEnding(web1Web2.Sources), err)
+	require.Len(t, frames, 1)
 	assert.Equal(t, new(holeNotice(tr.r.st.lineKey(), *hole)), frames[0].Notice)
-	assert.Equal(t, new(goneEnding(web1Web2.Sources)), frames[1].Ended)
 }
 
 // web-1 leaves a node filter while it stands. Its lines stop at once: the file's line
@@ -374,12 +372,10 @@ func TestAPodDeletedUnderAViewOfOthersSendsWhatTheFileHolds(t *testing.T) {
 			web1 := tailReaderOf(t, tl, "web-1")
 			out := make(chan TailFrame, 10)
 
-			require.NoError(t, tl.reconcile(t.Context(), out))
-			ended, err := tl.ending(t.Context(), out)
+			err := tl.end(t.Context(), out, tl.reconcile(t.Context(), out))
 			close(out)
 
 			require.NoError(t, err)
-			assert.False(t, ended)
 			var held []logline.Record
 			for f := range out {
 				require.NotNil(t, f.Record, "a frame that is not a line: %+v", f)
@@ -1064,4 +1060,260 @@ func TestAReconcileThatFailsEndsTheLiveTail(t *testing.T) {
 	}
 
 	assert.ErrorContains(t, tl.Frames.Err(), "refused")
+}
+
+// watching is a tail of scope over f's mirror with its view's watches open, and
+// nothing else of it built.
+func watching(t *testing.T, f *fakeService, scope Scope) *tail {
+	t.Helper()
+	svc, _ := serviceOver(t, f, twoWebs())
+	tl := &tail{s: svc, id: "7"}
+	tl.start.scope = scope
+	require.NoError(t, tl.watch(t.Context(), f.active.Cache.ID))
+	t.Cleanup(tl.view.stop)
+	return tl
+}
+
+// watchOf is the view's watch of resource: of a workload's, web's replica sets,
+// watched after its deployments.
+func watchOf(v *view, resource string) objectWatch {
+	switch resource {
+	case "pods":
+		return v.pods
+	case "nodes":
+		return v.nodes
+	}
+	return v.workloads[1]
+}
+
+// endWatch ends the fake's watch of resource with err.
+func endWatch(f *fakeService, resource string, err error) {
+	var old chan cluster.ClusterCachedDataObjectCollectionWatchFrame
+	f.set(func() {
+		switch resource {
+		case "pods":
+			old, f.podsErr = f.pods, err
+		case "nodes":
+			old, f.nodesErr = f.nodes, err
+		default:
+			old, f.workloadsErr = f.workloadLocked(resource), err
+		}
+	})
+	close(old)
+}
+
+// A watch that ends clean, as its cache's clear or removal ends it, ends the tail as
+// one whose cache was cleared. One that fails ends it with its reason (cases 12 and 13,
+// G42).
+func TestAWatchThatEndsEndsTheTail(t *testing.T) {
+	t.Parallel()
+	boom := errors.New("boom")
+	for _, resource := range []string{"pods", "replicasets", "nodes"} {
+		for _, tc := range []struct {
+			name string
+			err  error
+			want error
+		}{
+			{"clean", nil, errCacheCleared},
+			{"failed", boom, boom},
+		} {
+			t.Run(resource+" "+tc.name, func(t *testing.T) {
+				t.Parallel()
+				f := sharedMirror(t)
+				// A watch ends with the error it was opened with.
+				f.podsErr, f.nodesErr, f.workloadsErr = tc.err, tc.err, tc.err
+				tl := watching(t, f, zoneScope)
+				w := watchOf(tl.view, resource)
+				endWatch(f, resource, tc.err)
+
+				ended := testutil.Recv(t, tl.view.ended, "the watch's end")
+
+				assert.Same(t, w, ended)
+				assert.ErrorIs(t, watchEnd(t.Context(), ended), tc.want)
+			})
+		}
+	}
+}
+
+// A tail that ends, which ends its watches clean, ends with its own cancel.
+func TestAnEndedTailsWatchEndsItWithItsCancel(t *testing.T) {
+	t.Parallel()
+	f := sharedMirror(t)
+	tl := watching(t, f, web1Scope)
+	w := tl.view.pods
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	tl.view.stop()
+	testutil.WaitClosed(t, w.Frames, "the watch's end")
+
+	assert.ErrorIs(t, watchEnd(ctx, w), context.Canceled)
+}
+
+// web3 is a third pod under web's replica set, on node-a.
+func web3() map[string]any {
+	return pod("web-3", "uid-web-3", "node-a", webReplicaSet(), container{name: "app"})
+}
+
+// A pod that joins while the mirror is syncing is followed once the mirror is ready,
+// with no frame after (case 11, G39).
+func TestAPodThatJoinsWhileTheMirrorSyncsIsFollowedOnceItIsReady(t *testing.T) {
+	t.Parallel()
+	s := twoWebs()
+	s.Add("prod/web-3/app", logstest.Stamped(20*time.Second, "e"))
+	f := webMirror(t)
+	svc, f := serviceOver(t, f, s)
+	tl, _ := tailOf(t, svc, TailRequest{Scope: webScope, Since: timeAt(0)})
+	takeRecords(t, tl.Frames.Frames, 4)
+	syncing := testutil.NewProbe[cluster.ClusterCacheHealth](8)
+	f.set(func() {
+		f.health = cluster.ClusterCacheHealth{Reason: "Connecting"}
+		f.healthRead = syncing
+	})
+	f.store.Apply(t, web3())
+	tell(t, f.pods, bookmark)
+	sendPod(t, f, "web-3")
+	for {
+		if h := syncing.Await(t, "a resolve of the syncing mirror"); !h.Trusted() {
+			break
+		}
+	}
+
+	f.set(func() { f.health = cluster.ClusterCacheHealth{Reason: "Watching"} })
+
+	rec := takeRecords(t, tl.Frames.Frames, 1)[0]
+	assert.Equal(t, "web-3", rec.Stream.PodName)
+	assert.Equal(t, "e", rec.Message)
+}
+
+// A pods watch that ends clean ends the tail as replaced: its cache is gone, and the
+// caller's resume reads on (case 12, G42).
+func TestATailWhosePodsWatchEndsCleanEndsAsReplaced(t *testing.T) {
+	t.Parallel()
+	svc, f := serviceOver(t, sharedMirror(t), twoWebs())
+	tl, _ := tailOf(t, svc, TailRequest{Scope: webScope, Since: timeAt(0)})
+	takeRecords(t, tl.Frames.Frames, 4)
+
+	endWatch(f, "pods", nil)
+
+	assert.Equal(t, &errCacheCleared, endOf(t, tl.Frames.Frames))
+	assert.NoError(t, tl.Frames.Err())
+}
+
+// A mirror watch that fails ends the tail with the watch's reason (case 13, G42).
+func TestATailWhoseWatchFailsEndsWithItsReason(t *testing.T) {
+	t.Parallel()
+	boom := errors.New("boom")
+	f := sharedMirror(t)
+	f.podsErr = boom
+	svc, f := serviceOver(t, f, twoWebs())
+	tl, _ := tailOf(t, svc, TailRequest{Scope: webScope, Since: timeAt(0)})
+	takeRecords(t, tl.Frames.Frames, 4)
+
+	endWatch(f, "pods", boom)
+
+	assert.Nil(t, endOf(t, tl.Frames.Frames))
+	assert.ErrorIs(t, tl.Frames.Err(), boom)
+}
+
+// A mirror still syncing, with no cache open, or with no node for a label filter, is
+// asked again after the retry. A cluster whose identity moved ends the tail as
+// revoked, and any other failure as it is.
+func TestAMirrorThatCannotBeReadIsAskedAgainOrEndsTheTail(t *testing.T) {
+	t.Parallel()
+	boom := errors.New("boom")
+	for _, tc := range []struct {
+		name  string
+		err   error
+		retry bool
+		want  error
+	}{
+		{"syncing", ErrSyncing, true, nil},
+		{"no cache", ErrNoCache, true, nil},
+		{"no nodes", refusal.NoNodes{Refusal: refusal.New(refusal.CodeNoNodes, "no nodes")}, true, nil},
+		{"identity moved", fmt.Errorf("%w: another cluster", cluster.ErrIdentityMismatch), false, errIdentityMoved},
+		{"too many", ErrTooMany, false, ErrTooMany},
+		{"cut", errCut, false, errCut},
+		{"a failure", boom, false, boom},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			tl := &tail{s: &Service{set: settings{retry: time.Hour}}}
+
+			err := tl.unresolved(tc.err)
+
+			assert.Equal(t, tc.want, err)
+			assert.Equal(t, tc.retry, tl.retry != nil)
+		})
+	}
+	assert.Equal(t, refusal.CodeRevoked, errIdentityMoved.Code)
+}
+
+// A tail under a zone filter whose mirror briefly holds no nodes, as while it syncs
+// them, reads nothing and asks again after the retry. Once the nodes are back, with no
+// frame naming them, it goes on (G39).
+func TestATailWhoseMirrorBrieflyHoldsNoNodesGoesOn(t *testing.T) {
+	t.Parallel()
+	s := webServer()
+	f := webMirror(t)
+	svc, resolves := movingService(t, f, s)
+	tl, _ := tailOf(t, svc, TailRequest{Scope: zoneScope, Since: timeAt(0)})
+	takeRecords(t, tl.Frames.Frames, 2)
+	resolves.Drain()
+
+	f.betweenReadings(func() {
+		for _, n := range webNodes() {
+			f.store.Delete(t, n)
+		}
+	})
+	tell(t, f.nodes, bookmark)
+	resolves.Await(t, "the resolve that finds no nodes")
+	writeWeb(s, "web-1", 21)
+	noFrame(t, tl.Frames.Frames)
+	f.betweenReadings(func() {
+		for _, n := range webNodes() {
+			f.store.Apply(t, n)
+		}
+	})
+
+	assert.Equal(t, []int{21}, secondsOf(takeRecords(t, tl.Frames.Frames, 1)))
+	noFrame(t, tl.Frames.Frames)
+}
+
+// A tail whose mirror holds no nodes for its zone filter waits for the retry. A pod
+// source deleted meanwhile, with no frame naming it, ends the tail at the retry
+// (G42).
+func TestATailWaitingToResolveEndsOnceItsSourceIsGone(t *testing.T) {
+	t.Parallel()
+	f := webMirror(t)
+	svc, resolves := movingService(t, f, webServer())
+	tl, _ := tailOf(t, svc, TailRequest{Sources: web1Scope.Sources, Filters: zoneScope.Filters, Since: timeAt(0)})
+	takeRecords(t, tl.Frames.Frames, 2)
+	resolves.Drain()
+
+	f.betweenReadings(func() {
+		for _, n := range webNodes() {
+			f.store.Delete(t, n)
+		}
+	})
+	tell(t, f.nodes, bookmark)
+	resolves.Await(t, "the resolve that finds no nodes")
+	f.betweenReadings(func() { f.store.Delete(t, webObjects()[2]) })
+
+	assert.Equal(t, new(refusal.New(refusal.CodeFinished, "pods/web-1 in prod was deleted")), endOf(t, tl.Frames.Frames))
+	assert.NoError(t, tl.Frames.Err())
+}
+
+// A tail whose cluster now answers as another server ends as revoked.
+func TestATailWhoseClusterIdentityMovesEndsAsRevoked(t *testing.T) {
+	t.Parallel()
+	f := sharedMirror(t)
+	svc, f := serviceOver(t, f, twoWebs())
+	tl, _ := tailOf(t, svc, TailRequest{Scope: webScope, Since: timeAt(0)})
+	takeRecords(t, tl.Frames.Frames, 4)
+
+	f.set(func() { f.active.Cluster = recordAt("uid-2") })
+	tell(t, f.pods, bookmark)
+
+	assert.Equal(t, &errIdentityMoved, endOf(t, tl.Frames.Frames))
+	assert.NoError(t, tl.Frames.Err())
 }

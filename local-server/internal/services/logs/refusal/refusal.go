@@ -55,8 +55,9 @@ const (
 	CodeNoCache Code = "no-cache"
 	CodeSyncing Code = "syncing"
 	CodeRevoked Code = "revoked"
-	// CodeReplaced is a connection replaced while the page was read: the one refusal
-	// a caller sends again as it came.
+	// CodeReplaced is a connection replaced while the page was read, which a caller
+	// sends again as it came, or a log file cleared under a tail, which a caller
+	// resumes from its last cursor and Seen.
 	CodeReplaced Code = "replaced"
 	// CodeUnauthorized is the cluster refusing to show a log.
 	CodeUnauthorized Code = "unauthorized"

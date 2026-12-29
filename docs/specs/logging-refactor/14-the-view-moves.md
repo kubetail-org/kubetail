@@ -81,11 +81,13 @@ reader is started or stopped.
 | What happened | What the tail does |
 | --- | --- |
 | The mirror is syncing | Asks again after the retry |
-| A watch ends clean, as a cache's clear ends it | Opens it again, and goes on with what the new snapshot shows |
+| The mirror holds no nodes for a node filter | Asks again after the retry |
+| The cache is cleared or removed, which closes the log file and ends each watch clean | Ends as `replaced`, whatever it was doing: its caller opens it again from its last cursor and `Seen` |
+| The service closes | Ends with an error |
 | A watch fails | Ends, with the watch's reason |
 | The mirror's answer is cut at its bounds | Ends: asking again would be cut the same way |
 | The view grows past 100 containers | Ends, saying so |
-| The cluster's identity moved | Ends as revoked |
+| The cluster's identity moved | Ends as revoked, whether a resolve or a read finds it |
 
 Until the view resolves again, nothing is read.
 
@@ -116,7 +118,7 @@ Built in this order. Each is one PR into `wip/logging-refactor`.
      dropped. When the instance comes back, it takes a new handle and follow, and reads on
      past the last line it sent.
    - Left for task 3, as `panic("not implemented: step 14")`: a resolve that fails or finds
-     no node for a label filter, and a watch that ends (`tail.watchEnded`). Task 2 builds
+     no node for a label filter, and a watch that ends (`watchEnd`). Task 2 builds
      `end`. A reader's demand that fails or ends panics until step 16.
    - A joiner probes no edge: its follow reads from its log's beginning, or from the newest
      line the file holds of it. A new pod's log is short. A long-running pod that joins, as
@@ -144,13 +146,49 @@ Built in this order. Each is one PR into `wip/logging-refactor`.
      view.
    - `end` ends a view whose every source is gone `finished`, naming each once, after the
      hole of each reader that left with one, and each hole the start cursor owes an instance
-     the tail never read (`tail.unread`). The loop asks `ending`, which sends `end`'s
-     frame, after each `reconcile`. `run` asks before catching up, so a view already gone at
+     the tail never read (`tail.unread`). The loop asks it after each `reconcile`, and
+     `endWith` sends its frame. `run` asks before catching up, so a view already gone at
      open ends at once.
    - Cases 2 and 7 to 10, and a Deployment bound to its UID that is deleted before its pods,
      are tested through `TailFromCursor`; the rules on the resolve, on `end`, and on a
      `reconcile` of a tail with no loop, whose file holds a deleted pod's unsent line.
-3. **A mirror that cannot be read.** Status: Planned.
+3. **A mirror that cannot be read.** Status: Done.
+
+   - A tail lives no longer than its log file. The service closes the file's registry
+     with a cause (`logsync.Registry.CloseWith`): `errCacheCleared`, a `replaced` refusal,
+     for a cache's clear or removal, and `errServiceClosed` for its own close.
+     `tail.runWhileOpen` runs the whole tail, catching up, going live and live, under a
+     context the registry's ends (`Registry.Context`), so a tail with no reader, or one
+     waiting on a demand, ends too. Once the file has closed, `tail.ending` answers the
+     close's cause in place of whichever error the loop met it as. An ending the tail
+     had reached stands: a refusal, one whose drain the close cut short too
+     (`tail.refused`), and `ErrIdentityMismatch`, which the caller must not resume on.
+     So does the tail's own cancel. `runWhileOpen` gives back the tail's claim and
+     watches before the `Ended` frame is sent, so a caller slow to take it holds
+     nothing. The tail does not read on in the new file; its caller's resume does.
+   - A watch that ended goes to `watchEnd`. One that ended clean ends the tail as
+     `errCacheCleared`: a watch ends clean only once its cache is gone. One that failed
+     ends the tail with that error. No watch is opened again.
+   - `reconcile` hands a resolve that fails to `unresolved`, and one that finds no node for
+     a label filter too, once it has noted the sources. `ErrSyncing`, `ErrNoCache` and
+     `NoNodes` arm `tail.retry`, a wait of `settings.retry`, and `reconcile` runs again
+     after it. While it is set, no reader takes a turn. `ErrIdentityMismatch`, from a
+     resolve pinned to the tail's server, ends the tail as `revoked` (`errIdentityMoved`).
+     Any other error ends it as it is.
+   - `end` takes each `reconcile`'s error and answers the error that ends the tail. A
+     refusal, as a view past `MaxStreams`, ends it once each reader has drained, as a view
+     whose every source is gone does, and after the holes no line will carry. Any other
+     error passes through. `drain` reads the
+     newest line the file holds of each reader before it sends any, and sends none past
+     it: the follows still save, so a busy stream would keep the drain going for good.
+     Each of its walks reads under bytes of its own, as a live turn does.
+   - `endWith` turns the refusal that ends the tail's loop into the `Ended` frame, and the
+     tail ends with no error. It is the one place that does, and it reads
+     `ErrIdentityMismatch` as `errIdentityMoved`, wherever the tail met it: a catch-up
+     page's read, a live demand or a resolve.
+   - Cases 11 to 14, the identity case and a source gone while a retry waits are tested
+     through `TailFromCursor`; `watchEnd`, `ending`, `unresolved`, `end` and `endWith` each
+     on its own, and the turns a retry holds back on `live`.
 
 ## Acceptance cases
 
@@ -170,7 +208,8 @@ Built in this order. Each is one PR into `wip/logging-refactor`.
 10. A tail of a view with no pod yet waits, and reads the first pod from the tail's start. (G39)
 11. A pod that joins while the mirror is syncing is followed once it is ready, with no frame
     after. (G39)
-12. A mirror watch that ends clean is opened again, and the tail goes on. (G42)
+12. A cache cleared or removed under a tail, or a mirror watch that ends clean, ends the tail
+    as `replaced`. (G42)
 13. A mirror watch that fails ends the tail with the watch's reason. (G42)
 14. A view that grows to 101 containers ends the tail, saying so. (G42)
 
