@@ -97,8 +97,8 @@ func underUmask(umask fs.FileMode, shell string, args []string) []string {
 // launchDump runs the dump in the login shell, outside the sandbox, in the
 // process's environment, since a command outside the sandbox sources what it
 // finds. It starts under the umask Local-Server started with, as a terminal's
-// shell would, so a profile that sets none leaves that one. reason is "" when the dump arrived whole. A shell trusted refuses now
-// is not run.
+// shell would, so a profile that sets none leaves that one. reason is "" when
+// the dump arrived whole. A shell trusted refuses now is not run.
 func (t *Tool) launchDump(ctx context.Context) (out []byte, reason string, code int) {
 	if !trustedWithin(ctx, t.trusted, t.shell) {
 		return nil, shellread.ReasonNoShell, 0

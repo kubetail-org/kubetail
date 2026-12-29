@@ -69,7 +69,7 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 | CMD-59 | The proxy's grant dies with the run. | **By decision** | — |
 | CMD-60 | The proxy's server bounds headers and idle connections. | **By decision** | — |
 | CMD-61 | A command outside the sandbox runs in the user's shell after a snapshot of their login profile: its functions, options, regular aliases, umask and `PATH`. A command's meaning follows the user's own definitions, as in their terminal. | **By decision** | — |
-| CMD-94 | A command never runs under Local-Server's owner-only umask. Outside the sandbox it takes the one the user's profile leaves, and in the sandbox the one Local-Server started with. | **Enforced** on Unix | A sandboxed command, and one whose snapshot could not be taken, does not see a stricter umask the profile sets. Windows sets none. |
+| CMD-97 | A command never runs under Local-Server's owner-only umask. Outside the sandbox it takes the one the user's profile leaves, and in the sandbox the one Local-Server started with. | **Enforced** on Unix | By decision, a sandboxed command, and one whose snapshot could not be taken, takes the system's umask, not one the shell profile sets, as any app opened from the desktop does. Windows sets none. |
 | CMD-62 | The command is quoted whole into a fixed wrapper, so the approved text is still the command. | **By decision** | — |
 | CMD-63 | The snapshot leaves out global and suffix aliases and the startup options, `monitor` among them. Nothing the snapshot replays takes a command's children out of its group. | **By decision** | — |
 | CMD-64 | The profile's names cannot steer the snapshot's dump. | **By decision** | — |
@@ -536,10 +536,10 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 - **Records:** [bash runs the login shell](../security/2026-09-23-bash-runs-the-login-shell.md)
 - `TestTheShellIsTheLoginShellWhenItIsZshOrBash` — the shell is `$SHELL` when it is zsh or bash, else bash on `PATH`.
 
-### CMD-94
+### CMD-97
 
 - **Where:** `local-server/internal/tools/bash`, `local-server/internal/app/build_run.go`
-- **Records:** [the bash tool](../security/2026-09-18-bash-tool.md#note-27-december-2026--the-umask)
+- **Records:** [the bash tool](../security/2026-09-18-bash-tool.md#note-27-december-2026--the-umask), [ADR: a sandboxed command takes the system's umask](../../../../local-server/docs/adr/2026-12-29-a-sandboxed-command-takes-the-systems-umask.md)
 - `TestACommandRunsUnderTheStartingUmask` — a command takes the umask Local-Server started with.
 - `TestACommandRunsUnderTheProfilesUmask` — one the profile sets wins, outside the sandbox.
 - `TestABackgroundCommandRunsUnderTheStartingUmask`, `TestAConsoleCommandRunsUnderTheStartingUmask` — a background command and one from the Sandbox console take the starting umask too.

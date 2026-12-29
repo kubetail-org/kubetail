@@ -181,3 +181,4 @@ What differs here:
 | 2026-12-22 | [Saved logs leave the file only through the byte budget](2026-12-22-saved-logs-leave-the-file-only-through-the-byte-budget.md) | local-server | Accepted |
 | 2026-12-22 | [Drop what a restart leaves unproven](2026-12-22-drop-what-a-restart-leaves-unproven.md) | local-server | Accepted |
 | 2026-12-28 | [On Windows, Local-Server joins a Job Object of its own](2026-12-28-on-windows-local-server-joins-a-job-object-of-its-own.md) | local-server | Accepted |
+| 2026-12-29 | [A sandboxed command takes the system's umask, not the shell profile's](2026-12-29-a-sandboxed-command-takes-the-systems-umask.md) | local-server | Accepted |
