@@ -20,6 +20,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"os/exec"
@@ -35,6 +36,8 @@ import (
 	"golang.org/x/sys/windows"
 
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/testutil"
+	"github.com/kubetail-org/kubetail/local-server/internal/run/outside"
+	"github.com/kubetail-org/kubetail/local-server/internal/run/outside/outsidetest"
 	"github.com/kubetail-org/kubetail/local-server/internal/run/rundir"
 )
 
@@ -485,4 +488,95 @@ func TestACommandsEnvironmentIsTheProcessOwn(t *testing.T) {
 	r = run(t.Context(), tl.spec(`cygpath -w "$(pwd)"`, 4096))
 	assert.True(t, strings.EqualFold(strings.TrimSpace(r.Output), tl.home),
 		"pwd %q is not the start directory %q", r.Output, tl.home)
+}
+
+// The variables that make this test binary a Local-Server that runs one
+// command in its Job Object: the directory it works in and the command.
+const (
+	nestedDirEnv     = "KUBETAIL_BASH_NESTED_DIR"
+	nestedCommandEnv = "KUBETAIL_BASH_NESTED_COMMAND"
+)
+
+// TestMain runs the starters of the tests that end a starter, and the
+// Local-Server of the test whose command runs inside its Job Object.
+func TestMain(m *testing.M) {
+	if dir := os.Getenv(nestedDirEnv); dir != "" {
+		testutil.ExitHelper(runNested(dir, os.Getenv(nestedCommandEnv))) // coverage:ignore runs only in a starter, whose coverage no run collects
+	}
+	outsidetest.Main(map[string]func(string){
+		"version": func(program string) {
+			readVersion(context.Background(), nil, program)
+		},
+	})
+	os.Exit(m.Run())
+}
+
+// runNested joins a Job Object as Local-Server's main does, runs command
+// through the Bash tool, cancels it once a line arrives on stdin, writes how
+// the run ended to dir's result file, then lives until stdin ends.
+func runNested(dir, command string) int { // coverage:ignore-start runs only in a starter, whose coverage no run collects
+	if err := outside.JoinJobObject(); err != nil {
+		return 2
+	}
+	shell, ok := findGitBash()
+	if !ok {
+		return 2
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	in := bufio.NewReader(os.Stdin)
+	go func() {
+		_, _ = in.ReadString('\n')
+		cancel()
+	}()
+	r := run(ctx, spec{
+		shell: shell, dir: dir, scripts: filepath.Join(dir, "scripts"), command: command,
+		capture: 1024, timeout: time.Hour, killGrace: time.Hour, pipeGrace: time.Hour,
+	})
+	result := filepath.Join(dir, "result")
+	_ = os.WriteFile(result+".tmp", fmt.Appendf(nil, "%d %d", r.Stop, r.ExitCode), 0o600)
+	_ = os.Rename(result+".tmp", result)
+	_, _ = in.ReadString('\n')
+	return 0
+} // coverage:ignore-stop
+
+// The bash --version read outlives no Local-Server: Git for Windows' bash.exe
+// starts another bash.exe, and neither runs on once Local-Server is ended.
+func TestTheVersionReadEndsWithTheServer(t *testing.T) {
+	outsidetest.RequireEndsWithItsStarter(t, "version")
+}
+
+// A Bash command's Job Object nests inside Local-Server's: a cancel ends the
+// command and what it started, and Local-Server, in the one above, lives on.
+func TestACancelInsideTheServersJobObjectEndsOnlyTheCommand(t *testing.T) {
+	t.Parallel()
+
+	if _, ok := findGitBash(); !ok {
+		t.Skip("no Git for Windows on this machine")
+	}
+	h := newHolder(t)
+	dir := t.TempDir()
+	server := exec.Command(os.Args[0])
+	server.Env = append(os.Environ(), nestedDirEnv+"="+dir, nestedCommandEnv+"="+h.command("& wait"))
+	stdin, err := server.StdinPipe()
+	require.NoError(t, err)
+	require.NoError(t, server.Start())
+	t.Cleanup(func() { _ = stdin.Close(); _ = server.Process.Kill(); _ = server.Wait() })
+
+	h.awaitStarted(t)
+	_, err = stdin.Write([]byte("cancel\n"))
+	require.NoError(t, err)
+	h.awaitGone(t)
+	var result []byte
+	require.Eventually(t, func() bool {
+		result, err = os.ReadFile(filepath.Join(dir, "result"))
+		return err == nil
+	}, testutil.Timeout, 10*time.Millisecond, "the run to end")
+	assert.Equal(t, fmt.Sprintf("%d %d", stopCancel, cancelCode), string(result))
+
+	p, err := windows.OpenProcess(windows.SYNCHRONIZE, false, uint32(server.Process.Pid))
+	require.NoError(t, err)
+	defer windows.CloseHandle(p)
+	ev, err := windows.WaitForSingleObject(p, 0)
+	require.NoError(t, err)
+	assert.Equal(t, uint32(windows.WAIT_TIMEOUT), ev, "Local-Server ended with the command's Job Object")
 }

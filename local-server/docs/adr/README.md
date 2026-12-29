@@ -180,3 +180,4 @@ What differs here:
 | 2026-12-22 | [Show the previous and current runs of living pods](2026-12-22-show-the-previous-and-current-runs-of-living-pods.md) | local-server | Accepted |
 | 2026-12-22 | [Saved logs leave the file only through the byte budget](2026-12-22-saved-logs-leave-the-file-only-through-the-byte-budget.md) | local-server | Accepted |
 | 2026-12-22 | [Drop what a restart leaves unproven](2026-12-22-drop-what-a-restart-leaves-unproven.md) | local-server | Accepted |
+| 2026-12-28 | [On Windows, Local-Server joins a Job Object of its own](2026-12-28-on-windows-local-server-joins-a-job-object-of-its-own.md) | local-server | Accepted |

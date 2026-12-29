@@ -3,7 +3,9 @@ title: Start every process outside the sandbox through one function
 date: 2026-12-10
 scope: local-server
 status: Accepted
-amended_by: 2026-12-10-the-forwarder-of-a-command-outside-the-sandbox-lives-in-outside.md
+amended_by:
+  - 2026-12-10-the-forwarder-of-a-command-outside-the-sandbox-lives-in-outside.md
+  - 2026-12-28-on-windows-local-server-joins-a-job-object-of-its-own.md
 ---
 
 # Start every process outside the sandbox through one function

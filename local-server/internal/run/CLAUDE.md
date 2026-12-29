@@ -10,7 +10,11 @@ Posture and the tests that pin it: [`docs/security-model.md`](../../../apps/desk
 **A process outside the sandbox starts through `outside.Command`, one inside it through
 `Sandbox.Command`**, a URL through `outside.OpenURL`. On Unix its forwarder
 (`outside-init`) starts it in a group that dies with Local-Server while the
-forwarder lives. **Stop it by its `Cmd`** (`Stop`,
+forwarder lives. **On Windows Local-Server joins a Job Object at start** (`JoinJobObject`), so
+every child dies with it but the URL's opener, which breaks away. Only `main` and a test's
+starter call it, never a test binary itself. →
+[ADR](../../docs/adr/2026-12-28-on-windows-local-server-joins-a-job-object-of-its-own.md)
+**Stop it by its `Cmd`** (`Stop`,
 `Kill`), never by pid; start and wait through `Cmd`, not exec. `ExitedFirst` says whether the
 command had exited when its forwarder took a stop. A caller replacing
 `SysProcAttr` keeps `Setpgid` or `Setsid`, `Dir` unset. Its test binary runs `outside.Main`

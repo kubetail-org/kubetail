@@ -12,14 +12,14 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//go:build !darwin
+//go:build !darwin && !windows
 
 package outside
 
 import "github.com/kubetail-org/kubetail/local-server/internal/lib/oauth/browser"
 
-// OpenURL opens rawURL in the default browser: only macOS charges a process
-// to the app that started it.
+// OpenURL opens rawURL in the default browser with the plain opener: nothing
+// here charges it to Kubetail or ends it with Local-Server.
 func OpenURL(rawURL string) error { // coverage:ignore it opens the real browser, which no test may do
 	return browser.Open(rawURL)
 }

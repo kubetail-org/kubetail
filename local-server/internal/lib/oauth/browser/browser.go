@@ -46,7 +46,8 @@ func Command(goos, rawURL string) (string, []string) {
 // Open opens rawURL in the default browser. Local-Server inherits the host's GUI
 // session env, so the per-OS opener behaves as it would from the host. The
 // Local-Server opens through outside.OpenURL, which on macOS starts the opener
-// apart from Kubetail's privacy permissions.
+// apart from Kubetail's privacy permissions and on Windows outside
+// Local-Server's Job Object.
 func Open(rawURL string) error { // coverage:ignore it opens the real browser, which no test may do
 	name, args := Command(runtime.GOOS, rawURL)
 	return exec.Command(name, args...).Start()

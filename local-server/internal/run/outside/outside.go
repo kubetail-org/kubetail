@@ -15,8 +15,10 @@
 // Package outside starts a process outside the sandbox: the user's own
 // programs (the login shell, az, gh, gcloud, a credential_process) and the
 // Bash tool's commands that run outside it. Every such start goes through
-// Command, so each ends with Local-Server however Local-Server dies. A process
-// inside the sandbox starts through sandbox.Sandbox.Command instead.
+// Command, so each ends with Local-Server however Local-Server dies: on Unix
+// through Command's forwarder, on Windows through the Job Object Local-Server
+// joins at start (JoinJobObject), which every process it starts inherits. A
+// process inside the sandbox starts through sandbox.Sandbox.Command instead.
 package outside
 
 import "runtime"
