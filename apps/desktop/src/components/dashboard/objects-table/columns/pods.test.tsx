@@ -18,7 +18,7 @@ import type { ClusterCachedDataObject } from '@/lib/cluster-cached-data-objects'
 
 import type { ObjectColumn } from './common';
 import { columnsForKind, verdictForKind } from './registry';
-import { cellText, objectWith, objectWithStatus, pillVerdict } from './testutil';
+import { cellText, objectWith, objectWithStatus, pillTone } from './testutil';
 
 // Local-Server reads a pod's status as kubectl's printPod does, and sends it beside the body.
 const withStatus = objectWithStatus;
@@ -29,9 +29,9 @@ describe('pod status', () => {
   it('draws the status the server sends, with its verdict', () => {
     const pod = withStatus({ verdict: 'Failing', label: 'CrashLoopBackOff' });
     expect(cellText(status, pod)).toBe('CrashLoopBackOff');
-    expect(pillVerdict(status, pod)).toBe('failing');
-    expect(pillVerdict(status, withStatus({ verdict: 'Ok', label: 'Running' }))).toBe('ok');
-    expect(pillVerdict(status, withStatus({ verdict: 'Pending', label: 'Running' }))).toBe('pending');
+    expect(pillTone(status, pod)).toBe('error');
+    expect(pillTone(status, withStatus({ verdict: 'Ok', label: 'Running' }))).toBe('ok');
+    expect(pillTone(status, withStatus({ verdict: 'Pending', label: 'Running' }))).toBe('attention');
   });
 
   // A body that would read Running is not read: Local-Server's reading is the one.

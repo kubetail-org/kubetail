@@ -19,8 +19,9 @@ import { Link } from '@tanstack/react-router';
 import { CircleAlert, type LucideIcon } from 'lucide-react';
 
 import { VisibleText } from '@/components/primitives/visible-text';
-import { TONE, VERDICT_TONE } from '@/lib/cluster-health';
+import { VERDICT_TONE } from '@/lib/cluster-cached-data-objects';
 import type { DashboardResource, NavCounts } from '@/lib/dashboard-resources';
+import { TONE } from '@/lib/tone';
 
 // The current page's look; a closed group holding it borrows it.
 export const SELECTED = 'data-[active=true]:bg-sidebar-accent data-[active=true]:text-sidebar-accent-foreground';

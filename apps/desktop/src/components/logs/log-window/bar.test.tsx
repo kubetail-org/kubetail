@@ -71,7 +71,7 @@ describe('LogsWindowBar', () => {
     render(<LogsWindowBar cluster={clusterRecord({ context: 'prod' })} action={action([source('worker')])} />);
     expect(screen.getByTestId('logs-window-sources')).toHaveTextContent(/^worker$/);
     expect(screen.queryByTestId('logs-window-cluster')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('cluster-dot')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('status-dot')).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'worker' }));
     expect(await screen.findByTestId('logs-window-cluster')).toHaveTextContent(/^prod$/);

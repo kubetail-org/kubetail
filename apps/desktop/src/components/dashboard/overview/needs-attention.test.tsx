@@ -75,7 +75,7 @@ describe('NeedsAttention', () => {
     ]);
     expect(within(rows()[1]).getByText('ContainerCreating').closest('[data-tone]')).toHaveAttribute(
       'data-tone',
-      'pending',
+      'attention',
     );
   });
 

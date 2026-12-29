@@ -16,8 +16,8 @@
 import { cn } from '@kubetail/ui/lib/utils';
 import type { ReactNode } from 'react';
 
-import { TONE } from '@/lib/cluster-health';
 import type { NodeCounts, Overview, PodCounts } from '@/lib/overview';
+import { TONE } from '@/lib/tone';
 
 import { Loading } from './loading';
 

@@ -46,8 +46,8 @@ export function cellText(column: ObjectColumn, o: ClusterCachedDataObject): stri
   return container.textContent;
 }
 
-// The verdict a column's status pill draws, if it draws one.
-export function pillVerdict(column: ObjectColumn, o: ClusterCachedDataObject): string | null | undefined {
+// The tone a column's status pill draws, if it draws one.
+export function pillTone(column: ObjectColumn, o: ClusterCachedDataObject): string | null | undefined {
   const { container } = render(<>{column.cell(o)}</>);
   return container.querySelector('[data-tone]')?.getAttribute('data-tone');
 }

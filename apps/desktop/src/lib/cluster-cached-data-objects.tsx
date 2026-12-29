@@ -31,6 +31,7 @@ import { useCacheCollectionWatch, joinProvenance } from '@/lib/graphql/use-cache
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 import { gvrKey } from '@/lib/gvr';
 import type { GVR } from '@/lib/gvr';
+import type { Tone } from '@/lib/tone';
 
 const ClusterCachedDataObjectCollectionWatchDocument = graphql(`
   subscription ClusterCachedDataObjectCollectionWatch(
@@ -78,6 +79,14 @@ export type ClusterCachedDataObject = NonNullable<
 // An object's verdict, as its status reads: healthy, on its way somewhere, broken, or stopped on
 // purpose.
 export type StatusVerdict = 'ok' | 'pending' | 'failing' | 'paused';
+
+// A verdict in the status palette: green, amber, red, grey.
+export const VERDICT_TONE: Record<StatusVerdict, Tone> = {
+  ok: 'ok',
+  pending: 'attention',
+  failing: 'error',
+  paused: 'muted',
+};
 
 // An object's status as a pill draws it.
 export type ObjectStatus = { label: string; verdict: StatusVerdict };

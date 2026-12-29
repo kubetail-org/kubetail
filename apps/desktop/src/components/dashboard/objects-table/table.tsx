@@ -34,8 +34,7 @@ import type { TableSort, VirtualColumn } from '@/components/dashboard/virtual-ta
 import { SearchBox } from '@/components/primitives/text-entry';
 import { VisibleText } from '@/components/primitives/visible-text';
 import type { DashboardStatusTab } from '@/gql/graphql';
-import type { ClusterCachedDataObject, StatusVerdict } from '@/lib/cluster-cached-data-objects';
-import { TONE, VERDICT_TONE } from '@/lib/cluster-health';
+import { type ClusterCachedDataObject, type StatusVerdict, VERDICT_TONE } from '@/lib/cluster-cached-data-objects';
 import type { PrinterColumn } from '@/lib/dashboard-resources';
 import { useShowDashboardControls } from '@/lib/dashboard-view';
 import { hasSnapshot, snapshotState } from '@/lib/graphql/use-folded-subscription';
@@ -47,6 +46,7 @@ import { ownerOf } from '@/lib/object-owner';
 import { sortRows } from '@/lib/sort-rows';
 import { arrange, useTableColumns } from '@/lib/table-columns';
 import { timestampMs } from '@/lib/timestamp-format';
+import { TONE } from '@/lib/tone';
 
 import { actionsColumn } from './actions';
 import { columnsForKind, statusForKind, verdictForKind } from './columns';

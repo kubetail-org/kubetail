@@ -24,10 +24,10 @@ import { Server } from 'lucide-react';
 import type { ReactNode, RefObject } from 'react';
 import { useRef } from 'react';
 
-import { ClusterDot } from '@/components/cluster/cluster-dot';
 import { ClusterPicker } from '@/components/cluster/cluster-picker';
 import { ClusterStatusPopover } from '@/components/cluster/cluster-status';
 import { UnverifiedTLSBadge } from '@/components/cluster/unverified-tls-badge';
+import { StatusDot } from '@/components/primitives/status-dot';
 import { VisibleText } from '@/components/primitives/visible-text';
 import { useActiveCluster } from '@/lib/active-cluster';
 import type { ClusterStanding } from '@/lib/active-cluster';
@@ -59,7 +59,7 @@ function ServerGlyph({ health }: { health?: Health }) {
     <span data-testid="cluster-glyph" className="relative flex">
       <Server aria-hidden className="size-4" style={health ? DOT_CUTOUT : undefined} />
       {health && (
-        <ClusterDot
+        <StatusDot
           tone={health.tone}
           syncing={health.syncing}
           title={health.summary}

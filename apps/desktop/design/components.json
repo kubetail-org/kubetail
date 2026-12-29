@@ -210,7 +210,11 @@
       },
       "code": [
         {
-          "path": "src/components/dashboard/status-pill.tsx",
+          "path": "src/components/primitives/status-pill.tsx",
+          "blob": "7d7f7d19ae814a16486e2d3872207f4c3a4c13e7"
+        },
+        {
+          "path": "src/components/dashboard/object-status-pill.tsx",
           "blob": "7d7f7d19ae814a16486e2d3872207f4c3a4c13e7"
         }
       ]
@@ -780,7 +784,7 @@
       },
       "code": [
         {
-          "path": "src/components/cluster/cluster-dot.tsx",
+          "path": "src/components/primitives/status-dot.tsx",
           "blob": "a22259ff18188c7ac220e47c21c06558ee3b10ec"
         }
       ]
@@ -826,8 +830,11 @@
       },
       "code": [
         {
-          "path": "src/components/cluster/cluster-status/popover.tsx",
-          "symbol": "PILL",
+          "path": "src/components/cluster/cluster-status/pill.tsx",
+          "blob": "75e83c75150bb1f6b27e14a9f82b422ecc93b4ab"
+        },
+        {
+          "path": "src/components/primitives/status-pill.tsx",
           "blob": "75e83c75150bb1f6b27e14a9f82b422ecc93b4ab"
         }
       ]

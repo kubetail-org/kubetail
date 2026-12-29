@@ -18,7 +18,7 @@ import { Tabs, TabsList, TabsTrigger } from '@kubetail/ui/elements/tabs';
 import { cn } from '@kubetail/ui/lib/utils';
 
 import type { ClusterCachedDataEvent } from '@/lib/cluster-cached-data-events';
-import { TONE } from '@/lib/cluster-health';
+import { TONE } from '@/lib/tone';
 
 export type EventTab = 'all' | 'warning' | 'normal';
 

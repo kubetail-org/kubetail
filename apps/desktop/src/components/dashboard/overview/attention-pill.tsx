@@ -23,9 +23,9 @@ import { ChevronDown, ChevronRight, ChevronUp } from 'lucide-react';
 import { useState } from 'react';
 
 import { VisibleText } from '@/components/primitives/visible-text';
-import { TONE, VERDICT_TONE } from '@/lib/cluster-health';
-import type { Tone } from '@/lib/cluster-health';
+import { VERDICT_TONE } from '@/lib/cluster-cached-data-objects';
 import type { Overview, ProblemPod } from '@/lib/overview';
+import { TONE, type Tone } from '@/lib/tone';
 import { visibleTitle } from '@/lib/visible-text';
 
 export type AttentionPillProps = {

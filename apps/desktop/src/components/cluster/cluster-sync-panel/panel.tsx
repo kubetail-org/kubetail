@@ -22,13 +22,13 @@ import { ChevronDown, Database, Pause, Play, Power, PowerOff, Slash, Trash2 } fr
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation } from 'urql';
 
-import { ClusterDot } from '@/components/cluster/cluster-dot';
 import { DataRateSparkline } from '@/components/cluster/data-rate-sparkline';
 import { AbsoluteTime } from '@/components/primitives/absolute-time';
 import { Countdown } from '@/components/primitives/countdown';
 import { Dialog } from '@/components/primitives/dialog';
 import { RelativeTime } from '@/components/primitives/relative-time';
 import { RetryButton } from '@/components/primitives/retry-button';
+import { StatusDot } from '@/components/primitives/status-dot';
 import { SyncingIcon } from '@/components/primitives/syncing-icon';
 import { graphql } from '@/gql';
 import type { ClusterCachedKindCollectionWatchSubscription } from '@/gql/graphql';
@@ -41,11 +41,8 @@ import {
 } from '@/lib/cluster-diagnostics';
 import {
   type Group,
-  type Tone,
-  TONE,
   connectionStatus,
   countLabel,
-  drawnTone,
   findCondition,
   isPending,
   kindsSyncingLabel,
@@ -77,6 +74,7 @@ import { EVENTS_GVR, gvrKey } from '@/lib/gvr';
 import { humanDuration, humanMinutes } from '@/lib/human-duration';
 import { formatTimeTitle } from '@/lib/timestamp-format';
 import { useTimestampStyle } from '@/lib/timestamp-settings';
+import { type Tone, TONE, drawnTone } from '@/lib/tone';
 
 // One kind's own switch. Pausing keeps the cached rows, which is the whole difference from
 // clusterCacheClear — the objects stay listed and readable while the watch is stopped.
@@ -907,7 +905,7 @@ function ClusterRow({
     <>
       <TableRow ref={rowRef}>
         <TableCell className={`${STATUS_CELL_CLASS} align-top`}>
-          <ClusterDot
+          <StatusDot
             tone={overall.tone}
             syncing={overall.syncing}
             label={overall.summary}

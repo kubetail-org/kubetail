@@ -78,19 +78,19 @@ describe('ClusterList', () => {
 
   it('shows a row’s record tone on its dot and its summary', () => {
     renderList({ clusters: [clusterRecord({ context: 'prod', connected: 'False' })] });
-    expect(within(row('prod')).getByTestId('cluster-dot')).toHaveAttribute('data-tone', 'error');
+    expect(within(row('prod')).getByTestId('status-dot')).toHaveAttribute('data-tone', 'error');
     expect(within(row('prod')).getByText('Disconnected · Stalled')).toBeInTheDocument();
   });
 
   it('turns a syncing row’s arrow in place of its dot', () => {
     renderList({ clusters: [clusterRecord({ context: 'prod', reason: 'Resuming' })] });
-    expect(within(row('prod')).getByTestId('cluster-dot')).toHaveAttribute('data-syncing');
+    expect(within(row('prod')).getByTestId('status-dot')).toHaveAttribute('data-syncing');
     expect(within(row('prod')).getByText('Active · Syncing')).toBeInTheDocument();
   });
 
   it('reads a context with no record as not reached', () => {
     renderList({ clusters: [clusterRecord({ context: 'prod' })] });
-    expect(within(row('dev')).getByTestId('cluster-dot')).toHaveAttribute('data-tone', 'muted');
+    expect(within(row('dev')).getByTestId('status-dot')).toHaveAttribute('data-tone', 'muted');
     expect(within(row('dev')).getByText('Not reached')).toBeInTheDocument();
   });
 

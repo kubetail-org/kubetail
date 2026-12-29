@@ -19,8 +19,8 @@ import { Check } from 'lucide-react';
 import { useState } from 'react';
 import type { RefObject } from 'react';
 
-import { ClusterDot } from '@/components/cluster/cluster-dot';
 import { UnverifiedTLSBadge } from '@/components/cluster/unverified-tls-badge';
+import { StatusDot } from '@/components/primitives/status-dot';
 import { Input } from '@/components/primitives/text-entry';
 import { VisibleText } from '@/components/primitives/visible-text';
 import { clusterHealth } from '@/lib/cluster-health';
@@ -96,7 +96,7 @@ export function ClusterList({
                   onClick={() => onSelect(c.clusterID)}
                   className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-accent focus-visible:bg-accent focus-visible:outline-hidden disabled:hover:bg-transparent"
                 >
-                  <ClusterDot tone={health.tone} syncing={health.syncing} />
+                  <StatusDot tone={health.tone} syncing={health.syncing} />
                   <span className="flex min-w-0 flex-1 flex-col">
                     <span data-testid="cluster-name" className="truncate text-sm">
                       <VisibleText text={c.name} />

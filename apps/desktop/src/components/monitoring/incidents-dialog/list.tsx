@@ -19,10 +19,11 @@ import { cn } from '@kubetail/ui/lib/utils';
 import { IncidentHeadline } from '@/components/monitoring/incident-headline';
 import { IncidentState } from '@/components/monitoring/incident-state';
 import { VisibleText } from '@/components/primitives/visible-text';
-import { TONE, countLabel } from '@/lib/cluster-health';
+import { countLabel } from '@/lib/cluster-health';
 import { LIST_ROW_CLASS } from '@/lib/control-style';
 import { INTEGRATION_LABEL } from '@/lib/incidents';
 import type { Incident, MonitorTarget } from '@/lib/incidents';
+import { TONE } from '@/lib/tone';
 
 export function IncidentList({
   incidents,

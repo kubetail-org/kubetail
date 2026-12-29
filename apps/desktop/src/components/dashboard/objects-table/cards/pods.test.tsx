@@ -142,8 +142,8 @@ describe('ContainersCard', () => {
     ]);
     expect(within(card('Containers')).getByText('3')).toBeInTheDocument();
     const [, worker, proxy, migrate] = within(card('Containers')).getAllByRole('row');
-    expect(worker.querySelector('[data-tone]')).toHaveAttribute('data-tone', 'failing');
-    expect(proxy.querySelector('[data-tone]')).toHaveAttribute('data-tone', 'failing');
+    expect(worker.querySelector('[data-tone]')).toHaveAttribute('data-tone', 'error');
+    expect(proxy.querySelector('[data-tone]')).toHaveAttribute('data-tone', 'error');
     expect(migrate.querySelector('[data-tone]')).toHaveAttribute('data-tone', 'ok');
     expect(within(worker).getByText('4')).toHaveClass('text-destructive');
   });

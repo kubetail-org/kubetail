@@ -180,7 +180,7 @@ describe('ObjectsTable', () => {
     const row = screen.getByText('my-pod').closest('tr')!;
     expect(within(row).getByText('1/2')).toBeInTheDocument(); // ready / total containers
     // Running, but not ready: pending until it is.
-    expect(within(row).getByText('Running').closest('[data-tone]')).toHaveAttribute('data-tone', 'pending');
+    expect(within(row).getByText('Running').closest('[data-tone]')).toHaveAttribute('data-tone', 'attention');
     expect(within(row).getByText('3')).toHaveClass('text-destructive'); // summed restarts
     expect(within(row).getByText('pool-a-2')).toBeInTheDocument();
   });
@@ -240,7 +240,7 @@ describe('ObjectsTable', () => {
     });
     render(<ObjectsTable {...PODS} {...live(pod)} />);
     const row = screen.getByText('my-pod').closest('tr')!;
-    expect(within(row).getByText('CrashLoopBackOff').closest('[data-tone]')).toHaveAttribute('data-tone', 'failing');
+    expect(within(row).getByText('CrashLoopBackOff').closest('[data-tone]')).toHaveAttribute('data-tone', 'error');
     expect(within(row).queryByText('Running')).not.toBeInTheDocument();
   });
 
