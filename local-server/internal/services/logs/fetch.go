@@ -131,6 +131,7 @@ func (s *Service) acquirePageQuery(ctx context.Context, id cluster.ClusterID, sp
 	spec.cursor = spec.cursor.withSeen(spec.seen, resolved.streams)
 	pq = &pageQuery{pageSpec: spec, resolved: resolved, reg: reg, keep: spec.keepLine, budget: budget, lookBytes: s.set.lookBytes}
 	if pq.readsBothWays() {
+		pq.cursor = pq.cursor.asFirstPage()
 		pq.padBudget = &walkBudget{}
 		pq.padBudget.left.Store(s.set.walkBudget)
 	}

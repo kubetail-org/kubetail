@@ -126,10 +126,8 @@ func (c pageCursor) farIn(dir logline.Direction, left int) *logstore.Pos {
 		// The range's bound.
 	case dir == logline.Older:
 		return nil
-	case w.Until != nil && w.Until.After(w.resolvedAt):
-		edge = momentBound(*w.Until)
 	default:
-		edge = momentBound(w.resolvedAt)
+		edge = momentBound(w.countedAfterEnd())
 	}
 	if edge.At.IsZero() {
 		return nil
@@ -269,9 +267,10 @@ func (c pageCursor) cursorBack(readerResults []readerResult) pageCursor {
 // the last line the padding ahead owes, or reaches the edge a first page found of it, is
 // at the window's end (G3).
 //
-// A first page that read its counted padding behind hands on where it ends (padEdge),
-// and places each instance it shows no line of at the edge's line (edgePlace). Where
-// the padding holds no line, the window's edge is the range's bound.
+// A page that read its counted padding behind, a first page or one with no position
+// (asFirstPage), hands on where it ends (padEdge). It places each
+// instance it shows no line of at the edge's line (edgePlace). Where the padding holds
+// no line, the window's edge is the range's bound.
 func (c pageCursor) cursorAhead(readerResults []readerResult, records []logline.Record, cut *mergePlace, pad pagePadding, viewMoved bool, now time.Time) (pageCursor, bool) {
 	readToEnd := !slices.ContainsFunc(readerResults, func(rr readerResult) bool {
 		return rr.stop.kind != stopFar && rr.stop.kind != stopEnd && !c.excludes(rr.st)
@@ -372,6 +371,17 @@ func (e paddingEdge) compareIn(dir logline.Direction, pos logstore.Pos, st strea
 		return -order
 	}
 	return order
+}
+
+// asFirstPage is c for a page that reads both ways (readsBothWays): one with no
+// position reads as a first page does, so it owes the counted padding ahead by its
+// count, and its way names the padding it reads behind it (fromLast). An edge c holds
+// of the padding ahead was found in a view that may have changed since, and the edge
+// the page finds behind it takes its place (G3).
+func (c pageCursor) asFirstPage() pageCursor {
+	c.padEdge, c.fromLast = nil, c.dir == logline.Older
+	c.padLeft, c.padPassed = c.window.counted(c.dir), 0
+	return c
 }
 
 // edgeToward is the edge a first page found of the counted padding a read going dir

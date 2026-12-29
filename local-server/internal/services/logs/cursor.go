@@ -43,6 +43,10 @@ type pageCursor struct {
 	scope  Scope
 	window resolvedWindow
 	dir    logline.Direction
+	// fromLast is whether the page that read the counted padding behind it both ways
+	// (readsBothWays) went older: a first page from PageFromLast, or a later page that
+	// held no position. It says which padding's edge the cursor holds (edgeFits).
+	fromLast bool
 	// start is where the first page started from: an instance with no position starts
 	// there. It is a moment, and its own field: a tail clears the window's end.
 	start logline.Bound
@@ -83,7 +87,7 @@ func firstCursor(req FetchRequest, now time.Time) (pageCursor, error) {
 		dir:    logline.Newer,
 	}
 	if req.PageFrom == PageFromLast {
-		c.dir = logline.Older
+		c.dir, c.fromLast = logline.Older, true
 	}
 	c.start = c.window.edgeBehind(c.dir)
 	c.padLeft = c.window.counted(c.dir)
@@ -148,6 +152,7 @@ type cursorJSON struct {
 	Scope         scopeJSON         `json:"scope"`
 	Window        windowJSON        `json:"window"`
 	Direction     logline.Direction `json:"direction"`
+	FromLast      bool              `json:"fromLast,omitempty"`
 	Start         *startJSON        `json:"start,omitempty"`
 	Positions     []positionJSON    `json:"positions,omitempty"`
 	PaddingLeft   int               `json:"paddingLeft,omitempty"`
@@ -341,6 +346,7 @@ func (j cursorJSON) cursor() (pageCursor, error) {
 		scope:     scope,
 		window:    rw,
 		dir:       j.Direction,
+		fromLast:  j.FromLast,
 		padLeft:   j.PaddingLeft,
 		padPassed: j.PaddingPassed,
 		padEdge:   edge,
@@ -348,7 +354,7 @@ func (j cursorJSON) cursor() (pageCursor, error) {
 		follow:    j.Follow,
 		start:     start,
 	}
-	if c.padLeft < 0 || c.padLeft > c.countedIn(c.dir) || c.padPassed < 0 || c.padPassed > c.countedIn(c.dir.Back()) {
+	if !c.edgeFits() || c.padLeft < 0 || c.padLeft > c.countedIn(c.dir) || c.padPassed < 0 || c.padPassed > c.countedIn(c.dir.Back()) {
 		return pageCursor{}, errBadCursor
 	}
 	if len(j.Positions) > 0 {
@@ -396,8 +402,10 @@ func (j cursorJSON) cursor() (pageCursor, error) {
 	return c, nil
 }
 
-// edge is the paddingEdge j spells in w, nil for none, checked: its side has a counted
-// padding, and its line is a line of that side.
+// edge is the paddingEdge j spells in w, nil for none, checked: its line is a line of
+// its side that the first page's read could reach. That read takes a counted After no
+// farther than countedAfterEnd, so an edge past it would let a page show padding past
+// the count (G3).
 func (j *edgeJSON) edge(w resolvedWindow) (*paddingEdge, error) {
 	if j == nil {
 		return nil, nil
@@ -406,9 +414,6 @@ func (j *edgeJSON) edge(w resolvedWindow) (*paddingEdge, error) {
 	dir := logline.Older
 	if e.after {
 		dir = logline.Newer
-	}
-	if w.counted(dir) == 0 {
-		return nil, errBadCursor
 	}
 	if j.Line == nil {
 		return e, nil
@@ -421,10 +426,29 @@ func (j *edgeJSON) edge(w resolvedWindow) (*paddingEdge, error) {
 		Namespace: l.Namespace, PodName: l.Pod, ContainerName: l.Container,
 		ContainerID: l.ContainerID, Timestamp: l.Time.UTC(), Ordinal: *l.Ordinal,
 	}
-	if !e.line.IsLine() || w.side(e.line.Timestamp.UnixNano()) != sideIn(dir) {
+	if !e.line.IsLine() || w.side(e.line.Timestamp.UnixNano()) != sideIn(dir) || e.after && e.line.Timestamp.After(w.countedAfterEnd()) {
 		return nil, errBadCursor
 	}
 	return e, nil
+}
+
+// edgeFits is whether c holds the padding edge a page that read both ways hands on
+// (fromLast): that of the counted padding it read behind it, and none where it read
+// none. A Before always finds its edge; an After still filling on a live
+// window has none yet (G5). Held, the edge bounds its padding in place of the
+// counters (countedIn), so a cursor that dropped it could move a line between them.
+func (c pageCursor) edgeFits() bool {
+	behind := logline.Older
+	if c.fromLast {
+		behind = logline.Newer
+	}
+	switch {
+	case c.window.counted(behind) == 0:
+		return c.padEdge == nil
+	case c.padEdge == nil:
+		return behind == logline.Newer
+	}
+	return c.edgeToward(behind) != nil
 }
 
 // encode is c on the wire: its JSON, deflated, base64url with no padding. One window
@@ -444,7 +468,7 @@ func (c pageCursor) encode() string {
 func (c pageCursor) json() []byte {
 	w := c.window
 	j := cursorJSON{
-		SchemaVersion: pageCursorVersion, Scope: scopeJSONOf(c.scope), Direction: c.dir,
+		SchemaVersion: pageCursorVersion, Scope: scopeJSONOf(c.scope), Direction: c.dir, FromLast: c.fromLast,
 		Window: windowJSON{
 			Since: inUTC(w.Since), Until: inUTC(w.Until),
 			Before: paddingJSON(w.Before), After: paddingJSON(w.After),

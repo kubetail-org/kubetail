@@ -167,6 +167,15 @@ func (w resolvedWindow) counted(dir logline.Direction) int {
 	return w.Before.Lines
 }
 
+// countedAfterEnd is the farthest moment a first page reads a counted After to: Until
+// or resolvedAt, the later of the two. Past it a counted After fills by polls (G5).
+func (w resolvedWindow) countedAfterEnd() time.Time {
+	if w.Until != nil && w.Until.After(w.resolvedAt) {
+		return *w.Until
+	}
+	return w.resolvedAt
+}
+
 // rangeEdge is the range's bound a read going dir moves toward, zero when open: Since
 // going older, and going newer Until, each including its moment, or with an open Until
 // and After set resolvedAt, excluded (G2). A counted padding lies past it.
