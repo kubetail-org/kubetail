@@ -198,11 +198,9 @@ func (t *tail) unresolved(err error) error {
 // A reader of an instance that joined starts from the tail's start (startOf): its
 // place in the start cursor, Seen's included, or else the window's Since, the
 // instance's first line when that is open, and the moment the tail resolved at for a
-// tail from now. An instance the tail does not read (reads) is done, as at its open,
-// and so is one that joins once the tail has sent a line of a later instance. A reader
-// that left keeps its place, and reads on past the last line it sent when its instance
-// joins again, unless the tail has sent a line of a later one meanwhile: then it is
-// done. Its pod gone from the mirror, it is dropped (retire). A reader that stays
+// tail from now. An instance the tail does not read (reads) is done, as at its open. A
+// reader that left keeps its place, and reads on past the last line it sent when its
+// instance joins again. Its pod gone from the mirror, it is dropped (retire). A reader that stays
 // takes the instance as the resolve shows it now, so its next line carries its node's
 // labels as they stand.
 func (t *tail) reconcile(ctx context.Context, out chan<- TailFrame) error {
@@ -242,25 +240,24 @@ func (t *tail) reconcile(ctx context.Context, out chan<- TailFrame) error {
 			if tr.state == readerDone {
 				continue
 			}
+			// Joining from here: a reader that stops before the ask for its follow must not
+			// count it among those that share a query (share).
+			tr.state = readerJoining
 			tr.standAtEdge(t.start.startOf(st))
 			joined = append(joined, tr)
 		case tr.state == readerLeft:
 			tr.r.st = st
-			if t.containers[podContainer{podUID: st.gen.uid, container: st.key.ContainerName}].sentAfter(tr) {
-				tr.state = readerDone
-				continue
-			}
 			joined = append(joined, tr)
 		default:
-			tr.r.st = st
+			t.stay(tr, st)
 		}
 	}
 	// In restart order: a later instance's held lines follow an earlier one's.
 	for tr := range t.readers() {
-		if left[keyOf(tr.r.st)] != tr || tr.state != readerReading && tr.state != readerJoining {
+		if left[keyOf(tr.r.st)] != tr || !tr.active() {
 			continue
 		}
-		if tr.state == readerReading && t.deletedPods[tr.r.st.gen.uid] {
+		if t.deletedPods[tr.r.st.gen.uid] {
 			if err := t.drain(ctx, out, []*tailReader{tr}); err != nil {
 				return err
 			}
@@ -276,6 +273,17 @@ func (t *tail) reconcile(ctx context.Context, out chan<- TailFrame) error {
 		}
 	}
 	return nil
+}
+
+// stay has tr, which stays in the view, take its instance as st, the resolve's. A
+// reader whose demand ended Replaced walks again: the resolve shows how its instance
+// is served now, its follow may have ended, and no commit would then wake it.
+func (t *tail) stay(tr *tailReader, st stream) {
+	tr.r.st = st
+	if tr.replaced {
+		tr.replaced = false
+		t.wake(tr)
+	}
 }
 
 // retire drops each reader of left, those the resolve has not shown and none of which
@@ -317,8 +325,8 @@ func (t *tail) retire(ctx context.Context, out chan<- TailFrame, cacheID cluster
 }
 
 // add files tr, a reader new to the tail, among its container's in restart order
-// (instances.join). It is done when the tail has sent a line of a later instance, or
-// when the tail does not read its instance of streams, the view (reads).
+// (instances.join). It is done when the tail does not read its instance of streams,
+// the view (reads).
 func (t *tail) add(tr *tailReader, streams []stream) {
 	st := tr.r.st
 	pc := podContainer{podUID: st.gen.uid, container: st.key.ContainerName}
@@ -383,7 +391,7 @@ func (t *tail) followed(ctx context.Context, a followAnswer) error {
 		return a.err
 	}
 	tr.following, tr.state = a.following, readerReading
-	t.sharing.Add(1)
+	t.share()
 	if err := t.listen(ctx, tr); err != nil { // coverage:ignore the file closes between filing the rows and the listen only in a race
 		return err
 	}
@@ -391,27 +399,7 @@ func (t *tail) followed(ctx context.Context, a followAnswer) error {
 	return nil
 }
 
-// leave stops tr, whose instance left the view. It cancels the reader's demand, whose
-// answer is dropped, gives up its turn, stops listening, and gives back its follow and
-// its handle. The reader keeps its place, and waits for nothing: a commit's ping
-// still on its way wakes it to no walk. A joining reader cancels the ask for its
-// follow, whose answer then owns the handle.
+// leave stops tr, whose instance left the view (stop). The reader keeps its place.
 func (t *tail) leave(tr *tailReader) {
-	if tr.state == readerJoining {
-		tr.stopJoin()
-		tr.state, tr.stopJoin = readerLeft, nil
-		tr.syncer, tr.r.syncer = nil, nil
-		return
-	}
-	if tr.stopDemand != nil {
-		tr.stopDemand()
-	}
-	t.ready = slices.DeleteFunc(t.ready, func(r *tailReader) bool { return r == tr })
-	tr.unlisten()
-	t.release(tr.following, tr.syncer)
-	tr.state = readerLeft
-	t.sharing.Add(-1)
-	tr.following, tr.syncer, tr.r.syncer = nil, nil, nil
-	tr.demand, tr.stopDemand, tr.idle, tr.woken = nil, nil, false, false
-	tr.covered, tr.resent = nil, false
+	t.stop(tr, readerLeft)
 }

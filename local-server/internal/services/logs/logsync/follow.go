@@ -161,13 +161,14 @@ type Following struct {
 //
 // A new follow claims the cluster through the registry's OpenBackend and holds the
 // claim until it ends; one it cannot take fails the start. The follow writes in
-// batches, each commit pinging the file's bus. A failed try is tried again under
-// Timing's backoff for as long as a holder remains, from the last line handed to the
-// file. A fatal failure, as a revoked claim or another server, is one no try mends:
-// the follow reports it and ends. A finished instance's follow ends with its chunk
-// closed at its last line, as does one whose instance moved. One the file's writer
-// cannot keep up with, or whose write fails, closes its chunk and reads again from
-// now. Once the registry's close has begun no follow starts and none is joined.
+// batches, each commit pinging the file's bus, and pings its row once more when it
+// ends, after its syncer has dropped it. A failed try is tried again under Timing's
+// backoff for as long as a holder remains, from the last line handed to the file. A
+// fatal failure, as a revoked claim or another server, is one no try mends: the
+// follow reports it and ends. A finished instance's follow ends with its chunk closed
+// at its last line, as does one whose instance moved. One the file's writer cannot
+// keep up with, or whose write fails, closes its chunk and reads again from now. Once
+// the registry's close has begun no follow starts and none is joined.
 func (h *Handle) Follow(ctx context.Context, from *Edge) (*Following, error) {
 	s, reg := h.s, h.s.reg
 	select {
@@ -376,7 +377,8 @@ func (f *follow) rest(ctx context.Context, s *syncer, d time.Duration) error {
 
 // leave takes the ended follow from its syncer, then wakes whoever waits on it: a
 // demand looks again, and finds its stretch another follow's or the queue's. Its last
-// view's changed is closed too, so one who loads that view waits on nothing.
+// view's changed is closed too, so one who loads that view waits on nothing. Then it
+// pings the follow's row, as a commit does.
 func (f *follow) leave(s *syncer) {
 	s.keepSaved(f.read())
 	s.reg.mu.Lock()
@@ -386,6 +388,9 @@ func (f *follow) leave(s *syncer) {
 		v.state.Ended = true
 		close(v.changed)
 	})
+	// The close may commit nothing, and a reader waiting at the live end walks again
+	// only on a ping: its next demand reads past the follow.
+	_ = s.reg.file.PingStream(s.row) // an error is the file closed, whose listeners have ended
 }
 
 // backoff is the wait before a follow's next try, after failures failed tries in a
@@ -493,7 +498,12 @@ func (f *follow) try(ctx context.Context, s *syncer, b kubelet.Backend) (tryEnd,
 				f.setConnected(true)
 				continue
 			case <-steady:
-				steady = nil
+				// A GET sent as the container restarted follows the next instance, and
+				// a quiet one hands no line that would say so.
+				if errors.Is(s.servesAsRead(ctx, log), errMoved) {
+					return tryEnded, nil
+				}
+				steady = time.After(s.reg.timing.Steady)
 				f.worked()
 				continue
 			case <-f.read().tail.Failed():

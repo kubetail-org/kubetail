@@ -1318,9 +1318,43 @@ func TestATailWhoseClusterIdentityMovesEndsAsRevoked(t *testing.T) {
 	assert.NoError(t, tl.Frames.Err())
 }
 
-// A reader that left comes back done once the tail has sent a line of a later
-// instance of its container: no instance before that one sends again.
-func TestAReaderThatLeftComesBackDoneBehindASentLine(t *testing.T) {
+// A second restart makes C join and A leave in one reconcile. C shares no query
+// while its follow is asked for: only B, still read, counts.
+func TestAReaderThatJoinsAsAnotherLeavesSharesNoQueryYet(t *testing.T) {
+	t.Parallel()
+	s := webServer()
+	s.Restart("prod/web-1/app")
+	f := webMirror(t)
+	f.store.Apply(t, web1At(1))
+	svc, _ := movingService(t, f, s)
+	reg, err := svc.registry("7", f.active.Cache.ID, f.active.Cache.Spec.ServerUID)
+	require.NoError(t, err)
+	tl := newTail(svc, "7", nil, reg, pageCursor{scope: web1Scope}, nil, TailRequest{})
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(func() {
+		cancel()
+		tl.running.Wait()
+		for tr := range tl.readers() {
+			tl.releaseNow(tr.following, tr.syncer)
+		}
+	})
+	require.NoError(t, tl.reconcile(ctx, nil))
+	takeFollows(t, ctx, tl, 2)
+	require.Equal(t, int64(2), tl.sharing.Load())
+	f.store.Apply(t, web1At(2))
+	s.Restart("prod/web-1/app")
+
+	require.NoError(t, tl.reconcile(ctx, nil))
+
+	in := tl.containers[web1App]
+	require.Len(t, in.readers, 3)
+	assert.Equal(t, []readerState{readerLeft, readerReading, readerJoining}, []readerState{in.readers[0].state, in.readers[1].state, in.readers[2].state})
+	assert.Equal(t, int64(1), tl.sharing.Load())
+}
+
+// A reader that left joins again when the view shows its instance, though a later
+// instance of its container reads meanwhile, and keeps the turn from it.
+func TestAReaderThatLeftJoinsAgainAheadOfALaterInstance(t *testing.T) {
 	t.Parallel()
 	s := webServer()
 	s.Restart("prod/web-1/app")
@@ -1344,11 +1378,10 @@ func TestAReaderThatLeftComesBackDoneBehindASentLine(t *testing.T) {
 	require.Len(t, in.readers, 2)
 	earlier, later := in.readers[0], in.readers[1]
 	tl.leave(earlier)
-	later.sent = true
 
 	require.NoError(t, tl.reconcile(ctx, nil))
 
-	assert.Equal(t, readerDone, earlier.state)
-	assert.Nil(t, earlier.syncer)
+	assert.Equal(t, readerJoining, earlier.state)
+	assert.Same(t, earlier, in.turn())
 	assert.Equal(t, readerReading, later.state)
 }

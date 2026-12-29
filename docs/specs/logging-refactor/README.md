@@ -97,8 +97,7 @@ number, and a step's acceptance case names the one it checks ("G26").
   package's `CLAUDE.md`, so the contract does not change when the internals do.
 
 **The numbers are first targets, not guarantees**: 10 seconds for a page ([step
-8](8-failures.md#2-the-tries)), two minutes for a tail, 30 seconds for an instance that holds up the
-next, and the byte and request limits of [step 9](9-limits.md#1-the-limits). The contract states the
+8](8-failures.md#2-the-tries)), two minutes for a tail, and the byte and request limits of [step 9](9-limits.md#1-the-limits). The contract states the
 bound and the target. Both are settled against a real cluster ([next
 steps](next-steps.md#other-things-noted-with-no-decision)).
 

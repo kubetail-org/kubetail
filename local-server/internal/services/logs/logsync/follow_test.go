@@ -381,6 +381,11 @@ func TestAFollowEndsWhereItsInstanceEnds(t *testing.T) {
 			moved.Store(true)
 			b.Add(web1Text(32))
 		}, 31},
+		// The GET follows another instance's log, which stays quiet.
+		"moved with no line": {func(_ *logstest.Backend, _, moved *atomic.Bool) {
+			moved.Store(true)
+			time.Sleep(noGrace.Steady)
+		}, 31},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -415,6 +420,42 @@ func TestAFollowEndsWhereItsInstanceEnds(t *testing.T) {
 			})
 		})
 	}
+}
+
+// A follow that ends with nothing to commit pings its row, as a commit does, once its
+// syncer no longer holds it: a reader waiting at the live end walks again, and its
+// next demand reads past the follow.
+func TestAFollowThatEndsWithNothingToCommitPingsItsRow(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		var moved atomic.Bool
+		locate := func(context.Context, Instance) (kubelet.Log, bool, error) {
+			log := web1Log
+			log.Previous = moved.Load()
+			return log, true, nil
+		}
+		b := backendUpTo(30)
+		file, row := testFile(t, noJanitor)
+		reg, _ := followRegistry(t, file, b, locate, noGrace)
+		saveUpTo(t, reg, row, 30)
+		h := handleOn(t, reg, row, b)
+		hf := followOn(t, h, nil)
+		tick()
+		rx, err := file.ListenForStreamChanges(row)
+		require.NoError(t, err)
+		defer rx.Close()
+
+		moved.Store(true)
+		b.Restart()
+		tick()
+
+		require.True(t, ended(hf))
+		assert.Nil(t, committed(hf), "nothing committed")
+		ping, err := rx.TryRecv()
+		require.NoError(t, err, "no ping")
+		assert.Equal(t, row, ping.Key)
+		assert.Nil(t, followOf(h))
+	})
 }
 
 // A follow's GET that ends clean while its container runs is a failure, tried again.

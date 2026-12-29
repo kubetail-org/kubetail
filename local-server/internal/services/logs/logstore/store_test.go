@@ -331,6 +331,7 @@ func TestEveryOperationOnAClosedClaimIsRefused(t *testing.T) {
 			_, err := s.ListenForStreamChanges(1)
 			return err
 		},
+		"ping": func() error { return s.PingStream(1) },
 		"context": func() error {
 			_, err := s.Context()
 			return err
@@ -385,6 +386,20 @@ func TestAWriteOfLinesPingsItsStreams(t *testing.T) {
 
 	require.NoError(t, m.Clear(1))
 	testutil.RecvClosed(t, pings, "the receiver to end")
+}
+
+// A ping with no lines written reaches the stream's listeners, as a commit's does.
+func TestAPingReachesItsStreamsListeners(t *testing.T) {
+	t.Parallel()
+	m, _ := newTestManager(t)
+	s := open(t, m, 1)
+	t.Cleanup(func() { assert.NoError(t, s.Close()) })
+	a, b := twoStreams(t, s)
+	pings := subscribe(t, s, a, b)
+
+	require.NoError(t, s.PingStream(b))
+
+	assert.Equal(t, b, testutil.Recv(t, pings, "b's ping").Key)
 }
 
 // A store opened inside a synctest bubble runs on the bubble's clock: its janitor

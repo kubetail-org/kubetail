@@ -86,24 +86,16 @@ func TestInstancesJoinARestartLast(t *testing.T) {
 }
 
 // Acceptance case 3.
-func TestInstancesJoinBehindASentLineIsDone(t *testing.T) {
-	// Two restarts in a row: the tail sent a line of C before the view showed B.
+func TestInstancesJoinBetweenTwoIsRead(t *testing.T) {
+	// Two restarts in a row: the view showed C before it showed B.
 	in := &instances{}
-	c := instanceReader("C", "C", "B")
 	in.join(instanceReader("A", "A", ""))
-	in.join(c)
-	c.sent = true
+	in.join(instanceReader("C", "C", "B"))
 
 	b := instanceReader("B", "C", "B")
 	in.join(b)
 	assert.Equal(t, []string{"A", "B", "C"}, idsOf(in))
-	assert.Equal(t, readerDone, b.state)
-
-	// One that joins after the sender is read.
-	d := instanceReader("D", "D", "C")
-	in.join(d)
-	assert.Equal(t, []string{"A", "B", "C", "D"}, idsOf(in))
-	assert.Equal(t, readerReading, d.state)
+	assert.Equal(t, readerReading, b.state)
 }
 
 // Acceptance case 2.
@@ -123,31 +115,19 @@ func TestInstancesTurnPassesAStoppedReaderUntilAnotherGeneration(t *testing.T) {
 	assert.Same(t, a, in.turn())
 }
 
-func TestInstancesTurnIsTheEarliestReadingFromTheLastSender(t *testing.T) {
+func TestInstancesTurnIsTheEarliestReadingOrJoining(t *testing.T) {
 	// want is the index of the reader with the turn, -1 with none.
 	cases := map[string]struct {
 		readers []tailReader
 		want    int
 	}{
-		"no readers":            {want: -1},
-		"all reading":           {readers: []tailReader{{}, {}}, want: 0},
-		"done passes":           {readers: []tailReader{{state: readerDone}, {}}, want: 1},
-		"stopped passes":        {readers: []tailReader{{state: readerStopped}, {}}, want: 1},
-		"left passes":           {readers: []tailReader{{state: readerLeft}, {}}, want: 1},
-		"none reading":          {readers: []tailReader{{state: readerDone}, {state: readerStopped}}, want: -1},
-		"sender keeps the turn": {readers: []tailReader{{sent: true}, {}}, want: 0},
-		"no turn before a sender": {
-			readers: []tailReader{{}, {sent: true}, {}},
-			want:    1,
-		},
-		"no turn before the last sender": {
-			readers: []tailReader{{sent: true}, {}, {sent: true, state: readerDone}, {}},
-			want:    3,
-		},
-		"none reading from the sender on": {
-			readers: []tailReader{{}, {sent: true, state: readerDone}},
-			want:    -1,
-		},
+		"no readers":       {want: -1},
+		"all reading":      {readers: []tailReader{{}, {}}, want: 0},
+		"done passes":      {readers: []tailReader{{state: readerDone}, {}}, want: 1},
+		"stopped passes":   {readers: []tailReader{{state: readerStopped}, {}}, want: 1},
+		"left passes":      {readers: []tailReader{{state: readerLeft}, {}}, want: 1},
+		"none reading":     {readers: []tailReader{{state: readerDone}, {state: readerStopped}}, want: -1},
+		"joining keeps it": {readers: []tailReader{{state: readerJoining}, {}}, want: 0},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -188,4 +168,40 @@ func TestStartedAfterGoesByThePodsStatusAlone(t *testing.T) {
 	// not it.
 	assert.False(t, startedAfter(instanceStream("A", "", "B"), ""))
 	assert.True(t, startedAfter(instanceStream("A", "", "B"), "B"))
+}
+
+// A joining reader keeps its container's turn while its follow is asked for, so a
+// later instance whose follow answered first sends nothing before it (G16).
+func TestAJoiningReaderKeepsTheTurn(t *testing.T) {
+	t.Parallel()
+	a, b := &tailReader{state: readerJoining}, &tailReader{}
+	in := &instances{readers: []*tailReader{a, b}}
+
+	assert.Same(t, a, in.turn())
+
+	a.state = readerLeft
+	assert.Same(t, b, in.turn())
+}
+
+// Once the earlier instance stops reading, the held reader after it is released, and
+// the one after that only in its own turn. A later reader that stops releases no one
+// (G16).
+func TestTheTurnPassesToTheHeldReaderNext(t *testing.T) {
+	t.Parallel()
+	a, b, c := &tailReader{}, &tailReader{held: true}, &tailReader{held: true}
+	in := &instances{readers: []*tailReader{a, b, c}}
+
+	c.state, c.held = readerLeft, false
+	assert.Nil(t, in.release(), "the turn is still the earlier instance's")
+	assert.True(t, b.held)
+
+	c.state, c.held = readerReading, true
+	a.state = readerDone
+	assert.Same(t, b, in.release())
+	assert.False(t, b.held)
+	assert.Nil(t, in.release(), "the turn is the released reader's")
+	assert.True(t, c.held)
+
+	b.state = readerDone
+	assert.Same(t, c, in.release())
 }
