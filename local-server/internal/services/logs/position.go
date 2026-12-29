@@ -216,7 +216,7 @@ func (c pageCursor) nextCursors(readerResults []readerResult, records []logline.
 	}
 	var back, ahead *string
 	if !fromEdge {
-		before := c.cursorBack(readerResults)
+		before := c.cursorBack(readerResults, pad)
 		before.excluded = handedOn
 		back = new(before.encode())
 	}
@@ -248,8 +248,14 @@ func (c pageCursor) pageOf(back, ahead *string) Page {
 // owes (G3). Its edge behind a counted padding is the range's bound (edgeBehind),
 // short of the padding lines an instance passed: an instance with no line ahead reads
 // back from its own position instead, every line of its timestamp included.
-func (c pageCursor) cursorBack(readerResults []readerResult) pageCursor {
+//
+// A page that read its counted padding behind and holds a position, one that Seen
+// placed, hands on where the padding ends (padEdge), as cursorAhead does.
+func (c pageCursor) cursorBack(readerResults []readerResult, pad pagePadding) pageCursor {
 	out := c
+	if pad.edge != nil {
+		out.padEdge = pad.edge
+	}
 	out.dir, out.moves = c.dir.Back(), 0
 	out.start = c.window.edgeBehind(out.dir)
 	out.padLeft, out.padPassed = c.padPassed, c.padLeft
@@ -388,6 +394,13 @@ func (e paddingEdge) compareIn(dir logline.Direction, pos logstore.Pos, st strea
 		return -order
 	}
 	return order
+}
+
+// readsBothWays is whether c is of a first page with a counted padding behind it,
+// which the page reads both ways from the range's bound (readBothWays). A cursor that
+// holds the padding's edge is of a later page.
+func (c pageCursor) readsBothWays() bool {
+	return len(c.positions) == 0 && c.countedIn(c.dir.Back()) != 0
 }
 
 // asFirstPage is c for a page that reads both ways (readsBothWays): one with no

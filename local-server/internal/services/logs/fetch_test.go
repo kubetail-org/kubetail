@@ -2680,7 +2680,7 @@ func TestAPageWithLinesWhoseEveryInstanceIsExcludedIsAPage(t *testing.T) {
 			assert.Equal(t, pq.cursor.excluded, pq.answer(records, Page{}, notices, pq.cursor.excluded).Excluded)
 			_, ok := pq.cursor.cursorAhead(pq.readerResults, records, at, pagePadding{}, false, closed)
 			assert.False(t, ok)
-			back := pq.cursor.cursorBack(pq.readerResults)
+			back := pq.cursor.cursorBack(pq.readerResults, pagePadding{})
 			assert.Empty(t, back.positions)
 			assert.Equal(t, pq.cursor.excluded, back.excluded)
 		})
@@ -3510,7 +3510,7 @@ func TestAPaddingCutShortOfItsCountEndsAtTheCutAndSaysSo(t *testing.T) {
 			_, web2Placed := next.positions[keyOf(web2Stream)]
 			assert.Equal(t, tc.edge.line != nil, web2Placed, "web-2 goes on from its line, or from Since")
 			assert.Equal(t, tc.edge, next.padEdge)
-			back := next.cursorBack(pq.readerResults)
+			back := next.cursorBack(pq.readerResults, pagePadding{})
 			assert.Equal(t, []int{0, 0}, []int{back.padLeft, back.padPassed})
 			assert.Equal(t, tc.edge, back.padEdge)
 			for _, c := range []pageCursor{next, back} {
@@ -4206,6 +4206,112 @@ func TestSeenAtACountedBeforesEdgeMomentIsHeldAsTheMergeOrdersIt(t *testing.T) {
 	assert.Equal(t, []int{12}, secondsOf(next.Records))
 	require.Len(t, next.Records, 1)
 	assert.Equal(t, webStream.key, next.Records[0].Stream)
+}
+
+// Beside a Next with no position whose counted Before has no edge yet, Seen starts the
+// instance it names from the caller's line, and every other still reads the padding
+// behind. The instance Seen placed counts toward the padding the instances share and
+// shows none of it. The page's Prev holds the edge it found, so the way back stops
+// there (G3, G33).
+func TestSeenBesideANextWithNoPositionKeepsTheCountedBefore(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		// lines are each stream's seconds past 10:00 beside web-1's.
+		web2, web3 []int
+		want, prev []int
+	}{
+		// web-3's 10:00:03 is the Before's line.
+		{"another instance's padding", []int{6, 10}, []int{3}, []int{3, 10}, []int{6}},
+		// web-2's 10:00:03 is the Before's line, which the caller holds. Its padding is
+		// read from Since, not from the caller's line.
+		{"the placed instance's padding", []int{3, 5, 6, 10}, []int{2}, []int{10}, []int{3, 5, 6}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			server := newLogServer()
+			server.Add("prod/web-1/app", stampedLines(1, 15, 20)...)
+			server.Add("prod/web-2/app", stampedLines(tc.web2...)...)
+			server.Add("prod/web-3/app", stampedLines(tc.web3...)...)
+			web1 := pod("web-1", "uid-web-1", "node-a", webReplicaSet(), container{name: "app"})
+			f := newMirror(t, append([]map[string]any{
+				workload("apps/v1", "Deployment", "web", "dep-web", nil),
+				workload("apps/v1", "ReplicaSet", "web-7d9f", "rs-web", controller("apps/v1", "Deployment", "web", "dep-web")),
+				web1,
+			}, webNodes()...)...)
+			svc, _ := serviceOver(t, f, server)
+
+			last, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, Since: timeAt(4 * time.Second), Until: timeAt(time.Minute), Before: Padding{Lines: 1}, PageFrom: PageFromLast, PageSize: 1})
+			require.NoError(t, err)
+			require.Equal(t, []int{20}, secondsOf(last.Records))
+			require.NotNil(t, last.Page.Prev)
+
+			// With web-1 gone, the page back has nothing to show and hands on a Next with
+			// no position, whose Before has no edge yet.
+			f.store.Delete(t, web1)
+			back, err := svc.Fetch(t.Context(), "7", FetchRequest{Cursor: last.Page.Prev, PageSize: 1})
+			require.NoError(t, err)
+			require.Empty(t, back.Records)
+			require.NotNil(t, back.Page.Next)
+
+			f.store.Apply(t, pod("web-2", "uid-web-2", "node-b", webReplicaSet(), container{name: "app"}))
+			f.store.Apply(t, pod("web-3", "uid-web-3", "node-a", webReplicaSet(), container{name: "app"}))
+			seen := []string{logline.Encode(lineAt(web2Stream.key, 6*time.Second, 0))}
+			next, err := svc.Fetch(t.Context(), "7", FetchRequest{Cursor: back.Page.Next, Seen: seen})
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, secondsOf(next.Records))
+			assert.Empty(t, next.Notices)
+			require.NotNil(t, next.Page.Prev)
+
+			prev, err := svc.Fetch(t.Context(), "7", FetchRequest{Cursor: next.Page.Prev})
+			require.NoError(t, err)
+			assert.Equal(t, tc.prev, secondsOf(prev.Records))
+		})
+	}
+}
+
+// Beside a Next with no position whose counted Before has no edge yet, Seen places B,
+// which finished at 10:00:05 and whose log the node removed, and C past it. The page's
+// range is past B, but the padding the instances share reads back into it, so the page
+// names B once (G3, G22, G33).
+func TestSeenBesideANextWithNoPositionReadsThePaddingIntoAPreviousInstance(t *testing.T) {
+	t.Parallel()
+	const key = "prod/web-1/app"
+	server := newLogServer()
+	server.Add("prod/web-2/app", stampedLines(15, 20)...)
+	server.Add("prod/web-3/app", stampedLines(3)...)
+	// With no restart, the server has no previous log, and answers a 400.
+	server.Add(key, stampedLines(7, 8)...)
+	web2 := pod("web-2", "uid-web-2", "node-b", webReplicaSet(), container{name: "app"})
+	f := newMirror(t, append([]map[string]any{
+		workload("apps/v1", "Deployment", "web", "dep-web", nil),
+		workload("apps/v1", "ReplicaSet", "web-7d9f", "rs-web", controller("apps/v1", "Deployment", "web", "dep-web")),
+		web2,
+	}, webNodes()...)...)
+	svc, _ := serviceOver(t, f, server)
+
+	last, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, Since: timeAt(4 * time.Second), Until: timeAt(time.Minute), Before: Padding{Lines: 1}, PageFrom: PageFromLast, PageSize: 1})
+	require.NoError(t, err)
+	require.Equal(t, []int{20}, secondsOf(last.Records))
+	f.store.Delete(t, web2)
+	back, err := svc.Fetch(t.Context(), "7", FetchRequest{Cursor: last.Page.Prev, PageSize: 1})
+	require.NoError(t, err)
+	require.Empty(t, back.Records)
+	require.NotNil(t, back.Page.Next)
+
+	// web-1's previous instance finished at 10:00:05.
+	f.store.Apply(t, restartedWeb1())
+	f.store.Apply(t, pod("web-3", "uid-web-3", "node-a", webReplicaSet(), container{name: "app"}))
+	app := logline.StreamKey{Namespace: "prod", PodName: "web-1", ContainerName: "app"}
+	seenB := logline.Cursor{Namespace: app.Namespace, PodName: app.PodName, ContainerName: app.ContainerName, ContainerID: containerID("uid-web-1", "app", 0), Timestamp: at(4 * time.Second)}
+	seenC := logline.Cursor{Namespace: app.Namespace, PodName: app.PodName, ContainerName: app.ContainerName, ContainerID: containerID("uid-web-1", "app", 1), Timestamp: at(7 * time.Second)}
+	next, err := svc.Fetch(t.Context(), "7", FetchRequest{Cursor: back.Page.Next, Seen: []string{logline.Encode(seenB), logline.Encode(seenC)}})
+	require.NoError(t, err)
+	assert.Equal(t, []int{3, 8}, secondsOf(next.Records))
+	skipped := slices.DeleteFunc(slices.Clone(next.Notices), func(n Notice) bool { return n.Code != refusal.CodeStreamSkipped })
+	require.Len(t, skipped, 1)
+	assert.Equal(t, &webPreviousStream, skipped[0].Stream)
+	assert.Empty(t, next.Excluded)
 }
 
 // Beside a Next whose instances read from the window's edge, an entry for an instance
