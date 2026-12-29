@@ -111,10 +111,37 @@ returns all eight lines.
 
 Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 
-1. **`Follow` and the poll.** Status: Planned. The reference model counts a counted `After`
-   only up to the first page's clock, as the first page's read does (`farIn`), and leaves the
-   rest to polls (G5). It counts every line past `Until` now, so it closes a live window's
-   padding early. The model is fixed before the seeded tests run the service on live windows.
+1. **`Follow` and the poll.** Status: Done.
+
+   - The reference model counts a counted `After` only up to the first page's clock, or up to
+     `Until` where that is later (`countedAfterEnd`), and leaves the rest to polls (G5). The
+     seeded tests run the service on live windows (`features.live`).
+   - A page going newer that reaches a live window's end (`reachesEnd`) sets `Follow` in place
+     of `Next`. Each instance goes on from its own last line. A poll that passed no line hands
+     back the cursor it was given, and one that finds more than a page sets `Next`. A view
+     with no container answers such a page.
+   - A cursor that has reached the live end carries `follow`, and so does every cursor handed
+     on from it. Its reads of a counted `After` that owes lines have no far bound: past the
+     first page's clock the count fills by polls.
+   - A live window's newest page read older sets `Follow` too (`pollBack`): each instance goes
+     on past the newest line the page read. The `Follow` owes what the page found its counted
+     `After` still owes, or holds the edge the page found of it.
+   - A cursor counts each counted padding by its side (`passedBefore`, `passedAfter`), so a
+     change of direction or an exclusion leaves what the pages delivered of it. Only a first
+     page reads the counted padding behind it. An instance a page has shown every line of in
+     a counted `Before` reads on from `Since`, as a poll does: a line it writes there now is
+     late, beyond the count (G3).
+   - On that page an instance with a `Seen` line goes on from that line. The page cannot tell
+     which newer lines the caller holds, so the poll gives them again, unless the caller sends
+     its newest line beside the `Follow`. G33 says so, and the reference model does the same.
+   - A demand with no far bound that reads a running log to its live end proves the range
+     past its last line to the end, with lines or none. The file records none of it, so the
+     walk stops at End this once and the next demand reads on from that line. A poll uses no
+     follow.
+   - The contract's G2 example said the first page holds a line stamped past its clock. The
+     line comes on the first poll, and G5 says how far the pages before it read a counted
+     `After`.
+   - Acceptance cases 1 to 5 are service tests.
 2. **The reader demands at the follow's stretch**, over a syncer a test scripts. Status: Planned.
 3. **`Cover` answers at the follow's stretch.** Tested over a follow a test drives.
    Status: Planned.

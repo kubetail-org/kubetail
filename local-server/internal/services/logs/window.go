@@ -102,7 +102,7 @@ func checkWindow(w Window) error {
 // has no padding before it (G4). With an open Until, a span of After is measured from
 // resolvedAt (G2). A counted padding's edge is the farthest line a read finds, which
 // the window does not hold, so that edge is open: a page reads toward it by the count
-// (pageCursor.padLeft), and from it at the range's bound (edgeBehind).
+// (pageCursor.owedIn), and from it at the range's bound (edgeBehind).
 func (w resolvedWindow) start() logline.Bound {
 	if w.Since == nil || w.Before.Lines != 0 {
 		return logline.Bound{}

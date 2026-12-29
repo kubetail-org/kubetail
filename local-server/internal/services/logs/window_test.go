@@ -326,17 +326,17 @@ func TestAPageTowardACountedPaddingIsBoundByItsCount(t *testing.T) {
 		return new(logline.StreamPos(logline.Bound{At: logline.MomentAt(at(d)), Inclusive: true}, logline.Cursor{}, dir.Back()))
 	}
 
-	newer := pageCursor{window: w, dir: logline.Newer, padLeft: 2}
+	newer := pageCursor{window: w, dir: logline.Newer}
 	assert.Equal(t, far(10*time.Second, logline.Newer), newer.far())
-	newer.padLeft = 0
+	newer.passedAfter = 2
 	assert.Equal(t, far(5*time.Second, logline.Newer), newer.far())
 	late := newer
-	late.window.Until, late.padLeft = timeAt(time.Minute), 1
+	late.window.Until, late.passedAfter = timeAt(time.Minute), 1
 	assert.Equal(t, far(time.Minute, logline.Newer), late.far(), "an Until past the clock")
 
-	older := pageCursor{window: w, dir: logline.Older, padLeft: 1}
+	older := pageCursor{window: w, dir: logline.Older, passedBefore: 1}
 	assert.Nil(t, older.far())
-	older.padLeft = 0
+	older.passedBefore = 2
 	assert.Equal(t, far(3*time.Second, logline.Older), older.far())
 }
 
@@ -344,10 +344,10 @@ func TestAPageTowardACountedPaddingIsBoundByItsCount(t *testing.T) {
 // (G3).
 func TestAPageEndsAtTheLastLineItsCountOwes(t *testing.T) {
 	t.Parallel()
-	c := pageCursor{window: resolvedWindow{Window: Window{Until: timeAt(time.Second), After: Padding{Lines: 2}}}, dir: logline.Newer, padLeft: 2}
+	c := pageCursor{window: resolvedWindow{Window: Window{Until: timeAt(time.Second), After: Padding{Lines: 2}}}, dir: logline.Newer}
 	assert.Equal(t, []int{0, 1, 2, 3}, secondsOf(c.cutAtCount(webLines(0, 1, 2, 3, 4))))
 	assert.Equal(t, []int{0, 1, 2}, secondsOf(c.cutAtCount(webLines(0, 1, 2))), "short of the count")
-	c.padLeft = 0
+	c.passedAfter = 2
 	assert.Equal(t, []int{0, 1}, secondsOf(c.cutAtCount(webLines(0, 1))), "a count owing none was cut at the range's bound")
 
 	ahead, behind := c.window.paddingIn(logline.Older, webLines(0, 1, 2, 3))

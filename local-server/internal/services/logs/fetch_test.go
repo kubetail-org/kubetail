@@ -729,15 +729,402 @@ func TestAnAnswerHoldsItsLinesOldestFirst(t *testing.T) {
 	assert.Empty(t, resp.Notices)
 }
 
-// A page that reaches code not built yet is an error that names the step, and the
-// process goes on.
-func TestAPageThatReachesUnbuiltCodeIsAnError(t *testing.T) {
+// poll fetches the page cursor names, and requires it to be a page.
+func poll(t *testing.T, svc *Service, cursor *string) FetchResponse {
+	t.Helper()
+	require.NotNil(t, cursor)
+	resp, err := svc.Fetch(t.Context(), "7", FetchRequest{Cursor: cursor})
+	require.NoError(t, err)
+	return resp
+}
+
+// On a live window, the newest page sets Follow and no Next, from either end. A page
+// from the end that holds every line has no Prev (G5, G19).
+func TestALiveWindowsNewestPageSetsFollow(t *testing.T) {
 	t.Parallel()
-	svc, _ := serviceOver(t, sharedMirror(t), newLogServer())
+	for _, from := range []PageFrom{PageFromFirst, PageFromLast} {
+		t.Run(string(from), func(t *testing.T) {
+			t.Parallel()
+			svc, _ := serviceOver(t, sharedMirror(t), webServer())
 
-	_, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, PageFrom: PageFromFirst})
+			resp, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, PageFrom: from})
+			require.NoError(t, err)
 
-	assert.EqualError(t, err, "logs: not implemented: step 12")
+			assert.Equal(t, []int{0, 3, 5, 12}, secondsOf(resp.Records))
+			assert.NotNil(t, resp.Page.Follow)
+			assert.Nil(t, resp.Page.Next)
+			assert.Nil(t, resp.Page.Prev)
+		})
+	}
+}
+
+// A live window's newest page from the end with older lines past it sets Prev and
+// Follow, and its Follow polls from its newest lines (G5, G19).
+func TestALiveWindowsNewestPageFromTheEndPollsFromItsNewestLines(t *testing.T) {
+	t.Parallel()
+	s := webServer()
+	svc, _ := serviceOver(t, sharedMirror(t), s)
+
+	first, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, PageFrom: PageFromLast, PageSize: 2})
+	require.NoError(t, err)
+	assert.Equal(t, []int{5, 12}, secondsOf(first.Records))
+	assert.NotNil(t, first.Page.Prev)
+	assert.Nil(t, first.Page.Next)
+
+	writeWeb(s, "web-2", 13)
+	assert.Equal(t, []int{13}, secondsOf(poll(t, svc, first.Page.Follow).Records))
+}
+
+// After web-1 writes one more line, a poll shows it and sets Follow again. A poll with
+// nothing new shows no line and sets Follow again (G5).
+func TestAPollShowsTheLinesWrittenSince(t *testing.T) {
+	t.Parallel()
+	for _, from := range []PageFrom{PageFromFirst, PageFromLast} {
+		t.Run(string(from), func(t *testing.T) {
+			t.Parallel()
+			s := webServer()
+			svc, _ := serviceOver(t, sharedMirror(t), s)
+			first, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, PageFrom: from})
+			require.NoError(t, err)
+
+			writeWeb(s, "web-1", 13)
+			polled := poll(t, svc, first.Page.Follow)
+			assert.Equal(t, []int{13}, secondsOf(polled.Records))
+			assert.NotNil(t, polled.Page.Follow)
+			assert.Nil(t, polled.Page.Next)
+			assert.NotNil(t, polled.Page.Prev)
+			assert.Equal(t, first.ResolvedAt, polled.ResolvedAt)
+
+			quiet := poll(t, svc, polled.Page.Follow)
+			assert.Empty(t, quiet.Records)
+			assert.NotNil(t, quiet.Page.Follow)
+			assert.Nil(t, quiet.Page.Next)
+		})
+	}
+}
+
+// A poll that finds more than a page sets Next, and the pages from it end in a Follow
+// (G5, G18).
+func TestAPollWithMoreThanAPageSetsNext(t *testing.T) {
+	t.Parallel()
+	s := webServer()
+	svc, _ := serviceOver(t, sharedMirror(t), s)
+	first, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, PageFrom: PageFromFirst})
+	require.NoError(t, err)
+	for second := 13; second <= 15; second++ {
+		writeWeb(s, "web-1", second)
+	}
+
+	polled, err := svc.Fetch(t.Context(), "7", FetchRequest{Cursor: first.Page.Follow, PageSize: 2})
+	require.NoError(t, err)
+	assert.Equal(t, []int{13, 14}, secondsOf(polled.Records))
+	assert.Nil(t, polled.Page.Follow)
+
+	next, err := svc.Fetch(t.Context(), "7", FetchRequest{Cursor: polled.Page.Next, PageSize: 2})
+	require.NoError(t, err)
+	assert.Equal(t, []int{15}, secondsOf(next.Records))
+	assert.NotNil(t, next.Page.Follow)
+	assert.Nil(t, next.Page.Next)
+}
+
+// web-1's clock runs slow. After a page that showed 10:00:12, web-1 writes a line
+// stamped 10:00:08. The next poll shows it, once, and no later poll does (G12).
+func TestAPollShowsALateLineOnce(t *testing.T) {
+	t.Parallel()
+	s := webServer()
+	svc, _ := serviceOver(t, sharedMirror(t), s)
+	first, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, PageFrom: PageFromFirst})
+	require.NoError(t, err)
+	require.Equal(t, []int{0, 3, 5, 12}, secondsOf(first.Records))
+
+	writeWeb(s, "web-1", 8)
+	polled := poll(t, svc, first.Page.Follow)
+	assert.Equal(t, []int{8}, secondsOf(polled.Records))
+	assert.Equal(t, "web-1", polled.Records[0].Stream.PodName)
+
+	again := poll(t, svc, polled.Page.Follow)
+	assert.Empty(t, again.Records)
+	assert.NotNil(t, again.Page.Follow)
+}
+
+// A view no pod passes answers an empty page, with Follow while its window is live and
+// with no cursor once it is closed (G19, G35).
+func TestAViewWithNoContainerAnswersAnEmptyPage(t *testing.T) {
+	t.Parallel()
+	nowhere := webScope
+	nowhere.Filters = []ScopeFilter{{Field: FilterZone, Values: []string{"nowhere"}}}
+	for _, from := range []PageFrom{PageFromFirst, PageFromLast} {
+		t.Run(string(from), func(t *testing.T) {
+			t.Parallel()
+			svc, _ := serviceOver(t, sharedMirror(t), webServer())
+
+			live, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: nowhere, PageFrom: from})
+			require.NoError(t, err)
+			assert.Empty(t, live.Records)
+			assert.Equal(t, Page{Follow: live.Page.Follow}, live.Page)
+			require.NotNil(t, live.Page.Follow)
+
+			polled := poll(t, svc, live.Page.Follow)
+			assert.Empty(t, polled.Records)
+			assert.Equal(t, Page{Follow: polled.Page.Follow}, polled.Page)
+			require.NotNil(t, polled.Page.Follow)
+
+			closed, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: nowhere, PageFrom: from, Until: timeAt(time.Minute)})
+			require.NoError(t, err)
+			assert.Empty(t, closed.Records)
+			assert.Equal(t, Page{}, closed.Page)
+		})
+	}
+}
+
+// A counted After reads up to the first page's clock, and polls fill the rest as its
+// lines arrive. The window closes when it is full (G5).
+func TestPollsFillACountedAfter(t *testing.T) {
+	t.Parallel()
+	for _, from := range []PageFrom{PageFromFirst, PageFromLast} {
+		t.Run(string(from), func(t *testing.T) {
+			t.Parallel()
+			s := webServer()
+			svc, _ := serviceOver(t, sharedMirror(t), s)
+			svc.set.now = func() time.Time { return at(10 * time.Second) }
+
+			first, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, PageFrom: from, Until: timeAt(4 * time.Second), After: Padding{Lines: 3}})
+			require.NoError(t, err)
+			assert.Equal(t, []int{0, 3, 5}, secondsOf(first.Records), "10:00:12 lies past the clock")
+			require.NotNil(t, first.Page.Follow)
+
+			polled := poll(t, svc, first.Page.Follow)
+			assert.Equal(t, []int{12}, secondsOf(polled.Records))
+			require.NotNil(t, polled.Page.Follow, "the After owes one more line")
+
+			writeWeb(s, "web-1", 20)
+			writeWeb(s, "web-1", 21)
+			full := poll(t, svc, polled.Page.Follow)
+			assert.Equal(t, []int{20}, secondsOf(full.Records))
+			assert.Nil(t, full.Page.Follow)
+			assert.Nil(t, full.Page.Next)
+		})
+	}
+}
+
+// quietWeb is a server on which web-1 has written the lines at seconds past 10:00, and
+// web-2 none yet.
+func quietWeb(seconds ...int) *logstest.Server {
+	s := newLogServer()
+	s.Add("prod/web-1/app", stampedLines(seconds...)...)
+	s.Add("prod/web-2/app")
+	return s
+}
+
+// An exclusion leaves the counted After what the pages delivered of it: the poll that
+// excludes the one instance with a position owes no more than the cursor did (G3, G5,
+// G29).
+func TestAnExclusionKeepsWhatTheCountedAfterDelivered(t *testing.T) {
+	t.Parallel()
+	s := quietWeb(5)
+	svc, _ := serviceOver(t, sharedMirror(t), s)
+	svc.set.now = func() time.Time { return at(10 * time.Second) }
+
+	first, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, PageFrom: PageFromLast, Since: timeAt(2 * time.Second), Until: timeAt(4 * time.Second), Before: Padding{Lines: 1}, After: Padding{Lines: 2}})
+	require.NoError(t, err)
+	require.Equal(t, []int{5}, secondsOf(first.Records))
+	without, err := svc.Fetch(t.Context(), "7", FetchRequest{Cursor: first.Page.Follow, Excluded: []string{exclusionOf(webStream).Encode()}})
+	require.NoError(t, err)
+	require.Empty(t, without.Records)
+
+	writeWeb(s, "web-2", 6)
+	writeWeb(s, "web-2", 7)
+	full := poll(t, svc, without.Page.Follow)
+	assert.Equal(t, []int{6}, secondsOf(full.Records), "the After's second line")
+	assert.Nil(t, full.Page.Follow)
+	assert.Nil(t, full.Page.Next)
+}
+
+// A poll whose one instance with a position is excluded hands on a Prev with no
+// position. That page reads no After behind it again, so every cursor of the traversal
+// decodes, and the polls deliver the After (G3, G19).
+func TestAPrevWithNoPositionReadsNoCountedAfterAgain(t *testing.T) {
+	t.Parallel()
+	s := quietWeb(1)
+	svc, _ := serviceOver(t, sharedMirror(t), s)
+	svc.set.now = func() time.Time { return at(10 * time.Second) }
+
+	first, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, PageFrom: PageFromFirst, Until: timeAt(4 * time.Second), After: Padding{Lines: 2}, PageSize: 1})
+	require.NoError(t, err)
+	require.Equal(t, []int{1}, secondsOf(first.Records))
+	without, err := svc.Fetch(t.Context(), "7", FetchRequest{Cursor: first.Page.Follow, PageSize: 1, Excluded: []string{exclusionOf(webStream).Encode()}})
+	require.NoError(t, err)
+	require.Empty(t, without.Records)
+
+	writeWeb(s, "web-2", 11)
+	writeWeb(s, "web-2", 12)
+	prev := poll(t, svc, without.Page.Prev)
+	assert.Empty(t, prev.Records, "the After is the polls' to read")
+	assert.Nil(t, prev.Page.Prev)
+	polled := poll(t, svc, prev.Page.Follow)
+	assert.Equal(t, []int{11, 12}, secondsOf(polled.Records))
+	assert.Nil(t, polled.Page.Follow, "the After is full")
+}
+
+// A poll shows no line outside a counted Before: neither one older than the count's
+// last line, whether or not the newest page showed that line, nor one written since
+// between the count's lines and Since, which is late, beyond the count (G3, G12).
+func TestAPollShowsNoLineOutsideACountedBefore(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name     string
+		from     PageFrom
+		since    int
+		pageSize int
+		web1     []int
+		web2     []int
+		first    []int
+		// written is the line its pod writes after the first page.
+		pod     string
+		written int
+	}{
+		{"older than the count, which the page showed", PageFromLast, 10, 5, []int{9}, []int{1}, []int{9}, "web-2", 2},
+		{"older than the count, which the page left to Prev", PageFromLast, 10, 1, []int{9, 11}, []int{1}, []int{11}, "web-2", 2},
+		{"late, after a first page from the first line", PageFromFirst, 8, 5, []int{5}, nil, []int{5}, "web-1", 6},
+		{"late, after a first page from the last line", PageFromLast, 8, 5, []int{5}, nil, []int{5}, "web-1", 6},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s := quietWeb(tc.web1...)
+			s.Add("prod/web-2/app", stampedLines(tc.web2...)...)
+			svc, _ := serviceOver(t, sharedMirror(t), s)
+			svc.set.now = func() time.Time { return at(20 * time.Second) }
+
+			first, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, PageFrom: tc.from, Since: timeAt(time.Duration(tc.since) * time.Second), Before: Padding{Lines: 1}, PageSize: tc.pageSize})
+			require.NoError(t, err)
+			require.Equal(t, tc.first, secondsOf(first.Records))
+
+			writeWeb(s, tc.pod, tc.written)
+			polled := poll(t, svc, first.Page.Follow)
+			assert.Empty(t, polled.Records)
+			assert.NotNil(t, polled.Page.Follow)
+		})
+	}
+}
+
+// walk goes on from resp a page of one line at a time, each step by the cursor it
+// names, "prev", "next" or "follow", and requires the seconds each page shows. It
+// answers the last page.
+func walk(t *testing.T, svc *Service, resp FetchResponse, steps []string, want [][]int) FetchResponse {
+	t.Helper()
+	for i, step := range steps {
+		cursor := map[string]*string{"prev": resp.Page.Prev, "next": resp.Page.Next, "follow": resp.Page.Follow}[step]
+		require.NotNil(t, cursor, "step %d: no %s", i, step)
+		var err error
+		resp, err = svc.Fetch(t.Context(), "7", FetchRequest{Cursor: cursor, PageSize: 1})
+		require.NoError(t, err)
+		require.Equal(t, want[i], secondsOf(resp.Records), "step %d: %s", i, step)
+	}
+	return resp
+}
+
+// A line written late into a counted After still filling takes no line's place: paged
+// older past it and newer again, the pages show every line of the After, and the
+// window closes on its count (G3, G5, G12).
+func TestALateLineInACountedAfterTakesNoLinesPlace(t *testing.T) {
+	t.Parallel()
+	s := quietWeb(5, 7)
+	s.Add("prod/web-2/app", stampedLines(1)...)
+	svc, _ := serviceOver(t, sharedMirror(t), s)
+	svc.set.now = func() time.Time { return at(10 * time.Second) }
+
+	first, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, PageFrom: PageFromLast, Until: timeAt(4 * time.Second), After: Padding{Lines: 3}, PageSize: 1})
+	require.NoError(t, err)
+	require.Equal(t, []int{7}, secondsOf(first.Records))
+
+	writeWeb(s, "web-2", 6)
+	last := walk(t, svc, first,
+		[]string{"prev", "prev", "prev", "next", "next", "next"},
+		[][]int{{6}, {5}, {1}, {5}, {6}, {7}})
+	assert.Nil(t, last.Page.Follow, "the After is full")
+	assert.Nil(t, last.Page.Next)
+}
+
+// A counted After stays full once an instance that gave a line of it is excluded: paged
+// back and newer again, the pages show the lines left and the window stays closed (G3,
+// G5, G29).
+func TestAFullCountedAfterStaysFullPastAnExclusion(t *testing.T) {
+	t.Parallel()
+	s := quietWeb(5)
+	s.Add("prod/web-2/app", stampedLines(1, 2, 6, 7)...)
+	svc, _ := serviceOver(t, sharedMirror(t), s)
+	svc.set.now = func() time.Time { return at(10 * time.Second) }
+
+	first, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, PageFrom: PageFromFirst, Until: timeAt(4 * time.Second), After: Padding{Lines: 2}, PageSize: 1})
+	require.NoError(t, err)
+	require.Equal(t, []int{1}, secondsOf(first.Records))
+	third := walk(t, svc, first, []string{"next", "next"}, [][]int{{2}, {5}})
+	full, err := svc.Fetch(t.Context(), "7", FetchRequest{Cursor: third.Page.Next, PageSize: 1, Excluded: []string{exclusionOf(webStream).Encode()}})
+	require.NoError(t, err)
+	require.Equal(t, []int{6}, secondsOf(full.Records))
+	require.Nil(t, full.Page.Follow)
+
+	last := walk(t, svc, full, []string{"prev", "prev", "next", "next"}, [][]int{{2}, {1}, {2}, {6}})
+	assert.Nil(t, last.Page.Follow)
+	assert.Nil(t, last.Page.Next)
+}
+
+// The pages of a counted Before the first page found keep to it, read newer, older and
+// newer again: they show no line of an instance older than the padding's edge, and
+// none written late once the padding's lines are shown (G3, G12).
+func TestForwardPagesKeepToTheCountedBeforeTheFirstPageFound(t *testing.T) {
+	t.Parallel()
+	request := FetchRequest{Scope: webScope, PageFrom: PageFromFirst, Since: timeAt(8 * time.Second), Until: timeAt(10 * time.Second), Before: Padding{Lines: 2}, PageSize: 1}
+
+	t.Run("older than the edge", func(t *testing.T) {
+		t.Parallel()
+		s := quietWeb(5, 7, 9)
+		s.Add("prod/web-2/app", at(5*time.Second-time.Nanosecond).Format(logline.KubeletTimeFormat)+" 4")
+		svc, _ := serviceOver(t, sharedMirror(t), s)
+		svc.set.now = func() time.Time { return at(20 * time.Second) }
+		req := request
+		req.After = Padding{Lines: 1}
+
+		first, err := svc.Fetch(t.Context(), "7", req)
+		require.NoError(t, err)
+		require.Equal(t, []int{5}, secondsOf(first.Records))
+		walk(t, svc, first, []string{"next", "prev", "next", "next"}, [][]int{{7}, {5}, {7}, {9}})
+	})
+	t.Run("written late", func(t *testing.T) {
+		t.Parallel()
+		s := quietWeb(5, 7, 9)
+		s.Add("prod/web-2/app", stampedLines(1)...)
+		svc, _ := serviceOver(t, sharedMirror(t), s)
+		svc.set.now = func() time.Time { return at(20 * time.Second) }
+
+		first, err := svc.Fetch(t.Context(), "7", request)
+		require.NoError(t, err)
+		require.Equal(t, []int{5}, secondsOf(first.Records))
+		second := walk(t, svc, first, []string{"next"}, [][]int{{7}})
+		writeWeb(s, "web-2", 6)
+		walk(t, svc, second, []string{"next"}, [][]int{{9}})
+	})
+}
+
+// A page read older from a full counted After's edge is not the window's newest, even
+// on a window whose end is later than the clock: it sets Next, not Follow (G5).
+func TestAPageOlderThanAFullCountedAfterSetsNext(t *testing.T) {
+	t.Parallel()
+	s := quietWeb(1, 5, 7)
+	svc, _ := serviceOver(t, sharedMirror(t), s)
+	clock := at(10 * time.Second)
+	svc.set.now = func() time.Time { return clock }
+
+	first, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, PageFrom: PageFromLast, Until: timeAt(4 * time.Second), After: Padding{Lines: 2}, PageSize: 1})
+	require.NoError(t, err)
+	require.Equal(t, []int{7}, secondsOf(first.Records))
+	second := walk(t, svc, first, []string{"prev"}, [][]int{{5}})
+
+	// The machine's clock is set back before Until.
+	clock = at(3 * time.Second)
+	third := walk(t, svc, second, []string{"prev"}, [][]int{{1}})
+	assert.NotNil(t, third.Page.Next)
+	assert.Nil(t, third.Page.Follow)
 }
 
 // A page query that cannot be acquired gives back what it took and returns its error.
@@ -1186,12 +1573,17 @@ func TestAStampThatFailsDoesNotFailThePage(t *testing.T) {
 func webServer() *logstest.Server {
 	s := newLogServer()
 	for _, l := range []struct {
-		stream string
+		pod    string
 		second int
-	}{{"prod/web-1/app", 0}, {"prod/web-2/app", 3}, {"prod/web-1/app", 5}, {"prod/web-2/app", 12}} {
-		s.Add(l.stream, fmt.Sprintf("%s %d", at(time.Duration(l.second)*time.Second).Format(logline.KubeletTimeFormat), l.second))
+	}{{"web-1", 0}, {"web-2", 3}, {"web-1", 5}, {"web-2", 12}} {
+		writeWeb(s, l.pod, l.second)
 	}
 	return s
+}
+
+// writeWeb has pod's app container write a line stamped second seconds past 10:00.
+func writeWeb(s *logstest.Server, pod string, second int) {
+	s.Add("prod/"+pod+"/app", fmt.Sprintf("%s %d", at(time.Duration(second)*time.Second).Format(logline.KubeletTimeFormat), second))
 }
 
 // secondsOf is the second past 10:00 of each record.
@@ -2027,7 +2419,7 @@ func TestAnInstanceWithALineThePageLeftOutIsNotExcluded(t *testing.T) {
 			assert.Equal(t, []int{0, 1}, secondsOf(records))
 			assert.Empty(t, notices)
 			assert.Nil(t, pq.cursor.excluded)
-			next, ok := pq.cursor.cursorAhead(pq.readerResults, records, at, pagePadding{}, false, closed)
+			next, ok, _ := pq.cursor.cursorAhead(pq.readerResults, records, at, false, false, closed)
 			require.True(t, ok)
 			assert.Equal(t, map[instanceKey]position{keyOf(web2Stream): positionAt(web2Stream, 1)}, next.positions)
 		})
@@ -2229,7 +2621,7 @@ func TestAPageReadNewerIsCutAtALoudSecondsEndAndReadsOnPastIt(t *testing.T) {
 	pq.readerResults = []readerResult{web1, readerRead(web2Stream, stopFull, 15, 25, 40)}
 
 	records, cut, notices := pq.cut()
-	next, ok := pq.cursor.cursorAhead(pq.readerResults, records, cut, pagePadding{}, false, closed)
+	next, ok, _ := pq.cursor.cursorAhead(pq.readerResults, records, cut, false, false, closed)
 
 	assert.Equal(t, []int{10, 15, 25, 30}, secondsOf(records))
 	assert.Equal(t, []Notice{tooLoudNotice(webStream, 30)}, notices)
@@ -2628,7 +3020,7 @@ func TestAPageWhoseViewGainedAnInstanceDuringItsReadsIsNotAnError(t *testing.T) 
 	require.NoError(t, err)
 	assert.Len(t, notices, 2)
 	assert.Len(t, pq.cursor.excluded, 2)
-	next, ok := pq.cursor.cursorAhead(pq.readerResults, records, at, pagePadding{}, true, closed)
+	next, ok, _ := pq.cursor.cursorAhead(pq.readerResults, records, at, false, true, closed)
 	require.True(t, ok)
 	assert.False(t, next.excludes(restarted))
 }
@@ -2678,9 +3070,9 @@ func TestAPageWithLinesWhoseEveryInstanceIsExcludedIsAPage(t *testing.T) {
 			require.Len(t, pq.cursor.excluded, 2)
 			assert.Equal(t, []Notice{excludedNotice(pq.cursor.excluded[0]), excludedNotice(pq.cursor.excluded[1])}, notices)
 			assert.Equal(t, pq.cursor.excluded, pq.answer(records, Page{}, notices, pq.cursor.excluded).Excluded)
-			_, ok := pq.cursor.cursorAhead(pq.readerResults, records, at, pagePadding{}, false, closed)
+			_, ok, _ := pq.cursor.cursorAhead(pq.readerResults, records, at, false, false, closed)
 			assert.False(t, ok)
-			back := pq.cursor.cursorBack(pq.readerResults, pagePadding{})
+			back := pq.cursor.cursorBack(pq.readerResults)
 			assert.Empty(t, back.positions)
 			assert.Equal(t, pq.cursor.excluded, back.excluded)
 		})
@@ -3454,17 +3846,28 @@ func TestAFirstPagesPaddingBehindIsJoinedToItsRange(t *testing.T) {
 	assert.Equal(t, []int{2, 3, 5, 12}, secondsOf(records))
 	assert.Nil(t, at)
 	assert.Empty(t, notices)
-	assert.Equal(t, pagePadding{edge: beforeEdge(&web2Stream, 2)}, pq.padding)
+	assert.Equal(t, beforeEdge(&web2Stream, 2), pq.cursor.padEdge)
 
+	// A page of one line. web-1 has no line of the padding, so it reads on from Since.
 	pq = beforePage(beforeRange(), pads())
 	pq.req.PageSize = 1
 	records, at, _ = pq.cut()
 	assert.Equal(t, []int{2}, secondsOf(records))
-	next, ok := pq.cursor.cursorAhead(pq.readerResults, records, at, pq.padding, false, closed)
+	next, ok, _ := pq.cursor.cursorAhead(pq.readerResults, records, at, true, false, closed)
 	require.True(t, ok)
-	assert.Equal(t, logstore.Pos{TS: passedAt(2).Pos.TS, Ord: math.MaxInt}, next.positions[keyOf(webStream)].Pos(), "web-1 shows no line, and stands at the padding's edge")
+	assert.NotContains(t, next.positions, keyOf(webStream))
+	assert.Equal(t, positionAt(web2Stream, 2), next.positions[keyOf(web2Stream)])
 	assert.Equal(t, beforeEdge(&web2Stream, 2), next.padEdge, "the cursor holds the edge")
-	assert.Zero(t, next.padPassed, "and counts no line of a padding it holds the edge of")
+
+	// web-1's 10:00:03 is the padding's, which the page leaves out: web-1 stands at the
+	// padding's edge.
+	pq = beforePage(beforeRange(), []readerResult{readerRead(webStream, stopEnd, 3), readerRead(web2Stream, stopFull, 2, 1)})
+	pq.req.PageSize = 1
+	records, at, _ = pq.cut()
+	assert.Equal(t, []int{2}, secondsOf(records))
+	next, ok, _ = pq.cursor.cursorAhead(pq.readerResults, records, at, true, false, closed)
+	require.True(t, ok)
+	assert.Equal(t, logstore.Pos{TS: passedAt(2).Pos.TS, Ord: math.MaxInt}, next.positions[keyOf(webStream)].Pos())
 }
 
 // A first page's padding behind cut short of its count ends at the cut: the page shows
@@ -3496,22 +3899,21 @@ func TestAPaddingCutShortOfItsCountEndsAtTheCutAndSaysSo(t *testing.T) {
 			assert.Equal(t, tc.seconds, secondsOf(records))
 			assert.Nil(t, at)
 			assert.Equal(t, []Notice{tc.notice}, notices)
-			assert.Equal(t, pagePadding{edge: tc.edge, notices: []Notice{tc.notice}}, pq.padding)
+			assert.Equal(t, tc.edge, pq.cursor.padEdge)
+			assert.Equal(t, []Notice{tc.notice}, pq.padNotices)
 
-			// A page of one line: the instance it shows no line of stands at the window's
-			// edge, which the cursor holds in place of a count.
+			// A page of one line shows the padding's one line, or with none the range's
+			// first: web-2 has left the padding, and reads on from Since.
 			pq = beforePage(beforeRange(), pads())
 			pq.req.PageSize = 1
 			records, at, _ = pq.cut()
 			require.Len(t, records, 1)
-			next, ok := pq.cursor.cursorAhead(pq.readerResults, records, at, pq.padding, false, closed)
+			next, ok, _ := pq.cursor.cursorAhead(pq.readerResults, records, at, true, false, closed)
 			require.True(t, ok)
 			assert.Equal(t, pq.cursor.start, next.start)
-			_, web2Placed := next.positions[keyOf(web2Stream)]
-			assert.Equal(t, tc.edge.line != nil, web2Placed, "web-2 goes on from its line, or from Since")
+			assert.NotContains(t, next.positions, keyOf(web2Stream))
 			assert.Equal(t, tc.edge, next.padEdge)
-			back := next.cursorBack(pq.readerResults, pagePadding{})
-			assert.Equal(t, []int{0, 0}, []int{back.padLeft, back.padPassed})
+			back := next.cursorBack(pq.readerResults)
 			assert.Equal(t, tc.edge, back.padEdge)
 			for _, c := range []pageCursor{next, back} {
 				got, err := decodeCursor(c.encode())
@@ -3566,7 +3968,8 @@ func TestAFirstPagesShortPaddingBehindEndsWhereItsReadsDo(t *testing.T) {
 	records, _, notices := after.cut()
 	assert.Equal(t, []int{12, 3, 0}, secondsOf(records), "newest first, as a page read older merges")
 	assert.Empty(t, notices)
-	assert.Equal(t, pagePadding{afterOwed: 1}, after.padding)
+	assert.Nil(t, after.cursor.padEdge)
+	assert.Equal(t, 1, after.cursor.owedIn(logline.Newer))
 
 	pq := beforePage(
 		[]readerResult{{st: webStream, stop: stop{kind: stopEnd}}, readerRead(web2Stream, stopEnd, 12)},
@@ -3609,7 +4012,7 @@ func TestAFailedPaddingReadEndsThePaddingWhereItFailed(t *testing.T) {
 			assert.Equal(t, tc.seconds, secondsOf(records))
 			assert.Nil(t, at)
 			assert.Equal(t, []Notice{failed}, notices)
-			assert.Equal(t, tc.edge, pq.padding.edge)
+			assert.Equal(t, tc.edge, pq.cursor.padEdge)
 		})
 	}
 }
@@ -3626,7 +4029,7 @@ func TestAFailedRangeReadWithALineEndsThePaddingAtSince(t *testing.T) {
 	assert.Equal(t, []int{5, 12}, secondsOf(records))
 	require.Len(t, notices, 1)
 	assert.Equal(t, refusal.CodeReadFailed, notices[0].Reason)
-	assert.Equal(t, beforeEdge(nil, 0), pq.padding.edge)
+	assert.Equal(t, beforeEdge(nil, 0), pq.cursor.padEdge)
 	assert.Equal(t, passedAt(6).Pos, *pq.readerResults[0].stop.edge)
 }
 
@@ -3658,7 +4061,7 @@ func TestALoudSecondPastACountedPaddingsLastLineIsNotNamed(t *testing.T) {
 	records, _, notices := pq.cut()
 	assert.Equal(t, []int{2, 3, 5, 12}, secondsOf(records))
 	assert.Empty(t, notices)
-	assert.Equal(t, beforeEdge(&webStream, 2), pq.padding.edge)
+	assert.Equal(t, beforeEdge(&webStream, 2), pq.cursor.padEdge)
 }
 
 // paddedByThree is a first page of web-1, with lines at 10:00:01 to 10:00:03 and
@@ -3923,9 +4326,9 @@ func TestAFailedPaddingReadOnASmallPageEndsThePaddingAndSaysSo(t *testing.T) {
 }
 
 // Three lines before 10:00:10, a page of one line. After the first page a line stamped
-// 10:00:09 is written to web-2: a node whose clock runs behind. The pages show it, as a
-// late line (G12), every cursor they hand on decodes, and the way back ends at the
-// padding's edge, 10:00:06 (G3, G19).
+// 10:00:09 is written to web-2: a node whose clock runs behind. It is late, beyond the
+// count, so the forward pages do not show it. The way back does, every cursor the pages
+// hand on decodes, and the way back ends at the padding's edge, 10:00:06 (G3, G12, G19).
 func TestALineWrittenLateIntoACountedPaddingLeavesTheCursorsGood(t *testing.T) {
 	t.Parallel()
 	s := loudServer(map[string][]int{"prod/web-1/app": {5, 6, 7, 8, 12}, "prod/web-2/app": {4}}, nil)
@@ -3937,7 +4340,7 @@ func TestALineWrittenLateIntoACountedPaddingLeavesTheCursorsGood(t *testing.T) {
 
 	ahead, back := traverse(t, svc, FetchRequest{Scope: webScope, PageFrom: PageFromFirst, PageSize: 1, Since: timeAt(10 * time.Second), Until: timeAt(time.Minute), Before: Padding{Lines: 3}}, func() { once.Do(late) })
 
-	assert.Equal(t, []int{6, 7, 8, 9, 12}, secondsOf(recordsOf(ahead)))
+	assert.Equal(t, []int{6, 7, 8, 12}, secondsOf(recordsOf(ahead)))
 	assert.Equal(t, []int{9, 8, 7, 6}, secondsOf(recordsOf(back)))
 }
 
@@ -4208,11 +4611,9 @@ func TestSeenAtACountedBeforesEdgeMomentIsHeldAsTheMergeOrdersIt(t *testing.T) {
 	assert.Equal(t, webStream.key, next.Records[0].Stream)
 }
 
-// Beside a Next with no position whose counted Before has no edge yet, Seen starts the
-// instance it names from the caller's line, and every other still reads the padding
-// behind. The instance Seen placed counts toward the padding the instances share and
-// shows none of it. The page's Prev holds the edge it found, so the way back stops
-// there (G3, G33).
+// Beside a Next with no position whose counted Before the pages have not reached, Seen
+// starts the instance it names from the caller's line. The page reads from Since, and
+// no padding behind it: its Prev reads the Before by its count (G3, G33).
 func TestSeenBesideANextWithNoPositionKeepsTheCountedBefore(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -4222,9 +4623,8 @@ func TestSeenBesideANextWithNoPositionKeepsTheCountedBefore(t *testing.T) {
 		want, prev []int
 	}{
 		// web-3's 10:00:03 is the Before's line.
-		{"another instance's padding", []int{6, 10}, []int{3}, []int{3, 10}, []int{6}},
-		// web-2's 10:00:03 is the Before's line, which the caller holds. Its padding is
-		// read from Since, not from the caller's line.
+		{"another instance's padding", []int{6, 10}, []int{3}, []int{10}, []int{3, 6}},
+		// web-2's 10:00:03 is the Before's line.
 		{"the placed instance's padding", []int{3, 5, 6, 10}, []int{2}, []int{10}, []int{3, 5, 6}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -4247,7 +4647,7 @@ func TestSeenBesideANextWithNoPositionKeepsTheCountedBefore(t *testing.T) {
 			require.NotNil(t, last.Page.Prev)
 
 			// With web-1 gone, the page back has nothing to show and hands on a Next with
-			// no position, whose Before has no edge yet.
+			// no position.
 			f.store.Delete(t, web1)
 			back, err := svc.Fetch(t.Context(), "7", FetchRequest{Cursor: last.Page.Prev, PageSize: 1})
 			require.NoError(t, err)
@@ -4270,12 +4670,11 @@ func TestSeenBesideANextWithNoPositionKeepsTheCountedBefore(t *testing.T) {
 	}
 }
 
-// Beside a Next with no position whose counted Before has no edge yet, a Seen entry
-// inside that Before places its instance once the page finds the edge: the page shows
-// none of the instance's padding lines up to the caller's line, and they still count
-// toward the padding the instances share. The page's Prev gives what it left out and
-// stops at the edge (G3, G33).
-func TestSeenInsideACountedBeforeWhoseEdgeThePageFindsPlacesItsInstance(t *testing.T) {
+// Beside a Next with no position whose counted Before the pages have not reached, a
+// Seen entry inside that Before places nothing: the window holds no line there until a
+// page reads it. The page reads from Since, and its Prev reads the Before by its count,
+// the caller's line with it (G3, G33).
+func TestSeenInsideACountedBeforeThePagesHaveNotReachedPlacesNothing(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name string
@@ -4287,9 +4686,9 @@ func TestSeenInsideACountedBeforeWhoseEdgeThePageFindsPlacesItsInstance(t *testi
 		secs       []int
 		want, prev []int
 	}{
-		{"the caller holds the edge", []int{3}, 1, []string{"web-3"}, []int{3}, []int{6, 10}, []int{3}},
+		{"the caller holds the Before's line", []int{3}, 1, []string{"web-3"}, []int{3}, []int{6, 10}, []int{3}},
 		{"beside an entry in the range", []int{3}, 1, []string{"web-2", "web-3"}, []int{6, 3}, []int{10}, []int{3, 6}},
-		{"a padding line past the caller's", []int{2, 3}, 2, []string{"web-3"}, []int{2}, []int{3, 6, 10}, []int{2}},
+		{"a padding line past the caller's", []int{2, 3}, 2, []string{"web-3"}, []int{2}, []int{6, 10}, []int{2, 3}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -4333,11 +4732,11 @@ func TestSeenInsideACountedBeforeWhoseEdgeThePageFindsPlacesItsInstance(t *testi
 	}
 }
 
-// Beside a Next with no position whose counted Before has no edge yet, Seen places B,
-// which finished at 10:00:05 and whose log the node removed, and C past it. The page's
-// range is past B, but the padding the instances share reads back into it, so the page
-// names B once (G3, G22, G33).
-func TestSeenBesideANextWithNoPositionReadsThePaddingIntoAPreviousInstance(t *testing.T) {
+// Beside a Next with no position whose counted Before the pages have not reached, Seen
+// places B, which finished at 10:00:05 and whose log the node removed, and C past it.
+// The page's range is past B, and it reads no padding behind it, so it does not name B.
+// Its Prev reads the Before back into B, and names it once (G3, G22, G33).
+func TestAPrevFromANextWithNoPositionReadsThePaddingIntoAPreviousInstance(t *testing.T) {
 	t.Parallel()
 	const key = "prod/web-1/app"
 	server := newLogServer()
@@ -4370,11 +4769,16 @@ func TestSeenBesideANextWithNoPositionReadsThePaddingIntoAPreviousInstance(t *te
 	seenC := logline.Cursor{Namespace: app.Namespace, PodName: app.PodName, ContainerName: app.ContainerName, ContainerID: containerID("uid-web-1", "app", 1), Timestamp: at(7 * time.Second)}
 	next, err := svc.Fetch(t.Context(), "7", FetchRequest{Cursor: back.Page.Next, Seen: []string{logline.Encode(seenB), logline.Encode(seenC)}})
 	require.NoError(t, err)
-	assert.Equal(t, []int{3, 8}, secondsOf(next.Records))
-	skipped := slices.DeleteFunc(slices.Clone(next.Notices), func(n Notice) bool { return n.Code != refusal.CodeStreamSkipped })
+	assert.Equal(t, []int{8}, secondsOf(next.Records))
+	assert.Empty(t, next.Notices)
+
+	prev, err := svc.Fetch(t.Context(), "7", FetchRequest{Cursor: next.Page.Prev})
+	require.NoError(t, err)
+	assert.Equal(t, []int{3, 7}, secondsOf(prev.Records))
+	skipped := slices.DeleteFunc(slices.Clone(prev.Notices), func(n Notice) bool { return n.Code != refusal.CodeStreamSkipped })
 	require.Len(t, skipped, 1)
 	assert.Equal(t, &webPreviousStream, skipped[0].Stream)
-	assert.Empty(t, next.Excluded)
+	assert.Empty(t, prev.Excluded)
 }
 
 // Beside a Next whose instances read from the window's edge, an entry for an instance
@@ -4416,15 +4820,28 @@ func TestAnExcludedInstancesPositionLeadsBackToOneEmptyPage(t *testing.T) {
 }
 
 // A first page from the end is a live window's newest page though Seen gives it
-// positions, so it owes a Follow, which reaches the step that builds it (G5).
-func TestAFirstPageFromTheEndWithSeenOwesALiveWindowsFollow(t *testing.T) {
+// positions, so it sets Follow and no Next. The Follow reads web-2 on from the line the
+// caller holds, and web-1 from the newest line the page read. The caller's newest line
+// beside the Follow leaves out what it holds (G5, G33).
+func TestAFirstPageFromTheEndWithSeenFollowsOnFromTheCallersLine(t *testing.T) {
 	t.Parallel()
-	svc, _ := serviceOver(t, sharedMirror(t), webServer())
-	seen := []string{logline.Encode(lineAt(web2Stream.key, 12*time.Second, 0))}
+	s := webServer()
+	svc, _ := serviceOver(t, sharedMirror(t), s)
+	seen := []string{logline.Encode(lineAt(web2Stream.key, 3*time.Second, 0))}
 
-	_, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, PageFrom: PageFromLast, Seen: seen})
+	first, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, PageFrom: PageFromLast, Seen: seen})
+	require.NoError(t, err)
+	assert.Equal(t, []int{0, 5}, secondsOf(first.Records))
+	assert.Nil(t, first.Page.Next)
+	assert.Nil(t, first.Page.Prev)
 
-	assert.EqualError(t, err, "logs: not implemented: step 12")
+	writeWeb(s, "web-1", 13)
+	assert.Equal(t, []int{12, 13}, secondsOf(poll(t, svc, first.Page.Follow).Records))
+
+	newest := []string{logline.Encode(lineAt(web2Stream.key, 12*time.Second, 0))}
+	held, err := svc.Fetch(t.Context(), "7", FetchRequest{Cursor: first.Page.Follow, Seen: newest})
+	require.NoError(t, err)
+	assert.Equal(t, []int{13}, secondsOf(held.Records))
 }
 
 // Seen goes beside a Next or a Follow alone: beside a Prev or a cursor whose After is
@@ -4438,7 +4855,7 @@ func TestSeenBesideACursorItCannotGoWithIsRefused(t *testing.T) {
 	prev.dir = logline.Older
 	prev.start = prev.window.end()
 	countedAfter := base
-	countedAfter.window.After, countedAfter.padLeft = Padding{Lines: 2}, 2
+	countedAfter.window.After = Padding{Lines: 2}
 	for name, c := range map[string]pageCursor{"a prev": prev, "a counted after": countedAfter} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

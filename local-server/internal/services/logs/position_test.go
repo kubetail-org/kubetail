@@ -68,7 +68,207 @@ func TestAFirstPageReadToTheEndOfItsWindowHandsOutNoCursor(t *testing.T) {
 	require.NoError(t, err)
 	results := []readerResult{{st: webStream, records: webLines(0, 9), stop: stop{kind: stopFar}}}
 
-	assert.Equal(t, Page{}, c.nextCursors(results, webLines(0, 9), nil, pagePadding{}, false, false, c.excluded, at(time.Minute)))
+	assert.Equal(t, Page{}, c.nextCursors(results, webLines(0, 9), nil, false, false, c.excluded, at(time.Minute)))
+}
+
+// liveFrom is a cursor over an open window, which is live, going dir with positions.
+func liveFrom(dir logline.Direction, positions map[instanceKey]position) pageCursor {
+	c := newerFrom(positions)
+	c.window.Until, c.window.resolvedAt = nil, at(time.Minute)
+	c.dir, c.start = dir, c.window.edgeBehind(dir)
+	return c
+}
+
+// decoded is the page cursor token holds.
+func decoded(t *testing.T, token *string) pageCursor {
+	t.Helper()
+	require.NotNil(t, token)
+	c, err := decodeCursor(*token)
+	require.NoError(t, err)
+	return c
+}
+
+// A page going newer that reads to a live window's end sets Follow in place of Next.
+// Each instance goes on from its own last line, and a poll that passed no line hands
+// back the cursor it was given (G5, G12, G19).
+func TestALiveWindowsEndSetsFollow(t *testing.T) {
+	t.Parallel()
+	c := liveFrom(logline.Newer, nil)
+	results := []readerResult{readerRead(webStream, stopEnd, 0, 5), readerRead(web2Stream, stopEnd, 12)}
+	records := []logline.Record{results[0].records[0], results[0].records[1], results[1].records[0]}
+
+	page := c.nextCursors(results, records, nil, true, false, c.excluded, closed)
+
+	assert.Nil(t, page.Next)
+	assert.Nil(t, page.Prev)
+	follow := decoded(t, page.Follow)
+	assert.True(t, follow.follow)
+	assert.Equal(t, map[instanceKey]position{keyOf(webStream): positionAt(webStream, 5), keyOf(web2Stream): positionAt(web2Stream, 12)}, follow.positions)
+
+	quiet := []readerResult{readerRead(webStream, stopEnd), readerRead(web2Stream, stopEnd)}
+	again := follow.nextCursors(quiet, nil, nil, false, false, follow.excluded, closed)
+	assert.Equal(t, page.Follow, again.Follow, "a poll with nothing new")
+	assert.Nil(t, again.Next)
+}
+
+// A page at a live window's end that the view moved under, or that a cut ends short of
+// it, hands on Next: there is more to read (G19).
+func TestALiveWindowsPageWithMoreSetsNext(t *testing.T) {
+	t.Parallel()
+	c := liveFrom(logline.Newer, nil)
+	results := []readerResult{readerRead(webStream, stopEnd, 0, 5)}
+
+	moved := c.nextCursors(results, results[0].records, nil, true, true, c.excluded, closed)
+	assert.NotNil(t, moved.Next)
+	assert.Nil(t, moved.Follow)
+
+	cut := c.nextCursors(results, results[0].records[:1], cutAfter(results, results[0].records[0]), true, false, c.excluded, closed)
+	assert.NotNil(t, cut.Next)
+	assert.Nil(t, cut.Follow)
+	assert.False(t, decoded(t, cut.Next).follow, "the pages have not reached the end")
+}
+
+// A live window's newest page read older sets Follow in place of Next: each instance
+// reads on past the newest line the page read of it, or past the line the caller holds
+// (Seen), and one the page read no line of from the window's start (G5, G33).
+func TestALiveWindowsNewestPageReadOlderSetsFollow(t *testing.T) {
+	t.Parallel()
+	seen := positionAt(web2Stream, 12)
+	seen.sum, seen.hasSum = 0, false
+	c := liveFrom(logline.Older, map[instanceKey]position{keyOf(web2Stream): seen})
+	webRead := readerRead(webStream, stopFull, 5, 0)
+	webRead.first = &webRead.passed[0]
+	web2Read := readerRead(web2Stream, stopEnd, 3)
+	web2Read.first = &web2Read.passed[0]
+	silent := stream{key: logline.StreamKey{Namespace: "prod", PodName: "web-3", ContainerName: "app"}, gen: generation{uid: "uid-web-3", instance: containerID("uid-web-3", "app", 0)}}
+	results := []readerResult{webRead, web2Read, readerRead(silent, stopEnd)}
+
+	page := c.nextCursors(results, webRead.records[:1], cutAfter(results, webRead.records[0]), true, false, c.excluded, closed)
+
+	assert.Nil(t, page.Next)
+	assert.NotNil(t, page.Prev)
+	follow := decoded(t, page.Follow)
+	assert.Equal(t, logline.Newer, follow.dir)
+	assert.True(t, follow.follow)
+	assert.Equal(t, map[instanceKey]position{keyOf(webStream): positionAt(webStream, 5), keyOf(web2Stream): seen}, follow.positions)
+}
+
+// The Follow of a newest page read older that read its counted After behind owes what
+// the After still owes, or holds the edge the page found of it (G3, G5).
+func TestANewestPagesFollowOwesItsCountedAfter(t *testing.T) {
+	t.Parallel()
+	c := liveFrom(logline.Older, nil)
+	c.window.Until, c.window.After = timeAt(2*time.Minute), Padding{Lines: 3}
+	c.start, c.fromLast = c.window.edgeBehind(logline.Older), true
+	results := []readerResult{readerRead(webStream, stopFar, 5)}
+	results[0].first = &results[0].passed[0]
+
+	now := at(time.Minute)
+	short := c
+	short.passedAfter = 1
+	owing := decoded(t, short.nextCursors(results, results[0].records, nil, true, false, c.excluded, now).Follow)
+	assert.Equal(t, 2, owing.owedIn(logline.Newer))
+	assert.Nil(t, owing.padEdge)
+
+	full := c
+	full.passedAfter, full.padEdge = 3, &paddingEdge{after: true}
+	found := decoded(t, full.nextCursors(results, results[0].records, nil, true, false, c.excluded, now).Follow)
+	assert.Equal(t, 0, found.owedIn(logline.Newer))
+	assert.Equal(t, full.padEdge, found.padEdge, "the window is live till its Until")
+}
+
+// A counted After the newest page read older finds short still owes the rest on the
+// way back: paged older through Prev and newer again, the pages show the one line it
+// found and poll for the two it owes (G3, G5).
+func TestACountedAfterFoundShortIsOwedBackThroughPrev(t *testing.T) {
+	t.Parallel()
+	c := liveFrom(logline.Older, nil)
+	now := at(10 * time.Second)
+	c.window.Until, c.window.After, c.window.resolvedAt = timeAt(4*time.Second), Padding{Lines: 3}, now
+	c.start, c.fromLast = c.window.edgeBehind(logline.Older), true
+	// The first page found one line of the After, which it stands behind.
+	c.passedAfter = 1
+	newest := []readerResult{readerRead(webStream, stopFull, 5, 3, 2)}
+	newest[0].first = &newest[0].passed[0]
+	shown := newest[0].records[:2]
+
+	page := c.nextCursors(newest, shown, cutAfter(newest, shown[1]), true, false, c.excluded, now)
+	assert.Equal(t, 2, decoded(t, page.Follow).owedIn(logline.Newer))
+	prev := decoded(t, page.Prev)
+	assert.Equal(t, 3, prev.owedIn(logline.Newer), "the page left the After, which owes its count from the range")
+
+	older := []readerResult{readerRead(webStream, stopEnd, 2)}
+	older[0].first = &older[0].passed[0]
+	next := decoded(t, prev.nextCursors(older, older[0].records, nil, false, false, prev.excluded, now).Next)
+	assert.Equal(t, 3, next.owedIn(logline.Newer))
+
+	newer := []readerResult{readerRead(webStream, stopFar, 2, 3, 5)}
+	newer[0].first = &newer[0].passed[0]
+	last := next.nextCursors(newer, newer[0].records, nil, false, false, next.excluded, now)
+	assert.Nil(t, last.Next)
+	assert.Equal(t, 2, decoded(t, last.Follow).owedIn(logline.Newer), "the window stays live for the two lines it owes")
+}
+
+// An instance leaves the counted padding behind once the page shows every line its
+// reader found there: its position inside the padding is dropped, and it reads on from
+// the range's bound. One with a padding line the page left out keeps its position, so
+// a late line among the padding's ends it no sooner (G3, G12).
+func TestAnInstanceLeavesTheCountedPaddingBehindOnceItsLinesAreShown(t *testing.T) {
+	t.Parallel()
+	c := liveFrom(logline.Newer, map[instanceKey]position{keyOf(webStream): positionAt(webStream, 1), keyOf(web2Stream): positionAt(web2Stream, 2)})
+	c.window.Since, c.window.Before = timeAt(10*time.Second), Padding{Lines: 3}
+	c.start, c.padEdge = c.window.edgeBehind(logline.Newer), &paddingEdge{}
+	// web-1 has read to its end, inside the Before. web-2 has two lines of it left.
+	results := []readerResult{readerRead(webStream, stopEnd, 7), readerRead(web2Stream, stopFull, 8, 9)}
+	page := []logline.Record{results[0].records[0], results[1].records[0]}
+
+	next, ok, _ := c.cursorAhead(results, page, cutAfter(results, page[1]), false, false, closed)
+
+	require.True(t, ok)
+	assert.Equal(t, map[instanceKey]position{keyOf(web2Stream): positionAt(web2Stream, 8)}, next.positions)
+
+	// A reader that read past the padding has left it too, whatever cut the page.
+	results = []readerResult{readerRead(webStream, stopFull, 7, 12), readerRead(web2Stream, stopFull, 8, 9)}
+	next, ok, _ = c.cursorAhead(results, page, cutAfter(results, page[1]), false, false, closed)
+	require.True(t, ok)
+	assert.NotContains(t, next.positions, keyOf(webStream))
+
+	// With no counted Before behind it, an instance keeps its position.
+	c.window.Before, c.padEdge = Padding{}, nil
+	next, ok, _ = c.cursorAhead(results, page, cutAfter(results, page[1]), false, false, closed)
+	require.True(t, ok)
+	assert.Equal(t, positionAt(webStream, 7), next.positions[keyOf(webStream)])
+}
+
+// A page that reads away from a counted padding with no edge has passed the lines it
+// shows of it less (G3).
+func TestAPageReadingAwayFromACountedPaddingHasPassedLessOfIt(t *testing.T) {
+	t.Parallel()
+	c := liveFrom(logline.Newer, map[instanceKey]position{keyOf(webStream): positionAt(webStream, 1)})
+	c.window.Since, c.window.Before = timeAt(10*time.Second), Padding{Lines: 3}
+	c.start, c.passedBefore = c.window.edgeBehind(logline.Newer), 3
+	results := []readerResult{readerRead(webStream, stopFull, 7, 8, 12)}
+
+	for shown, want := range map[int]int{1: 2, 2: 1, 3: 1} {
+		records := results[0].records[:shown]
+		next, ok, _ := c.cursorAhead(results, records, cutAfter(results, records[shown-1]), false, false, closed)
+		require.True(t, ok)
+		assert.Equal(t, want, next.passedBefore, "showing %d lines", shown)
+	}
+}
+
+// A cursor that reached a live window's end reads a counted After that owes lines past
+// the first page's clock: polls fill it (G5).
+func TestAPollReadsACountedAfterPastTheClock(t *testing.T) {
+	t.Parallel()
+	c := liveFrom(logline.Newer, nil)
+	c.window.Until, c.window.After, c.passedAfter = timeAt(4*time.Second), Padding{Lines: 2}, 1
+	require.NotNil(t, c.far())
+
+	c.follow = true
+	assert.Nil(t, c.far())
+	c.passedAfter = 2
+	assert.Equal(t, new(logline.StreamPos(momentBound(at(4*time.Second)), logline.Cursor{}, logline.Older)), c.far(), "a filled count ends at Until")
 }
 
 // web2Stream is web-2's app as a page reads it.
@@ -169,7 +369,7 @@ func TestEachInstanceGoesOnFromItsOwnLastLine(t *testing.T) {
 	}
 	page := []logline.Record{results[0].records[0], results[1].records[0]}
 
-	next, ok := c.cursorAhead(results, page, cutAfter(results, page[1]), pagePadding{}, false, closed)
+	next, ok, _ := c.cursorAhead(results, page, cutAfter(results, page[1]), false, false, closed)
 	require.True(t, ok)
 	assert.Equal(t, map[instanceKey]position{
 		keyOf(webStream):  positionAt(webStream, 0),
@@ -200,7 +400,7 @@ func TestALineTheGrepRejectsMovesItsInstance(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			next, ok := newerFrom(nil).cursorAhead(results, page, tc.cut, pagePadding{}, false, closed)
+			next, ok, _ := newerFrom(nil).cursorAhead(results, page, tc.cut, false, false, closed)
 			require.True(t, ok)
 			assert.Equal(t, positionAt(webStream, tc.want), next.positions[keyOf(webStream)])
 			assert.Equal(t, positionAt(web2Stream, 3), next.positions[keyOf(web2Stream)])
@@ -231,7 +431,7 @@ func TestAnInstanceWithNoLineOnThePagePassedNone(t *testing.T) {
 	results := []readerResult{linesAt(webStream, 3), linesAt(restarted, 2)}
 	page := results[0].records
 
-	next, ok := newerFrom(nil).cursorAhead(results, page, cutAfter(results, page[2]), pagePadding{}, false, closed)
+	next, ok, _ := newerFrom(nil).cursorAhead(results, page, cutAfter(results, page[2]), false, false, closed)
 	require.True(t, ok)
 	assert.Equal(t, map[instanceKey]position{
 		keyOf(webStream): {Cursor: webStream.instanceCursor().At(results[0].passed[2].Pos)},
@@ -270,7 +470,7 @@ func TestARejectedLineIsPlacedAgainstTheCutAsTheMergeOrders(t *testing.T) {
 		results := []readerResult{keptAt(webStream, 2), rejectedAt(restarted, 0)}
 		page := results[0].records
 
-		next, ok := newerFrom(nil).cursorAhead(results, page, cutAfter(results, page[0]), pagePadding{}, false, closed)
+		next, ok, _ := newerFrom(nil).cursorAhead(results, page, cutAfter(results, page[0]), false, false, closed)
 		require.True(t, ok)
 		assert.NotContains(t, next.positions, keyOf(restarted))
 	})
@@ -279,7 +479,7 @@ func TestARejectedLineIsPlacedAgainstTheCutAsTheMergeOrders(t *testing.T) {
 		results := []readerResult{rejectedAt(webStream, 3), keptAt(restarted, 0)}
 		page := results[1].records
 
-		next, ok := newerFrom(nil).cursorAhead(results, page, cutAfter(results, page[0]), pagePadding{}, false, closed)
+		next, ok, _ := newerFrom(nil).cursorAhead(results, page, cutAfter(results, page[0]), false, false, closed)
 		require.True(t, ok)
 		assert.Equal(t, position{Cursor: webStream.instanceCursor().At(tiedAt(3).Pos)}, next.positions[keyOf(webStream)])
 	})
@@ -300,7 +500,7 @@ func TestAnInstanceThatPassedNothingKeepsItsPosition(t *testing.T) {
 	}
 	page := results[1].records[:1]
 
-	next, ok := c.cursorAhead(results, page, cutAfter(results, page[0]), pagePadding{}, false, closed)
+	next, ok, _ := c.cursorAhead(results, page, cutAfter(results, page[0]), false, false, closed)
 	require.True(t, ok)
 	assert.Equal(t, map[instanceKey]position{
 		keyOf(webStream):  positionAt(webStream, 0),
@@ -315,11 +515,11 @@ func TestNextIsSetOnlyWhenALineLiesNewer(t *testing.T) {
 	c := newerFrom(map[instanceKey]position{keyOf(webStream): positionAt(webStream, 0)})
 	done := []readerResult{readerRead(webStream, stopFar, 5)}
 
-	_, ok := c.cursorAhead(done, done[0].records, nil, pagePadding{}, false, closed)
+	_, ok, _ := c.cursorAhead(done, done[0].records, nil, false, false, closed)
 	assert.False(t, ok)
 
 	more := []readerResult{readerRead(webStream, stopFull, 5, 6)}
-	next, ok := c.cursorAhead(more, more[0].records[:1], cutAfter(more, more[0].records[0]), pagePadding{}, false, closed)
+	next, ok, _ := c.cursorAhead(more, more[0].records[:1], cutAfter(more, more[0].records[0]), false, false, closed)
 	require.True(t, ok)
 	assert.Equal(t, positionAt(webStream, 5), next.positions[keyOf(webStream)])
 }
@@ -336,7 +536,7 @@ func TestAContinuationHandsOutAPrev(t *testing.T) {
 	// A cursor decodes only with its clock.
 	c.window.resolvedAt = closed
 
-	page := c.nextCursors(results, results[0].records[:1], cutAfter(results, results[0].records[0]), pagePadding{}, false, false, c.excluded, closed)
+	page := c.nextCursors(results, results[0].records[:1], cutAfter(results, results[0].records[0]), false, false, c.excluded, closed)
 	require.NotNil(t, page.Prev)
 	require.NotNil(t, page.Next)
 	prev, err := decodeCursor(*page.Prev)
@@ -361,7 +561,7 @@ func TestEveryCursorAPageHandsOutCarriesItsExclusions(t *testing.T) {
 	handedOn := []Exclusion{exclusionOf(webStream)}
 	c.excluded = mergeExclusions(handedOn, []Exclusion{exclusionOf(gone)})
 
-	page := c.nextCursors(results, results[0].records[:1], cutAfter(results, results[0].records[0]), pagePadding{}, false, false, handedOn, closed)
+	page := c.nextCursors(results, results[0].records[:1], cutAfter(results, results[0].records[0]), false, false, handedOn, closed)
 	for name, s := range map[string]*string{"prev": page.Prev, "next": page.Next} {
 		require.NotNil(t, s, name)
 		got, err := decodeCursor(*s)
@@ -375,7 +575,7 @@ func TestAFirstPageReadNewerHasNoPrev(t *testing.T) {
 	t.Parallel()
 	results := []readerResult{readerRead(webStream, stopFull, 5, 6)}
 
-	page := newerFrom(nil).nextCursors(results, results[0].records[:1], cutAfter(results, results[0].records[0]), pagePadding{}, false, false, nil, closed)
+	page := newerFrom(nil).nextCursors(results, results[0].records[:1], cutAfter(results, results[0].records[0]), false, false, nil, closed)
 	assert.Nil(t, page.Prev)
 	assert.NotNil(t, page.Next)
 }
@@ -389,13 +589,13 @@ func TestAPageTheViewMovedUnderHandsOnANewCursor(t *testing.T) {
 	c.moves = 2
 	still := []readerResult{readerRead(webStream, stopFar)}
 
-	next, ok := c.cursorAhead(still, nil, nil, pagePadding{}, true, closed)
+	next, ok, _ := c.cursorAhead(still, nil, nil, false, true, closed)
 	require.True(t, ok)
 	assert.Equal(t, c.positions, next.positions)
 	assert.Equal(t, 3, next.moves)
 
 	moved := []readerResult{readerRead(webStream, stopFar, 6)}
-	next, ok = c.cursorAhead(moved, moved[0].records, nil, pagePadding{}, true, closed)
+	next, ok, _ = c.cursorAhead(moved, moved[0].records, nil, false, true, closed)
 	require.True(t, ok)
 	assert.Equal(t, positionAt(webStream, 6), next.positions[keyOf(webStream)])
 	assert.Equal(t, 0, next.moves)
@@ -407,9 +607,8 @@ func TestAPageTheViewMovedUnderHandsOnANewCursor(t *testing.T) {
 func TestAPageThatEndsItsWindowAtItsCountPlacesAReaderCutPastIt(t *testing.T) {
 	t.Parallel()
 	c := pageCursor{
-		window:  resolvedWindow{Window: Window{Until: timeAt(4 * time.Second), After: Padding{Lines: 1}}, resolvedAt: closed},
-		dir:     logline.Newer,
-		padLeft: 1,
+		window: resolvedWindow{Window: Window{Until: timeAt(4 * time.Second), After: Padding{Lines: 1}}, resolvedAt: closed},
+		dir:    logline.Newer,
 	}
 	results := []readerResult{readerRead(webStream, stopFar, 3, 5), cutPast(readerRead(web2Stream, stopCut, 3), 9)}
 	pq := &pageQuery{req: FetchRequest{PageSize: 10, MaxMessageBytes: MaxMessageBytesCap, MaxPageBytes: MaxPageBytesCap}, cursor: c, readerResults: results}
@@ -417,13 +616,13 @@ func TestAPageThatEndsItsWindowAtItsCountPlacesAReaderCutPastIt(t *testing.T) {
 	records, cut, _ := pq.cut()
 	assert.Equal(t, []int{3, 3, 5}, secondsOf(records))
 	require.Nil(t, cut, "the page ends the window")
-	next, ok := c.cursorAhead(results, records, cut, pagePadding{}, true, closed)
+	next, ok, _ := c.cursorAhead(results, records, cut, false, true, closed)
 	require.True(t, ok)
 	assert.Equal(t, map[instanceKey]position{
 		keyOf(webStream):  positionAt(webStream, 5),
 		keyOf(web2Stream): positionAt(web2Stream, 3),
 	}, next.positions)
-	assert.Zero(t, next.padLeft)
+	assert.Zero(t, next.owedIn(logline.Newer))
 }
 
 // The count of pages that passed no line wraps at maxMoves, so it stays one a cursor
@@ -433,7 +632,7 @@ func TestACountOfMovesWraps(t *testing.T) {
 	c := newerFrom(map[instanceKey]position{keyOf(webStream): positionAt(webStream, 5)})
 	c.moves = maxMoves - 1
 
-	next, ok := c.cursorAhead([]readerResult{readerRead(webStream, stopFar)}, nil, nil, pagePadding{}, true, closed)
+	next, ok, _ := c.cursorAhead([]readerResult{readerRead(webStream, stopFar)}, nil, nil, false, true, closed)
 	require.True(t, ok)
 	assert.Equal(t, 0, next.moves)
 }
@@ -447,7 +646,7 @@ func TestAReaderCutByTheBudgetGoesOnFromItsEdge(t *testing.T) {
 
 	records, cut, _ := pq.cut()
 	assert.Equal(t, []int{0, 1}, secondsOf(records))
-	next, ok := pq.cursor.cursorAhead(results, records, cut, pagePadding{}, false, closed)
+	next, ok, _ := pq.cursor.cursorAhead(results, records, cut, false, false, closed)
 	require.True(t, ok)
 	assert.Equal(t, map[instanceKey]position{
 		keyOf(webStream):  positionAt(webStream, 2),
@@ -501,7 +700,7 @@ func TestGoingOlderEachInstanceGoesOnFromTheCut(t *testing.T) {
 	}
 	page := results[0].records[:2]
 
-	prev, ok := c.cursorAhead(results, page, cutAfter(results, page[1]), pagePadding{}, false, closed)
+	prev, ok, _ := c.cursorAhead(results, page, cutAfter(results, page[1]), false, false, closed)
 	require.True(t, ok)
 	assert.Equal(t, map[instanceKey]position{
 		keyOf(webStream):  positionAt(webStream, 5),
@@ -530,7 +729,7 @@ func TestGoingOlderAReaderCutPastItsLastLineGoesOnFromItsEdge(t *testing.T) {
 	records, cut, _ := pq.cut()
 	assert.Equal(t, []int{9, 8, 7, 6}, secondsOf(records))
 	assert.Equal(t, &mergePlace{rank: 1, pos: passedAt(5).Pos}, cut)
-	prev, ok := pq.cursor.cursorAhead(results, records, cut, pagePadding{}, false, closed)
+	prev, ok, _ := pq.cursor.cursorAhead(results, records, cut, false, false, closed)
 	require.True(t, ok)
 	assert.Equal(t, map[instanceKey]position{
 		keyOf(webStream):  {Cursor: webStream.instanceCursor().At(logstore.Pos{TS: passedAt(5).Pos.TS, Ord: math.MaxInt}), atCut: true},
@@ -549,7 +748,7 @@ func TestGoingOlderAReaderCutPastAnotherReadersCutGoesOnFromThatCut(t *testing.T
 
 	records, cut, _ := pq.cut()
 	assert.Equal(t, []int{9, 7, 6}, secondsOf(records))
-	prev, ok := pq.cursor.cursorAhead(results, records, cut, pagePadding{}, false, closed)
+	prev, ok, _ := pq.cursor.cursorAhead(results, records, cut, false, false, closed)
 	require.True(t, ok)
 	assert.Equal(t, map[instanceKey]position{
 		keyOf(webStream):  positionAt(webStream, 6),
@@ -581,7 +780,7 @@ func TestGoingOlderARejectedLineIsPlacedAgainstTheCutAsTheMergeOrders(t *testing
 		results := []readerResult{rejectedAt(webStream, 3), keptAt(restarted, 0)}
 		page := results[1].records
 
-		prev, ok := olderFrom(nil).cursorAhead(results, page, cutAfter(results, page[0]), pagePadding{}, false, closed)
+		prev, ok, _ := olderFrom(nil).cursorAhead(results, page, cutAfter(results, page[0]), false, false, closed)
 		require.True(t, ok)
 		// It goes on from the cut, every line of the timestamp still to read.
 		assert.Equal(t, position{Cursor: webStream.instanceCursor().At(logstore.Pos{TS: at(0).UnixNano(), Ord: math.MaxInt}), atCut: true}, prev.positions[keyOf(webStream)])
@@ -591,7 +790,7 @@ func TestGoingOlderARejectedLineIsPlacedAgainstTheCutAsTheMergeOrders(t *testing
 		results := []readerResult{keptAt(webStream, 2), rejectedAt(restarted, 0)}
 		page := results[0].records
 
-		prev, ok := olderFrom(nil).cursorAhead(results, page, cutAfter(results, page[0]), pagePadding{}, false, closed)
+		prev, ok, _ := olderFrom(nil).cursorAhead(results, page, cutAfter(results, page[0]), false, false, closed)
 		require.True(t, ok)
 		assert.Equal(t, position{Cursor: restarted.instanceCursor().At(tiedAt(0).Pos)}, prev.positions[keyOf(restarted)])
 	})
@@ -605,12 +804,12 @@ func TestAFirstPageReadOlderHandsOutAPrevUntilItReadsToTheStart(t *testing.T) {
 	c.window.resolvedAt = closed
 
 	more := []readerResult{readerRead(webStream, stopFull, 9, 8)}
-	page := c.nextCursors(more, more[0].records[:1], cutAfter(more, more[0].records[0]), pagePadding{}, false, false, c.excluded, closed)
+	page := c.nextCursors(more, more[0].records[:1], cutAfter(more, more[0].records[0]), false, false, c.excluded, closed)
 	assert.NotNil(t, page.Prev)
 	assert.Nil(t, page.Next)
 
 	done := []readerResult{readerRead(webStream, stopFar, 9, 8)}
-	assert.Equal(t, Page{}, c.nextCursors(done, done[0].records, nil, pagePadding{}, false, false, c.excluded, closed))
+	assert.Equal(t, Page{}, c.nextCursors(done, done[0].records, nil, false, false, c.excluded, closed))
 }
 
 // A continuation read older hands out a Next: read newer, each instance from strictly
@@ -624,7 +823,7 @@ func TestAContinuationReadOlderHandsOutANext(t *testing.T) {
 	c := olderFrom(map[instanceKey]position{keyOf(webStream): positionAt(webStream, 7), keyOf(web2Stream): positionAt(web2Stream, 8)})
 	c.window.resolvedAt = closed
 
-	page := c.nextCursors(results, results[0].records[:1], cutAfter(results, results[0].records[0]), pagePadding{}, false, false, c.excluded, closed)
+	page := c.nextCursors(results, results[0].records[:1], cutAfter(results, results[0].records[0]), false, false, c.excluded, closed)
 	require.NotNil(t, page.Prev)
 	require.NotNil(t, page.Next)
 	next, err := decodeCursor(*page.Next)
@@ -651,12 +850,12 @@ func TestAnExcludedInstanceGetsNoPosition(t *testing.T) {
 	results[0].first, results[1].first = new(passedAt(5)), new(passedAt(3))
 	page := []logline.Record{results[1].records[0], results[0].records[0]}
 
-	next, ok := c.cursorAhead(results, page, cutAfter(results, page[1]), pagePadding{}, false, closed)
+	next, ok, _ := c.cursorAhead(results, page, cutAfter(results, page[1]), false, false, closed)
 	require.True(t, ok)
 	assert.Equal(t, map[instanceKey]position{keyOf(web2Stream): positionAt(web2Stream, 3)}, next.positions)
 	assert.Equal(t, []Exclusion{exclusionOf(webStream)}, next.excluded)
 
-	back := c.cursorBack(results, pagePadding{})
+	back := c.cursorBack(results)
 	assert.Equal(t, map[instanceKey]position{keyOf(web2Stream): positionAt(web2Stream, 3)}, back.positions)
 }
 
@@ -670,7 +869,7 @@ func TestAnExcludedInstanceLeavesNothingAhead(t *testing.T) {
 	results := []readerResult{failedAt(readerRead(webStream, stopFailed, 0), 2), readerRead(web2Stream, stopFar, 3, 12)}
 	page := []logline.Record{results[0].records[0], results[1].records[0], results[1].records[1]}
 
-	assert.Equal(t, Page{}, c.nextCursors(results, page, nil, pagePadding{}, false, false, c.excluded, closed))
+	assert.Equal(t, Page{}, c.nextCursors(results, page, nil, false, false, c.excluded, closed))
 }
 
 // An instance with no line on a first page that read its counted padding behind stands
@@ -686,24 +885,25 @@ func TestAnInstanceStandsAtTheCountedPaddingsEdge(t *testing.T) {
 	assert.Equal(t, logstore.Pos{TS: ts, Ord: 0}, edgePlace(logline.Older, 2, edge))
 }
 
-// Back the way it came over a counted padding, a cursor owes what the pages passed, and
-// an instance that read no line reads back from its own position, every line of its
-// timestamp included: the window's edge that way is the range's bound (G3, G19).
-func TestACursorBackOverACountedPaddingOwesWhatThePagesPassed(t *testing.T) {
+// Back the way it came over a counted padding, a cursor stands where the page began,
+// so it has passed what the page's cursor has. An instance that read no line reads back
+// from its own position, every line of its timestamp included: the window's edge that
+// way is the range's bound (G3, G19).
+func TestACursorBackOverACountedPaddingStandsWhereThePageBegan(t *testing.T) {
 	t.Parallel()
 	c := newerFrom(map[instanceKey]position{keyOf(webStream): positionAt(webStream, 5), keyOf(web2Stream): positionAt(web2Stream, 3)})
 	c.window.Until, c.window.After = timeAt(4*time.Second), Padding{Lines: 3}
-	c.padLeft, c.padPassed = 2, 1
+	c.passedAfter = 1
 	results := []readerResult{readerRead(webStream, stopFar), readerRead(web2Stream, stopFull, 12)}
 	results[1].first = results[1].last
 
-	back := c.cursorBack(results, pagePadding{})
-	assert.Equal(t, []int{1, 2}, []int{back.padLeft, back.padPassed})
+	back := c.cursorBack(results)
+	assert.Equal(t, 1, back.passedAfter)
 	assert.Equal(t, position{Cursor: webStream.instanceCursor().At(logstore.Pos{TS: passedAt(5).Pos.TS, Ord: math.MaxInt}), atCut: true}, back.positions[keyOf(webStream)])
 	assert.Equal(t, positionAt(web2Stream, 12), back.positions[keyOf(web2Stream)])
 
 	c.dir, c.window.Since, c.window.Before = logline.Older, timeAt(6*time.Second), Padding{Lines: 3}
-	assert.Equal(t, logstore.Pos{TS: passedAt(5).Pos.TS - 1, Ord: math.MaxInt}, c.cursorBack(results, pagePadding{}).positions[keyOf(webStream)].Pos(), "going newer from the moment before")
+	assert.Equal(t, logstore.Pos{TS: passedAt(5).Pos.TS - 1, Ord: math.MaxInt}, c.cursorBack(results).positions[keyOf(webStream)].Pos(), "going newer from the moment before")
 }
 
 // A page toward the edge a first page found of a counted padding ends at the edge's
@@ -743,7 +943,7 @@ func TestAPageTowardAPaddingsEdgeEndsAtItsLine(t *testing.T) {
 			assert.Equal(t, []int{3, 2, 2}[:tc.shown], secondsOf(records))
 			assert.Nil(t, at)
 			assert.Empty(t, notices)
-			_, on := c.cursorAhead(results, records, at, pagePadding{}, false, closed)
+			_, on, _ := c.cursorAhead(results, records, at, false, false, closed)
 			assert.False(t, on, "the window ends at the edge")
 
 			_, past := c.cutAtEdge(records, results, nil)
@@ -755,23 +955,23 @@ func TestAPageTowardAPaddingsEdgeEndsAtItsLine(t *testing.T) {
 	}
 }
 
-// A cursor ahead carries for the way back no more of the counted padding behind it
-// than its count: a line written late behind the pages is beyond it, and the cursor
-// still decodes (G3, G12).
-func TestACursorCarriesNoMoreOfTheCountedPaddingBehindThanItsCount(t *testing.T) {
+// A page cut inside the counted padding behind it that shows more of its lines than
+// the pages passed, one of them written late, has passed none, and its cursor still
+// decodes (G3, G12).
+func TestACursorHasPassedNoFewerThanNoneOfTheCountedPaddingBehind(t *testing.T) {
 	t.Parallel()
 	c := newerFrom(map[instanceKey]position{keyOf(webStream): positionAt(webStream, 0)})
 	c.window.Since, c.window.Before, c.window.resolvedAt = timeAt(4*time.Second), Padding{Lines: 2}, closed
 	// Its first page came from the end, so the Before lies ahead of it and has no edge.
 	c.fromLast = true
 	c.start = c.window.edgeBehind(logline.Newer)
-	c.padPassed = 2
+	c.passedBefore = 1
 	results := []readerResult{readerRead(webStream, stopFull, 1, 2, 3)}
 
-	next, ok := c.cursorAhead(results, results[0].records[:2], cutAfter(results, results[0].records[1]), pagePadding{}, false, closed)
+	next, ok, _ := c.cursorAhead(results, results[0].records[:2], cutAfter(results, results[0].records[1]), false, false, closed)
 
 	require.True(t, ok)
-	assert.Equal(t, 2, next.padPassed)
+	assert.Zero(t, next.passedBefore)
 	_, err := decodeCursor(next.encode())
 	require.NoError(t, err)
 }
@@ -888,7 +1088,7 @@ func TestAFirstPageWithSeenHasACursorBack(t *testing.T) {
 	results[0].first, results[1].first = &results[0].passed[0], &results[1].passed[0]
 	page := []logline.Record{results[1].records[0], results[0].records[0], results[1].records[1]}
 
-	got := c.nextCursors(results, page, nil, pagePadding{}, true, false, nil, closed)
+	got := c.nextCursors(results, page, nil, true, false, nil, closed)
 	require.NotNil(t, got.Prev)
 	assert.Nil(t, got.Next)
 	assert.Equal(t, map[instanceKey]position{keyOf(webStream): positionAt(webStream, 5), keyOf(web2Stream): positionAt(web2Stream, 3)}, cursorOf(t, *got.Prev).positions)
@@ -908,10 +1108,10 @@ func TestAContinuationWhosePositionedInstanceIsGoneKeepsItsCursorBack(t *testing
 	web2 := readerRead(web2Stream, stopFar, 13)
 	web2.first = &web2.passed[0]
 
-	left := c.nextCursors([]readerResult{web2}, web2.records, nil, pagePadding{}, false, false, nil, closed)
+	left := c.nextCursors([]readerResult{web2}, web2.records, nil, false, false, nil, closed)
 	assert.NotNil(t, left.Prev, "left the view")
 	results := []readerResult{failedAt(readerRead(webStream, stopFailed, 9), 2), web2}
-	gone := excluded.nextCursors(results, web2.records, nil, pagePadding{}, false, false, excluded.excluded, closed)
+	gone := excluded.nextCursors(results, web2.records, nil, false, false, excluded.excluded, closed)
 	assert.NotNil(t, gone.Prev, "excluded")
 }
 
@@ -953,76 +1153,16 @@ func TestSeenInsideACountedBeforeIsHeldUpToItsEdge(t *testing.T) {
 	}
 }
 
-// A page with no position reads both ways as a first page does, whichever way its
-// window's first page read: a cursor from the end whose instances all left the view,
-// read newer once others joined it. The cursor it hands on holds the Before's edge
-// and the way that page read, and decodes (G3, G19).
-func TestAPageWithNoPositionHandsOnTheEdgeItFound(t *testing.T) {
+// Only a first page reads a counted padding behind it: one with a count on that side,
+// whatever its cursor has passed of it (G3).
+func TestAFirstPageReadsBothWaysFromACountedPaddingBehind(t *testing.T) {
 	t.Parallel()
-	pq := beforePage(beforeRange(), []readerResult{readerRead(webStream, stopEnd, 0), readerRead(web2Stream, stopFull, 3, 2, 1)})
-	pq.cursor.fromLast = true
-	pq.cursor = pq.cursor.asFirstPage()
-	records, at, _ := pq.cut()
-
-	next, ok := pq.cursor.cursorAhead(pq.readerResults, records, at, pq.padding, true, closed)
-
-	require.True(t, ok)
-	assert.False(t, next.fromLast)
-	assert.Equal(t, beforeEdge(&web2Stream, 2), next.padEdge)
-	got, err := decodeCursor(next.encode())
-	require.NoError(t, err)
-	assert.Equal(t, next.padEdge, got.padEdge)
-}
-
-// A page with no position that holds the edge of the counted padding ahead reads as a
-// first page does: it owes that padding by its count, and hands on the edge it finds
-// behind it in place of the one it held, so no line of either padding is lost: a
-// chain from the first line whose view emptied, read older once new pods joined (G3).
-func TestAPageWithNoPositionOwesThePaddingAheadByItsCount(t *testing.T) {
-	t.Parallel()
-	c := olderFrom(nil)
-	c.window.Since, c.window.Before, c.window.After, c.window.resolvedAt = timeAt(4*time.Second), Padding{Lines: 2}, Padding{Lines: 1}, closed
-	c.start, c.padEdge = c.window.edgeBehind(logline.Older), beforeEdge(&web2Stream, 3)
-
-	first := c.asFirstPage()
-
-	assert.Nil(t, first.padEdge)
-	assert.Equal(t, []int{2, 0}, []int{first.padLeft, first.padPassed})
-	assert.Nil(t, first.far(), "the count ends the read, not the edge it held")
-
-	results := []readerResult{readerRead(webStream, stopFull, 61, 5, 1)}
-	after := &paddingEdge{after: true, line: new(webStream.instanceCursor().At(passedAt(61).Pos))}
-	next, ok := first.cursorAhead(results, results[0].records[:2], cutAfter(results, results[0].records[1]), pagePadding{edge: after}, false, closed)
-
-	require.True(t, ok)
-	assert.Equal(t, after, next.padEdge)
-	assert.True(t, next.fromLast)
-	assert.Equal(t, 2, next.padLeft, "the page showed no line of the Before")
-	got, err := decodeCursor(next.encode())
-	require.NoError(t, err)
-	assert.Equal(t, next.padLeft, got.padLeft)
-}
-
-// A page with no position read older, in a chain from the first line, reads its After
-// behind it. One still filling has no edge yet (step 12): the cursor the page hands on
-// carries the page's way all the same, and decodes (G5).
-func TestAPageWithNoPositionWhoseAfterIsFillingHandsOnItsWay(t *testing.T) {
-	t.Parallel()
-	c := olderFrom(nil)
-	c.window.Since, c.window.Before, c.window.After, c.window.resolvedAt = timeAt(4*time.Second), Padding{Lines: 2}, Padding{Lines: 3}, closed
-	c.start, c.padEdge = c.window.edgeBehind(logline.Older), beforeEdge(&web2Stream, 3)
-	first := c.asFirstPage()
-	require.True(t, first.fromLast)
-
-	results := []readerResult{readerRead(webStream, stopFull, 61, 5, 1)}
-	next, ok := first.cursorAhead(results, results[0].records[:2], cutAfter(results, results[0].records[1]), pagePadding{afterOwed: 2}, false, closed)
-
-	require.True(t, ok)
-	assert.Nil(t, next.padEdge)
-	assert.True(t, next.fromLast)
-	got, err := decodeCursor(next.encode())
-	require.NoError(t, err)
-	assert.Equal(t, []int{next.padLeft, next.padPassed}, []int{got.padLeft, got.padPassed})
+	c := newerFrom(nil)
+	assert.False(t, c.readsBothWays())
+	c.window.Since, c.window.Before = timeAt(4*time.Second), Padding{Lines: 2}
+	assert.True(t, c.readsBothWays())
+	c.dir = logline.Older
+	assert.False(t, c.readsBothWays(), "the Before lies ahead")
 }
 
 // A page that leaves out a line carrying a hole keeps the hole in its cursor, the

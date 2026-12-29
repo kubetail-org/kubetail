@@ -327,7 +327,8 @@ stamped 10:00:10 is padding, not range, and the grep does not apply to it.
 
 Example: a first page runs at 10:00:10 with `Since` 10:00:12, an open `Until` and `After` of 1
 line. A node whose clock runs ahead stamped the line the user picked 10:00:12. The range is
-empty, and the page holds the first line stamped at or after 10:00:10.
+empty, and the `After` is the first line stamped at or after 10:00:10. The first page reads no
+later than its clock, so a line stamped after 10:00:10 comes on the first poll (G5).
 
 #### G3. Padding
 
@@ -344,6 +345,10 @@ whichever way it reads. A line written behind the pages after the first page is 
 (G12), beyond the count. Forward pages do not show it. Pages back toward the edge may still show
 one stamped at or nearer than the edge, by an instance the first page did not read, such as a
 container restarted since.
+
+A cursor counts a padding by its place among the padding's lines. An exclusion or a late line
+changes which lines lie there. So pages that turn back inside a counted padding after either
+may deliver a line past the count, and a full counted `After` may open again. No line is lost.
 
 A limit, a loud second, a failed read or a restart can end that read short of its count. The
 padding then ends there, and it is not read again. The page says so:
@@ -388,7 +393,9 @@ A window is **live** while any of these holds:
 - its end is later than the clock of the user's machine when the page runs; or
 - its `After` is a count that is not yet filled.
 
-A counted `After` fills by polls as its lines arrive. The window closes when it is full.
+A counted `After` fills by polls as its lines arrive. The pages before the first poll read it
+up to the first page's clock, or up to `Until` where that is later. The window closes when it
+is full.
 
 Example: a window with an open `Until`. The page that shows 10:00:12 sets `Follow` and no `Next`.
 
@@ -904,7 +911,9 @@ history.
 - With `PageFromFirst`, an entry is the newest line the caller holds of its instance. That
   instance is read from the line after it.
 - With `PageFromLast`, an entry is the oldest line the caller holds. That instance is read from
-  the line before it, and every `Prev` from there carries the entries on.
+  the line before it, and every `Prev` from there carries the entries on. On a live window the
+  page's `Follow` reads the instance on from the entry: the service cannot tell which newer
+  lines the caller holds. A caller that holds any sends the newest beside the `Follow`.
 - An instance with no entry is read from the window's edge.
 - An entry outside the window reads its instance from the window's edge. A tail is the
   exception: an entry older than its start still applies (G43).
@@ -1350,6 +1359,7 @@ the message gets its rest as a line at that part's time, as G49 says of a rest s
 | The cluster dropped lines after Kubetail saved an older line of that instance | A hole on the next record of that instance (G21) |
 | The cluster dropped lines before Kubetail saved any line of that instance | Nothing (G21) |
 | A hole was found after the later line was delivered | A `stream-skipped` notice from the page that reaches the window's end (G21) |
+| A first page from the end with `Seen`, on a live window | Nothing. Its `Follow` gives the lines after each entry, which the caller may hold, unless the newest line held is sent as `Seen` beside it (G33) |
 | A hole lies just before a `Seen` line the grep rejects, or below a line an earlier page gave | The hole may be reported again, on another record or in a notice (G21) |
 | A traversal toward older lines, and a line written after it began | Nothing. A forward read or a new first page shows it (G12) |
 | Continuity was lost between two reads | A hole. A line may be repeated (G47) |
@@ -1362,6 +1372,7 @@ the message gets its rest as a line at that part's time, as G49 says of a rest s
 | A second too loud for a page to read | A `stream-skipped` notice, `too-loud` (G23) |
 | A first page's counted padding ended short of its count, at a limit, a loud second, a failed read or a restart | `padding-short` with its reason, or the loud second's notice. The padding ends there (G3) |
 | A line was written into a counted padding after the first page read it | It is a late line, beyond the count. Forward pages do not show it. Pages back toward the edge may, where an instance the first page did not read wrote it (G3, G12) |
+| Pages turned back inside a counted padding after an exclusion, or after a line was written late into it | Nothing. The padding may deliver a line past its count, and a full counted `After` may open again (G3) |
 | A message over 16 KiB | It ends with `…`. The record's count of cut bytes leaves this cut out (G8) |
 | A line arrived late | It is on a later forward page, out of timestamp order. A backward page does not show it (G12) |
 | A clock went backward inside one instance | Nothing (G17) |
