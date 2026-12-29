@@ -446,13 +446,38 @@ func (pq *pageQuery) reader(ps pageStream, dir logline.Direction) *reader {
 	w := pq.cursor.window
 	if dir != pq.cursor.dir {
 		r.syncer, r.far, r.budget = ps.padSyncer, pq.cursor.farIn(dir, w.counted(dir)), pq.padBudget
-		return r
+	} else {
+		r.far = ps.far
+		if pq.cursor.countedIn(dir) != 0 && pq.cursor.padLeft > 0 {
+			r.pad = &padCount{beyond: func(ts int64) bool { return w.side(ts) == sideIn(dir) }, left: pq.cursor.padLeft}
+		}
 	}
-	r.far = ps.far
-	if pq.cursor.countedIn(dir) != 0 && pq.cursor.padLeft > 0 {
-		r.pad = &padCount{beyond: func(ts int64) bool { return w.side(ts) == sideIn(dir) }, left: pq.cursor.padLeft}
-	}
+	r.past = pq.past(r)
 	return r
+}
+
+// past is whether the instance r reads has nothing for the page: a previous one that
+// finished before the stretch r reads. Going newer, that is before r's start, or
+// before the place the cursor holds of a later instance of its container, a line the
+// pages passed or the caller holds (Seen). Going older, it is before r's far bound. An
+// instance finished by the end of the second its container finished in, where the
+// store's trim cuts it (G22).
+func (pq *pageQuery) past(r *reader) bool {
+	st := r.st
+	if st.ask() != askPrevious || st.finishedAt == 0 {
+		return false
+	}
+	end := time.Unix(0, st.finishedAt).Truncate(time.Second).Add(time.Second).UnixNano()
+	if r.dir == logline.Older {
+		return r.far != nil && r.far.TS >= end
+	}
+	if r.at.TS >= end {
+		return true
+	}
+	return slices.ContainsFunc(pq.resolved.streams, func(later stream) bool {
+		p, ok := pq.cursor.positions[keyOf(later)]
+		return ok && keyOf(later).ContainerKey == keyOf(st).ContainerKey && later.age() > st.age() && p.Pos().TS >= end
+	})
 }
 
 // sharingReader is a page's reader of one stream, which reads no more for the page once
@@ -663,7 +688,37 @@ func (pq *pageQuery) cut() (records []logline.Record, at *mergePlace, notices []
 	} else if owed > 0 && pq.cursor.countedIn(dir) != 0 && at == nil && dir == logline.Older && pq.readToEnd() {
 		padNotices = append(slices.Clone(padNotices), paddingShort())
 	}
-	return kept, at, slices.Concat(padNotices, pq.tooLoud(at), notices)
+	return kept, at, slices.Concat(padNotices, pq.tooLoud(at), pq.unserved(kept), notices)
+}
+
+// unserved is the stream-skipped notice of each previous log a reader found the
+// cluster no longer serves, its message the reader's cause, on the page that reaches
+// where the log broke off (G22): records, the page's lines, hold a line the reader read
+// past that place, or every line it read where it read to the log's end or its far
+// bound. A page that stops short of the place names none: the next page's reader meets
+// it again. A first page's read of its counted padding behind names the log on its own
+// (joinPadding), where the page is not past the instance that way.
+func (pq *pageQuery) unserved(records []logline.Record) []Notice {
+	shown := countByInstance(records)
+	var notices []Notice
+	for i, rr := range pq.readerResults {
+		if rr.unserved == nil || rr.past || pq.padResults != nil && pq.padResults[i].unserved != nil && !pq.padResults[i].past {
+			continue
+		}
+		n := shown[keyOf(rr.st)]
+		crossed := n > 0 && comparePosIn(pq.cursor.dir, rr.passed[n-1].Pos, rr.unserved.at) > 0
+		ended := n == len(rr.records) && (rr.stop.kind == stopEnd || rr.stop.kind == stopFar)
+		if crossed || ended {
+			notices = append(notices, unservedNotice(rr))
+		}
+	}
+	return notices
+}
+
+// unservedNotice is the stream-skipped notice of the previous log rr's reader found
+// the cluster no longer serves.
+func unservedNotice(rr readerResult) Notice {
+	return Notice{Code: refusal.CodeStreamSkipped, Message: rr.unserved.cause.Error(), Stream: new(rr.st.lineKey())}
 }
 
 // readToEnd is whether every reader reached the end of its window or its instance's
@@ -693,6 +748,9 @@ func paddingShort() Notice {
 // nearest the bound, and the page says why of that one alone: a loud second is named
 // (G23), a limit says padding-short with the reason read-limit (G24), and a read that
 // failed says it with the failure's reason and its container (G26).
+//
+// A read that met a previous log the cluster no longer serves wanted lines past where
+// the log broke off, so the padding names it (G22).
 func (pq *pageQuery) joinPadding() {
 	back := pq.cursor.dir.Back()
 	count := pq.cursor.window.counted(back)
@@ -722,6 +780,9 @@ func (pq *pageQuery) joinPadding() {
 	}
 	taken := countByInstance(padding)
 	for i, pr := range pq.padResults {
+		if pr.unserved != nil && !pr.past {
+			pad.notices = append(pad.notices, unservedNotice(pr))
+		}
 		pq.readerResults[i] = joinedResult(pr, pq.readerResults[i], taken[keyOf(pr.st)], back)
 	}
 	pq.padding = pad
@@ -765,9 +826,10 @@ func paddingCut(pr readerResult) Notice {
 // joinedResult is rr, a first page's read of one stream's range, with the take lines
 // nearest the bound of pr, its read of the padding behind going back, in front: as if
 // one reader had read the stream from the padding's edge. An instance pr's read alone
-// excludes stops as pr did.
+// excludes stops as pr did. The page is past the instance only where both reads are.
 func joinedResult(pr, rr readerResult, take int, back logline.Direction) readerResult {
 	out := rr
+	out.past = rr.past && pr.past
 	_, rangeExcluded := rr.exclusion()
 	if _, excluded := pr.exclusion(); excluded && !rangeExcluded {
 		out.stop = pr.stop
@@ -840,7 +902,9 @@ func loudSecondNotice(st stream, loud kubelet.LoudSecond) Notice {
 // A view whose every instance now, streams as the page resolved them again after its
 // reads, is then excluded is an error (viewExcluded), which records no exclusion, only
 // where the page shows no line: a page with lines is a useful answer, and so is the
-// cursor to an instance that joined the view during the reads (G35).
+// cursor to an instance that joined the view during the reads (G35). An instance the
+// page is past counts for neither side: a view of past instances alone is an empty
+// page.
 func (pq *pageQuery) excludeStopped(records []logline.Record, streams []stream) ([]Notice, error) {
 	shown := countByInstance(records)
 	var made []Exclusion
@@ -856,7 +920,10 @@ func (pq *pageQuery) excludeStopped(records []logline.Record, streams []stream) 
 	}
 	pq.cursor.excluded = mergeExclusions(pq.cursor.excluded, made)
 	if len(records) == 0 {
-		if err := pq.viewExcluded(streams); err != nil {
+		past := func(st stream) bool {
+			return slices.ContainsFunc(pq.readerResults, func(rr readerResult) bool { return rr.past && keyOf(rr.st) == keyOf(st) })
+		}
+		if err := pq.viewExcluded(slices.DeleteFunc(slices.Clone(streams), past)); err != nil {
 			return nil, err
 		}
 	}

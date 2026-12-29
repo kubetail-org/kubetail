@@ -738,6 +738,85 @@ func TestAReaderWhoseDemandEndedHandsOutTheLinesUpToItsEdge(t *testing.T) {
 	}
 }
 
+// A demand for a previous log the cluster no longer serves ends Ended as
+// stream-skipped. The reader then hands out what the file holds of the instance with no
+// other demand, stops at End, and says where the log broke off: the edge the demand
+// reached, or the place it read from. (G22)
+func TestAReaderWhosePreviousLogIsNoLongerServedHandsOutWhatTheFileHolds(t *testing.T) {
+	t.Parallel()
+	cause := refusal.New(refusal.CodeStreamSkipped, "the cluster no longer serves this previous log")
+	unserved := func(logsync.Demand) (logsync.Outcome, error) {
+		return logsync.Outcome{Ending: logsync.Ended, Cause: cause}, nil
+	}
+	for _, tc := range []struct {
+		name string
+		// held is the seconds the file holds, from and up to, nil for an empty file.
+		held    []int
+		dir     logline.Direction
+		at      logstore.Pos
+		saves   bool
+		want    []logline.Record
+		brokeAt logstore.Pos
+	}{
+		{"newer, the read saved lines before it failed", nil, logline.Newer, fromStart, true, web1Records(0, 4), posAt(4 * time.Second)},
+		{"newer, the file holds nothing", nil, logline.Newer, fromStart, false, nil, fromStart},
+		{"newer, to lines the file holds", []int{5, 9}, logline.Newer, fromStart, false, web1Records(5, 9), fromStart},
+		{"newer, past the lines the file holds", []int{0, 4}, logline.Newer, fromStart, false, web1Records(0, 4), posAt(4 * time.Second)},
+		{"older, to lines the file holds", []int{5, 9}, logline.Older, pastLine(20), false, web1RecordsDown(9, 5), pastLine(20)},
+		{"older, past the lines the file holds", []int{5, 9}, logline.Older, pastLine(9), false, web1RecordsDown(9, 5), posAt(5 * time.Second)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			file, row := readerFile(t)
+			if tc.held != nil {
+				_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, tc.held[0], tc.held[1])}, false)
+				require.NoError(t, err)
+			}
+			s := &scriptedSyncer{cover: unserved}
+			if tc.saves {
+				s.cover = stopsAfter(t, file, row, 4, logsync.Ended, cause)
+			}
+			r := web1Reader(file, row, s, tc.at)
+			r.dir = tc.dir
+
+			res, err := r.next(t.Context(), 10)
+			require.NoError(t, err)
+
+			assert.Equal(t, tc.want, res.records)
+			assert.Equal(t, stop{kind: stopEnd}, res.stop)
+			assert.Equal(t, &unservedLog{at: tc.brokeAt, cause: cause}, res.unserved)
+			assert.Len(t, s.demands, 1)
+		})
+	}
+}
+
+// A reader whose instance is past its caller stops at End with no cause where its
+// demand ends Ended or Failed: the failure is no news. (G22)
+func TestAReaderPastItsInstanceIgnoresItsFailure(t *testing.T) {
+	t.Parallel()
+	for name, o := range map[string]logsync.Outcome{
+		"failed":   {Ending: logsync.Failed, Cause: refusal.New(refusal.CodeReadFailed, "503")},
+		"denied":   {Ending: logsync.Ended, Cause: refusal.New(refusal.CodeDenied, "403")},
+		"unserved": {Ending: logsync.Ended, Cause: refusal.New(refusal.CodeStreamSkipped, "400")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			file, row := readerFile(t)
+			s := &scriptedSyncer{cover: func(logsync.Demand) (logsync.Outcome, error) { return o, nil }}
+			r := web1Reader(file, row, s, fromStart)
+			r.past = true
+
+			res, err := r.next(t.Context(), 10)
+			require.NoError(t, err)
+
+			assert.Empty(t, res.records)
+			assert.Equal(t, stop{kind: stopEnd}, res.stop)
+			assert.True(t, res.past)
+			assert.Len(t, s.demands, 1)
+		})
+	}
+}
+
 // A demand cut at a limit after its read saved 10:00:00 to 10:00:04 stops the reader
 // Cut at that edge, with no cause, once it has handed out those lines. (G24)
 func TestAReaderWhoseDemandIsCutHandsOutTheLinesUpToItsEdge(t *testing.T) {

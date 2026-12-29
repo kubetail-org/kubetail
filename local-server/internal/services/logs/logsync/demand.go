@@ -121,7 +121,8 @@ type Outcome struct {
 	// crosses them, once, and nothing writes them to the file.
 	Proved []Proved
 	// Cause is why a Cut, an Ended or a Failed demand stopped. It carries a
-	// refusal.Code where one applies (too-loud, denied, read-failed).
+	// refusal.Code where one applies (too-loud, denied, read-failed,
+	// stream-skipped).
 	Cause error
 }
 

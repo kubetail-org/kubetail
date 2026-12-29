@@ -28,6 +28,7 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstore"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logsync"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/refusal"
 )
 
 // coverer is the reader's side of its instance's syncer: a *logsync.Handle, or a
@@ -84,6 +85,21 @@ type reader struct {
 	budget *walkBudget
 	// lookBytes is what one look for a hole may read.
 	lookBytes int64
+	// past is whether the instance has nothing for the reader's caller: a previous one
+	// that finished before the stretch the reader reads (pageQuery.past). A read of it
+	// that ends Ended or Failed is no news, so it stops the reader at End with no cause.
+	past bool
+	// unserved is the instance's previous log once a demand found the cluster no longer
+	// serves it, nil until then. The file's lines are then all there is of it.
+	unserved *unservedLog
+}
+
+// unservedLog is a previous log the cluster no longer serves, as a reader met it: at
+// is where the log breaks off for the reader, the edge its demand reached or with none
+// the place the demand read from, and cause is why.
+type unservedLog struct {
+	at    logstore.Pos
+	cause error
 }
 
 // padCount is a counted padding a reader moves into: beyond is whether a line stamped
@@ -137,6 +153,12 @@ type readerResult struct {
 	// record would be of a message the page may cap or redact.
 	passed []logsync.PassedLine
 	stop   stop
+	// unserved is the previous log the reader found the cluster no longer serves, nil
+	// with none. Its lines are what the file holds, and the page names it (G22).
+	unserved *unservedLog
+	// past is whether the instance has nothing for the page (reader.past): the page
+	// names no log of it and counts it toward no refusal.
+	past bool
 	// first and last are the first and the last line it read, kept or not, which the
 	// cursor goes on from. Nil when it read none.
 	first, last *logsync.PassedLine
@@ -211,8 +233,15 @@ var errCutWithNoEdge = errors.New("logs: a demand ended cut with no edge")
 // Every cut has an edge: a line, or going older the start of an empty window the read
 // proved, or a loud second's end or start, which are no line. It lies no farther than
 // the reader's far bound (cutEdge). A Cut demand with none fails the call.
+//
+// A previous log the cluster no longer serves ends its demand Ended as stream-skipped.
+// The reader sends no other demand: it walks on over what the file holds of the
+// instance, every gap lost (walk), and its result says where the log broke off (G22).
+// A reader whose instance is past its caller does the same, so what it gives does not
+// hang on how the file marks its spans, and stops at End with no cause wherever a
+// demand ends Ended or Failed.
 func (r *reader) walkToStop(ctx context.Context, n int) (readerResult, error) {
-	res := readerResult{st: r.st}
+	res := readerResult{st: r.st, past: r.past}
 	var asked *logstore.Pos
 	for {
 		chunks, d, err := r.walkFile(ctx, n, &res)
@@ -220,6 +249,7 @@ func (r *reader) walkToStop(ctx context.Context, n int) (readerResult, error) {
 			return readerResult{}, err
 		}
 		if d == nil {
+			res.unserved = r.unserved
 			res.chunks = chunksHolding(chunks, res.passed)
 			return res, nil
 		}
@@ -237,6 +267,14 @@ func (r *reader) walkToStop(ctx context.Context, n int) (readerResult, error) {
 			r.proved = o.Proved
 			continue
 		case logsync.Ended:
+			if rf, _ := refusal.As(o.Cause); rf.Code == refusal.CodeStreamSkipped {
+				at := d.At
+				if o.Edge != nil {
+					at = *o.Edge
+				}
+				r.unserved, r.proved = &unservedLog{at: at, cause: o.Cause}, o.Proved
+				continue
+			}
 			ended = stop{kind: stopEnd, cause: o.Cause}
 		case logsync.Failed:
 			ended = stop{kind: stopFailed, edge: o.Edge, cause: o.Cause}
@@ -249,6 +287,9 @@ func (r *reader) walkToStop(ctx context.Context, n int) (readerResult, error) {
 			panic("not implemented: step 12")
 		default: // Replaced
 			panic("not implemented: step 11")
+		}
+		if r.past && ended.kind != stopCut {
+			ended = stop{kind: stopEnd}
 		}
 		// A walk that stops at a gap sets no stop, so the demand's ending stands.
 		res.stop = ended
@@ -345,6 +386,8 @@ func (r *reader) walkToEdge(ctx context.Context, n int, res *readerResult, o log
 // The ranges the last demand proved are crossed by this walk alone. Once a line spends
 // the budget it reads no more lines: it stops Cut at that line where a saved line or a
 // gap lies before the far bound, and crosses what the last demand proved to reach it.
+// Once the cluster no longer serves the instance's log (r.unserved), it crosses every
+// gap a fill could have read as a lost one.
 func (r *reader) walk(rd logstore.Reader, cov logstore.Coverage, n int, res *readerResult) (*logsync.Demand, error) {
 	proved := r.proved
 	r.proved = nil
@@ -405,6 +448,11 @@ func (r *reader) walk(rd logstore.Reader, cov logstore.Coverage, n int, res *rea
 			// the crossing stops before them.
 			r.at = r.crossProved(p, g)
 			continue
+		}
+		if r.unserved != nil && g.Live() {
+			// No read can fill the gap. The one older than every span bounds no hole,
+			// as the one before a log's beginning.
+			g.Lost, g.BeforeBeginning = true, g.After == nil
 		}
 		if g.Lost {
 			to, ok := r.crossLost(g)

@@ -169,7 +169,28 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
      instance the view does not read. A generated request excludes only instances the view
      reads.
    - `TestTheFileKeepsItsInvariant` runs with restarts. Rotations come with task 4.
-2. **A previous log the cluster no longer serves.** Status: Planned.
+2. **A previous log the cluster no longer serves.** Status: Done.
+
+   - A previous log whose answer `FailureKind` reads as ended, a late failure included, ends
+     its demand Ended as `stream-skipped`, in one try.
+   - The reader then sends no other demand: it walks on over what the file holds, every gap
+     lost, and its result says where the log broke off.
+   - The page that shows a line the reader read past that place names the instance, and so
+     does one that shows every line of a reader that read to its end. A first page whose
+     padding read met the log names it too.
+   - The cursor keeps no mark, so a later page whose reader meets the log's end again, with no
+     line of the instance left to show, names it again.
+   - A reader whose instance is past the page (`pageQuery.past`) ends at End with no cause
+     wherever a demand ends Ended or Failed: going newer, the instance finished before the
+     reader's start or a later instance's place in the cursor; going older, before the far
+     bound. Its unserved log is walked over the file all the same, and named in no notice.
+     It counts toward no refusal: a view whose other instances are all excluded is refused,
+     and one of past instances alone is an empty page. A first page is past an instance
+     only where its range's read and its padding's both are.
+   - Service tests cover acceptance cases 5 and 6, a log that breaks off after lines, pages
+     going older, a padding, and a view of the previous instance alone that the user may not
+     read.
+   - A gap with lines on both sides, which the walk then meets, is a hole: task 3's.
 3. **Lost gaps and holes**, in the reader. Moves the cases of `kubelet/continuity_test.go` where
    a read cannot join onto the engine's own reads. Status: Planned.
 4. **`Locate`, the stop at a restart, and a rotated log**, in the syncer. Status: Planned.

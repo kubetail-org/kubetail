@@ -397,6 +397,55 @@ func TestADemandThatEndsAfterALineKeepsItsEdge(t *testing.T) {
 	}
 }
 
+// servesWeb1AsPrevious is a Locate that finds web1 as the container's previous
+// instance.
+func servesWeb1AsPrevious(context.Context, Instance) (kubelet.Log, bool, error) {
+	log := web1Log
+	log.Previous = true
+	return log, true, nil
+}
+
+// A previous log the cluster no longer serves ends the demand Ended in one try as
+// stream-skipped, a 400 or the failure that ends a 200's body after its lines alike:
+// a retry would not bring it back. One that breaks off after lines keeps its edge, so
+// its caller reads the lines it saved (G22).
+func TestAPreviousLogTheClusterNoLongerServesEndsEnded(t *testing.T) {
+	t.Parallel()
+	failure := "failed to open log file \"/var/log/pods/web-1/app/0.log\": no such file or directory"
+	for _, tc := range []struct {
+		name    string
+		restart bool
+		answer  logstest.Answer
+		edge    *logstore.Pos
+		lines   []logstore.Line
+	}{
+		{"a 400", false, logstest.Answer{}, nil, nil},
+		{"a failure after its lines", true, logstest.Answer{Deny: &logstest.Denial{Code: http.StatusOK, Message: failure, Late: true}}, new(posAt(59)), web1Lines(10, 59)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				reg, row := testRegistry(t, noJanitor, servesWeb1AsPrevious)
+				b := web1Backend()
+				if tc.restart {
+					b.Restart()
+				}
+				b.Script(tc.answer)
+
+				o, err := triedOn(t, reg, row, b, PageTries).Cover(t.Context(), Demand{At: from(10), Want: 100, Keep: keepAll})
+				require.NoError(t, err)
+
+				assert.Equal(t, Ended, o.Ending)
+				assert.Equal(t, refusal.CodeStreamSkipped, codeOf(o.Cause))
+				assert.Equal(t, tc.edge, o.Edge)
+				_, lines := saved(t, reg, row)
+				assert.Equal(t, tc.lines, lines)
+				assert.Len(t, b.Requests(), 1)
+			})
+		})
+	}
+}
+
 // A backward read the cluster denies after its first window ends Ended in one try,
 // with its edge at the oldest line that window wrote (G26).
 func TestABackwardDemandDeniedAfterAWindowKeepsItsEdge(t *testing.T) {

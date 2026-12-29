@@ -100,10 +100,12 @@ func passedAt(p *logstore.Pos) *PassedLine {
 // empty windows that completed below it, so a window that broke is read again whole.
 // The tries spent, the demand ends Failed. A failure that is not transient is not
 // tried again: a 403 or a gone pod ends Ended, any other status ends Failed at once,
-// and a 401 or a revoked claim is an error. Ended or Failed, the outcome has the edge
-// the reads reached and every range they proved, so the caller reads the lines they
-// saved. A read sending lines is not failing, however long it takes: only a GET that
-// does not answer, or a body that stalls, fails it.
+// and a 401 or a revoked claim is an error. On a previous log that other status ends
+// Ended, as stream-skipped: the node removed the log, and a retry would not bring it
+// back (G22). Ended or Failed, the outcome has the edge the reads reached and every
+// range they proved, so the caller reads the lines they saved. A read sending lines is
+// not failing, however long it takes: only a GET that does not answer, or a body that
+// stalls, fails it.
 func (s *syncer) tried(ctx context.Context, h *Handle, d Demand) (Outcome, error) {
 	// done is what the failed tries wrote and proved.
 	var done Outcome
@@ -128,7 +130,9 @@ func (s *syncer) tried(ctx context.Context, h *Handle, d Demand) (Outcome, error
 		kind := kubelet.FailureKind(f.error)
 		switch {
 		case kind == kubelet.FailEnded && f.previous:
-			panic("not implemented: step 11") // coverage:ignore step 11 builds a previous log the node removed
+			done.Ending = Ended
+			done.Cause = fmt.Errorf("%w: %w", refusal.New(refusal.CodeStreamSkipped, "the cluster no longer serves this previous log"), f.error)
+			return done, nil
 		case kind == kubelet.FailDenied:
 			done.Ending = Ended
 			done.Cause = fmt.Errorf("%w: %w", refusal.New(refusal.CodeDenied, "the cluster refused to show this log"), f.error)
