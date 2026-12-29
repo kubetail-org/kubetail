@@ -208,7 +208,8 @@ Kept on disk but never read back as a format, or not kept across a restart:
 - **`sessionStorage`** `kubetail:history-forward-ceiling`, `kubetail:chatgpt-plan-pending` (a sign-in
   this window started awaits the plan's confirmation), `kubetail:desktop-settings` (the host's copy of
   `desktop/settings.json` for a reload's first paint), `kubetail:dashboard-chat-tabs` (the dashboard
-  chat's open tabs): one window session.
+  chat's open tabs), `kubetail:approval-scope:<chatID>` (the approval scope a chat keeps): one
+  window session.
 - **Provider API keys from the environment**: passed in at launch (`cfg.LLMKeys`), never written.
   A key saved from the Providers pane is the *Saved provider keys* row.
 - **Provider payloads** inside the message blocks: a cache the provider may invalidate. A payload

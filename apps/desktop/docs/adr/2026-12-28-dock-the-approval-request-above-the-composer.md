@@ -3,6 +3,9 @@ title: Dock the approval request above the composer
 date: 2026-12-28
 scope: frontend
 status: Accepted
+amended_by:
+  - [Draw each scope's rule in the scope menu](2026-12-28-draw-each-scopes-rule-in-the-scope-menu.md)
+  - [Start the scope menu on Once and keep a chat's last pick](2026-12-28-start-the-scope-menu-on-once-and-keep-a-chats-last-pick.md)
 ---
 
 # Dock the approval request above the composer

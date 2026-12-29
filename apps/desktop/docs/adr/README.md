@@ -169,3 +169,5 @@ What differs here:
 | 2026-12-27 | [Set a running task's settings, and stop it, from its card in the context panel](2026-12-27-set-a-running-tasks-settings-and-stop-it-from-its-card-in-the-context-panel.md) | cross-cutting | Accepted |
 | 2026-12-27 | [List a chat's own grants in no composer](2026-12-27-list-a-chats-own-grants-in-no-composer.md) | frontend | Accepted |
 | 2026-12-28 | [Dock the approval request above the composer](2026-12-28-dock-the-approval-request-above-the-composer.md) | frontend | Accepted |
+| 2026-12-28 | [Draw each scope's rule in the scope menu](2026-12-28-draw-each-scopes-rule-in-the-scope-menu.md) | frontend | Accepted |
+| 2026-12-28 | [Start the scope menu on Once and keep a chat's last pick](2026-12-28-start-the-scope-menu-on-once-and-keep-a-chats-last-pick.md) | frontend | Accepted |

@@ -57,6 +57,7 @@ import { graphql } from '@/gql';
 import type { ApprovalDecision, ApprovalDuration, PermissionMode } from '@/gql/graphql';
 import { useActiveCluster } from '@/lib/active-cluster';
 import type { AppMode } from '@/lib/app-mode';
+import { keepScope, keptScope } from '@/lib/approval-scope';
 import { useArmedAfter } from '@/lib/armed-after';
 import { chatGrantsContext } from '@/lib/chat-grants';
 import { AskAgainOfferedContext, NO_ATTACHMENTS, useChatOutbox } from '@/lib/chat-outbox';
@@ -1187,25 +1188,47 @@ const SCOPE_LABEL: Record<ApprovalDuration, string> = {
 };
 
 // How long an approval of a grantable action holds, picked from a menu beside
-// Approve. Picking one decides nothing: Approve sends the pick.
+// Approve. Picking one decides nothing: Approve sends the pick. In the menu each
+// scope draws the rule it writes under its label; Once writes none.
 function ScopePicker({
   scope,
+  rules,
   onPick,
+  onOpen,
   disabled,
 }: {
   scope: ApprovalDuration;
+  rules: Record<ApprovalDuration, string>;
   onPick: (scope: ApprovalDuration) => void;
+  /** Called when the menu opens, which draws the rules. */
+  onOpen: () => void;
   disabled: boolean;
 }) {
   return (
-    <Select value={scope} onValueChange={(next) => onPick(next as ApprovalDuration)} disabled={disabled}>
+    <Select
+      value={scope}
+      onValueChange={(next) => onPick(next as ApprovalDuration)}
+      onOpenChange={(open) => {
+        if (open) onOpen();
+      }}
+      disabled={disabled}
+    >
       <SelectTrigger size="sm" aria-label="Allow">
         <SelectValue>{SCOPE_LABEL[scope]}</SelectValue>
       </SelectTrigger>
-      <SelectContent alignItemWithTrigger={false}>
+      {/* Wide enough for a rule, but never wider than the window. A rule wraps
+          anywhere: a cluster's or a resource's name can be one long word. */}
+      <SelectContent alignItemWithTrigger={false} className="w-72 max-w-(--available-width)">
         {SCOPES.map((option) => (
           <SelectItem key={option} value={option}>
-            {SCOPE_LABEL[option]}
+            <span className="flex min-w-0 flex-col whitespace-normal">
+              <span>{SCOPE_LABEL[option]}</span>
+              {rules[option] !== '' && (
+                <span className="text-xs wrap-anywhere text-muted-foreground">
+                  <VisibleText text={rules[option]} />
+                </span>
+              )}
+            </span>
           </SelectItem>
         ))}
       </SelectContent>
@@ -1228,9 +1251,11 @@ function ScopePicker({
 // so the request says whose it is. `change` is an action the call's sandboxed
 // command sent to the cluster or a cloud platform, which is what the request
 // asks about when it is set; the call's command is then drawn under it as what
-// sent it. An action a rule may allow offers a scope menu beside Approve, with
-// the rule the picked scope adds under it, in Local-Server's words.
+// sent it. An action a rule may allow offers a scope menu beside Approve, which
+// draws the rule each scope adds, in Local-Server's words. The menu starts on the
+// scope the chat keeps (`keptScope`).
 function ApprovalRequest({
+  chatID,
   approval,
   action,
   sandbox,
@@ -1240,6 +1265,7 @@ function ApprovalRequest({
   armMs,
   sandboxAvailable,
 }: {
+  chatID: string;
   approval: NonNullable<ChatToolCall['approval']>;
   action: ChatToolCall['action'];
   /** The sandbox that confines the call; null for none. */
@@ -1258,7 +1284,10 @@ function ApprovalRequest({
   const [shown, setShown] = useState(false);
   const [diffShown, setDiffShown] = useState(false);
   const [editShown, setEditShown] = useState({ old: false, new: false });
-  const [scope, setScope] = useState<ApprovalDuration>('Chat');
+  const [scope, setScope] = useState(() => keptScope(chatID));
+  // Whether the scope menu has drawn the rules. A key on the closed menu picks
+  // a scope too, without drawing its rule.
+  const [rulesDrawn, setRulesDrawn] = useState(false);
   const command = action?.command ?? null;
   const read = action?.read ?? null;
   const write = writeOf(action);
@@ -1287,7 +1316,7 @@ function ApprovalRequest({
   // Only an error hands the buttons back. A false answer means no turn was
   // waiting — a cancel or a settle is on its way through the watch — so they
   // stay down. An answer that writes a rule names the rules' type, so the
-  // chat's list and Settings ask again.
+  // chat's list and Settings ask again. Resolves to whether the decision landed.
   const decide = async (decision: ApprovalDecision) => {
     setDecided(true);
     setFailure(null);
@@ -1297,7 +1326,9 @@ function ApprovalRequest({
     if (result.error) {
       setDecided(false);
       setFailure(refusedDecision(result.error));
+      return false;
     }
+    return result.data?.approvalDecide === true;
   };
 
   const approvable = live && !decided && !folded && armed;
@@ -1579,9 +1610,19 @@ function ApprovalRequest({
   // once.
   const grantable = drawn && change?.action?.grantable ? change.action : null;
   const sends = grantable ? scope : 'Once';
-  // Once adds no rule; Always adds the chat's rule for every chat.
-  let rule = '';
-  if (grantable && scope !== 'Once') rule = scope === 'Command' ? grantable.commandRule : grantable.chatRule;
+  // Always adds the chat's rule for every chat.
+  const rules = grantable && {
+    Once: '',
+    Command: grantable.commandRule,
+    Chat: grantable.chatRule,
+    Always: grantable.chatRule,
+  };
+  // The chat keeps the scope of a grantable approval that landed, and one wider
+  // than Once only if its rule was drawn.
+  const approve = async () => {
+    const landed = await decide(sends);
+    if (landed && grantable && (scope === 'Once' || rulesDrawn)) keepScope(chatID, scope);
+  };
 
   return (
     // The title and the decision are pinned, and the body scrolls between them:
@@ -1601,6 +1642,9 @@ function ApprovalRequest({
             </Banner>
           )}
           {body}
+          {drawn && live && !decided && folded && (
+            <p className="text-xs text-muted-foreground">Show all of the request to approve it</p>
+          )}
         </div>
       </div>
       {/* Approve waits to arm; Deny never does, since refusing the wrong
@@ -1612,19 +1656,18 @@ function ApprovalRequest({
           </Banner>
         )}
         <div className="flex flex-wrap items-center gap-2">
-          {grantable && <ScopePicker scope={scope} onPick={setScope} disabled={!live || decided} />}
-          {drawn && live && !decided && folded && (
-            <p className="text-xs text-muted-foreground">Show all of the request to approve it</p>
+          {rules && (
+            <ScopePicker
+              scope={scope}
+              rules={rules}
+              onPick={setScope}
+              onOpen={() => setRulesDrawn(true)}
+              disabled={!live || decided}
+            />
           )}
           <div className="ml-auto flex items-center gap-2">
             {drawn && (
-              <Button
-                type="button"
-                size="sm"
-                disabled={!approvable}
-                className={APPROVE_BUTTON}
-                onClick={() => decide(sends)}
-              >
+              <Button type="button" size="sm" disabled={!approvable} className={APPROVE_BUTTON} onClick={approve}>
                 {change && !grantable ? 'Approve once' : 'Approve'}
               </Button>
             )}
@@ -1639,11 +1682,6 @@ function ApprovalRequest({
             </Button>
           </div>
         </div>
-        {rule !== '' && (
-          <p className="text-xs wrap-break-word text-muted-foreground">
-            <VisibleText text={rule} />
-          </p>
-        )}
       </div>
     </div>
   );
@@ -1922,6 +1960,7 @@ function RequestDock({
           which an agent's can after it settled. */}
       <div key={approval.id} className="flex min-h-0 flex-col">
         <ApprovalRequest
+          chatID={message.chatID}
           approval={approval}
           action={call.action}
           sandbox={call.sandbox}
