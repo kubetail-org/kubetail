@@ -33,6 +33,7 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstest"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstore"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/refusal"
 )
 
 // These tests hold the two parts of a tail to the edge between them: catching up reads
@@ -459,6 +460,35 @@ func TestARefusedProbeIsNotTriedAgain(t *testing.T) {
 	assert.False(t, ok)
 	assert.Equal(t, kubelet.FailDenied, kubelet.FailureKind(err))
 	assert.Equal(t, int32(1), n.Load())
+}
+
+// A probe of a previous log the node removed fails as stream-skipped, by the request
+// that failed: the same answer on the current log is a failed read (G22).
+func TestAProbeOfAPreviousLogTheNodeRemovedFailsAsSkipped(t *testing.T) {
+	t.Parallel()
+	for name, previous := range map[string]bool{"the previous log": true, "the current log": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			b := newWeb1(web1Text(0))
+			locate := func(context.Context, Instance) (kubelet.Log, bool, error) {
+				log := web1Log
+				log.Previous = previous
+				return log, true, nil
+			}
+			reg, row := testRegistry(t, noJanitor, locate)
+			h := handleOn(t, reg, row, b)
+			get := func(context.Context, string, url.Values) (io.ReadCloser, error) {
+				return nil, &kubelet.StatusError{Code: http.StatusBadRequest}
+			}
+
+			_, ok, err := h.ProbeEdge(t.Context(), get)
+
+			assert.False(t, ok)
+			assert.Equal(t, kubelet.FailEnded, kubelet.FailureKind(err))
+			rf, _ := refusal.As(err)
+			assert.Equal(t, previous, rf.Code == refusal.CodeStreamSkipped)
+		})
+	}
 }
 
 // A probe locates its instance as a read does: one no request serves sends no GET and

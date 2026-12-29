@@ -315,6 +315,9 @@ type pageStream struct {
 	syncer *logsync.Handle
 	limits *kubelet.Limits
 	far    *logstore.Pos
+	// unserved is what the caller already knows of the stream's previous log
+	// (reader.unserved), nil on a page of Fetch.
+	unserved *unservedLog
 
 	padSyncer *logsync.Handle
 	padLimits *kubelet.Limits
@@ -446,6 +449,7 @@ func (pq *pageQuery) reader(ps pageStream, dir logline.Direction) *reader {
 		keep:      pq.keep,
 		budget:    pq.budget,
 		lookBytes: pq.lookBytes,
+		unserved:  ps.unserved,
 	}
 	if dir == logline.Newer {
 		r.lookFrom = start.lookFrom()
@@ -679,6 +683,14 @@ func (pq *pageQuery) readAll(ctx context.Context, readers []lineReader) ([]reade
 // page its counted padding behind comes first, with its notices (joinPadding). A
 // counted Before that the page finds short says padding-short (G3, G4).
 func (pq *pageQuery) cut() (records []logline.Record, at *mergePlace, notices []Notice) {
+	records, at, notices, capped := pq.cutLines()
+	return records, at, slices.Concat(notices, pq.unserved(records), capped)
+}
+
+// cutLines is cut with the notices that name a previous log (unserved) left out: a
+// tail names such a log itself, once. capped is the notices of first lines over the
+// byte cap, which a page gives last.
+func (pq *pageQuery) cutLines() (records []logline.Record, at *mergePlace, notices, capped []Notice) {
 	dir := pq.cursor.dir
 	runs := make([][]logline.Record, len(pq.readerResults))
 	for i, rr := range pq.readerResults {
@@ -693,7 +705,7 @@ func (pq *pageQuery) cut() (records []logline.Record, at *mergePlace, notices []
 		records = records[:pq.req.PageSize]
 		at = new(mergePlaceOf(ranks, records[len(records)-1]))
 	}
-	kept, notices := capPage(records, pq.req.MaxMessageBytes, pq.req.MaxPageBytes, pq.req.ForModel)
+	kept, capped := capPage(records, pq.req.MaxMessageBytes, pq.req.MaxPageBytes, pq.req.ForModel)
 	if len(kept) < len(records) {
 		at = new(mergePlaceOf(ranks, kept[len(kept)-1]))
 	}
@@ -707,7 +719,7 @@ func (pq *pageQuery) cut() (records []logline.Record, at *mergePlace, notices []
 	} else if owed > 0 && at == nil && dir == logline.Older && pq.readToEnd() {
 		padNotices = append(slices.Clone(padNotices), paddingShort())
 	}
-	return kept, at, slices.Concat(padNotices, pq.tooLoud(at), pq.unserved(kept), notices)
+	return kept, at, slices.Concat(padNotices, pq.tooLoud(at)), capped
 }
 
 // unserved is the stream-skipped notice of each previous log a reader found the
@@ -728,16 +740,20 @@ func (pq *pageQuery) unserved(records []logline.Record) []Notice {
 		crossed := n > 0 && comparePosIn(pq.cursor.dir, rr.passed[n-1].Pos, rr.unserved.at) > 0
 		ended := n == len(rr.records) && (rr.stop.kind == stopEnd || rr.stop.kind == stopFar)
 		if crossed || ended {
-			notices = append(notices, unservedNotice(rr))
+			notices = append(notices, unservedNotice(rr.st, rr.unserved))
 		}
 	}
 	return notices
 }
 
-// unservedNotice is the stream-skipped notice of the previous log rr's reader found
-// the cluster no longer serves.
-func unservedNotice(rr readerResult) Notice {
-	return Notice{Code: refusal.CodeStreamSkipped, Message: rr.unserved.cause.Error(), Stream: new(rr.st.lineKey())}
+// unservedNotice is the stream-skipped notice of u, st's previous log, which the
+// cluster no longer serves.
+func unservedNotice(st stream, u *unservedLog) Notice {
+	key := st.lineKey()
+	// Only a previous log's request ends so, and a restart can outrun the resolve st
+	// is from.
+	key.Previous = true
+	return Notice{Code: refusal.CodeStreamSkipped, Message: u.cause.Error(), Stream: &key}
 }
 
 // readToEnd is whether every reader reached the end of its window or its instance's
@@ -803,7 +819,7 @@ func (pq *pageQuery) joinPadding() {
 	taken := countByInstance(padding)
 	for i, pr := range pq.padResults {
 		if pr.unserved != nil && !pr.past {
-			pq.padNotices = append(pq.padNotices, unservedNotice(pr))
+			pq.padNotices = append(pq.padNotices, unservedNotice(pr.st, pr.unserved))
 		}
 		pq.readerResults[i] = joinedResult(pr, pq.readerResults[i], taken[keyOf(pr.st)], back)
 	}

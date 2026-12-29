@@ -97,12 +97,15 @@ type reader struct {
 	// lookFrom is where the reader's first call looks back from, going newer, for the
 	// hole before its first line (lookBack), nil with no look to make.
 	lookFrom *logstore.Pos
+	// looked is where the reader made that look, for a tail's reader to make it again
+	// (lookAgain), nil once it has handed out a line.
+	looked *logstore.Pos
 	// past is whether the instance has nothing for the reader's caller: a previous one
 	// that finished before the stretch the reader reads (pageQuery.past). A read of it
 	// that ends Ended or Failed is no news, so it stops the reader at End with no cause.
 	past bool
-	// unserved is the instance's previous log once a demand found the cluster no longer
-	// serves it, nil until then. The file's lines are then all there is of it.
+	// unserved is the instance's previous log once a demand, or a tail's probe, found
+	// the cluster no longer serves it, nil until then. The file's lines are then all there is of it.
 	unserved *unservedLog
 	// draining is a tail's reader sending what the file holds of its instance
 	// (tail.drain): it demands no gap, and crosses each as a lost one (lostToDrain).
@@ -115,6 +118,18 @@ type reader struct {
 type unservedLog struct {
 	at    logstore.Pos
 	cause error
+}
+
+// unservedBy is the previous log o, an Ended demand's outcome from at, found the
+// cluster no longer serves, nil where it ended for another reason.
+func unservedBy(o logsync.Outcome, at logstore.Pos) *unservedLog {
+	if rf, _ := refusal.As(o.Cause); rf.Code != refusal.CodeStreamSkipped {
+		return nil
+	}
+	if o.Edge != nil {
+		at = *o.Edge
+	}
+	return &unservedLog{at: at, cause: o.Cause}
 }
 
 // padCount is a counted padding a reader moves into: beyond is whether a line stamped
@@ -278,6 +293,10 @@ func (r *reader) walkOn(ctx context.Context, n int) (readerResult, *logsync.Dema
 	res := readerResult{st: r.st}
 	_, d, err := r.walkFile(ctx, n, &res)
 	res.hole = r.hole
+	if len(res.records) > 0 {
+		// A hole below the start belongs before the first line, which is handed out.
+		r.looked = nil
+	}
 	return res, d, err
 }
 
@@ -291,8 +310,18 @@ func (r *reader) lookFromStart(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	r.hole, r.lookFrom = joinHoles(h, r.hole), nil
+	r.hole, r.looked, r.lookFrom = joinHoles(h, r.hole), r.lookFrom, nil
 	return nil
+}
+
+// lookAgain has the reader's next walk make its first look once more: a look that
+// stopped at a live gap finds it lost once the cluster no longer serves the log. A
+// reader that has yet to look still owes its first, and one that has handed out a
+// line looks no more.
+func (r *reader) lookAgain() {
+	if r.looked != nil {
+		r.lookFrom, r.looked = r.looked, nil
+	}
 }
 
 // errNoProgress is a demand leaving the reader's place in its gap, sent once more
@@ -373,12 +402,8 @@ func (r *reader) walkToStop(ctx context.Context, n int) (readerResult, error) {
 			r.proved = o.Proved
 			continue
 		case logsync.Ended:
-			if rf, _ := refusal.As(o.Cause); rf.Code == refusal.CodeStreamSkipped {
-				at := d.At
-				if o.Edge != nil {
-					at = *o.Edge
-				}
-				r.unserved, r.proved = &unservedLog{at: at, cause: o.Cause}, o.Proved
+			if u := unservedBy(o, d.At); u != nil {
+				r.unserved, r.proved = u, o.Proved
 				continue
 			}
 			ended = stop{kind: stopEnd, cause: o.Cause}

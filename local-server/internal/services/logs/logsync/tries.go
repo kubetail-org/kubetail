@@ -137,7 +137,7 @@ func (s *syncer) tried(ctx context.Context, h *Handle, d Demand) (Outcome, error
 		switch {
 		case kind == kubelet.FailEnded && f.previous:
 			done.Ending = Ended
-			done.Cause = fmt.Errorf("%w: %w", refusal.New(refusal.CodeStreamSkipped, "the cluster no longer serves this previous log"), f.error)
+			done.Cause = unservedCause(f.error)
 			return done, nil
 		case kind == kubelet.FailDenied:
 			done.Ending = Ended
@@ -179,4 +179,10 @@ func sleep(ctx context.Context, d time.Duration) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+}
+
+// unservedCause is err, a previous log's read that failed as kubelet.FailEnded, as the
+// stream-skipped refusal a caller reads: the node removed the log (G22).
+func unservedCause(err error) error {
+	return fmt.Errorf("%w: %w", refusal.New(refusal.CodeStreamSkipped, "the cluster no longer serves this previous log"), err)
 }
