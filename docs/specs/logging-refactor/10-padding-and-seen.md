@@ -191,6 +191,21 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
    cursors it must take: the seeded tests read every cursor the service hands out back through
    it. They generate `Seen` too, on a random stream of its own: the model's cursor holds the
    caller's line of each instance, and a first page with `Seen` may hand on a way back.
+5. **A padding edge's place, and the counters beside it.** Status: Planned. `decodeCursor`
+   checks a cursor's `paddingEdge` against the read that found it, as it checks its start and
+   positions against the window. A first page reads a counted `After` no farther than `Until`
+   or `ResolvedAt`, the later of the two (`farIn`), so an `After` edge stamped past that is one
+   no page writes, and is `cursor-invalid`; one at that moment decodes. Read on from
+   such an edge, a page would show padding lines past the count (G3). The edge and the counters
+   agree, too. A cursor whose first page read the counted padding behind it carries that
+   padding's edge, and owes and has passed none of it (`countedIn`). Each counter is checked
+   alone now, so a cursor can drop the edge and move a line between them. Under `Since`
+   10:00:03 with `Before` 1 line and `After` 2, the first page hands on `paddingLeft` 2 and the
+   `Before` edge; the same cursor with no edge, `paddingLeft` 1 and `paddingPassed` 1 decodes,
+   and loses `After`'s second line. A counted `After` still filling on a live window has no
+   edge yet (step 12), and such a cursor still decodes. Decode cases pin each, and the case
+   "padding owed and passed at its window's counts", which no page writes, becomes one a page
+   writes.
 
 ## Acceptance cases
 
