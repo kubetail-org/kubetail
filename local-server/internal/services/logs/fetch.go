@@ -748,10 +748,11 @@ func paddingShort() Notice {
 // joinPadding puts a first page's counted padding behind in front of each stream's
 // range (readBothWays), and keeps what it found of it (pagePadding). The padding is
 // the count's lines nearest the bound across the streams (G3). Its farthest line is the
-// window's edge that way, or the range's bound where it holds none. An instance Seen
-// placed counts toward it and shows none of it. A Before that
-// comes up short of its count with no cut says padding-short (G4); an After owes the
-// rest, and has no edge yet.
+// window's edge that way, or the range's bound where it holds none. A Seen entry
+// inside it is held once the edge is found, and places its instance (holdsSeen). An
+// instance Seen placed counts toward the padding and shows only its lines past the
+// caller's. A Before that comes up short of its count with no cut says padding-short
+// (G4); an After owes the rest, and has no edge yet.
 //
 // A read that stopped short of the count, for any reason but its log's end, ends the
 // padding there, and no page reads past it (paddingStop). The padding ends at the stop
@@ -788,6 +789,11 @@ func (pq *pageQuery) joinPadding() {
 		if len(padding) > 0 {
 			pad.edge.line = new(logline.CursorOf(padding[len(padding)-1]))
 		}
+		// The window now holds a Seen entry inside the padding (holdsSeen), which places
+		// its instance from here on. Its range read began at the bound all the same.
+		found := pq.cursor
+		found.padEdge = pad.edge
+		pq.cursor.positions = found.withSeen(pq.seen, pq.resolved.streams).positions
 	}
 	taken := countByInstance(padding)
 	for i, pr := range pq.padResults {
@@ -795,10 +801,15 @@ func (pq *pageQuery) joinPadding() {
 			pad.notices = append(pad.notices, unservedNotice(pr))
 		}
 		take := taken[keyOf(pr.st)]
-		// An instance Seen placed shows none of its padding: the caller holds a line
-		// past it.
-		if _, placed := pq.cursor.positions[keyOf(pr.st)]; placed {
-			take = 0
+		// An instance Seen placed shows only its padding lines past the caller's: the
+		// caller holds the rest. They lie nearest the bound, in front of pr's records.
+		if p, placed := pq.cursor.positions[keyOf(pr.st)]; placed {
+			held := slices.IndexFunc(pr.records[:take], func(rec logline.Record) bool {
+				return comparePosIn(pq.cursor.dir, logline.CursorOf(rec).Pos(), p.Pos()) <= 0
+			})
+			if held >= 0 {
+				take = held
+			}
 		}
 		pq.readerResults[i] = joinedResult(pr, pq.readerResults[i], take, back)
 	}
