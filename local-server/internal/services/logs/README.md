@@ -663,6 +663,9 @@ Two losses are not reported:
   toward older lines has already given the record the hole belongs on. A later read of that
   record carries it.
 
+A hole may be reported twice: one just before a `Seen` line the grep rejects can also be
+carried by the next line that passes, or named in a notice.
+
 Example: Kubetail saved `web-1`'s lines up to 10:00:09. The cluster then dropped 10:00:10 to
 10:00:39. The record for 10:00:40 carries a hole from 10:00:09 to 10:00:40, paging either way.
 
@@ -1346,6 +1349,7 @@ the message gets its rest as a line at that part's time, as G49 says of a rest s
 | The cluster dropped lines after Kubetail saved an older line of that instance | A hole on the next record of that instance (G21) |
 | The cluster dropped lines before Kubetail saved any line of that instance | Nothing (G21) |
 | A hole was found after the later line was delivered | Nothing to that caller. A later read of the record carries the hole (G21) |
+| A hole lies just before a `Seen` line the grep rejects | The next line that passes may carry it again, or a notice name it (G21) |
 | A traversal toward older lines, and a line written after it began | Nothing. A forward read or a new first page shows it (G12) |
 | Continuity was lost between two reads | A hole. A line may be repeated (G47) |
 | The node rotated a log between two lines with one timestamp | Nothing. One of them may be lost (G48) |

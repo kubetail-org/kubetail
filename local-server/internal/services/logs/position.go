@@ -83,6 +83,23 @@ type readerStart struct {
 	hole *logline.Gap
 }
 
+// lookFrom is where a reader going newer from s looks back from for the hole before
+// its first line (lookBack), nil for no look. The look takes in the line s goes on
+// from: a page gave one the test keeps with the hole before it, so the look stops
+// there and finds no hole twice. A line with no sum is a Seen entry, which the caller
+// holds with the hole before it whatever the test: the reader looks for none. A later
+// page's position holds no mark of it, so its look passes a Seen line the test rejects
+// and gives that hole again (G21).
+func (s readerStart) lookFrom() *logstore.Pos {
+	switch {
+	case s.from == nil:
+		return new(s.at)
+	case !s.from.HasSum:
+		return nil
+	}
+	return new(s.at.Next())
+}
+
 // startOf is where st's reader starts: strictly past its position going newer,
 // strictly before it going older, and from the first page's start with none.
 func (c pageCursor) startOf(st stream) readerStart {
@@ -482,8 +499,8 @@ func (c pageCursor) positionsAhead(readerResults []readerResult, records []logli
 		if c.excludes(rr.st) {
 			continue
 		}
-		if rr.hole != nil || rr.replaced {
-			panic("not implemented: step 11") // coverage:ignore step 11 builds holes and replaced timestamps
+		if rr.replaced {
+			panic("not implemented: step 11") // coverage:ignore step 11 builds replaced timestamps
 		}
 		key := keyOf(rr.st)
 		var withinCut func(logstore.Pos) bool
@@ -521,7 +538,7 @@ func (c pageCursor) positionsAhead(readerResults []readerResult, records []logli
 		// no cut (pageQuery.cut): the edge lies past the window's end, and the reader
 		// goes on from its last line on the page.
 		if edgePast && withinCut != nil && withinCut(*rr.stop.edge) {
-			out[key] = position{Cursor: rr.st.instanceCursor().At(*rr.stop.edge), atCut: true}
+			out[key] = position{Cursor: rr.st.instanceCursor().At(*rr.stop.edge), atCut: true, hole: rr.hole}
 			moved = true
 			continue
 		}
@@ -532,7 +549,7 @@ func (c pageCursor) positionsAhead(readerResults []readerResult, records []logli
 			}
 			continue
 		}
-		out[key] = position{Cursor: rr.st.instanceCursor().At(passed.Pos), sum: passed.Sum, hasSum: passed.HasSum}
+		out[key] = position{Cursor: rr.st.instanceCursor().At(passed.Pos), sum: passed.Sum, hasSum: passed.HasSum, hole: holeAt(c.dir, rr, shown[key], *passed)}
 		moved = true
 	}
 	return out, moved
@@ -547,6 +564,23 @@ func cutPlace(rank int, cut mergePlace) logstore.Pos {
 		return logstore.Pos{TS: cut.pos.TS, Ord: 0}
 	}
 	return logstore.Pos{TS: cut.pos.TS, Ord: math.MaxInt}
+}
+
+// holeAt is the hole an instance owes its next line, going dir on from passed, the last
+// line of rr a page passed, nil with none: that of rr's first record the page left out,
+// else rr's own where rr read no line past passed. The next page crosses again a hole
+// rr crossed past passed. Going older a line carries the hole below it, so the instance
+// owes none.
+func holeAt(dir logline.Direction, rr readerResult, shown int, passed logsync.PassedLine) *logline.Gap {
+	switch {
+	case dir == logline.Older:
+		return nil
+	case shown < len(rr.records):
+		return rr.records[shown].Gap
+	case passed.Pos == rr.last.Pos:
+		return rr.hole
+	}
+	return nil
 }
 
 // lastPassed is the last line of rr a page passed, the way it reads, nil with none:

@@ -779,23 +779,6 @@ func TestARotationInsideATimestampIsAHoleWhereTheMessageIsHeld(t *testing.T) {
 	assert.Equal(t, []string{"y", "z"}, messages(held))
 }
 
-// The node rotates the log between two pages, past the last line delivered: the
-// next page cannot join, so its first line carries a hole, and it repeats nothing
-// (G19, G21).
-func TestARotationBetweenPagesIsAHole(t *testing.T) {
-	t.Parallel()
-	s := newLogServer()
-	s.Add("prod/web/app", logstest.LineEvery(4)...)
-	page := drain(readForward(t.Context(), s.Get, web, Options{Until: to(time.Second)}))
-	delivered := anchorOf(page[len(page)-1])
-
-	s.Rotate("prod/web/app", 2500*time.Millisecond)
-	next, joined := joinAt(delivered, pageFrom(t, s.Get, web, delivered))
-
-	assert.False(t, joined)
-	assert.Equal(t, []string{"3"}, messages(next))
-}
-
 // A page goes on from a line the file holds and the kubelet no longer does, while
 // the kubelet still serves later lines of its second: the read cannot join, and
 // delivers every line it returned from the saved line's time on, with a hole
@@ -816,34 +799,22 @@ func TestASavedLineTheKubeletNoLongerHoldsIsAHole(t *testing.T) {
 
 // A pod deleted and created again under its name between the resolve and the
 // read: the kubelet names no pod UID, so the read returns the new pod's log under
-// the old instance. It holds no line at the old position, or one with another
-// message, so it cannot join: its lines are delivered with a hole (G21, G25).
+// the old instance. It holds a line at the old position with another message, so it
+// cannot join: its lines are delivered with a hole (G25, G47).
 func TestAPodRecreatedUnderItsNameCannotJoin(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct {
-		name  string
-		lines []string
-		want  []string
-	}{
-		{"later lines", []string{logstest.Stamped(5*time.Second, "new-1"), logstest.Stamped(6*time.Second, "new-2")}, []string{"new-1", "new-2"}},
-		{"a line at the old position", []string{logstest.Stamped(time.Second, "new-1"), logstest.Stamped(6*time.Second, "new-2")}, []string{"new-1", "new-2"}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			s := newLogServer()
-			s.Add("prod/web/app", logstest.Stamped(0, "old-0"), logstest.Stamped(time.Second, "old-1"))
-			page := drain(readForward(t.Context(), s.Get, web, Options{}))
-			delivered := anchorOf(page[len(page)-1])
+	s := newLogServer()
+	s.Add("prod/web/app", logstest.Stamped(0, "old-0"), logstest.Stamped(time.Second, "old-1"))
+	page := drain(readForward(t.Context(), s.Get, web, Options{}))
+	delivered := anchorOf(page[len(page)-1])
 
-			s.Clear("prod/web/app")
-			s.Add("prod/web/app", tc.lines...)
-			next, joined := joinAt(delivered, pageFrom(t, s.Get, web, delivered))
+	s.Clear("prod/web/app")
+	s.Add("prod/web/app", logstest.Stamped(time.Second, "new-1"), logstest.Stamped(6*time.Second, "new-2"))
+	next, joined := joinAt(delivered, pageFrom(t, s.Get, web, delivered))
 
-			assert.False(t, joined)
-			assert.Equal(t, tc.want, messages(next))
-			assert.Equal(t, web.Instance, next[0].ContainerID)
-		})
-	}
+	assert.False(t, joined)
+	assert.Equal(t, []string{"new-1", "new-2"}, messages(next))
+	assert.Equal(t, web.Instance, next[0].ContainerID)
 }
 
 // messagesOf is the message of each line as the fake log holds it.

@@ -85,6 +85,9 @@ type reader struct {
 	budget *walkBudget
 	// lookBytes is what one look for a hole may read.
 	lookBytes int64
+	// lookFrom is where the reader's first call looks back from, going newer, for the
+	// hole before its first line (lookBack), nil with no look to make.
+	lookFrom *logstore.Pos
 	// past is whether the instance has nothing for the reader's caller: a previous one
 	// that finished before the stretch the reader reads (pageQuery.past). A read of it
 	// that ends Ended or Failed is no news, so it stops the reader at End with no cause.
@@ -192,19 +195,66 @@ type readerResult struct {
 // demand, another caller's, or the follow. With no sum, the position alone is checked.
 //
 // A hole belongs to the later in time of the two lines it lies between, whichever way
-// the walk reads (holeBefore, G21). A replaced timestamp's is its oldest line's. Going
+// the walk reads (passHole, G21). A replaced timestamp's is its oldest line's. Going
 // older the reader meets that line last, and owes the hole until it gives it.
+//
+// Going newer, the reader owes a hole it crossed to the next line it keeps, and a
+// call that keeps no line past the hole reports it (readerResult.hole). Going older,
+// the hole goes to the last line the call kept.
 func (r *reader) next(ctx context.Context, n int) (readerResult, error) {
-	if r.hole != nil {
-		panic("not implemented: step 11") // coverage:ignore step 11 builds holes
+	if r.hole != nil && r.dir == logline.Older {
+		panic("not implemented: step 11") // coverage:ignore step 11 builds a replaced timestamp's hole
 	}
-	at, from, proved := r.at, r.from, r.proved
-	res, err := r.walkToStop(ctx, n)
+	at, from, proved, hole, lookFrom := r.at, r.from, r.proved, r.hole, r.lookFrom
+	res, err := r.walkAndLook(ctx, n)
 	if err != nil {
 		// A call that fails hands out no line, so the reader stays where it stood, with
-		// the ranges it was owed and no range a demand of this call proved.
-		r.at, r.from, r.proved = at, from, proved
+		// the ranges, the hole and the look it was owed, and no range a demand of this
+		// call proved.
+		r.at, r.from, r.proved, r.hole, r.lookFrom = at, from, proved, hole, lookFrom
 		return readerResult{}, err
+	}
+	return res, nil
+}
+
+// walkAndLook is walkToStop with its looks for a hole below the oldest line the reader
+// hands out (lookBack): from its start going newer, once, and from where each call
+// that kept a line stopped going older. A look from the start that met a live gap
+// looks again once the walk finds the cluster no longer serves the log: the gap is
+// then lost.
+func (r *reader) walkAndLook(ctx context.Context, n int) (readerResult, error) {
+	start := r.lookFrom
+	if start != nil {
+		h, err := r.lookBack(ctx, *start)
+		if err != nil {
+			return readerResult{}, err
+		}
+		r.hole, r.lookFrom = joinHoles(h, r.hole), nil
+	}
+	res, err := r.walkToStop(ctx, n)
+	if err != nil {
+		return readerResult{}, err
+	}
+	switch {
+	case r.dir == logline.Newer:
+		if start != nil && r.unserved != nil {
+			h, err := r.lookBack(ctx, *start)
+			if err != nil {
+				return readerResult{}, err
+			}
+			if len(res.records) > 0 {
+				res.records[0].Gap = joinHoles(h, res.records[0].Gap)
+			} else {
+				r.hole = joinHoles(h, r.hole)
+			}
+		}
+		res.hole = r.hole
+	case len(res.records) > 0:
+		h, err := r.lookBack(ctx, r.at)
+		if err != nil {
+			return readerResult{}, err
+		}
+		r.passHole(&res, h)
 	}
 	return res, nil
 }
@@ -442,17 +492,12 @@ func (r *reader) walk(rd logstore.Reader, cov logstore.Coverage, n int, res *rea
 			continue
 		}
 		// No span holds next, so a gap does.
-		g, _ := cov.GapAt(next)
+		g := r.gapAt(cov, next)
 		if p, ok := provedAt(proved, next); ok {
 			// Another read may have saved lines inside the range since it was proved:
 			// the crossing stops before them.
 			r.at = r.crossProved(p, g)
 			continue
-		}
-		if r.unserved != nil && g.Live() {
-			// No read can fill the gap. The one older than every span bounds no hole,
-			// as the one before a log's beginning.
-			g.Lost, g.BeforeBeginning = true, g.After == nil
 		}
 		if g.Lost {
 			to, ok := r.crossLost(g)
@@ -460,6 +505,7 @@ func (r *reader) walk(rd logstore.Reader, cov logstore.Coverage, n int, res *rea
 				res.stop = stop{kind: stopEnd}
 				return nil, nil
 			}
+			r.passHole(res, holeOf(g))
 			r.at = to
 			continue
 		}
@@ -483,35 +529,32 @@ func (r *reader) walk(rd logstore.Reader, cov logstore.Coverage, n int, res *rea
 	}
 }
 
+// gapAt is the gap of cov that holds p, as the reader crosses it. Once the cluster no
+// longer serves the instance's log (r.unserved), no read can fill a live gap, so it is
+// lost. The one older than every span then bounds no hole, as the one before a log's
+// beginning.
+func (r *reader) gapAt(cov logstore.Coverage, p logstore.Pos) logstore.Gap {
+	g, _ := cov.GapAt(p)
+	if r.unserved != nil && g.Live() {
+		g.Lost, g.BeforeBeginning = true, g.After == nil
+	}
+	return g
+}
+
 // crossLost is the place past g, a lost gap at a walk's next place, which the walk
-// crosses to with no hole. It is false where g ends the reader, spent or not. A hole
-// belongs to the later of the two lines it lies between (G21).
-//
-// Going newer, a gap with no span past it ends the reader: the instance gives no more
-// lines, so none can carry its hole. One before the log's beginning is crossed: the
-// walk has passed no line.
-//
-// Going older, the gap newer than every span is crossed: no newer line is there to
-// carry its hole, and older lines may follow. A gap with no span older ends the
-// reader where it lies before the log's beginning, or where the file holds no line
-// of the instance.
+// crosses to. It is false where g ends the reader, spent or not: no span lies past it
+// the way the reader goes, so the instance gives no more lines.
 func (r *reader) crossLost(g logstore.Gap) (logstore.Pos, bool) {
 	if r.dir == logline.Older {
-		switch {
-		case g.After == nil && (g.BeforeBeginning || g.Before == nil):
+		if g.After == nil {
 			return logstore.Pos{}, false
-		case g.Before == nil:
-			return g.After.Next(), true
 		}
-	} else {
-		switch {
-		case g.Before == nil:
-			return logstore.Pos{}, false
-		case g.BeforeBeginning:
-			return g.Before.Prev(), true
-		}
+		return g.After.Next(), true
 	}
-	panic("not implemented: step 11") // coverage:ignore step 11 builds lost gaps
+	if g.Before == nil {
+		return logstore.Pos{}, false
+	}
+	return g.Before.Prev(), true
 }
 
 // crossProved is where a walk stands once it has crossed p, a range the last demand
@@ -545,7 +588,11 @@ func (r *reader) readTo(rd logstore.Reader, to logstore.Pos, n int, res *readerR
 			res.first = new(logsync.PassedLineOf(l))
 		}
 		if r.keep(l.TS, l.Message) {
-			res.records = append(res.records, r.st.record(l))
+			rec := r.st.record(l)
+			if r.dir == logline.Newer {
+				rec.Gap, r.hole = r.hole, nil
+			}
+			res.records = append(res.records, rec)
 			res.passed = append(res.passed, logsync.PassedLineOf(l))
 		}
 		if r.pad != nil && r.pad.beyond(l.TS) {

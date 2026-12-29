@@ -135,6 +135,30 @@ func TestAPositionedReaderGoesOnFromItsLine(t *testing.T) {
 	assert.Equal(t, readerStart{at: logline.StreamPos(c.start, web2Stream.instanceCursor(), logline.Newer)}, c.startOf(web2Stream))
 }
 
+// A reader going newer looks back from where it starts, the line it goes on from
+// included, so a line a page gave stops the look. From a Seen line, which the caller
+// holds with its hole, it looks for none (G21).
+func TestAReaderGoingNewerLooksBackFromItsStart(t *testing.T) {
+	t.Parallel()
+	line5 := passedAt(5)
+	cut := posAt(5 * time.Second)
+	for _, tc := range []struct {
+		name  string
+		start readerStart
+		want  *logstore.Pos
+	}{
+		{"with no position", readerStart{at: beforeLine(5)}, new(beforeLine(5))},
+		{"from a cut", readerStart{at: cut}, new(cut)},
+		{"from a line a page passed", readerStart{at: line5.Pos, from: &line5}, new(line5.Pos.Next())},
+		{"from a Seen line", readerStart{at: line5.Pos, from: &logsync.PassedLine{Pos: line5.Pos}}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, tc.start.lookFrom())
+		})
+	}
+}
+
 // Going newer, each instance goes on from its own last line on the page (G18).
 func TestEachInstanceGoesOnFromItsOwnLastLine(t *testing.T) {
 	t.Parallel()
@@ -999,4 +1023,61 @@ func TestAPageWithNoPositionWhoseAfterIsFillingHandsOnItsWay(t *testing.T) {
 	got, err := decodeCursor(next.encode())
 	require.NoError(t, err)
 	assert.Equal(t, []int{next.padLeft, next.padPassed}, []int{got.padLeft, got.padPassed})
+}
+
+// A page that leaves out a line carrying a hole keeps the hole in its cursor, the
+// reader's own where it passed every line it read, and none going older (G21).
+func TestAPositionKeepsTheHoleItsInstanceOwes(t *testing.T) {
+	t.Parallel()
+	owed := gapOf(time.Second, 3*time.Second)
+	withHoles := func(rr readerResult, holes ...*logline.Gap) readerResult {
+		for i, h := range holes {
+			rr.records[i].Gap = h
+		}
+		return rr
+	}
+	owing := func(rr readerResult) readerResult {
+		rr.hole = owed
+		return rr
+	}
+	for _, tc := range []struct {
+		name string
+		c    pageCursor
+		rr   readerResult
+		// cut is whether the page is cut after the reader's first record.
+		cut  bool
+		want *logline.Gap
+	}{
+		{"a line left out", newerFrom(nil), withHoles(readerRead(webStream, stopFull, 0, 5), nil, owed), true, owed},
+		{"a hole past every line", newerFrom(nil), owing(readerRead(webStream, stopFar, 0)), false, owed},
+		{"a hole past a line the cut left out", newerFrom(nil), owing(thenRejected(readerRead(webStream, stopFar, 0), 5)), true, nil},
+		{"going older", olderFrom(nil), withHoles(readerRead(webStream, stopFull, 5, 0), nil, owed), true, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			results := []readerResult{tc.rr}
+			page := tc.rr.records[:1]
+			var cut *mergePlace
+			if tc.cut {
+				cut = cutAfter(results, page[0])
+			}
+
+			positions, _ := tc.c.positionsAhead(results, page, cut)
+
+			assert.Equal(t, tc.want, positions[keyOf(webStream)].hole)
+		})
+	}
+}
+
+// A reader cut past its last line goes on from its stop's edge, owing the hole it
+// crossed before it (G21).
+func TestAReaderCutPastItsLastLineOwesItsHoleAtTheEdge(t *testing.T) {
+	t.Parallel()
+	rr := cutAt(readerRead(webStream, stopCut, 0))
+	rr.stop.edge, rr.hole = new(passedAt(7).Pos), gapOf(time.Second, 3*time.Second)
+	results := []readerResult{rr}
+
+	positions, _ := newerFrom(nil).positionsAhead(results, rr.records, &mergePlace{rank: 0, pos: passedAt(7).Pos})
+
+	assert.Equal(t, position{Cursor: webStream.instanceCursor().At(passedAt(7).Pos), atCut: true, hole: gapOf(time.Second, 3*time.Second)}, positions[keyOf(webStream)])
 }

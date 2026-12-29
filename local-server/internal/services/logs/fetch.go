@@ -80,9 +80,11 @@ func (s *Service) Fetch(ctx context.Context, id cluster.ClusterID, req FetchRequ
 	// Stamp the chunks the page's lines came from, so the janitor leaves them.
 	pq.stamp(ctx, records)
 	// 8. Work out the next cursors from where each reader stopped, within the cut. They
-	// and the answer carry only the exclusions of instances still in the view (G31).
+	// and the answer carry only the exclusions of instances still in the view (G31). A
+	// page with no cursor ahead names each hole no line carried (G21).
 	handedOn := exclusionsIn(pq.cursor.excluded, current)
 	place := pq.nextCursors(records, cutAt, viewMoved, handedOn, now)
+	notices = append(notices, pq.holesLeft(place)...)
 	// 9. Answer.
 	return pq.answer(records, place, notices, handedOn), nil
 }
@@ -427,7 +429,9 @@ func (pq *pageQuery) readers() []lineReader {
 // it stops at the stream's far bound, or takes the counted padding ahead (padCount).
 // Going the other way it reads a first page's counted padding behind (readBothWays),
 // from the place where the page's own reader starts, over the padding's own handle and
-// walk budget, which the range's reads cannot spend.
+// walk budget, which the range's reads cannot spend. A reader going newer looks back
+// for the hole before its first line, from a position too (readerStart.lookFrom): a
+// page turned back gives again a line whose hole its own walk may not have crossed.
 func (pq *pageQuery) reader(ps pageStream, dir logline.Direction) *reader {
 	start := pq.cursor.startOf(ps.stream)
 	r := &reader{
@@ -442,6 +446,9 @@ func (pq *pageQuery) reader(ps pageStream, dir logline.Direction) *reader {
 		keep:      pq.keep,
 		budget:    pq.budget,
 		lookBytes: pq.lookBytes,
+	}
+	if dir == logline.Newer {
+		r.lookFrom = start.lookFrom()
 	}
 	w := pq.cursor.window
 	if dir != pq.cursor.dir {
@@ -646,20 +653,14 @@ func (pq *pageQuery) readAll(ctx context.Context, readers []lineReader) ([]reade
 // where the page ends in the merge, the farthest place any reader may go on from, nil
 // when no stop, size or cap cut it. A Failed stop does not cut the page (G30). Its
 // notices name what is new on the page: a container cut by a loud second, a previous
-// log the node removed, a first line over the page's byte cap, and on the window's
-// last page a hole no line carried. excludeStopped adds the instances the page
-// excludes.
+// log the node removed and a first line over the page's byte cap. excludeStopped adds
+// the instances the page excludes, and holesLeft a hole no line carried.
 //
 // The page ends at the last line its counted padding ahead owes, or at the edge a first
 // page found of the padding ahead (cutAtEdge): either is the window's end. On a first
 // page its counted padding behind comes first, with its notices (joinPadding). A
 // counted Before that the page finds short says padding-short (G3, G4).
 func (pq *pageQuery) cut() (records []logline.Record, at *mergePlace, notices []Notice) {
-	for _, rr := range pq.readerResults {
-		if rr.hole != nil {
-			panic("not implemented: step 11") // coverage:ignore step 11 builds holes
-		}
-	}
 	dir := pq.cursor.dir
 	runs := make([][]logline.Record, len(pq.readerResults))
 	for i, rr := range pq.readerResults {
