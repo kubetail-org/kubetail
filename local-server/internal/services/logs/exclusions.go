@@ -142,6 +142,18 @@ func decodeExclusion(s string) (Exclusion, error) {
 	return e, nil
 }
 
+// decodeExclusions is each of ss decoded (decodeExclusion).
+func decodeExclusions(ss []string) ([]Exclusion, error) {
+	excluded := make([]Exclusion, len(ss))
+	for i, s := range ss {
+		var err error
+		if excluded[i], err = decodeExclusion(s); err != nil {
+			return nil, err
+		}
+	}
+	return excluded, nil
+}
+
 // validContainerName is whether Kubernetes could hold a container so named: its
 // namespace and its own name DNS-1123 labels, its pod's a DNS-1123 subdomain.
 func validContainerName(namespace, pod, container string) bool {

@@ -135,13 +135,16 @@ type FetchResponse struct {
 // lines included, or from Cursor, a page's Next or Follow: each stream reads past
 // where the page left it, and the scope is the cursor's. Seen, sent with either,
 // is the last line the caller has of each container: that container reads past its
-// line, and one not in Seen reads from the start. MaxMessageBytes cuts each
-// message, 0 for the service's own cap; ForModel redacts it first, as a page's.
+// line, and one not in Seen reads from the start. Excluded, beside any start, is the
+// exclusions the caller holds for the view, as a page's: merged with the cursor's, an
+// instance in either is not read. MaxMessageBytes cuts each message, 0 for the
+// service's own cap; ForModel redacts it first, as a page's.
 type TailRequest struct {
 	Scope
 	Since           *time.Time
 	Seen            []string
 	Cursor          *string
+	Excluded        []string
 	MaxMessageBytes int
 	ForModel        bool
 }

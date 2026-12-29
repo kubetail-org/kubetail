@@ -231,11 +231,9 @@ func pageSpecOf(req FetchRequest, now time.Time) (pageSpec, error) {
 	if err != nil {
 		return pageSpec{}, err
 	}
-	excluded := make([]Exclusion, len(req.Excluded))
-	for i, s := range req.Excluded {
-		if excluded[i], err = decodeExclusion(s); err != nil {
-			return pageSpec{}, err
-		}
+	excluded, err := decodeExclusions(req.Excluded)
+	if err != nil {
+		return pageSpec{}, err
 	}
 	c.excluded = mergeExclusions(c.excluded, excluded)
 	grep, err := logline.CompileGrep(c.scope.Grep)

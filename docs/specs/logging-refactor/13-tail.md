@@ -50,8 +50,9 @@ timer. It shares no state with another goroutine.
 **Either start is one page cursor.**
 
 - With no cursor, the tail builds a first page's cursor from `Since`, or from now.
-- With a page's `Next` or `Follow`, it takes that cursor, clears its `Until` and `After` since a
-  tail does not stop, and merges in the request's `Seen`, the newer line of a container standing.
+- With a page's `Next` or `Follow`, it takes that cursor, drops its `Until` and its padding since
+  a tail does not stop, and merges in the request's `Seen`, the newer line of a container
+  standing.
 
 **Refused before it opens**: a start that does not go together (`Seen` alone, a `Prev` cursor),
 more than 100 containers, a label filter with no nodes to apply it over, a grep that does not
@@ -175,7 +176,24 @@ with one timestamp can lose one of them (G48).
 
 Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 
-1. **Open.** The start cursor, the refusals, the response. Status: Planned.
+1. **Open.** The start cursor, the refusals, the response. Status: Done.
+
+   - `tailStartCursor` builds the start: a first page's cursor from `Since`, or from now with
+     no `Since` echoed, or the decoded cursor with its `Until`, both paddings and their counts
+     dropped. An instance with no position starts at the window's `Since` (G39). `Seen` merges
+     in with no window check (`mergeSeen`, which a page's `withSeen` shares), so an entry older
+     than the start positions its instance. `TailRequest.Excluded` is new, decoded and merged
+     with the cursor's as a page's. The viewer sends it from step 16.
+   - Refused before anything is read: a cursor beside `Since` or a scope, and `Seen` with no
+     start, as `conflicting-parameters`; a `Prev`, with `Seen` or without, as `cursor-invalid`;
+     a negative message cap as `bad-page`; a grep, a scope, a `Seen` entry or an exclusion a
+     page would refuse. The resolve refuses more than 100 containers, `TailFromCursor` a label
+     filter with no nodes before it claims the cluster, and the registry a closed log file.
+   - The echoed request has the cursor's scope on a cursor start and the message cap filled.
+   - `close` gives back the claim, so a tail that does not open holds nothing.
+   - Cases 1 to 4 are tested at `tailStartCursor` and through `TailFromCursor`'s refusals; its
+     response needs the open that tasks 2 and 3 build. Cases 5 to 7 send lines, so they wait
+     for task 2.
 2. **Catch up.** Moves the edge cases of `kubelet/continuity_test.go` onto `Handle.ProbeEdge` and
    the tail, and deletes the file. Status: Planned.
 3. **The live part.** Status: Planned.
