@@ -191,21 +191,32 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
    cursors it must take: the seeded tests read every cursor the service hands out back through
    it. They generate `Seen` too, on a random stream of its own: the model's cursor holds the
    caller's line of each instance, and a first page with `Seen` may hand on a way back.
-5. **A padding edge's place, and the counters beside it.** Status: Planned. `decodeCursor`
-   checks a cursor's `paddingEdge` against the read that found it, as it checks its start and
-   positions against the window. A first page reads a counted `After` no farther than `Until`
-   or `ResolvedAt`, the later of the two (`farIn`), so an `After` edge stamped past that is one
-   no page writes, and is `cursor-invalid`; one at that moment decodes. Read on from
-   such an edge, a page would show padding lines past the count (G3). The edge and the counters
-   agree, too. A cursor whose first page read the counted padding behind it carries that
-   padding's edge, and owes and has passed none of it (`countedIn`). Each counter is checked
-   alone now, so a cursor can drop the edge and move a line between them. Under `Since`
-   10:00:03 with `Before` 1 line and `After` 2, the first page hands on `paddingLeft` 2 and the
-   `Before` edge; the same cursor with no edge, `paddingLeft` 1 and `paddingPassed` 1 decodes,
-   and loses `After`'s second line. A counted `After` still filling on a live window has no
-   edge yet (step 12), and such a cursor still decodes. Decode cases pin each, and the case
-   "padding owed and passed at its window's counts", which no page writes, becomes one a page
-   writes.
+5. **A padding edge's place, and the counters beside it.** Status: Done. `decodeCursor` checks
+   a cursor's `paddingEdge` against the read that found it, as it checks its start and positions
+   against the window. A first page reads a counted `After` no farther than `Until` or
+   `ResolvedAt`, the later of the two (`countedAfterEnd`, which `farIn` uses too). An `After`
+   edge stamped past that is one no page writes, and is `cursor-invalid`; one at that moment
+   decodes. Read on from such an edge, a page would show padding lines past the count (G3).
+
+   The edge and the counters agree, too. A cursor carries the way the page that read both ways
+   went (`fromLast`, a new cursor field). That page is the first page, or a later page with no
+   position, which reads as a first page does (`asFirstPage`): it owes the padding ahead by its
+   count, drops any edge it held of it, and takes its own way. The way names the counted padding
+   the page read behind it. A cursor carries that padding's edge and owes and has passed none of
+   it (`countedIn`), or carries no edge where the page read no counted padding behind
+   (`edgeFits`). A counted `After` still filling on a live window has no edge yet (step 12), and
+   such a cursor still decodes.
+
+   Without the check, a cursor could drop the edge and move a line between the counters. Under
+   `Since` 10:00:03 with `Before` 1 line and `After` 2, the first page hands on `paddingLeft` 2
+   and the `Before` edge. The same cursor with no edge, `paddingLeft` 1 and `paddingPassed` 1,
+   would lose `After`'s second line; it is now refused. Without `asFirstPage`, a view that
+   emptied and filled again between pages would cut the padding ahead at a stale edge, or at the
+   range's bound once the new edge took its place.
+
+   Decode cases pin each, and the case "padding owed and passed at its window's counts", which no
+   page writes, becomes "padding owed and passed of an after still filling", which one does. The
+   two golden cursors this changes were written again.
 
 ## Acceptance cases
 

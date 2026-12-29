@@ -738,6 +738,8 @@ func TestACursorCarriesNoMoreOfTheCountedPaddingBehindThanItsCount(t *testing.T)
 	t.Parallel()
 	c := newerFrom(map[instanceKey]position{keyOf(webStream): positionAt(webStream, 0)})
 	c.window.Since, c.window.Before, c.window.resolvedAt = timeAt(4*time.Second), Padding{Lines: 2}, closed
+	// Its first page came from the end, so the Before lies ahead of it and has no edge.
+	c.fromLast = true
 	c.start = c.window.edgeBehind(logline.Newer)
 	c.padPassed = 2
 	results := []readerResult{readerRead(webStream, stopFull, 1, 2, 3)}
@@ -763,7 +765,7 @@ func TestAPlaceBeforeTheFirstMomentDoesNotWrap(t *testing.T) {
 
 	c := newerFrom(map[instanceKey]position{keyOf(webStream): {Cursor: webStream.instanceCursor().At(before), atCut: true}})
 	c.window.Since, c.window.Before, c.window.resolvedAt = timeAt(4*time.Second), Padding{Lines: 1}, closed
-	c.start = c.window.edgeBehind(logline.Newer)
+	c.start, c.padEdge = c.window.edgeBehind(logline.Newer), beforeEdge(nil, 0)
 	again, err := decodeCursor(c.encode())
 	require.NoError(t, err)
 	assert.Equal(t, c.positions, again.positions)
@@ -925,4 +927,76 @@ func TestSeenInsideACountedBeforeIsHeldUpToItsEdge(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A page with no position reads both ways as a first page does, whichever way its
+// window's first page read: a cursor from the end whose instances all left the view,
+// read newer once others joined it. The cursor it hands on holds the Before's edge
+// and the way that page read, and decodes (G3, G19).
+func TestAPageWithNoPositionHandsOnTheEdgeItFound(t *testing.T) {
+	t.Parallel()
+	pq := beforePage(beforeRange(), []readerResult{readerRead(webStream, stopEnd, 0), readerRead(web2Stream, stopFull, 3, 2, 1)})
+	pq.cursor.fromLast = true
+	pq.cursor = pq.cursor.asFirstPage()
+	records, at, _ := pq.cut()
+
+	next, ok := pq.cursor.cursorAhead(pq.readerResults, records, at, pq.padding, true, closed)
+
+	require.True(t, ok)
+	assert.False(t, next.fromLast)
+	assert.Equal(t, beforeEdge(&web2Stream, 2), next.padEdge)
+	got, err := decodeCursor(next.encode())
+	require.NoError(t, err)
+	assert.Equal(t, next.padEdge, got.padEdge)
+}
+
+// A page with no position that holds the edge of the counted padding ahead reads as a
+// first page does: it owes that padding by its count, and hands on the edge it finds
+// behind it in place of the one it held, so no line of either padding is lost: a
+// chain from the first line whose view emptied, read older once new pods joined (G3).
+func TestAPageWithNoPositionOwesThePaddingAheadByItsCount(t *testing.T) {
+	t.Parallel()
+	c := olderFrom(nil)
+	c.window.Since, c.window.Before, c.window.After, c.window.resolvedAt = timeAt(4*time.Second), Padding{Lines: 2}, Padding{Lines: 1}, closed
+	c.start, c.padEdge = c.window.edgeBehind(logline.Older), beforeEdge(&web2Stream, 3)
+
+	first := c.asFirstPage()
+
+	assert.Nil(t, first.padEdge)
+	assert.Equal(t, []int{2, 0}, []int{first.padLeft, first.padPassed})
+	assert.Nil(t, first.far(), "the count ends the read, not the edge it held")
+
+	results := []readerResult{readerRead(webStream, stopFull, 61, 5, 1)}
+	after := &paddingEdge{after: true, line: new(webStream.instanceCursor().At(passedAt(61).Pos))}
+	next, ok := first.cursorAhead(results, results[0].records[:2], cutAfter(results, results[0].records[1]), pagePadding{edge: after}, false, closed)
+
+	require.True(t, ok)
+	assert.Equal(t, after, next.padEdge)
+	assert.True(t, next.fromLast)
+	assert.Equal(t, 2, next.padLeft, "the page showed no line of the Before")
+	got, err := decodeCursor(next.encode())
+	require.NoError(t, err)
+	assert.Equal(t, next.padLeft, got.padLeft)
+}
+
+// A page with no position read older, in a chain from the first line, reads its After
+// behind it. One still filling has no edge yet (step 12): the cursor the page hands on
+// carries the page's way all the same, and decodes (G5).
+func TestAPageWithNoPositionWhoseAfterIsFillingHandsOnItsWay(t *testing.T) {
+	t.Parallel()
+	c := olderFrom(nil)
+	c.window.Since, c.window.Before, c.window.After, c.window.resolvedAt = timeAt(4*time.Second), Padding{Lines: 2}, Padding{Lines: 3}, closed
+	c.start, c.padEdge = c.window.edgeBehind(logline.Older), beforeEdge(&web2Stream, 3)
+	first := c.asFirstPage()
+	require.True(t, first.fromLast)
+
+	results := []readerResult{readerRead(webStream, stopFull, 61, 5, 1)}
+	next, ok := first.cursorAhead(results, results[0].records[:2], cutAfter(results, results[0].records[1]), pagePadding{afterOwed: 2}, false, closed)
+
+	require.True(t, ok)
+	assert.Nil(t, next.padEdge)
+	assert.True(t, next.fromLast)
+	got, err := decodeCursor(next.encode())
+	require.NoError(t, err)
+	assert.Equal(t, []int{next.padLeft, next.padPassed}, []int{got.padLeft, got.padPassed})
 }

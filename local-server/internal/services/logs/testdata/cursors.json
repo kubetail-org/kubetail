@@ -1626,6 +1626,7 @@
         "resolvedAt": "2026-10-08T11:00:00Z"
       },
       "direction": "newer",
+      "fromLast": true,
       "start": {
         "at": "2026-10-08T10:00:00Z",
         "inclusive": true
@@ -1641,10 +1642,10 @@
           "sum": 5
         }
       ],
-      "paddingLeft": 2,
+      "paddingLeft": 1,
       "paddingPassed": 3
     },
-    "cursor": "dJBNa-NADIb_y3uWie0ly6Lbwl4Weuih9NCSw8SjtKK2ZpgZx5Tg_17sfoW2gblIGj16eU7I3aMM7lZS1mDghpC7EAV8Qg5j6iSD708wN0iOrhMwYgoehCc1D4aX2IfnQayA1m9gTLIHoQtWnJqkBQEXI3bzbiZMaj5M6wW1ldjW7e-qqav6z01Tc728OxBGK9p_Hzdv470cQlqT9mpLzl8zwR2KpLNeOxOS5NAfxf8tX2DN-62Z4DVJV1YJMJkkgZCLS2WBuXI5pVrXj1mPAi5plJkQQ9aFdFFdDP7VUtWcewKvls46__-BPyvPm82ovloXKxdjVYNQdPjZ4XZJF5JXcz24JuRxAG_nHSE679UeruRQwO1Hfe1yFr-IfBkA"
+    "cursor": "dJJBS_NAEIb_y3ue0KQf_ZC9CV6EHjyIB6WHbXaig8nusrNpkJL_LtlWLGohl5nJPPPysEdo-8aDfeKkEjxMQ9A2RIY5QsOYWlaYlyO8HVijbRkGMQUHwrt4BwPHsQ8fA_sMKr_BYOI9CG3w2YrntCBgY8Ru3s2ESbwLU7kgvhDX9fp_1dRVffPY1KZevmcQRp-l_z1uzuM9dyGVpL34Jee_mWC7zOmit54JiTX0B3a3-Qes-bo1E5wkbnORAM8TJxC6FIat1QyT08gEzTblBW7z9dTi235UOfBpaybEoLKQr6qMwZ2sVc2lN5hi7aJzfwfzXTmzWo3iqrJY2RirGoQsw99ON0u6kJx428PUBB0HmM28I0TrnPjXLXe5vIFz_WBV2S1iPwcA"
   },
   {
     "name": "with a counted padding's edge",
@@ -1729,6 +1730,7 @@
         "resolvedAt": "2026-10-08T11:00:00Z"
       },
       "direction": "older",
+      "fromLast": true,
       "start": {
         "at": "2026-10-08T10:01:00Z",
         "inclusive": true
@@ -1748,6 +1750,6 @@
         "after": true
       }
     },
-    "cursor": "dJFBa-MwEIX_yzuPiR3Isui2sD30XnpoyUHxTNKhtiQkOaEE_fciNaWhbcAXa6TvPX06I40vMttHiUm9gxkIafRBYM5IfomjJJjnM5ydJQU7CgxC9AzCqzqGAUuY_NssLoPaNhicZAfC6F226iRWBGwI2JZtIZzUsT-1BHWNuO7Xf7qh7_q_D0Nv-vo9gbC4rNPP8XAZ72TvY21aCHafJVbkpK5WXhdClOSno_C__I0xfEYUAmuUMbe7w08sEYSUbcwVZvPtdHXjtCQ9CkyOixRC8Ekr6aax4PlDTjdc64Fpcq5W7v_DfP2xWa0W5a4d7GwIXQ9C1vl3dZvazkdWZyeYnpCWGWZTtoRgmdUd7vjQHvgirdUv7wMA"
+    "cursor": "dJHBSgMxEIbf5T_P0t1CRXIT9CB4FA9KD-lmWgezSUiyLVLy7pK0YlELuSST-ebPlyPS-M6TfuGYxDuogZBGHxjqiOTnOHKCejvC6YlT0CNDIURvQPgQZ6BgOFj_ObHLoHYNCgfegDB6l7U4jhUBHQLWZV0IB3HGH9oEcY247Jc33dB3_e3z0Ku-rlcQZpfF_i0P5_KGtz7WpIWgt5ljRVpxNfKyECInb_ds7vIvxvA9ohCMRB5zezu8NRxB2EY_PemUoXKcmZCyjrnCdb6eRtxo5yR7PnUVQvBJKvmqweDNSVY3XOqCarIuTh7voX52Ri0Ws5iuNXY6hK4HIcv0v8pVTeejEactVE9I8wS1KmtC0MaI2z2YXfvws8QWv3wNAA"
   }
 ]
