@@ -83,12 +83,13 @@ type features struct {
 	span     bool // padding by span
 	count    bool // padding by count
 	seen     bool // Seen on a first page
+	excluded bool // Excluded on a first page
 }
 
-var everything = features{several: true, backward: true, live: true, span: true, count: true, seen: true}
+var everything = features{several: true, backward: true, live: true, span: true, count: true, seen: true, excluded: true}
 
 // built is what the Service builds so far, which the seeded runs against it generate.
-var built = features{several: true, backward: true, span: true, count: true, seen: true}
+var built = features{several: true, backward: true, span: true, count: true, seen: true, excluded: true}
 
 // seeds is how many worlds a seeded test generates: fewer under -short.
 func seeds(full int) int {
@@ -98,19 +99,23 @@ func seeds(full int) int {
 	return full
 }
 
-// gen makes random worlds and requests from one seed, within what is built. Padding
-// and Seen are each drawn from a stream of their own, pad and seen, so a seed makes
-// one world, and one request but for its padding and its Seen, whether they are built
-// or not.
+// gen makes random worlds and requests from one seed, within what is built. Padding,
+// Seen and Excluded are each drawn from a stream of their own, pad, seen and excluded,
+// so a seed makes one world, and one request but for its padding, its Seen and its
+// Excluded, whether they are built or not.
 type gen struct {
 	*rand.Rand
-	built features
-	pad   *rand.Rand
-	seen  *rand.Rand
+	built    features
+	pad      *rand.Rand
+	seen     *rand.Rand
+	excluded *rand.Rand
 }
 
 func newGen(seed uint64, built features) gen {
-	return gen{rand.New(rand.NewPCG(seed, 0)), built, rand.New(rand.NewPCG(seed, 1)), rand.New(rand.NewPCG(seed, 2))}
+	return gen{
+		rand.New(rand.NewPCG(seed, 0)), built,
+		rand.New(rand.NewPCG(seed, 1)), rand.New(rand.NewPCG(seed, 2)), rand.New(rand.NewPCG(seed, 3)),
+	}
 }
 
 func (g gen) chance(p float64) bool { return g.Float64() < p }
@@ -271,16 +276,21 @@ func (g gen) request(w world) FetchRequest {
 	if g.chance(0.3) {
 		req.Grep = []string{"^a", "[bc]", "^d1", "^zz"}[g.IntN(4)]
 	}
+	var excluded map[instanceKey]bool
+	if g.built.excluded && g.excluded.Float64() < 0.2 {
+		excluded = g.exclusions(w)
+	}
 	// Never Before an open Since: its page says empty-padding (G4), and the checks take
 	// no notice but a byte cap's.
 	if g.built.span && req.Since != nil && g.pad.Float64() < 0.3 {
 		req.Before = g.padding(5)
 	}
-	// A counted After that the lines past Until do not fill keeps the window live (G5).
+	// A counted After that the lines past Until do not fill keeps the window live (G5):
+	// an excluded instance's lines fill none of it.
 	if g.built.span && (req.Until != nil || g.built.live) && g.pad.Float64() < 0.3 {
 		most := 5
 		if !g.built.live {
-			most = min(most, w.linesAfter(*req.Until))
+			most = min(most, w.linesAfter(*req.Until, excluded))
 		}
 		req.After = g.padding(most)
 	}
@@ -291,8 +301,36 @@ func (g gen) request(w world) FetchRequest {
 	if g.built.seen && req.Before == (Padding{}) && req.After == (Padding{}) && g.seen.Float64() < 0.3 {
 		req.Seen = g.seenLines(w)
 	}
+	for _, in := range w.instances {
+		if excluded[in.key()] {
+			req.Excluded = append(req.Excluded, in.exclusion(g.exclusionReason()))
+		}
+	}
 	g.caps(&req)
 	return req
+}
+
+// exclusions is about a third of w's instances, never every one: a view whose every
+// instance is excluded is an error (G35).
+func (g gen) exclusions(w world) map[instanceKey]bool {
+	out := map[instanceKey]bool{}
+	for _, in := range w.instances {
+		if g.excluded.Float64() < 0.3 {
+			out[in.key()] = true
+		}
+	}
+	if len(out) == len(w.instances) {
+		return nil
+	}
+	return out
+}
+
+// exclusionReason is read-failed or denied, at even odds.
+func (g gen) exclusionReason() refusal.Code {
+	if g.excluded.Float64() < 0.5 {
+		return refusal.CodeDenied
+	}
+	return refusal.CodeReadFailed
 }
 
 // seenLines is a Seen entry for about half of w's instances, each a line of the
@@ -325,10 +363,11 @@ func (g gen) padding(most int) Padding {
 	return Padding{Span: g.span()}
 }
 
-// linesAfter is how many lines of every instance the view reads are stamped after t.
-func (w world) linesAfter(t time.Time) int {
+// linesAfter is how many lines of every instance the view reads, but those excluded,
+// are stamped after t.
+func (w world) linesAfter(t time.Time, excluded map[instanceKey]bool) int {
 	n := 0
-	for _, in := range w.read(nil) {
+	for _, in := range w.read(excluded) {
 		for _, l := range in.lines {
 			if l.readable() && l.ts.After(t) {
 				n++

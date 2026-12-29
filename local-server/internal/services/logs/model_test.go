@@ -30,6 +30,7 @@ import (
 
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstore"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/refusal"
 )
 
 // The reference model says which lines the contract (README.md) owes a page, in the
@@ -147,24 +148,30 @@ func (l lineRef) cursor() logline.Cursor {
 
 // worldCursor is where a traversal of the model stands: the way it goes, the first
 // page's clock, the line the last page ended at (nil before the first page), the
-// instances the view excluded, by id, and the line each instance goes on past, by
+// instances the view excluded and the line each instance goes on past, each by
 // instance (instance.key): the caller's line of it (Seen), or on a way back, the first
 // line of it the page ahead owed. A page gives it as a value of its own.
 type worldCursor struct {
 	dir        logline.Direction
 	resolvedAt time.Time
 	last       *lineKey
-	excluded   map[string]bool
+	excluded   map[instanceKey]bool
 	positions  map[instanceKey]logstore.Pos
 }
 
-// firstWorldCursor is the cursor of req's first page at now. Each Seen entry the
+// firstWorldCursor is the cursor of req's first page at now. Each Excluded entry
+// excludes the instance it names, by its names and its id. Each Seen entry the
 // range holds places its instance, the farther of two the way the pages go standing;
-// one outside the range places nothing. Seen goes with no padding (G33).
+// one outside the range places nothing. Seen goes with no padding (G29, G33).
 func firstWorldCursor(req FetchRequest, now time.Time) worldCursor {
-	cur := worldCursor{dir: logline.Newer, resolvedAt: now, excluded: map[string]bool{}, positions: map[instanceKey]logstore.Pos{}}
+	cur := worldCursor{dir: logline.Newer, resolvedAt: now, excluded: map[instanceKey]bool{}, positions: map[instanceKey]logstore.Pos{}}
 	if req.PageFrom == PageFromLast {
 		cur.dir = logline.Older
+	}
+	for _, s := range req.Excluded {
+		if e, err := decodeExclusion(s); err == nil {
+			cur.excluded[e.key()] = true
+		}
 	}
 	since, until := rangeStart(req.Window, now), rangeEnd(req.Window, now)
 	for _, s := range req.Seen {
@@ -205,7 +212,7 @@ type worldPage struct {
 // instance of each container of a living pod, or the previous alone, but those
 // excluded. A container that waits to start again has no current instance: its last
 // is the one read, with or without previous.
-func (w world) read(excluded map[string]bool) []*instance {
+func (w world) read(excluded map[instanceKey]bool) []*instance {
 	newest := map[logline.ContainerKey]*instance{}
 	for i := range w.instances {
 		in := &w.instances[i]
@@ -217,7 +224,7 @@ func (w world) read(excluded map[string]bool) []*instance {
 	for i := range w.instances {
 		in := &w.instances[i]
 		n := newest[in.ContainerKey]
-		if in.podGone || excluded[in.id] {
+		if in.podGone || excluded[in.key()] {
 			continue
 		}
 		switch {
@@ -682,7 +689,7 @@ func TestTheModelReadsWhatTheViewHolds(t *testing.T) {
 	cur := firstWorldCursor(req, now)
 	assert.Equal(t, []string{"2s B", "3s C", "5s saved", "7s served"}, stamps(w.page(req, cur, now).records))
 
-	cur.excluded[w.instances[2].id] = true
+	cur.excluded[w.instances[2].key()] = true
 	assert.Equal(t, []string{"2s B", "5s saved", "7s served"}, stamps(w.page(req, cur, now).records),
 		"an excluded current instance leaves its previous one read")
 
@@ -702,7 +709,7 @@ func TestTheModelKeepsEachCursorsExclusions(t *testing.T) {
 	first := w.firstPage(req, now)
 	second := w.page(req, first.next, now)
 
-	second.next.excluded[w.instances[0].id] = true
+	second.next.excluded[w.instances[0].key()] = true
 	req.PageSize = 2
 	assert.Equal(t, []string{"3s c", "5s b"}, stamps(w.page(req, first.next, now).records))
 	assert.Equal(t, []string{"12s d"}, stamps(w.page(req, second.next, now).records))
@@ -900,7 +907,7 @@ func TestTheModelTellsPodsOfOneNameApart(t *testing.T) {
 	require.NotEqual(t, w.instances[0].id, w.instances[1].id)
 	req := FetchRequest{}
 	cur := firstWorldCursor(req, at(time.Minute))
-	cur.excluded[w.instances[0].id] = true
+	cur.excluded[w.instances[0].key()] = true
 	assert.Equal(t, []string{"1s b"}, stamps(w.page(req, cur, at(time.Minute)).records))
 }
 
@@ -1177,4 +1184,39 @@ func TestTheModelReadsPastTheCallersLines(t *testing.T) {
 			assert.Equal(t, [][]string{tc.want}, pagesOf(w.traverse(t, tc.req, at(time.Minute))))
 		})
 	}
+}
+
+// Excluded leaves out every line of each instance it names, on the first page and
+// past it. An exclusion is of an instance's names and its id together: one naming
+// another pod excludes nothing (G28, G29).
+func TestTheModelReadsTheCallersExclusions(t *testing.T) {
+	t.Parallel()
+	w := webWorld()
+	web1, web2 := w.instances[0], w.instances[1]
+	renamed := web1
+	renamed.PodName = "web-3"
+	seen := logline.Encode(lineRef{&w.instances[1], 0}.cursor())
+	for _, tc := range []struct {
+		name string
+		req  FetchRequest
+		want [][]string
+	}{
+		{"one instance", FetchRequest{Excluded: []string{web1.exclusion(refusal.CodeReadFailed)}, PageSize: 1}, [][]string{{"3s c"}, {"12s d"}}},
+		{"beside Seen", FetchRequest{Excluded: []string{web1.exclusion(refusal.CodeReadFailed)}, Seen: []string{seen}, Until: timeAt(time.Minute)}, [][]string{{"12s d"}}},
+		{"from the end", FetchRequest{Excluded: []string{web2.exclusion(refusal.CodeDenied)}, PageFrom: PageFromLast}, [][]string{{"0s a", "5s b"}}},
+		{"another pod's name on an instance's id", FetchRequest{Excluded: []string{renamed.exclusion(refusal.CodeReadFailed)}}, [][]string{{"0s a", "3s c", "5s b", "12s d"}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, pagesOf(w.traverse(t, tc.req, at(time.Minute))))
+		})
+	}
+}
+
+// exclusion is the token of an exclusion of in for reason, as a page hands it back.
+func (in instance) exclusion(reason refusal.Code) string {
+	e := Exclusion{
+		Stream:   refusal.Stream{Namespace: in.Namespace, PodName: in.PodName, ContainerName: in.ContainerName},
+		Instance: in.id, Reason: reason,
+	}
+	return e.Encode()
 }
