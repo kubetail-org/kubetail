@@ -313,18 +313,17 @@ func (j cursorJSON) cursor() (pageCursor, error) {
 		start = logline.Bound{At: logline.MomentAt(j.Start.At.UTC()), Inclusive: j.Start.Inclusive}
 	}
 	// Every time is checked in bounds: a time past year 9999 in UTC would not marshal
-	// again, and the file holds none outside them. The start and the positions are
-	// checked only with no padding: a padded window's lie between resolvedWindow.start
-	// and end, which a counted padding does not have until step 10 builds it.
+	// again, and the file holds none outside them. The start and the positions lie
+	// between the window's edges, resolvedWindow.start and end.
 	rw := resolvedWindow{Window: w, resolvedAt: j.Window.ResolvedAt.UTC()}
-	padded := w.Before != (Padding{}) || w.After != (Padding{})
 	switch {
 	case j.Direction != logline.Newer && j.Direction != logline.Older,
 		!inBounds(&j.Window.ResolvedAt),
 		!inBounds(w.Since), !inBounds(w.Until),
 		checkWindow(w) != nil,
+		sincePastClock(w, rw.resolvedAt),
 		j.Start != nil && !inBounds(&j.Start.At),
-		!padded && !startFits(start, rw, j.Direction),
+		!startFits(start, rw, j.Direction),
 		j.Moves < 0 || j.Moves >= maxMoves:
 		return pageCursor{}, errBadCursor
 	}
@@ -356,7 +355,7 @@ func (j cursorJSON) cursor() (pageCursor, error) {
 		c.positions = make(map[instanceKey]position, len(j.Positions))
 	}
 	for _, pj := range j.Positions {
-		if pj.Ordinal == nil || !inBounds(&pj.Time) || !padded && !inWindow(pj.Time, w) || pj.Hole != nil && !validHole(*pj.Hole) {
+		if pj.Ordinal == nil || !inBounds(&pj.Time) || !rw.reaches(pj.Time) || pj.Hole != nil && !validHole(*pj.Hole) {
 			return pageCursor{}, errBadCursor
 		}
 		p := position{
@@ -548,17 +547,11 @@ func isCutPlace(c logline.Cursor) bool {
 	return c.IsLine()
 }
 
-// startFits is whether start is the one firstCursor gives w going dir: the window's
-// start going newer, its end going older. w has no padding.
+// startFits is whether start is the one every page gives w going dir, the edge behind
+// it (edgeBehind).
 func startFits(start logline.Bound, w resolvedWindow, dir logline.Direction) bool {
 	want := w.edgeBehind(dir)
 	return start.Inclusive == want.Inclusive && start.At.Timestamp.Equal(want.At.Timestamp)
-}
-
-// inWindow is whether a line stamped t can lie in w, which has no padding: at or past
-// Since and at or before Until.
-func inWindow(t time.Time, w Window) bool {
-	return (w.Since == nil || !t.Before(*w.Since)) && (w.Until == nil || !t.After(*w.Until))
 }
 
 // live is whether lines may still arrive inside the window at now: its end is open or

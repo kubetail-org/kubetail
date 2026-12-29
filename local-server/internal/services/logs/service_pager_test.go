@@ -16,6 +16,7 @@ package logs
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"slices"
@@ -108,11 +109,25 @@ func (b countingBody) Read(p []byte) (int, error) {
 	return n, err
 }
 
+// Fetch is the service's page for req. Each cursor the page hands out must decode, the
+// ways a traversal does not follow too.
 func (p *servicePager) Fetch(ctx context.Context, _ cluster.ClusterID, req FetchRequest) (FetchResponse, error) {
 	if req.Cursor == nil {
 		req.Sources = p.sources
 	}
-	return p.svc.Fetch(ctx, "7", req)
+	resp, err := p.svc.Fetch(ctx, "7", req)
+	if err != nil {
+		return resp, err
+	}
+	for _, token := range []*string{resp.Page.Next, resp.Page.Prev, resp.Page.Follow} {
+		if token == nil {
+			continue
+		}
+		if _, err := decodeCursor(*token); err != nil {
+			return resp, fmt.Errorf("decoding a cursor the page handed out: %w", err)
+		}
+	}
+	return resp, nil
 }
 
 // rows is each instance's row in file, by its id, for those the file holds.

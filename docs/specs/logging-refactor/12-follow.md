@@ -111,7 +111,10 @@ returns all eight lines.
 
 Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 
-1. **`Follow` and the poll.** Status: Planned.
+1. **`Follow` and the poll.** Status: Planned. The reference model counts a counted `After`
+   only up to the first page's clock, as the first page's read does (`farIn`), and leaves the
+   rest to polls (G5). It counts every line past `Until` now, so it closes a live window's
+   padding early. The model is fixed before the seeded tests run the service on live windows.
 2. **The reader demands at the follow's stretch**, over a syncer a test scripts. Status: Planned.
 3. **`Cover` answers at the follow's stretch.** Tested over a follow a test drives.
    Status: Planned.

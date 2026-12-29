@@ -140,9 +140,12 @@ the padding going older. A first page from the end with a counted `After` reads 
 - **Beside a `Next` or a `Follow`**, `Seen` merges into the cursor's own entries, the newer line
   standing. Not beside a `Prev`, and not when the window's `After` is a count.
 - **An entry outside the window positions nothing.** Its instance reads from the window's edge,
-  or beside a cursor from the cursor's own position. A page cursor holds no position outside its
-  window: `decodeCursor` refuses one (`inWindow`), so a `Next` that kept such an entry would not
-  decode.
+  or beside a cursor from the cursor's own position. `decodeCursor` refuses a position outside
+  the range and any span of padding (`reaches`), so a `Next` that kept such an entry would not
+  decode; on a counted padding's side it takes one at any distance. An entry past the range on a counted padding's side positions its instance only up to
+  the edge a first page found of that padding (`holdsSeen`). Before a first page finds it, or
+  past it, the entry positions nothing: read on from there, its instance would give padding
+  lines past the count.
 
 ## Tasks
 
@@ -179,11 +182,30 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
    the way it came, though the instance may have nothing left there to read (G19). The seeded
    tests do not generate `Seen` yet: the model's cursor is one place for the whole view, and a
    `Seen` entry places one instance.
-4. **The window with padding.** Pure, with table tests. The last panic in `window.go` goes.
-   `decodeCursor` then checks a padded window's start and positions against
-   `resolvedWindow.start` and `end`, as it checks an unpadded one, with a `Since` past
-   `ResolvedAt` and an open `Until`'s `After` measured from `ResolvedAt` (G2). The reference
-   model's pages are the cursors it must take. Status: Planned.
+4. **The window with padding.** Status: Done. Pure, with table tests. The last panic in
+   `window.go` goes: a counted padding's edge is open in `start` and `end`, since it is the
+   farthest line a read finds. `decodeCursor` checks every window's start and positions
+   against `resolvedWindow.start` and `end` (`reaches`), padded or not. A start fits as
+   `edgeBehind` gives it. A `Since` past `ResolvedAt`, with an open `Until` and `After` set, is
+   one no page writes (G2), and is `cursor-invalid`. The reference model's pages are the
+   cursors it must take: the seeded tests read every cursor the service hands out back through
+   it. They generate `Seen` too, on a random stream of its own: the model's cursor holds the
+   caller's line of each instance, and a first page with `Seen` may hand on a way back.
+5. **A padding edge's place, and the counters beside it.** Status: Planned. `decodeCursor`
+   checks a cursor's `paddingEdge` against the read that found it, as it checks its start and
+   positions against the window. A first page reads a counted `After` no farther than `Until`
+   or `ResolvedAt`, the later of the two (`farIn`), so an `After` edge stamped past that is one
+   no page writes, and is `cursor-invalid`; one at that moment decodes. Read on from
+   such an edge, a page would show padding lines past the count (G3). The edge and the counters
+   agree, too. A cursor whose first page read the counted padding behind it carries that
+   padding's edge, and owes and has passed none of it (`countedIn`). Each counter is checked
+   alone now, so a cursor can drop the edge and move a line between them. Under `Since`
+   10:00:03 with `Before` 1 line and `After` 2, the first page hands on `paddingLeft` 2 and the
+   `Before` edge; the same cursor with no edge, `paddingLeft` 1 and `paddingPassed` 1 decodes,
+   and loses `After`'s second line. A counted `After` still filling on a live window has no
+   edge yet (step 12), and such a cursor still decodes. Decode cases pin each, and the case
+   "padding owed and passed at its window's counts", which no page writes, becomes one a page
+   writes.
 
 ## Acceptance cases
 
