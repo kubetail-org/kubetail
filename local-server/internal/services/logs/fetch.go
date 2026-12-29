@@ -428,12 +428,16 @@ func (pq *pageQuery) readers() []lineReader {
 // reader is ps's reader going dir from its place in the cursor. Going the page's way
 // it stops at the stream's far bound, or takes the counted padding ahead (padCount).
 // Going the other way it reads a first page's counted padding behind (readBothWays),
-// from the place where the page's own reader starts, over the padding's own handle and
-// walk budget, which the range's reads cannot spend. A reader going newer looks back
+// from the range's bound, over the padding's own handle and walk budget, which the
+// range's reads cannot spend. An instance Seen placed reads it from there too: its
+// lines there count toward the padding the instances share (G3). A reader going newer looks back
 // for the hole before its first line, from a position too (readerStart.lookFrom): a
 // page turned back gives again a line whose hole its own walk may not have crossed.
 func (pq *pageQuery) reader(ps pageStream, dir logline.Direction) *reader {
 	start := pq.cursor.startOf(ps.stream)
+	if dir != pq.cursor.dir {
+		start = readerStart{at: logline.StreamPos(pq.cursor.start, ps.instanceCursor(), pq.cursor.dir)}
+	}
 	r := &reader{
 		file:      pq.reg.File(),
 		syncer:    ps.syncer,
@@ -541,18 +545,14 @@ func (pq *pageQuery) readBothWays(ctx context.Context) error {
 				lr, limits = countReader{lineReader: r, n: count}, ps.padLimits
 			}
 			if before != nil {
-				if before[i].first != nil {
+				// An instance Seen placed read the range from the caller's line, not the
+				// bound: the file need not hold the stretch between them.
+				if _, placed := pq.cursor.positions[keyOf(r.st)]; before[i].first != nil && !placed {
 					r.up = &before[i].first.Pos
 				}
 				if _, excluded := before[i].exclusion(); excluded {
 					lr = endedReader{st: r.st, stop: stop{kind: before[i].stop.kind, cause: before[i].stop.cause}}
 				}
-			}
-			// An instance Seen placed starts from the caller's line, which is past the
-			// padding behind: it gives none of it, and the range's read alone says
-			// whether the page is past the instance (joinedResult).
-			if _, placed := pq.cursor.positions[keyOf(r.st)]; placed && way != dir {
-				lr = endedReader{st: r.st, stop: stop{kind: stopEnd}, past: true}
 			}
 			lineReaders[i] = sharingReader{limits: limits, lineReader: lr}
 		}
@@ -586,16 +586,14 @@ func (r countReader) next(ctx context.Context, _ int) (readerResult, error) {
 }
 
 // endedReader is the reader of an instance a page reads no more: it gives no line, and
-// stops as stop says, at no edge of its own. past is the page being past the instance
-// (readerResult.past).
+// stops as the read that excluded the instance did, at no edge of its own.
 type endedReader struct {
 	st   stream
 	stop stop
-	past bool
 }
 
 func (r endedReader) next(context.Context, int) (readerResult, error) {
-	return readerResult{st: r.st, stop: r.stop, past: r.past}, nil
+	return readerResult{st: r.st, stop: r.stop}, nil
 }
 
 // readAll runs readers side by side, each until it has the page's lines plus one, and
@@ -748,7 +746,8 @@ func paddingShort() Notice {
 // joinPadding puts a first page's counted padding behind in front of each stream's
 // range (readBothWays), and keeps what it found of it (pagePadding). The padding is
 // the count's lines nearest the bound across the streams (G3). Its farthest line is the
-// window's edge that way, or the range's bound where it holds none. A Before that
+// window's edge that way, or the range's bound where it holds none. An instance Seen
+// placed counts toward it and shows none of it. A Before that
 // comes up short of its count with no cut says padding-short (G4); an After owes the
 // rest, and has no edge yet.
 //
@@ -793,7 +792,13 @@ func (pq *pageQuery) joinPadding() {
 		if pr.unserved != nil && !pr.past {
 			pad.notices = append(pad.notices, unservedNotice(pr))
 		}
-		pq.readerResults[i] = joinedResult(pr, pq.readerResults[i], taken[keyOf(pr.st)], back)
+		take := taken[keyOf(pr.st)]
+		// An instance Seen placed shows none of its padding: the caller holds a line
+		// past it.
+		if _, placed := pq.cursor.positions[keyOf(pr.st)]; placed {
+			take = 0
+		}
+		pq.readerResults[i] = joinedResult(pr, pq.readerResults[i], take, back)
 	}
 	pq.padding = pad
 }
