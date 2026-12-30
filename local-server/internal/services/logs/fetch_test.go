@@ -4227,22 +4227,22 @@ func paddedByThree(t *testing.T, walk int64) FetchResponse {
 	return resp
 }
 
-// A range's walk that spends its budget, here of 4 bytes, leaves a first page's counted
+// A range's walk that spends its budget, here of two lines, leaves a first page's counted
 // padding behind whole: the padding's walk has a budget of its own.
 func TestACountedPaddingBehindIsNotCutByTheRangesWalk(t *testing.T) {
 	t.Parallel()
-	resp := paddedByThree(t, 4)
+	resp := paddedByThree(t, 2*(lineCost+2))
 
 	assert.Equal(t, []int{1, 2, 3, 10, 11}, secondsOf(resp.Records))
 	assert.Empty(t, resp.Notices)
 	assert.NotNil(t, resp.Page.Next)
 }
 
-// A first page's counted padding behind whose walk spends its own budget, here of 2
-// bytes, ends there: the page says padding-short with the reason read-limit (G3).
+// A first page's counted padding behind whose walk spends its own budget, here of one
+// lines, ends there: the page says padding-short with the reason read-limit (G3).
 func TestACountedPaddingBehindIsCutByItsOwnWalkBudget(t *testing.T) {
 	t.Parallel()
-	resp := paddedByThree(t, 2)
+	resp := paddedByThree(t, lineCost+2)
 
 	assert.Equal(t, []int{2, 3, 10}, secondsOf(resp.Records))
 	assert.Equal(t, []Notice{limitCut}, resp.Notices)

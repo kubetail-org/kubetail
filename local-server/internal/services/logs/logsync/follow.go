@@ -85,6 +85,9 @@ type followRead struct {
 	// handed to the writer, nil before the first. Between Committed and received the
 	// follow holds lines the file does not.
 	received atomic.Pointer[logstore.Pos]
+	// replaced closes when the follow reads from a new place (cutAt). A read that
+	// takes this one's place over the same writer (drop) carries it on.
+	replaced chan struct{}
 
 	// The rest is run's alone. fromNow is a read begun where the writer fell behind
 	// or failed. settled is its chunk closed, or the close given up on.
@@ -96,7 +99,7 @@ type followRead struct {
 // written by tail.
 func newFollow(next place, tail *logstore.Tail) *follow {
 	f := &follow{next: next, done: make(chan struct{})}
-	f.view.Store(&followView{read: &followRead{start: next.at, tail: tail}, changed: make(chan struct{})})
+	f.view.Store(&followView{read: &followRead{start: next.at, tail: tail, replaced: make(chan struct{})}, changed: make(chan struct{})})
 	return f
 }
 
@@ -564,7 +567,7 @@ func (f *follow) write(ctx context.Context, wait time.Duration, lines []logstore
 // looks again.
 func (f *follow) drop() {
 	old := f.read()
-	r := &followRead{start: old.start, tail: old.tail, fromNow: old.fromNow}
+	r := &followRead{start: old.start, tail: old.tail, replaced: old.replaced, fromNow: old.fromNow}
 	r.received.Store(f.handed)
 	f.publish(func(v *followView) { v.read, v.state.Connected = r, false })
 }
@@ -601,7 +604,10 @@ func (f *follow) cutAt(s *syncer, start logstore.Pos, fromNow bool) error {
 	}
 	start = logstore.MaxPos(start, old.since())
 	s.keepSaved(old)
-	f.publish(func(v *followView) { v.read = &followRead{start: &start, tail: tail, fromNow: fromNow} })
+	f.publish(func(v *followView) {
+		v.read = &followRead{start: &start, tail: tail, replaced: make(chan struct{}), fromNow: fromNow}
+	})
+	close(old.replaced)
 	f.next, f.handed = place{at: &start}, nil
 	return nil
 }
@@ -670,9 +676,16 @@ func (h *Following) Changed() <-chan struct{} {
 	return h.f.view.Load().changed
 }
 
-// Release lets go of the follow. The last holder's release leaves it running for
-// Timing.Grace, and with none, ends it and waits for its chunk's close. A second
-// release does nothing.
+// ReadReplaced closes when the follow next reads from a new place, leaving the lines
+// before it to a demand. A swap may commit nothing, so no ping of the file's bus tells
+// of it. A caller takes it before it walks, so it misses no swap between the two.
+func (h *Following) ReadReplaced() <-chan struct{} {
+	return h.f.read().replaced
+}
+
+// Release lets go of the follow. The last holder's release ends it and waits for its
+// chunk's close, whatever Timing.Grace: step 17 builds the grace. A second release
+// does nothing.
 func (h *Following) Release() {
 	h.released.Do(func() {
 		s, f := h.h.s, h.f
@@ -687,9 +700,6 @@ func (h *Following) Release() {
 		s.reg.mu.Unlock()
 		if !last {
 			return
-		}
-		if s.reg.timing.Grace > 0 {
-			panic("not implemented: step 17") // coverage:ignore step 17 builds the grace after the last holder
 		}
 		f.stop()
 		<-f.done

@@ -378,6 +378,21 @@ func TestAReadsPlacesAreOfOneMoment(t *testing.T) {
 	assert.Equal(t, new(posAt(42)), held)
 }
 
+// A follow that reads from a new place closes the ReadReplaced its holder took before
+// the swap, and hands out the new read's.
+func TestAFollowThatReadsFromANewPlaceTellsItsHolder(t *testing.T) {
+	t.Parallel()
+	reg, row, h := followed(t, web1Backend(), PageTries, nil)
+	f := webOneFollowedFrom30(t, reg, row, h)
+	hf := &Following{f: f, h: h}
+	replaced := hf.ReadReplaced()
+
+	require.NoError(t, f.cutAt(h.s, posAt(50), false))
+
+	testutil.Wait(t, replaced, "the swap")
+	assert.NotEqual(t, replaced, hf.ReadReplaced())
+}
+
 // A follow that does not save what it holds within two flush intervals fails the
 // demand.
 func TestADemandWhoseHeldLinesAreNotSavedFails(t *testing.T) {

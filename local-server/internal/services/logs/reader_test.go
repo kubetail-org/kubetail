@@ -1346,6 +1346,10 @@ func TestAReaderDemandsAChunkEvictedBetweenWalks(t *testing.T) {
 	assert.Equal(t, posAt(19*time.Second), s.demands[1].At)
 }
 
+// web1LineCost is what a walk spends on one of web-1's lines below second 10: "line n"
+// is 6 bytes.
+const web1LineCost = lineCost + 6
+
 // budgetOf is a page's budget with left bytes to spend.
 func budgetOf(left int64) *walkBudget {
 	b := &walkBudget{}
@@ -1362,9 +1366,8 @@ func TestAReaderThatSpendsItsBudgetStopsCut(t *testing.T) {
 		left  int64
 		lines int
 	}{
-		// "line n" is 6 bytes.
-		{"at a line's end", 18, 3},
-		{"inside a line", 13, 3},
+		{"at a line's end", 3 * web1LineCost, 3},
+		{"inside a line", 2*web1LineCost + 1, 3},
 		{"spent by another reader", 0, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1395,7 +1398,7 @@ func TestEveryLineReadSpendsTheBudget(t *testing.T) {
 	require.NoError(t, err)
 	r := web1Reader(file, row, &scriptedSyncer{cover: noDemand(t)}, fromStart)
 	r.keep = func(int64, string) bool { return false }
-	r.budget = budgetOf(12)
+	r.budget = budgetOf(2 * web1LineCost)
 
 	res, err := r.next(t.Context(), 10)
 	require.NoError(t, err)
@@ -1405,11 +1408,33 @@ func TestEveryLineReadSpendsTheBudget(t *testing.T) {
 	assert.Equal(t, edge, res.last.Pos)
 
 	r = web1Reader(file, row, &scriptedSyncer{cover: noDemand(t)}, fromStart)
-	r.budget = budgetOf(100)
+	r.budget = budgetOf(1000)
 	res, err = r.next(t.Context(), 2)
 	require.NoError(t, err)
 	assert.Equal(t, stop{kind: stopFull}, res.stop)
-	assert.Equal(t, int64(100-12), r.budget.left.Load())
+	assert.Equal(t, int64(1000-2*web1LineCost), r.budget.left.Load())
+}
+
+// A line with an empty message spends the budget too: a walk whose test rejects a
+// backlog of them stops Cut.
+func TestALineWithAnEmptyMessageSpendsTheBudget(t *testing.T) {
+	t.Parallel()
+	file, row := readerFile(t)
+	f := web1Fill(row, 0, 9)
+	for i := range f.Lines {
+		f.Lines[i].Message = ""
+	}
+	_, err := file.Write(t.Context(), []logstore.Fill{f}, false)
+	require.NoError(t, err)
+	r := web1Reader(file, row, &scriptedSyncer{cover: noDemand(t)}, fromStart)
+	r.keep = func(int64, string) bool { return false }
+	r.budget = budgetOf(2 * lineCost)
+
+	res, err := r.next(t.Context(), 10)
+	require.NoError(t, err)
+	assert.Empty(t, res.records)
+	edge := posAt(time.Second)
+	assert.Equal(t, stop{kind: stopCut, edge: &edge}, res.stop)
 }
 
 // A walk that spends its budget on the last line before its far bound stops Far: the
@@ -1421,7 +1446,7 @@ func TestAReaderThatSpendsItsBudgetAtItsFarBoundStopsFar(t *testing.T) {
 	require.NoError(t, err)
 	r := web1Reader(file, row, &scriptedSyncer{cover: noDemand(t)}, fromStart)
 	r.far = new(posAt(2 * time.Second))
-	r.budget = budgetOf(18)
+	r.budget = budgetOf(3 * web1LineCost)
 
 	res, err := r.next(t.Context(), 10)
 	require.NoError(t, err)
@@ -1448,7 +1473,7 @@ func TestAReaderThatSpendsItsBudgetBeforeItsFarBoundLooksForALine(t *testing.T) 
 			require.NoError(t, err)
 			r := web1Reader(file, row, &scriptedSyncer{cover: noDemand(t)}, fromStart)
 			r.far = new(posAt(tc.far))
-			r.budget = budgetOf(18)
+			r.budget = budgetOf(3 * web1LineCost)
 
 			res, err := r.next(t.Context(), 10)
 			require.NoError(t, err)
@@ -1474,7 +1499,7 @@ func TestAReaderThatSpendsItsBudgetCrossesAProvedSuffix(t *testing.T) {
 	}}
 	r := web1Reader(file, row, s, fromStart)
 	r.far = &far
-	r.budget = budgetOf(60)
+	r.budget = budgetOf(10 * web1LineCost)
 
 	res, err := r.next(t.Context(), 20)
 	require.NoError(t, err)
@@ -1491,7 +1516,7 @@ func TestAReaderThatSpendsItsBudgetBeforeAGapStopsCut(t *testing.T) {
 	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 2)}, false)
 	require.NoError(t, err)
 	r := web1Reader(file, row, &scriptedSyncer{cover: noDemand(t)}, fromStart)
-	r.budget = budgetOf(18)
+	r.budget = budgetOf(3 * web1LineCost)
 
 	res, err := r.next(t.Context(), 10)
 	require.NoError(t, err)
@@ -1510,7 +1535,7 @@ func TestAReaderFailsWhenItsLookForALineFails(t *testing.T) {
 	defer cancel()
 	r := web1Reader(file, row, &scriptedSyncer{cover: noDemand(t)}, fromStart)
 	r.far = new(posAt(5 * time.Second))
-	r.budget = budgetOf(6)
+	r.budget = budgetOf(web1LineCost)
 	// The read transaction ends with ctx, so the look after the first line fails.
 	r.keep = func(int64, string) bool { cancel(); return true }
 
@@ -1562,7 +1587,7 @@ func TestAReaderThatSpendsItsBudgetStopsAtWhatAProofHolds(t *testing.T) {
 			}}
 			r := web1Reader(file, row, s, fromStart)
 			r.far = &far
-			r.budget = budgetOf(60)
+			r.budget = budgetOf(10 * web1LineCost)
 
 			res, err := r.next(t.Context(), 20)
 			require.NoError(t, err)
@@ -1578,7 +1603,7 @@ func TestAReaderThatSpendsItsBudgetStopsAtWhatAProofHolds(t *testing.T) {
 // charges the one line it reads, and stops Cut there.
 func TestAReaderChargesTheBudgetAnotherReaderSpent(t *testing.T) {
 	t.Parallel()
-	budget := budgetOf(6)
+	budget := budgetOf(web1LineCost)
 	fileA, rowA := readerFile(t)
 	_, err := fileA.Write(t.Context(), []logstore.Fill{web1Fill(rowA, 0, 9)}, false)
 	require.NoError(t, err)
@@ -1599,7 +1624,7 @@ func TestAReaderChargesTheBudgetAnotherReaderSpent(t *testing.T) {
 	assert.Equal(t, web1Records(0, 0), res.records)
 	edge := posAt(0)
 	assert.Equal(t, stop{kind: stopCut, edge: &edge}, res.stop)
-	assert.Equal(t, int64(-6), budget.left.Load())
+	assert.Equal(t, int64(-web1LineCost), budget.left.Load())
 	assert.Len(t, sB.demands, 1)
 }
 
@@ -1776,7 +1801,7 @@ func TestAReaderEndsPastAFinishedInstancesLastLine(t *testing.T) {
 		budget *walkBudget
 	}{
 		{"with budget left", nil},
-		{"with the budget spent on its last line", budgetOf(60)},
+		{"with the budget spent on its last line", budgetOf(10 * web1LineCost)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -1951,7 +1976,7 @@ func TestAReaderGoingOlderStopsFarAtASpanThatBeginsAtItsBound(t *testing.T) {
 	}{
 		{"with budget left", nil},
 		// "line nn" is 7 bytes.
-		{"with the budget spent on its first line", budgetOf(70)},
+		{"with the budget spent on its first line", budgetOf(10 * (lineCost + 7))},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -2076,8 +2101,7 @@ func TestAReaderGoingOlderThatSpendsItsBudgetStopsCutOrFar(t *testing.T) {
 			require.NoError(t, err)
 			r := web1OlderReader(file, row, &scriptedSyncer{cover: noDemand(t)}, pastLine(9))
 			r.far = tc.far
-			// "line n" is 6 bytes.
-			r.budget = budgetOf(18)
+			r.budget = budgetOf(3 * web1LineCost)
 
 			res, err := r.next(t.Context(), 10)
 			require.NoError(t, err)
@@ -2095,8 +2119,7 @@ func TestAReaderGoingOlderThatSpendsItsBudgetBeforeAGapStopsCut(t *testing.T) {
 	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 7, 9)}, false)
 	require.NoError(t, err)
 	r := web1OlderReader(file, row, &scriptedSyncer{cover: noDemand(t)}, pastLine(9))
-	// "line n" is 6 bytes.
-	r.budget = budgetOf(18)
+	r.budget = budgetOf(3 * web1LineCost)
 
 	res, err := r.next(t.Context(), 10)
 	require.NoError(t, err)

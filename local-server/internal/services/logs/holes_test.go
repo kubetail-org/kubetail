@@ -293,6 +293,15 @@ func TestAReaderGivesTheHoleItCameWithToItsFirstLine(t *testing.T) {
 func TestALookBackStopsWithWhatItFound(t *testing.T) {
 	t.Parallel()
 	threeSpans := func(row int64) []logstore.Fill { return rotated(row, [2]int{0, 9}, [2]int{20, 29}, [2]int{40, 49}) }
+	emptyLines := func(row int64) []logstore.Fill {
+		fills := threeSpans(row)
+		for _, f := range fills {
+			for i := range f.Lines {
+				f.Lines[i].Message = ""
+			}
+		}
+		return fills
+	}
 	// Each line of web-1 is "line n", 7 bytes.
 	for _, tc := range []struct {
 		name      string
@@ -301,8 +310,9 @@ func TestALookBackStopsWithWhatItFound(t *testing.T) {
 		want      *logline.Gap
 	}{
 		{"at a line the test keeps", threeSpans, 1 << 20, holeFrom(9, 40)},
-		{"once it has read its bytes", threeSpans, 7 * 12, holeFrom(29, 40)},
-		{"before it finds a hole", threeSpans, 7 * 5, nil},
+		{"once it has read its bytes", threeSpans, 12 * (lineCost + 7), holeFrom(29, 40)},
+		{"once empty lines have spent its bytes", emptyLines, 12 * lineCost, holeFrom(29, 40)},
+		{"before it finds a hole", threeSpans, 5 * (lineCost + 7), nil},
 		{"at a live gap", func(row int64) []logstore.Fill { return []logstore.Fill{web1Fill(row, 0, 9), web1Fill(row, 40, 49)} }, 1 << 20, nil},
 		{"at the log's beginning", func(row int64) []logstore.Fill { return rotated(row, [2]int{0, 0}, [2]int{40, 49})[1:] }, 1 << 20, nil},
 	} {
