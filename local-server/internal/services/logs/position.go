@@ -167,26 +167,18 @@ func (c pageCursor) farIn(dir logline.Direction, left int) *logstore.Pos {
 //
 // Each instance goes on from its own last line passed: a line the grep rejects is
 // passed, a line past the page's cut is not. Going newer, that keeps a late line due
-// (G12). Going older, every instance goes on from the cut as the merge orders it (G11).
-// A reader meets its instance's lines in order, so where it read no line past the cut,
-// its last line passed stands for the cut. One that read past it may have rejected
-// lines between its last line passed and the cut, which the page does not keep: it goes
-// on from the cut itself (position.atCut), or each page that other instances fill would
-// read those lines again.
+// (G12). Going older, every instance goes on from the cut as the merge orders it (G11):
+// one that read past the cut goes on from the cut itself (position.atCut), or each
+// page that other instances fill would read the lines it rejected there again.
 //
-// A reader that stopped Cut goes on from its stop's edge, though it passed no line: a
-// backward read can spend its budget on empty windows, and the next page must start
-// past them, not read them again (G19, G30). No reader goes on from past cut: a
-// reader that read beyond it, to its own stop or a line the size or a cap left out,
-// goes on from cut, so the next page gives that line (G18). So does a reader stopped
-// Failed, or at a denied End, that the page did not exclude: its read's edge lies
-// past the line the page left out (G26).
+// A reader that stopped Cut goes on from its stop's edge, though it passed no line, so
+// the next page starts past the empty windows it proved (G19, G30). No other reader
+// goes on from past cut, so the next page gives the line it left out (G18), a Failed
+// one or one at a denied End that the page did not exclude included (G26).
 //
-// A position is never looser than the one it came with: a reader reads on from past
-// it, so a line it passed lies farther. An instance that passed no line keeps the
-// position it came with (G33). A result that gave a replaced timestamp again is the
-// exception: the position it came with names a line that is gone, so its own lines
-// stand, or the page would give them again (G19).
+// A position is never looser than the one it came with, and an instance that passed
+// no line keeps it (G33), but for a result that gave a replaced timestamp again: the
+// position it came with names a line that is gone (G19).
 //
 // A position's sum is its line's own (readerResult.passed), never one taken from a
 // record the page capped. Where an instance's last line within the cut is one the
@@ -194,10 +186,9 @@ func (c pageCursor) farIn(dir logline.Direction, left int) *logstore.Pos {
 //
 // The hole a position keeps is the reader's state at the cut: the hole of the
 // instance's first line the cut left out, else the result's own where it lies before
-// the cut. A hole past the cut is the next page's to find. A position of an instance
-// the view no longer reads is dropped. So is the position of an instance c excludes: it
-// is read no more, and has nothing more to give (G29). Both cursors carry handedOn, the
-// exclusions of the instances still in the view (G31).
+// the cut. A position of an instance the view no longer reads, or that c excludes, is
+// dropped (G29). Both cursors carry handedOn, the exclusions of the instances still in
+// the view (G31).
 //
 // first is the page being a first page, which no cursor named. Read older, it is the
 // window's newest page, whatever Seen positions it holds (G5). c then holds what the

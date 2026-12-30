@@ -559,30 +559,24 @@ func (t *tail) catchUp(ctx context.Context, out chan<- TailFrame) error {
 // sends it. It answers the cursor the next page reads from, with the exclusions the
 // page made, and those of behind still short of their edges. An instance is caught up
 // once its reader stopped at its edge or its log's end and the page holds every line
-// it read. It then owes every hole its reader passed, one past the page's cut too:
-// no later page walks it. streams is every instance of the tail, and rx hears each
-// commit on a row of catching up.
+// it read; it then owes every hole its reader passed, one past the page's cut too,
+// since no later page walks it. streams is every instance of the tail, and rx hears
+// each commit on a row of catching up.
 //
 // A reader that stopped at the follow's live end is short of its edge, and the lines
-// the follow has yet to save may sort before another instance's. The page then sends
+// the follow has yet to save may sort before another instance's: the page sends
 // nothing, and is read again once that reader's row has a commit. kept holds, for that
-// next read, the result of each reader whose stop excludes its instance: a failure is
-// asked once (G27). A reader whose follow saves nothing for the edge wait is waited
-// for no more: it is caught up where the follow stands (tailReader.short), and the
-// page is sent once it waits for none. A wait runs from the last line the follow had
-// saved before the page's walks (followSaved), which another read's writes to the row
-// do not move, so a slow read of another instance does not lengthen it.
+// read, the result of each reader whose stop excludes its instance, so a failure is
+// asked once (G27). A reader whose follow saves nothing for the edge wait is caught up
+// where the follow stands (tailReader.short). The wait runs from the last line the
+// follow had saved before the page's walks (followSaved), so a slow read of another
+// instance does not lengthen it.
 //
-// The page's lines go before the notice of an instance the page excludes, whose lines
-// a caller drops from then on (G32).
-//
-// A reader stopped Replaced reads on from the page's cut, now from its instance's
-// previous log, unless it read nothing: no request serves its instance as the page
-// asked, and the live part reads it from its place.
-//
-// A page whose demand finds a previous log the cluster no longer serves names it at
-// once, before its lines and any wait (G41), and the reader keeps the finding, so no
-// later read asks for the log again.
+// A reader stopped Replaced reads on from the page's cut, or with nothing read, from
+// its place in the live part. The page's lines go before the notice of an instance
+// the page excludes (G32), and after that of a previous log the cluster no longer
+// serves, which the page names before any wait; the reader keeps the finding, so no
+// later read asks for the log again (G41).
 func (t *tail) catchUpPage(ctx context.Context, out chan<- TailFrame, c pageCursor, streams []stream, behind []*tailReader, rx *conflate.Receiver[int64, struct{}], kept map[*tailReader]readerResult) (pageCursor, []*tailReader, error) {
 	pq := t.catchUpQuery(c, streams, behind)
 	// Read before the walks, so a line a follow saves after its walk shows as progress.

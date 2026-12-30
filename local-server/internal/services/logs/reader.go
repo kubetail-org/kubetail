@@ -333,42 +333,23 @@ var errNoProgress = errors.New("logs: a covered demand left its reader in the ga
 var errCutWithNoEdge = errors.New("logs: a demand ended cut with no edge")
 
 // walkToStop walks the file, demanding each gap a walk stops at, until a walk stops
-// for another reason or a demand ends the instance's lines for this call.
+// for another reason or a demand ends the instance's lines for this call (stopOf).
 //
-// A demand that Ended stops the reader at End, with its cause. One that Failed
-// stops it Failed, with its edge and cause. One that was Cut, at a limit or a loud
-// second, stops it Cut, with its edge and cause: the page is cut there and the next
-// page reads on. Each stops it once a last walk has read the lines the read saved up
-// to its edge (G26). Where that walk fills the reader, takes the last line of its
-// counted padding, or spends the page's budget, its own stop stands: the page has what
-// it needs of the instance, and the next page meets the ending again. Where that walk
-// meets a gap before the edge, the file lost lines the read saved: a Cut reader demands
-// the gap again, and a Failed one stops at the last line it reached. A Cut reader whose
-// read's lines are all dropped is cut at its last line, and fails the call with none.
+// A demand that ends at an edge stops the reader only once a last walk has read the
+// lines the read saved up to it (settleAtEdge, G26). Every cut has an edge no farther
+// than the reader's far bound (cutEdge): a Cut demand with none fails the call. A
+// Replaced demand with no edge, a restart before the read's first write, stops the
+// reader at its last line, or with none, where the call began (G20).
 //
-// Every cut has an edge: a line, or going older the start of an empty window the read
-// proved, or a loud second's end or start, which are no line. It lies no farther than
-// the reader's far bound (cutEdge). A Cut demand with none fails the call.
-//
-// A previous log the cluster no longer serves ends its demand Ended as stream-skipped.
-// The reader sends no other demand: it walks on over what the file holds of the
-// instance, every gap lost (walk), and its result says where the log broke off (G22).
-// A reader whose instance is past its caller does the same, so what it gives does not
-// hang on how the file marks its spans, and stops at End with no cause wherever a
-// demand ends Ended, Failed or Live.
-//
-// A demand that ended Live stops the reader Live, where it stands: past every line
-// the follow has saved, with none received and unsaved. A Live ending has no edge.
-//
-// A demand that ended Replaced stops the reader Replaced, at its edge: the page is cut
-// there, and the next page resolves the instances again (G20). With no edge, a restart
-// before the read's first write, the reader stops at its last line, or with none,
-// where the call began.
+// A previous log the cluster no longer serves ends its demand Ended as stream-skipped:
+// the reader sends no other demand, and walks on over what the file holds of the
+// instance, every gap lost, its result saying where the log broke off (G22). A reader
+// whose instance is past its caller does the same, so what it gives does not hang on
+// how the file marks its spans.
 //
 // A Covered demand whose gap the walk meets again is sent once more: a restart drops
-// the unproven span another read filled, though the demand holds it. The second
-// reads the previous log, or ends Replaced. One that leaves the reader in the gap
-// too fails the call.
+// the unproven span another read filled, though the demand holds it. A second that
+// leaves the reader in the gap too fails the call (errNoProgress).
 func (r *reader) walkToStop(ctx context.Context, n int) (readerResult, error) {
 	res := readerResult{st: r.st, past: r.past}
 	start := r.at
@@ -435,8 +416,12 @@ func (r *reader) walkToStop(ctx context.Context, n int) (readerResult, error) {
 }
 
 // settleAtEdge walks the lines a demand that ended o, stopping the reader at ended,
-// saved up to its edge, and settles the stop res carries. again is a Cut whose saved
-// lines the file dropped before the edge: the reader demands the gap again.
+// saved up to its edge, and settles the stop res carries. Where that walk fills the
+// reader, takes the last line of its counted padding or spends the page's budget, its
+// own stop stands, and the next page meets the ending again. A gap before the edge is
+// lines the read saved that the file has since dropped: again is a Cut whose gap the
+// reader demands once more, and a Failed or Replaced ending stands at the last line
+// the reader reached (G27).
 func (r *reader) settleAtEdge(ctx context.Context, n int, res *readerResult, o logsync.Outcome, ended stop, asked logstore.Pos) (chunks []logstore.Chunk, again bool, err error) {
 	chunks, d, err := r.walkToEdge(ctx, n, res, o)
 	if err != nil {
@@ -468,8 +453,9 @@ func (r *reader) settleAtEdge(ctx context.Context, n int, res *readerResult, o l
 }
 
 // stopOf is the stop of a demand that ended o, which is neither Covered nor an
-// unserved previous log. A reader past its caller stops at End wherever a demand
-// does not cut it.
+// unserved previous log. A Live stop has no edge: the reader stands past every line
+// the follow has saved. A reader past its caller stops at End wherever a demand does
+// not cut it.
 func (r *reader) stopOf(o logsync.Outcome) (stop, error) {
 	var s stop
 	switch o.Ending {

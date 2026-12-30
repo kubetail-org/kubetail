@@ -149,26 +149,23 @@ type Following struct {
 }
 
 // Follow holds the instance's live read open until the caller releases it, starting it
-// if none runs. from is the tail's edge, nil for the log's beginning; it stays the
-// tail's delivery boundary whatever the follow starts at.
+// if none runs and joining it if one does: a second holder starts no second GET. from
+// is the tail's edge, nil for the log's beginning; it stays the tail's delivery
+// boundary whatever the follow starts at.
 //
 // A new follow starts at the later of from and the instance's newest saved line, read
 // when it starts: a page may have saved past the edge since the probe. That one place
 // is its GET's start (its second, by sinceTime, never tailLines) and the line it joins,
-// as a forward read joins. Joined at the newest saved line, it extends that line's
-// chunk; a follow that cannot join leaves the rest of that line's moment to a demand.
-// A follow already running is joined: a second holder starts no second GET.
+// as a forward read joins; a follow that cannot join leaves the rest of that line's
+// moment to a demand.
 //
-// A new follow claims the cluster through the registry's OpenBackend and holds the
-// claim until it ends; one it cannot take fails the start. The follow writes in
-// batches, each commit pinging the file's bus, and pings its row once more when it
-// ends, after its syncer has dropped it. A failed try is tried again under Timing's
-// backoff for as long as a holder remains, from the last line handed to the file. A
-// fatal failure, as a revoked claim or another server, is one no try mends: the
-// follow reports it and ends. A finished instance's follow ends with its chunk closed
-// at its last line, as does one whose instance moved. One the file's writer cannot
-// keep up with, or whose write fails, closes its chunk and reads again from now. Once
-// the registry's close has begun no follow starts and none is joined.
+// A follow holds the registry's claim until it ends, and pings its row once more when
+// it ends, after its syncer has dropped it. A failed try is tried again under Timing's
+// backoff from the last line handed to the file, for as long as a holder remains; a
+// fatal failure ends it. A finished instance's follow, or one whose instance moved,
+// ends with its chunk closed at its last line. One the file's writer cannot keep up
+// with, or whose write fails, closes its chunk and reads again from now. Once the
+// registry's close has begun no follow starts and none is joined.
 func (h *Handle) Follow(ctx context.Context, from *Edge) (*Following, error) {
 	s, reg := h.s, h.s.reg
 	select {

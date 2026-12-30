@@ -42,24 +42,21 @@ import (
 func (s *Service) Fetch(ctx context.Context, id cluster.ClusterID, req FetchRequest) (resp FetchResponse, err error) {
 	defer recoverUnbuilt(&err)
 
-	// 1. Check the request.
 	req, err = normalizeRequest(req)
 	if err != nil {
 		return FetchResponse{}, err
 	}
-	// 2. Decode or build the cursor.
 	now := s.set.now()
 	spec, err := pageSpecOf(req, now)
 	if err != nil {
 		return FetchResponse{}, err
 	}
-	// 3 to 5. Resolve the scope, claim the cluster and take the syncers.
 	pq, done, err := s.acquirePageQuery(ctx, id, spec)
 	if err != nil {
 		return FetchResponse{}, err
 	}
 	defer done()
-	// 6. Run one reader per stream, side by side, each from its own place in the cursor.
+	// One reader per stream, side by side, each from its own place in the cursor.
 	if err := pq.collectLines(ctx); err != nil {
 		return FetchResponse{}, err
 	}
@@ -68,7 +65,6 @@ func (s *Service) Fetch(ctx context.Context, id cluster.ClusterID, req FetchRequ
 	if err != nil {
 		return FetchResponse{}, err
 	}
-	// 7. Merge the readers' lines by time and cut the page.
 	records, cutAt, notices := pq.cut()
 	notices = append(spec.emptyPadding(), notices...)
 	// Exclude each instance whose reader failed, or that the cluster denied.
@@ -79,21 +75,20 @@ func (s *Service) Fetch(ctx context.Context, id cluster.ClusterID, req FetchRequ
 	notices = append(excluded, notices...)
 	// Stamp the chunks the page's lines came from, so the janitor leaves them.
 	pq.stamp(ctx, records)
-	// 8. Work out the next cursors from where each reader stopped, within the cut. They
-	// and the answer carry only the exclusions of instances still in the view (G31). A
-	// page names each hole no line carried that no cursor it hands on owes (G21).
+	// The cursors and the answer carry only the exclusions of instances still in the
+	// view (G31). A page names each hole no line carried that no cursor it hands on
+	// owes (G21).
 	handedOn := exclusionsIn(pq.cursor.excluded, current)
 	place := pq.nextCursors(records, cutAt, viewMoved, handedOn, now)
 	notices = append(notices, pq.holesLeft(place)...)
-	// 9. Answer.
 	return pq.answer(records, place, notices, handedOn), nil
 }
 
 // acquirePageQuery resolves spec's scope, claims the cluster and takes each stream's
-// syncer: steps 3 to 5 of Fetch. done gives back what the query holds. An error or a
+// syncer. done gives back what the query holds. An error or a
 // panic gives it back too.
 func (s *Service) acquirePageQuery(ctx context.Context, id cluster.ClusterID, spec pageSpec) (*pageQuery, func(), error) {
-	// 3. Resolve the scope inside one reading of the mirror. This gives the streams.
+	// The scope resolves inside one reading of the mirror.
 	resolved, err := resolveScope(ctx, s.clusters, id, spec.req.ServerUID, spec.cursor.scope, false)
 	if err != nil {
 		return nil, nil, err
@@ -101,7 +96,7 @@ func (s *Service) acquirePageQuery(ctx context.Context, id cluster.ClusterID, sp
 	if resolved.noNodes != nil {
 		return nil, nil, resolved.noNodes
 	}
-	// 4. Take a claim on the cluster, pinned to the page's server.
+	// The claim is pinned to the page's server.
 	claim, err := kubelet.Acquire(ctx, s.clusters, id, resolved.serverUID)
 	if err != nil {
 		return nil, nil, err
@@ -120,7 +115,7 @@ func (s *Service) acquirePageQuery(ctx context.Context, id cluster.ClusterID, sp
 			done()
 		}
 	}()
-	// 5. File the streams' rows and take each one's syncer.
+	// File the streams' rows and take each one's syncer.
 	reg, err := s.registry(id, resolved.cacheID, resolved.serverUID)
 	if err != nil {
 		return nil, nil, err
@@ -780,13 +775,8 @@ func paddingShort() Notice {
 //
 // A read that stopped short of the count, for any reason but its log's end, ends the
 // padding there, and no page reads past it (paddingStop). The padding ends at the stop
-// nearest the bound, and the page says why of that one alone: a loud second is named
-// (G23), a limit says padding-short with the reason read-limit (G24), a read that failed
-// says it with the failure's reason and its container (G26), and one a restart stopped
-// says it with its container (G20).
-//
-// A read that met a previous log the cluster no longer serves wanted lines past where
-// the log broke off, so the padding names it (G22).
+// nearest the bound, and the page says why of that one alone (paddingCut: G20, G23,
+// G24, G26). A previous log the cluster no longer serves is named too (G22).
 func (pq *pageQuery) joinPadding() {
 	back := pq.cursor.dir.Back()
 	count := pq.cursor.window.counted(back)

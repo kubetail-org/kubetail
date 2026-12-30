@@ -26,68 +26,28 @@ import (
 )
 
 // forward reads the gap d stands in newer from d.At for h's caller: one GET from d.At's
-// second, oldest line first, written a batch at a time as it arrives and stopped at
-// d.Far, or at the chunk past the gap where d's range reaches it. e is the saved lines
-// at the gap's edges, and l the demand's limits.
+// second, oldest line first, written a batch at a time as it arrives. It stops at
+// d.Far, at the chunk past the gap where d's range reaches it, or once it has written
+// d.Want lines d.Keep keeps or the lines d.Pad has left. e is the saved lines at the
+// gap's edges, and limits the demand's.
 //
 //   - A chunk claims coverage only from the first line the read returned: sinceTime is
-//     whole seconds, and the lines before d.At are dropped. Proved holds the range from
-//     d.At up to that line.
-//   - The read joins the line it went on from when the GET returned a line at that
-//     position with the same message: the message the file holds of it, or where the
-//     file no longer holds the line, d.From's sum. An empty message is a message. With
-//     neither, the position alone joins. Joined, the first batch links down to that
-//     line where the file holds it. A demand that stands past its line, across a
-//     range proved empty, reads from d.At and links nothing down.
-//   - Not joined, where the GET began at or before that line's timestamp, a rotation
-//     inside the timestamp moved another line to its position. The read cannot tell
-//     which of the timestamp's lines were delivered: it reads the timestamp whole and
-//     writes its lines in place of every line the file holds there (replace), and the
-//     demand ends Covered. A reader that went on from one of those lines finds the
-//     chunk marked replaced, and gives the timestamp again (G47). The chunk past the
-//     gap is replaced the same way where the line at its first position is another.
-//   - The last batch links up only when the read reached the chunk past the gap: it
-//     returned that chunk's first line, with the message the file holds. A read cut
-//     short leaves the rest a live gap. A read that wrote no line links the line it
-//     went on from to that chunk, or from the log's first line marks that chunk
-//     at-beginning. A read that ended before that chunk's first line, the kubelet no
-//     longer serving it, links nothing up.
+//     whole seconds.
+//   - The read joins the line it went on from by position and message
+//     (edges.joinsFrom), and links down to it. A GET that began at or before that
+//     line's timestamp and did not join it met a rotation inside the timestamp: the
+//     read writes the timestamp whole in place of what the file holds (replace, G47).
+//     One that began past it proves the line rotated away: the range below the read's
+//     first line is a lost gap.
+//   - The last batch links up only when the read returned the chunk past the gap's
+//     first line, with the message the file holds.
 //   - Proved holds every range the read served no line in, a range a link records
-//     included, since the janitor may evict the link's chunk before the caller walks:
-//     before its first line, between its last and the chunk past the gap, and up to
-//     d.Far. A read that returned none proves the whole range it read.
-//   - A read that went on from a saved line and whose GET began past that line's
-//     timestamp proves the line rotated away: its first chunk is marked at-beginning,
-//     linked to nothing, and the range below it is a lost gap, which Proved leaves
-//     out. A GET that returned no line from the line's second on marks the chunk past
-//     the gap at-beginning instead, and with none, proves the range up to d.Far lost.
-//   - A finished instance read to its last line marks its newest chunk at-end, or
-//     with no line written, the chunk of the line it went on from, and proves the
-//     range past that line.
-//   - A running instance read to its live end, with no far bound and no chunk past
-//     the gap, proves the range past its last line too: the log held no line there
-//     when the GET ended. The file records none of it, so the next demand reads on
-//     from that line.
-//   - A demand whose ctx ends stops the read at the line it is on. What the read
-//     received is written, and the rest of the gap stays a live gap.
-//   - A read that fails writes what it received, linked to nothing above, and answers
-//     a failedTry, which tried judges: its edge is the last line written, and it
-//     proves the range before the first, as a covered read does.
-//   - A read whose instance moved writes nothing more, and ends Replaced at the last
-//     line written.
-//
-// The read also stops once it has written d.Want lines that d.Keep keeps, or the lines
-// d.Pad has left: the rest of the gap stays a live gap.
-//
-// A read that l cuts ends Cut at the last line it wrote, the rest of the gap a live
-// gap: the read spends its limits, and is never cut before a line past the one it
-// joined, so a demand whose limits are spent still saves one. A loud second ends it
-// Cut too, its cause the kubelet.LoudSecond, with the lines of that second it read
-// before the limit written: its edge lies past every line of the second, which Proved
-// holds from the last line written, though the read left lines there.
-//
-// The janitor may evict a chunk at either edge during the read. The link to it then
-// writes nothing, and the caller's walk crosses what Proved holds of the range.
+//     included: the janitor may evict the chunk at either edge before the caller walks.
+//   - limits cut the read at its last line written, never before a line past the one
+//     it joined, so a demand whose limits are spent still saves one. A loud second cuts
+//     it past every line of that second, which Proved holds though the read left lines
+//     there.
+//   - A read that fails answers a failedTry, which tried judges.
 func (s *syncer) forward(ctx context.Context, h *Handle, d Demand, e edges, limits *kubelet.Limits) (Outcome, error) {
 	f := &forwardRead{s: s, h: h, d: d, e: e}
 	switch err := f.open(ctx, limits); {

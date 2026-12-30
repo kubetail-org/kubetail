@@ -363,30 +363,12 @@ func (h *Handle) holdFollow(f *follow, n int) {
 // as it commits (hold), a write before a failure included.
 //
 // A demand that stands in the follow's stretch, past what the follow has committed,
-// sends no request and waits in no queue:
-//
-//   - The follow saves past the demand's place meanwhile: the queue serves it, as it
-//     serves a demand below the follow's stretch. One the queue meets in the stretch,
-//     a follow having started since Cover looked, is answered here in turn.
-//   - The follow holds lines it has not saved that the demand reads toward: going
-//     newer, past the demand's place. The demand waits once, until the follow has saved
-//     what it had received when the demand came, then looks again as below. A line held
-//     for two Timing.Flush intervals ends it Failed.
-//   - Going older, the demand waits for the last line the follow held when it first
-//     looked, whatever that line's place, then answers. A line received during the wait
-//     is not waited for, one below the demand's place included.
-//   - The follow is connected, and holds none the demand waits for: it ends Live at
-//     once. Going older there is no live end, and it ends Covered instead, with the
-//     stretch between the follow's last commit and the demand proved.
-//   - The follow is not connected, and holds none the demand waits for: it proves
-//     nothing past its last commit. The demand waits for it as long as the caller's
-//     tries wait together, then ends Failed. A handle that holds that follow (Follow)
-//     and goes newer ends Live at once instead: its tail judges the outage itself
-//     (Following.State).
-//
-// A demand that waits looks again whenever the follow changes or commits. One whose
-// follow reads from a new place waits afresh, on what that read holds; one whose
-// follow has ended is answered at the next, or by the queue.
+// sends no request and waits in no queue (atFollow, demandLook.step). It waits for the
+// follow to save what it held when the demand came, at most two Timing.Flush
+// intervals, and for a follow that is not connected as long as the caller's tries wait
+// together. A connected follow ends it Live, or going older, where there is no live
+// end, Covered. A handle that holds the follow and goes newer ends Live at once though
+// the follow is not connected: its tail judges the outage itself (Following.State).
 func (h *Handle) Cover(ctx context.Context, d Demand) (Outcome, error) {
 	for {
 		if o, ok, err := h.atFollow(ctx, d); ok {
