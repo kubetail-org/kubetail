@@ -151,13 +151,30 @@ func limitedHandleOn(t *testing.T, reg *Registry, row int64, b *logstest.Backend
 	return h
 }
 
+// tailHandleOn is handleOn for a tail: each demand reads under kubelet.FollowLimits of
+// q, filled as limitsOf fills it.
+func tailHandleOn(t *testing.T, reg *Registry, row int64, b *logstest.Backend, q kubelet.Quota) *Handle {
+	t.Helper()
+	q = quotaOf(q)
+	q.Query = cmp.Or(q.Query, 1<<20)
+	h, err := reg.Syncer(row, web1, Caller{Backend: kubelet.New(b.Get), DemandLimits: func() *kubelet.Limits { return kubelet.FollowLimits(q, 1) }})
+	require.NoError(t, err)
+	t.Cleanup(h.Release)
+	return h
+}
+
 // limitsOf is the limits of a query of one stream under q, whose windows hold any
 // size, its second loud past second bytes and none with zero.
 func limitsOf(q kubelet.Quota) *kubelet.Limits {
+	return kubelet.QueryLimits(quotaOf(q), 1)[0]
+}
+
+// quotaOf is q with limitsOf's value in each zero field but Query.
+func quotaOf(q kubelet.Quota) kubelet.Quota {
 	q.Window, q.MinWindow, q.Part = cmp.Or(q.Window, 1<<20), cmp.Or(q.MinWindow, 1), cmp.Or(q.Part, 64)
 	q.Second = cmp.Or(q.Second, 1<<20)
 	q.Stream, q.Gets = cmp.Or(q.Stream, 1<<20), cmp.Or(q.Gets, 16)
-	return kubelet.QueryLimits(q, 1)[0]
+	return q
 }
 
 // stallAfter is get, each body held open after its first n lines until its request's

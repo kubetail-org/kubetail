@@ -29,7 +29,7 @@ import (
 // forward reads the gap d stands in newer from d.At for h's caller: one GET from d.At's
 // second, oldest line first, written a batch at a time as it arrives and stopped at
 // d.Far, or at the chunk past the gap where d's range reaches it. e is the saved lines
-// at the gap's edges.
+// at the gap's edges, and l the demand's limits.
 //
 //   - A chunk claims coverage only from the first line the read returned: sinceTime is
 //     whole seconds, and the lines before d.At are dropped. Proved holds the range from
@@ -80,16 +80,16 @@ import (
 // The read also stops once it has written d.Want lines that d.Keep keeps, or the lines
 // d.Pad has left: the rest of the gap stays a live gap.
 //
-// A read that h's caller's limits cut ends Cut at the last line it wrote, the rest of
-// the gap a live gap: the read spends its limits, and is never cut before a line past
-// the one it joined, so a demand whose limits are spent still saves one. A loud second
-// ends it Cut too, its cause the kubelet.LoudSecond, with the lines of that second it
-// read before the limit written: its edge lies past every line of the second, which
-// Proved holds from the last line written, though the read left lines there.
+// A read that l cuts ends Cut at the last line it wrote, the rest of the gap a live
+// gap: the read spends its limits, and is never cut before a line past the one it
+// joined, so a demand whose limits are spent still saves one. A loud second ends it
+// Cut too, its cause the kubelet.LoudSecond, with the lines of that second it read
+// before the limit written: its edge lies past every line of the second, which Proved
+// holds from the last line written, though the read left lines there.
 //
 // The janitor may evict a chunk at either edge during the read. The link to it then
 // writes nothing, and the caller's walk crosses what Proved holds of the range.
-func (s *syncer) forward(ctx context.Context, h *Handle, d Demand, e edges) (Outcome, error) {
+func (s *syncer) forward(ctx context.Context, h *Handle, d Demand, e edges, l *kubelet.Limits) (Outcome, error) {
 	log, err := s.locateServed(ctx)
 	if errors.Is(err, errMoved) {
 		return Outcome{Ending: Replaced}, nil
@@ -101,7 +101,7 @@ func (s *syncer) forward(ctx context.Context, h *Handle, d Demand, e edges) (Out
 	// comes: the oldest the log holds from the second the GET asked from.
 	var began atomic.Int64
 	o := kubelet.Options{
-		Limits: h.caller.Limits, AnswerWait: h.caller.Tries.AnswerWait, StallWait: h.caller.Tries.StallWait,
+		Limits: l, AnswerWait: h.caller.Tries.AnswerWait, StallWait: h.caller.Tries.StallWait,
 		OnOldest: func(t time.Time) { began.Store(t.UnixNano()) },
 	}
 	switch {

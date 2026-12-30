@@ -699,3 +699,87 @@ func TestALineOfTheNextInstanceFiledUnderTheLastIsReadOnceUnderItsOwn(t *testing
 	_, lines = saved(t, reg, ids[1])
 	assert.Equal(t, []logstore.Line{{TS: at(10*time.Second + 500*time.Millisecond).UnixNano(), Message: "next"}}, lines)
 }
+
+// A tail's demand leaves its chunks unstamped, and held until its caller walks: the
+// janitor, over a budget of no bytes, evicts them only after Walked.
+func TestATailsDemandLeavesItsChunksUnstampedAndHeldUntilItsCallerWalks(t *testing.T) {
+	t.Parallel()
+	ret := noJanitor
+	ret.Bytes = 0
+	reg, row := testRegistry(t, ret, servesWeb1)
+	h := tailHandleOn(t, reg, row, web1Backend(), kubelet.Quota{})
+
+	_, err := h.Cover(t.Context(), Demand{At: from(10), Far: upTo(19), Want: 100, Keep: keepAll})
+	require.NoError(t, err)
+
+	chunks, lines := saved(t, reg, row)
+	assert.Equal(t, web1Lines(10, 19), lines)
+	require.NotEmpty(t, chunks)
+	for _, c := range chunks {
+		assert.Zero(t, c.ReadAt, "chunk %d is stamped", c.ID)
+	}
+	require.NoError(t, reg.file.Sweep(t.Context()))
+	held, _ := saved(t, reg, row)
+	assert.Equal(t, chunks, held)
+
+	h.Walked()
+	require.NoError(t, reg.file.Sweep(t.Context()))
+	chunks, _ = saved(t, reg, row)
+	assert.Empty(t, chunks)
+}
+
+// A tail's demand reads a second louder than the loud limit whole: over a log with 100
+// more lines at 10:00:05, past the 1000 bytes a page reads of a second, a demand from
+// 10:00:00 saves every line and ends Covered. One from 10:00:05 that spends its bytes
+// on its first line is cut at the second's end, its last line (G38).
+func TestATailsDemandReadsALoudSecondWhole(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		from  int
+		query int64
+		want  Ending
+		lines int
+	}{
+		"within its bytes":      {from: 0, query: 1 << 20, want: Covered, lines: 160},
+		"its bytes spent in it": {from: 5, query: 1, want: Cut, lines: 101},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			reg, row := testRegistry(t, noJanitor, servesWeb1)
+			b := backendOf(secondsFrom(0, 59), map[int]int{5: 100})
+			h := tailHandleOn(t, reg, row, b, kubelet.Quota{Second: 1000, Query: tc.query})
+
+			o, err := h.Cover(t.Context(), Demand{At: from(tc.from), Want: 1000, Keep: keepAll})
+			require.NoError(t, err)
+
+			assert.Equal(t, tc.want, o.Ending)
+			assert.NotErrorAs(t, o.Cause, new(kubelet.LoudSecond))
+			_, lines := saved(t, reg, row)
+			require.Len(t, lines, tc.lines)
+			assert.Equal(t, web1Line(tc.from), lines[0])
+			if tc.want == Cut {
+				assert.Equal(t, &lines[len(lines)-1].Pos, o.Edge)
+				assert.Less(t, o.Edge.TS, at(6*time.Second).UnixNano())
+			}
+		})
+	}
+}
+
+// Each demand of a tail reads under limits of its own: with one GET a demand, two
+// demands each read their gap, where a page's second would end Cut with no request.
+func TestEachDemandOfATailReadsUnderLimitsOfItsOwn(t *testing.T) {
+	t.Parallel()
+	reg, row := testRegistry(t, noJanitor, servesWeb1)
+	b := web1Backend()
+	h := tailHandleOn(t, reg, row, b, kubelet.Quota{Gets: 1})
+
+	for _, sec := range []int{10, 30} {
+		o, err := h.Cover(t.Context(), Demand{At: from(sec), Want: 3, Keep: keepAll})
+		require.NoError(t, err)
+		assert.Equal(t, Covered, o.Ending)
+	}
+
+	assert.Len(t, b.Requests(), 2)
+	_, lines := saved(t, reg, row)
+	assert.Equal(t, append(web1Lines(10, 12), web1Lines(30, 32)...), lines)
+}

@@ -94,10 +94,11 @@ func passedAt(p *logstore.Pos) *PassedLine {
 	return &PassedLine{Pos: *p}
 }
 
-// tried serves d under the tries of h's caller. A transient failure is tried again
-// after the next wait, from the last place proved: forward the last line written,
-// backward the oldest line of the last window that completed, or the start of the
-// empty windows that completed below it, so a window that broke is read again whole.
+// tried serves d under the tries of h's caller, which share the demand's limits. A
+// transient failure is tried again after the next wait, from the last place proved:
+// forward the last line written, backward the oldest line of the last window that
+// completed, or the start of the empty windows that completed below it, so a window
+// that broke is read again whole.
 // The tries spent, the demand ends Failed. A failure that is not transient is not
 // tried again: a 403 or a gone pod ends Ended, any other status ends Failed at once,
 // and a 401 or a revoked claim is an error. On a previous log that other status ends
@@ -109,8 +110,9 @@ func passedAt(p *logstore.Pos) *PassedLine {
 func (s *syncer) tried(ctx context.Context, h *Handle, d Demand) (Outcome, error) {
 	// done is what the failed tries wrote and proved.
 	var done Outcome
+	l := h.caller.demandLimits()
 	for try := 0; ; try++ {
-		o, err := s.cover(ctx, h, d, try > 0)
+		o, err := s.cover(ctx, h, d, l, try > 0)
 		f, failed := errors.AsType[*failedTry](err)
 		if !failed {
 			if err != nil {

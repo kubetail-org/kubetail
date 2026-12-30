@@ -25,6 +25,7 @@ import (
 	"regexp"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/amorey/gobus/conflate"
@@ -168,7 +169,7 @@ func tailCursor(req TailRequest, now time.Time) (pageCursor, error) {
 
 // tail is one tail's loop and what it holds. The loop takes one thing at a time, a
 // commit's ping, a demand's answer, a mirror frame or a timer, and shares no state with
-// another goroutine.
+// another goroutine but what its demands' limits read (demandLimits).
 type tail struct {
 	s       *Service
 	id      cluster.ClusterID
@@ -201,6 +202,9 @@ type tail struct {
 	// running is the goroutines the loop started: its demands and the pings of its
 	// readers' rows.
 	running sync.WaitGroup
+	// sharing is the instances the live part still reads, whose demands share one
+	// query's bytes. A demand's limits read it on the demand's goroutine.
+	sharing atomic.Int64
 }
 
 // demandAnswer is how one demand of a tail's reader ended.
@@ -243,12 +247,8 @@ func (t *tail) open(ctx context.Context, resolved resolvedScope) error {
 		return err
 	}
 	rows := make([]logstore.Stream, len(resolved.streams))
-	read := 0
 	for i, st := range resolved.streams {
 		rows[i] = st.fileRow()
-		if t.reads(st, resolved.streams) {
-			read++
-		}
 	}
 	ids, err := t.reg.PutStreams(ctx, rows)
 	if err != nil {
@@ -265,7 +265,7 @@ func (t *tail) open(ctx context.Context, resolved resolvedScope) error {
 			tr.state = readerDone
 			continue
 		}
-		h, err := t.reg.Syncer(ids[i], st.syncerInstance(), logsync.Caller{Backend: t.backend, Limits: kubelet.FollowLimits(t.s.set.quota, read), Tries: t.s.set.pageTries})
+		h, err := t.reg.Syncer(ids[i], st.syncerInstance(), logsync.Caller{Backend: t.backend, DemandLimits: func() *kubelet.Limits { return t.demandLimits(tr) }, Tries: t.s.set.pageTries})
 		if err != nil { // coverage:ignore the registry closes between the rows and the handles only in a race
 			return err
 		}
@@ -290,6 +290,17 @@ func (t *tail) open(ctx context.Context, resolved resolvedScope) error {
 // start excludes, nor a previous one that finished before its start.
 func (t *tail) reads(st stream, streams []stream) bool {
 	return !t.start.excludes(st) && !t.start.pastNewer(st, t.start.startOf(st).at, streams)
+}
+
+// demandLimits is the limits of one demand of tr. The tail demands for as long as it
+// runs, and limits for a handle's life would be spent after its first demands. So a
+// catch-up page's demands of one instance spend one set (tailReader.pageLimits), and
+// each live demand has its own, a share of a query among the instances still read.
+func (t *tail) demandLimits(tr *tailReader) *kubelet.Limits {
+	if l := tr.pageLimits.Load(); l != nil {
+		return l
+	}
+	return kubelet.FollowLimits(t.s.set.quota, int(t.sharing.Load()))
 }
 
 // fromNow is whether the tail starts from now: from no cursor and no Since.
@@ -434,11 +445,7 @@ func (t *tail) catchUp(ctx context.Context, out chan<- TailFrame) error {
 // The page's lines go before the notice of an instance the page excludes, whose lines
 // a caller drops from then on (G32).
 func (t *tail) catchUpPage(ctx context.Context, out chan<- TailFrame, c pageCursor, streams []stream, behind []*tailReader, rx *conflate.Receiver[int64, struct{}], kept map[*tailReader]readerResult) (pageCursor, []*tailReader, error) {
-	pq, err := t.catchUpQuery(c, streams, behind)
-	if err != nil { // coverage:ignore the registry closes between the listen and the handles only in a race
-		return pageCursor{}, nil, err
-	}
-	defer pq.release()
+	pq := t.catchUpQuery(c, streams, behind)
 	// Read before the walks, so a line a follow saves after its walk shows as progress.
 	began := time.Now()
 	saved := make([]*logstore.Pos, len(behind))
@@ -448,9 +455,14 @@ func (t *tail) catchUpPage(ctx context.Context, out chan<- TailFrame, c pageCurs
 	readers := pq.readers()
 	for i, tr := range behind {
 		if rr, ok := kept[tr]; ok {
-			readers[i] = sharingReader{limits: pq.streams[i].limits, lineReader: keptReader{rr}}
+			readers[i] = keptReader{rr}
 		}
 	}
+	// A kept reader demands nothing, so the page's bytes are shared among the rest.
+	for _, tr := range behind {
+		tr.pageLimits.Store(kubelet.FollowLimits(t.s.set.quota, len(behind)-len(kept)))
+	}
+	var err error
 	if pq.readerResults, err = pq.readAll(ctx, readers); err != nil {
 		return pageCursor{}, nil, err
 	}
@@ -603,10 +615,11 @@ func savedSince(was, now *logstore.Pos) bool {
 
 // catchUpQuery is a page of the tail from c that reads behind, in G11's order of
 // instances, each up to its edge, at a page's caps of lines and bytes. Its keep is
-// the grep alone, so in the padding too. Each instance's syncer is taken for the page,
-// under a page's tries and kubelet.FollowLimits, which read every second whole, so a
-// loud second is not skipped (G38). The caller owes its release.
-func (t *tail) catchUpQuery(c pageCursor, streams []stream, behind []*tailReader) (*pageQuery, error) {
+// the grep alone, so in the padding too. Each instance reads over the tail's own
+// handle, under a page's tries and the instance's limits for the page (demandLimits),
+// which read every second whole, so a loud second is not skipped (G38). The page holds no handle of its own: the tail gives back its
+// handles when it closes.
+func (t *tail) catchUpQuery(c pageCursor, streams []stream, behind []*tailReader) *pageQuery {
 	budget := &walkBudget{}
 	budget.left.Store(t.s.set.walkBudget)
 	pq := &pageQuery{
@@ -621,26 +634,9 @@ func (t *tail) catchUpQuery(c pageCursor, streams []stream, behind []*tailReader
 		covering:  t.s.covering,
 	}
 	for _, tr := range behind {
-		l := kubelet.FollowLimits(t.s.set.quota, len(behind))
-		h, err := t.reg.Syncer(tr.r.row, tr.r.st.syncerInstance(), logsync.Caller{Backend: t.backend, Limits: l, Tries: t.s.set.pageTries})
-		if err != nil { // coverage:ignore the registry closes between the listen and the handles only in a race
-			pq.release()
-			return nil, err
-		}
-		pq.streams = append(pq.streams, pageStream{stream: tr.r.st, row: tr.r.row, syncer: h, limits: l, far: &tr.edge.At})
+		pq.streams = append(pq.streams, pageStream{stream: tr.r.st, row: tr.r.row, syncer: tr.syncer, far: &tr.edge.At})
 	}
-	return pq, nil
-}
-
-// reading is how many of the tail's readers still read.
-func (t *tail) reading() int {
-	n := 0
-	for tr := range t.readers() {
-		if tr.state == readerReading {
-			n++
-		}
-	}
-	return n
+	return pq
 }
 
 // readers is every reader of the tail.
@@ -743,6 +739,7 @@ func (t *tail) send(ctx context.Context, out chan<- TailFrame, tr *tailReader) e
 		return nil
 	}
 	tr.state = readerDone
+	t.sharing.Add(-1)
 	tr.unlisten()
 	if res.hole == nil {
 		return nil
@@ -792,6 +789,7 @@ func (t *tail) live(ctx context.Context, out chan<- TailFrame) error {
 	// order. Every reading reader listens, whether it walks now or not, so none is left
 	// with nothing to wake it.
 	var ready []*tailReader
+	reading := int64(0)
 	for tr := range t.readers() {
 		if tr.state != readerReading {
 			continue
@@ -799,10 +797,13 @@ func (t *tail) live(ctx context.Context, out chan<- TailFrame) error {
 		if err := t.listen(ctx, tr); err != nil {
 			return err
 		}
+		tr.pageLimits.Store(nil)
+		reading++
 		if tr.ready() {
 			ready = append(ready, tr)
 		}
 	}
+	t.sharing.Store(reading)
 	// turn is always ready, and taken only while a reader has a walk to make, so
 	// turns and events share one select and neither starves the other.
 	turn := make(chan struct{})
@@ -904,18 +905,13 @@ func (t *tail) listen(ctx context.Context, tr *tailReader) error {
 // demand sends d, tr's demand, on a goroutine of its own, whose answer comes back to
 // the loop. A demand at the place where the one before it ended Covered or Cut is sent
 // once more, as a page's is, and a third fails the tail: the reader would never leave
-// the gap. Each demand reads under limits of its own, as a page's does: a demand under
-// limits an earlier one spent would be cut where it stands.
+// the gap. Each demand reads under limits of its own (demandLimits).
 func (t *tail) demand(ctx context.Context, tr *tailReader, d logsync.Demand) error {
 	repeat := tr.covered != nil && *tr.covered == d.At
 	if repeat && tr.resent {
 		return errNoProgress
 	}
 	tr.resent, tr.demand = repeat, &d
-	// A reader over a test's script has no handle.
-	if tr.syncer != nil {
-		tr.syncer.SetLimits(kubelet.FollowLimits(t.s.set.quota, t.reading()))
-	}
 	syncer := tr.r.syncer
 	t.running.Go(func() {
 		o, err := syncer.Cover(ctx, d)

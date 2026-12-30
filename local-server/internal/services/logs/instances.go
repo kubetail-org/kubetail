@@ -17,10 +17,12 @@ package logs
 //lint:file-ignore U1000 the engine's skeleton: a body not built yet is what calls this
 
 import (
+	"sync/atomic"
 	"time"
 
 	"github.com/amorey/gobus/conflate"
 
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/kubelet"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstore"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logsync"
@@ -67,6 +69,9 @@ type tailReader struct {
 	following *logsync.Following
 	// syncer is the tail's handle on the instance's syncer, which it owes back.
 	syncer *logsync.Handle
+	// pageLimits is what the instance's demands of one catch-up page spend together,
+	// nil for a reader the live part reads. Its demands read it on their own goroutines.
+	pageLimits atomic.Pointer[kubelet.Limits]
 	// sent is whether the tail has sent a line of the instance.
 	sent bool
 	// changes pings on each commit to the instance's row, from before the reader's
