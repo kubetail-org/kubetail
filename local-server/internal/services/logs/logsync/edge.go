@@ -38,7 +38,8 @@ type Edge struct {
 // not the edge. False is an empty log, which has no edge. A failure of any GET fails
 // the probe: none reads as an empty log or an older edge. A transient failure is tried
 // again whole under the caller's Tries; any other, or the tries spent, is the error,
-// which kubelet.FailureKind classifies. It locates the instance as a read does, before
+// which kubelet.FailureKind classifies. A previous log the cluster no longer serves
+// fails it as a stream-skipped refusal, as it ends a demand (tried). It locates the instance as a read does, before
 // its GETs and after them: one no request serves fails it as moved. It sends its GETs through get, since it needs the
 // raw body: a backend's reads drop an unfinished message and choose their own windows.
 func (h *Handle) ProbeEdge(ctx context.Context, get kubelet.Getter) (Edge, bool, error) {
@@ -67,7 +68,12 @@ func (s *syncer) probe(ctx context.Context, get kubelet.Getter, o kubelet.Option
 			return Edge{}, false, err
 		}
 		e, ok, err := kubelet.ProbeEdge(ctx, get, log, o)
-		if err != nil {
+		switch {
+		case err != nil && log.Previous && kubelet.FailureKind(err) == kubelet.FailEnded:
+			// By the request that failed: a restart can move the instance to its
+			// previous log between two tries.
+			return Edge{}, false, unservedCause(err)
+		case err != nil:
 			return Edge{}, false, err
 		}
 		switch err := s.servesAsRead(ctx, log); {

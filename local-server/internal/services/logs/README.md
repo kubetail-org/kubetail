@@ -656,9 +656,8 @@ A hole says that lines may be missing between two timestamps. It does not say th
 - The first line a page or a tail gives of an instance also carries a hole that lies directly
   before it, though the read started past the hole.
 
-A hole can also lie between two instances of one container: the end of the earlier one may be
-missing. The later instance's first line carries it, and a notice names the earlier instance
-(G41).
+The end of an earlier instance of a container may be missing too. That is no hole: a notice
+names the instance's log (G22, G41).
 
 A hole with no later record to carry it is reported in a `stream-skipped` notice:
 
@@ -1136,13 +1135,11 @@ seconds. It gives up on none of them.
 
 Further rules for a previous instance:
 
-- A previous log the cluster does not serve is named in a notice, after what the log file holds
-  of it is sent.
+- A previous log the cluster does not serve is named in a notice as soon as the tail finds out.
+  What the log file holds of it is still sent.
 - A previous log that fails for a moment is asked for again.
 - A refusal of a later instance is reported only when its turn comes.
 - A tail does not ask for a previous log that finished before the tail's start.
-- When the caller holds a line of an instance, the lost end of that instance is a hole, though
-  this tail sent no line of it.
 - Live, an instance first seen after the tail has sent a line of a later instance is read
   too. Its lines come next, and the later instance's wait for them.
 
@@ -1150,6 +1147,9 @@ Example: `web-1` restarts. The node cannot serve instance A's log for a minute. 
 lines wait. After the minute the tail sends the rest of A's lines, then B's, with none missing.
 Had the node not served A's log for three minutes, the tail would have excluded A after two and
 gone on with B.
+
+Example: the node removed A's log, and the log file holds A's lines up to 10:00:04. The tail
+sends a notice that names `web-1`'s previous log, then A's lines up to 10:00:04, then B's.
 
 #### G42. Endings
 

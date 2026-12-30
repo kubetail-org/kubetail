@@ -3824,3 +3824,550 @@ func TestATailReadsNothingUntilItsViewResolvesAgain(t *testing.T) {
 
 	noFrame(t, frames)
 }
+
+// web1ReaderOf is tl's reader of web-1's app instance n, from 0.
+func web1ReaderOf(t *testing.T, tl *tail, n int) *tailReader {
+	t.Helper()
+	id := containerID("uid-web-1", "app", n)
+	for tr := range tl.readers() {
+		if tr.r.st.gen.instance == id {
+			return tr
+		}
+	}
+	require.FailNow(t, "no reader of web-1's instance "+strconv.Itoa(n))
+	return nil
+}
+
+// recordsOfFrames is the lines of frames.
+func recordsOfFrames(frames []TailFrame) []logline.Record {
+	var out []logline.Record
+	for _, f := range frames {
+		if f.Record != nil {
+			out = append(out, *f.Record)
+		}
+	}
+	return out
+}
+
+// web-1 restarted: A finished at 10:00:05 and B runs. A tail from now, or from after
+// A finished, asks for no log of A, and reads no line of it. One from before reads
+// both (case 9, G41).
+func TestATailAsksForNoPreviousLogThatFinishedBeforeItsStart(t *testing.T) {
+	t.Parallel()
+	const key = "prod/web-1/app"
+	for _, tc := range []struct {
+		name    string
+		since   *time.Time
+		seconds []int
+	}{
+		{"from now", nil, []int{}},
+		{"from after A finished", timeAt(30 * time.Second), []int{}},
+		{"from before A finished", timeAt(0), []int{3, 4, 8, 9}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s := newLogServer()
+			s.Add(key, stampedLines(3, 4)...)
+			s.Restart(key, stampedLines(8, 9)...)
+			f := webMirror(t)
+			f.store.Apply(t, restartedWeb1())
+			svc, _ := serviceOver(t, f, s)
+			tl, err := openTail(t.Context(), t, svc, TailRequest{Scope: web1Scope, Since: tc.since})
+			require.NoError(t, err)
+
+			records := recordsOfFrames(caughtUp(t, tl))
+
+			assert.Equal(t, tc.seconds, secondsOf(records))
+			if len(tc.seconds) == 0 {
+				assert.Empty(t, s.RequestsOf(key+"/previous"))
+				assert.Equal(t, readerDone, web1ReaderOf(t, tl, 0).state)
+				assert.Equal(t, readerReading, web1ReaderOf(t, tl, 1).state)
+				return
+			}
+			assert.NotEmpty(t, s.RequestsOf(key+"/previous"))
+			assert.True(t, records[0].Stream.Previous)
+		})
+	}
+}
+
+// unservedWeb1 is a tail of web-1 from 10:00:00 over s, opened, whose app container
+// restarted: the node removed A's log, of which the file holds fills, and B runs.
+func unservedWeb1(t *testing.T, s *logstest.Server, fills ...logstore.Fill) *tail {
+	t.Helper()
+	f := webMirror(t)
+	f.store.Apply(t, restartedWeb1())
+	svc, _ := serviceOver(t, f, s)
+	seed(t, svc, f, rowOf("web-1", "app"), fills...)
+	return catchingUp(t, svc, web1Scope, 0)
+}
+
+// probedAndCaughtUp is every frame tl sends up to its live part: the notices of what
+// its probes found unserved, then its catching up.
+func probedAndCaughtUp(t *testing.T, tl *tail) []TailFrame {
+	t.Helper()
+	out := make(chan TailFrame, 10)
+	require.NoError(t, tl.nameProbed(t.Context(), out))
+	close(out)
+	var frames []TailFrame
+	for f := range out {
+		frames = append(frames, f)
+	}
+	return append(frames, caughtUp(t, tl)...)
+}
+
+// A's log is gone from the node, a 400 its probe finds. The tail names A's log once,
+// before any line, sends what the file holds of A, then B's lines, and excludes
+// nothing. It asks for A's log no more, though the file holds it with a gap (case 10,
+// G22, G41).
+func TestATailNamesAPreviousLogItsProbeFindsUnserved(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		fills   []logstore.Fill
+		seconds []int
+	}{
+		{"the file holds A whole", []logstore.Fill{{Lines: secondLines(3, 4), AtBeginning: true}}, []int{3, 4, 8, 9}},
+		{"the file holds A with a gap", []logstore.Fill{{Lines: secondLines(3), AtBeginning: true}, {Lines: secondLines(5)}}, []int{3, 5, 8, 9}},
+		{"the file holds none of A", nil, []int{8, 9}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			const previous = "prod/web-1/app/previous"
+			s := newLogServer()
+			s.Add("prod/web-1/app", stampedLines(8, 9)...)
+			tl := unservedWeb1(t, s, tc.fills...)
+			probes := len(s.RequestsOf(previous))
+
+			frames := probedAndCaughtUp(t, tl)
+
+			require.NotNil(t, frames[0].Notice, "the first frame is not a notice")
+			assert.Equal(t, refusal.CodeStreamSkipped, frames[0].Notice.Code)
+			assert.Equal(t, &webPreviousStream, frames[0].Notice.Stream)
+			_, notices := linesOf(frames)
+			assert.Len(t, notices, 1)
+			assert.Equal(t, tc.seconds, secondsOf(recordsOfFrames(frames)))
+			assert.Len(t, s.RequestsOf(previous), probes)
+			assert.Empty(t, tl.excluded)
+			a := web1ReaderOf(t, tl, 0)
+			assert.Equal(t, readerReading, a.state)
+			assert.NotNil(t, a.r.unserved)
+		})
+	}
+}
+
+// A's log is gone from the node, and the file holds more of it than a page. The tail
+// names A's log once, however many pages catch it up (G41).
+func TestATailNamesAnUnservedLogOnceOverManyPages(t *testing.T) {
+	t.Parallel()
+	s := newLogServer()
+	s.Add("prod/web-1/app", stampedLines(8, 9)...)
+	rest := make([]logstore.Line, MaxPageSize)
+	for i := range rest {
+		rest[i] = logstore.Line{TS: at(4*time.Second + time.Duration(i)*time.Millisecond).UnixNano(), Message: "a"}
+	}
+	tl := unservedWeb1(t, s, logstore.Fill{Lines: secondLines(3), AtBeginning: true}, logstore.Fill{Lines: rest})
+
+	frames := probedAndCaughtUp(t, tl)
+
+	require.Len(t, frames, MaxPageSize+4)
+	_, notices := linesOf(frames)
+	assert.Equal(t, []refusal.Code{refusal.CodeStreamSkipped}, notices)
+	assert.NotNil(t, frames[0].Notice)
+}
+
+// A's probe finds its log, and the page's read of it then finds the node removed it.
+// The page names A's log before its lines, and sends what the file holds of A (G22,
+// G41).
+func TestCatchingUpNamesAPreviousLogItsReadFindsUnserved(t *testing.T) {
+	t.Parallel()
+	const key = "prod/web-1/app"
+	s := newLogServer()
+	s.Add(key, stampedLines(3, 4)...)
+	s.Restart(key, stampedLines(8, 9)...)
+	f := webMirror(t)
+	f.store.Apply(t, restartedWeb1())
+	svc, _ := serviceOver(t, f, s)
+	seed(t, svc, f, rowOf("web-1", "app"), logstore.Fill{Lines: secondLines(3), AtBeginning: true})
+	tl := catchingUp(t, svc, web1Scope, 0)
+	a := web1ReaderOf(t, tl, 0)
+	require.Nil(t, a.r.unserved)
+	asked := 0
+	svc.covering = func(r int64, c coverer) coverer {
+		if r != a.r.row {
+			return c
+		}
+		return coverFunc{h: c.(*logsync.Handle), cover: func(context.Context, logsync.Demand) (logsync.Outcome, error) {
+			asked++
+			return logsync.Outcome{Ending: logsync.Ended, Cause: errSkipped}, nil
+		}}
+	}
+
+	frames := probedAndCaughtUp(t, tl)
+
+	require.NotNil(t, frames[0].Notice, "the first frame is not a notice")
+	assert.Equal(t, unservedNotice(a.r.st, &unservedLog{cause: errSkipped}), *frames[0].Notice)
+	assert.Equal(t, []int{3, 8, 9}, secondsOf(recordsOfFrames(frames[1:])))
+	assert.Equal(t, 1, asked)
+	assert.NotNil(t, a.r.unserved)
+}
+
+// A tail cancelled while it names a previous log ends with the cancel.
+func TestATailCancelledAsItNamesAnUnservedLogEnds(t *testing.T) {
+	t.Parallel()
+	s := newLogServer()
+	s.Add("prod/web-1/app", stampedLines(8, 9)...)
+	tl := unservedWeb1(t, s)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	assert.ErrorIs(t, tl.run(ctx, make(chan TailFrame)), context.Canceled)
+
+	a := web1ReaderOf(t, tl, 0)
+	a.named, a.demand = false, &logsync.Demand{}
+	answer := demandAnswer{reader: a, demand: a.demand, outcome: logsync.Outcome{Ending: logsync.Live}}
+	assert.ErrorIs(t, tl.takeAnswer(ctx, make(chan TailFrame), answer), context.Canceled)
+}
+
+// A reader whose previous log the cluster no longer serves follows nothing, and
+// leaves and joins the view again with no follow (G22).
+func TestAnUnservedReaderFollowsNothing(t *testing.T) {
+	t.Parallel()
+	s := newLogServer()
+	s.Add("prod/web-1/app", stampedLines(8, 9)...)
+	tl := unservedWeb1(t, s, logstore.Fill{Lines: secondLines(3, 4), AtBeginning: true})
+	probedAndCaughtUp(t, tl)
+	require.NoError(t, tl.follow(t.Context()))
+	a := web1ReaderOf(t, tl, 0)
+	require.Nil(t, a.following)
+
+	tl.leave(a)
+	require.Equal(t, readerLeft, a.state)
+	require.NoError(t, tl.readLive(t.Context(), a))
+	a.unlisten()
+	tl.running.Wait()
+
+	assert.Equal(t, readerReading, a.state)
+	assert.Nil(t, a.following)
+	assert.Contains(t, tl.ready, a)
+}
+
+// A previous log whose probe fails for a moment is asked for again, and read with no
+// notice (G41).
+func TestAPreviousLogThatFailsForAMomentIsAskedForAgain(t *testing.T) {
+	t.Parallel()
+	const key = "prod/web-1/app"
+	s := newLogServer()
+	s.Add(key, stampedLines(3, 4)...)
+	s.Restart(key, stampedLines(8, 9)...)
+	var failed atomic.Bool
+	failing := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("previous") == "true" && !failed.Swap(true) {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		s.ServeHTTP(w, r)
+	})
+	f := webMirror(t)
+	f.store.Apply(t, restartedWeb1())
+	svc, _ := serviceOver(t, f, failing)
+	svc.set.pageTries.Waits = []time.Duration{time.Millisecond, time.Millisecond}
+	tl := catchingUp(t, svc, web1Scope, 0)
+
+	frames := caughtUp(t, tl)
+
+	lines, notices := linesOf(frames)
+	assert.Equal(t, []int{3, 4, 8, 9}, secondsOf(recordsOfFrames(frames)), lines)
+	assert.Empty(t, notices)
+	assert.True(t, failed.Load())
+}
+
+// web-1 restarted twice after the tail opened: no request serves A, whose catching up
+// reads nothing. Its reader drops its edge and reads on live from its place, and
+// catching up goes on with B, read now as the previous log (G20).
+func TestCatchingUpAnInstanceNoRequestServesLeavesItToTheLivePart(t *testing.T) {
+	t.Parallel()
+	const key = "prod/web-1/app"
+	s := newLogServer()
+	s.Add(key, stampedLines(3, 4)...)
+	s.Restart(key, stampedLines(8, 9)...)
+	f := webMirror(t)
+	f.store.Apply(t, restartedWeb1())
+	svc, _ := serviceOver(t, f, s)
+	tl := catchingUp(t, svc, web1Scope, 0)
+	s.Restart(key, stampedLines(12)...)
+	f.store.Apply(t, web1At(2))
+
+	frames := caughtUp(t, tl)
+
+	assert.Equal(t, []int{8, 9}, secondsOf(recordsOfFrames(frames)))
+	a := web1ReaderOf(t, tl, 0)
+	assert.Nil(t, a.edge)
+	assert.Equal(t, readerReading, a.state)
+}
+
+// errSkipped is the cause of a demand that found the cluster no longer serves a previous
+// log.
+var errSkipped = fmt.Errorf("%w: %w", refusal.New(refusal.CodeStreamSkipped, "the cluster no longer serves this previous log"), errors.New("gone"))
+
+// A live demand finds A's log gone from the node. The tail names A's log at once, sends
+// what the file holds of A past the gap, with its hole, then B's lines (G21, G22, G41).
+func TestALiveTailNamesAnUnservedLogWhenItsDemandFindsIt(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name          string
+		saved         []logstore.Fill
+		before, after []int
+	}{
+		{"part of A saved", []logstore.Fill{web1Fill(0, 0, 2), web1Fill(0, 4, 5)}, []int{0, 1, 2}, []int{4, 5}},
+		{"none of A saved", nil, []int{}, []int{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			file, rowA := readerFile(t)
+			b := rowOf("web-1", "app")
+			b.ContainerID = containerID("uid-web-1", "app", 1)
+			ids, err := file.PutStreams(t.Context(), []logstore.Stream{b})
+			require.NoError(t, err)
+			for i := range tc.saved {
+				tc.saved[i].Stream = rowA
+			}
+			if len(tc.saved) > 0 {
+				tc.saved[0].AtBeginning = true
+			}
+			_, err = file.Write(t.Context(), tc.saved, false)
+			require.NoError(t, err)
+			// A is web-1's previous instance, finished at 10:00:07, and B its current.
+			stA := web1Stream()
+			stA.current, stA.last, stA.finishedAt = b.ContainerID, stA.gen.instance, at(7*time.Second).UnixNano()
+			stB := stA
+			stB.gen.instance = b.ContainerID
+			asked := 0
+			c := liveCoverer{cover: func(context.Context, logsync.Demand) (logsync.Outcome, error) {
+				asked++
+				return logsync.Outcome{Ending: logsync.Ended, Cause: errSkipped}, nil
+			}}
+			a := liveReader(file, rowA, stA, c, logstore.Oldest)
+			tl := liveTailOf(a)
+			tl.containers[web1App].readers = append(tl.containers[web1App].readers, &tailReader{r: liveReader(file, ids[0], stB, liveEnd, logstore.Oldest)})
+			frames := runLive(t, tl)
+
+			assert.Equal(t, tc.before, secondsOf(takeRecords(t, frames, len(tc.before))))
+			f := takeFrame(t, frames)
+			require.NotNil(t, f.Notice)
+			assert.Equal(t, unservedNotice(stA, &unservedLog{cause: errSkipped}), *f.Notice)
+			assert.True(t, f.Notice.Stream.Previous)
+			after := takeRecords(t, frames, len(tc.after))
+			assert.Equal(t, tc.after, secondsOf(after))
+			if len(after) > 0 {
+				assert.Equal(t, holeFrom(2, 4), after[0].Gap)
+			}
+			_, err = file.Write(t.Context(), []logstore.Fill{{Stream: ids[0], Lines: []logstore.Line{web1Line(9)}, AtBeginning: true}}, false)
+			require.NoError(t, err)
+			next := takeRecords(t, frames, 1)
+			assert.Equal(t, []int{9}, secondsOf(next))
+			assert.Nil(t, next[0].Gap)
+			assert.Equal(t, 1, asked)
+			noFrame(t, frames)
+		})
+	}
+}
+
+// A tail cancelled as a reader comes to the end of its lines ends with the cancel, and
+// names no hole.
+func TestATailCancelledAsAReaderEndsNamesNothing(t *testing.T) {
+	t.Parallel()
+	file, row := readerFile(t)
+	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 5)}, false)
+	require.NoError(t, err)
+	// No request serves the instance, so its saved lines are all there is.
+	st := web1Stream()
+	st.gen.instance = "a gone instance"
+	r := liveReader(readsPastCancel{file}, row, st, liveCoverer{}, posAt(5*time.Second))
+	r.hole = holeFrom(3, 5)
+	tl := liveTailOf(r)
+	tr := tl.containers[web1App].readers[0]
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	assert.ErrorIs(t, tl.send(ctx, make(chan TailFrame), tr), context.Canceled)
+	assert.Equal(t, readerDone, tr.state)
+}
+
+// readsPastCancel is a file whose reads run though their context has ended, so a
+// cancel lands on what the walk sends.
+type readsPastCancel struct {
+	logsync.File
+}
+
+func (f readsPastCancel) Read(ctx context.Context, fn func(logstore.Reader) error) error {
+	return f.File.Read(context.WithoutCancel(ctx), fn)
+}
+
+// A live demand finds the reader's previous log gone from the node. The reader gives
+// back its follow, which would ask for the log again, and keeps its handle to walk the
+// file (G22).
+func TestAReaderFoundUnservedGivesBackItsFollow(t *testing.T) {
+	t.Parallel()
+	s := webServer()
+	svc, f := followService(t, s)
+	tl := followedTail(t, svc, f, s)
+	tr := tl.containers[web1App].readers[0]
+	require.NotNil(t, tr.following)
+	require.Eventually(t, func() bool { return s.FollowsOpened("prod/web-1/app") == 1 }, testutil.Timeout, time.Millisecond)
+	d := logsync.Demand{At: logstore.Oldest}
+	tr.demand = &d
+
+	walk, err := tl.answered(demandAnswer{reader: tr, demand: &d, outcome: logsync.Outcome{Ending: logsync.Ended, Cause: errSkipped}})
+	tl.running.Wait()
+
+	require.NoError(t, err)
+	assert.True(t, walk)
+	assert.Nil(t, tr.following)
+	assert.NotNil(t, tr.syncer)
+	require.Eventually(t, func() bool { return s.FollowsClosed("prod/web-1/app") == 1 }, testutil.Timeout, time.Millisecond)
+}
+
+// A demand that ends Replaced with lines saved also proved the stretch before them.
+// The reader keeps the proof, so its next walk crosses that stretch to the lines.
+func TestAReplacedDemandThatSavedLinesKeepsItsProof(t *testing.T) {
+	t.Parallel()
+	file, row := readerFile(t)
+	tl := liveTailOf(liveReader(file, row, web1Stream(), liveEnd, logstore.Oldest))
+	tr := tl.containers[web1App].readers[0]
+	d := logsync.Demand{At: logstore.Oldest}
+	tr.demand = &d
+	o := logsync.Outcome{Ending: logsync.Replaced, Edge: new(posAt(2 * time.Second)), Proved: []logsync.Proved{{}}}
+
+	walk, err := tl.answered(demandAnswer{reader: tr, demand: &d, outcome: o})
+
+	require.NoError(t, err)
+	assert.False(t, walk)
+	assert.Equal(t, o.Proved, tr.r.proved)
+}
+
+// The notice of a previous log the cluster no longer serves names the previous log,
+// though the resolve its stream is from still shows the instance as current: a restart
+// can outrun the resolve.
+func TestAnUnservedNoticeNamesThePreviousLog(t *testing.T) {
+	t.Parallel()
+	st := web1Stream()
+	require.False(t, st.lineKey().Previous)
+
+	n := unservedNotice(st, &unservedLog{cause: errSkipped})
+
+	assert.Equal(t, &webPreviousStream, n.Stream)
+}
+
+// A live reader starts at 10:00:03, in lines its grep rejects, above a gap. Its demand
+// finds the log gone from the node, so the gap below its start is lost, and its first
+// line carries that hole with the one it crossed (G21).
+func TestALiveReaderFoundUnservedLooksBelowItsStartAgain(t *testing.T) {
+	t.Parallel()
+	file, row := readerFile(t)
+	head := web1Fill(row, 0, 1)
+	head.AtBeginning = true
+	_, err := file.Write(t.Context(), []logstore.Fill{head, web1Fill(row, 3, 4), web1Fill(row, 6, 7)}, false)
+	require.NoError(t, err)
+	st := web1Stream()
+	st.current, st.last = "the next instance", st.gen.instance
+	c := liveCoverer{cover: func(context.Context, logsync.Demand) (logsync.Outcome, error) {
+		return logsync.Outcome{Ending: logsync.Ended, Cause: errSkipped}, nil
+	}}
+	r := liveReader(file, row, st, c, posAt(3*time.Second))
+	r.lookFrom = new(posAt(3 * time.Second))
+	r.keep = func(ts int64, _ string) bool { return ts >= at(6*time.Second).UnixNano() }
+	frames := runLive(t, liveTailOf(r))
+
+	require.NotNil(t, takeFrame(t, frames).Notice)
+	sent := takeRecords(t, frames, 2)
+	assert.Equal(t, []int{6, 7}, secondsOf(sent))
+	assert.Equal(t, holeFrom(1, 6), sent[0].Gap)
+}
+
+// web-1 restarts under an open tail. A's lines sent before the restart are not marked
+// previous. Those read once the view shows the restart are, and B's lines follow them
+// (case 6, G16, G20).
+//
+// A's follow is held, so the lines A writes at 10:00:02 and 10:00:03 reach the file
+// only once the tail has resolved the restart.
+func TestARestartUnderAnOpenTailMarksTheOldInstancesLaterLinesPrevious(t *testing.T) {
+	t.Parallel()
+	const key = "prod/web-1/app"
+	s := newLogServer()
+	s.Add(key, stampedLines(0, 1)...)
+	followed := testutil.NewSignal()
+	release := make(chan struct{})
+	var first atomic.Bool
+	s.OnRequest = func(n int) {
+		s.Mu.Lock()
+		k, follows := s.Keys[n], s.Queries[n].Get("follow") == "true"
+		s.Mu.Unlock()
+		if k == key && follows && !first.Swap(true) {
+			followed.Fire()
+			<-release
+		}
+	}
+	f := webMirror(t)
+	svc, resolves := movingService(t, f, s)
+	unhold := sync.OnceFunc(func() { close(release) })
+	t.Cleanup(unhold)
+	tl, _ := tailOf(t, svc, TailRequest{Scope: web1Scope, Since: timeAt(0)})
+	before := takeRecords(t, tl.Frames.Frames, 2)
+	followed.Wait(t, "A's follow")
+	resolves.Drain()
+
+	s.Add(key, stampedLines(2, 3)...)
+	f.store.Apply(t, restartedWeb1())
+	s.Restart(key, stampedLines(10)...)
+	tell(t, f.pods, bookmark)
+	sendPod(t, f, "web-1")
+	resolves.Await(t, "the resolve after the restart")
+	unhold()
+
+	after := takeRecords(t, tl.Frames.Frames, 3)
+
+	a, b := containerID("uid-web-1", "app", 0), containerID("uid-web-1", "app", 1)
+	assert.Equal(t, []int{0, 1}, secondsOf(before))
+	assert.Equal(t, []bool{false, false}, previousOf(before))
+	assert.Equal(t, []int{2, 3, 10}, secondsOf(after))
+	assert.Equal(t, []bool{true, true, false}, previousOf(after))
+	assert.Equal(t, []string{a, a, b}, instancesOf(after))
+	noFrame(t, tl.Frames.Frames)
+}
+
+// web-1 restarted, and A's log is gone from the node: the file holds half of it. A
+// tail from before the restart names A's log, sends that half, then B's lines (case
+// 10, G22, G41).
+func TestATailFromBeforeARestartNamesTheOldInstancesUnservedLog(t *testing.T) {
+	t.Parallel()
+	s := newLogServer()
+	s.Add("prod/web-1/app", stampedLines(8, 9)...)
+	f := webMirror(t)
+	f.store.Apply(t, restartedWeb1())
+	svc, _ := serviceOver(t, f, s)
+	seed(t, svc, f, rowOf("web-1", "app"), logstore.Fill{Lines: secondLines(3, 4), AtBeginning: true})
+	tl, _ := tailOf(t, svc, TailRequest{Scope: web1Scope, Since: timeAt(0)})
+
+	n := takeFrame(t, tl.Frames.Frames)
+	a := takeRecords(t, tl.Frames.Frames, 2)
+	b := takeRecords(t, tl.Frames.Frames, 2)
+
+	require.NotNil(t, n.Notice, "a frame that is not a notice: %+v", n)
+	assert.Equal(t, refusal.CodeStreamSkipped, n.Notice.Code)
+	assert.Equal(t, &webPreviousStream, n.Notice.Stream)
+	assert.Equal(t, []int{3, 4}, secondsOf(a))
+	assert.Equal(t, []bool{true, true}, previousOf(a))
+	assert.Equal(t, []int{8, 9}, secondsOf(b))
+	assert.Equal(t, []bool{false, false}, previousOf(b))
+	assert.Nil(t, b[0].Gap)
+	noFrame(t, tl.Frames.Frames)
+}
+
+// previousOf is whether each record is of its container's previous instance.
+func previousOf(records []logline.Record) []bool {
+	out := make([]bool, len(records))
+	for i, rec := range records {
+		out[i] = rec.Stream.Previous
+	}
+	return out
+}

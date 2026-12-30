@@ -444,11 +444,16 @@ func (t *tail) keep(_ int64, message string) bool {
 }
 
 // run is the tail's loop. It catches up, starts the follows, then goes live until the
-// tail ends. A view that can give nothing more when the tail opens, its every source
-// already gone, ends at once, and a workload already deleted is named (sendDeleted). A
-// caller that stops taking frames delays only its own tail: its readers stop walking
-// and nothing else waits for them.
+// tail ends. It names first each previous log its probes found the cluster no longer
+// serves (nameProbed). A view that can give nothing more when the tail opens, its
+// every source already gone, ends at once, and a workload already deleted is named
+// (sendDeleted). A caller that stops taking frames delays only its own tail: its
+// readers stop walking and nothing else waits for them.
 func (t *tail) run(ctx context.Context, out chan<- TailFrame) error {
+	// Before any line: an ending below sends lines too (drain).
+	if err := t.nameProbed(ctx, out); err != nil {
+		return err
+	}
 	// Open's resolve answered, or there would be no tail.
 	if err := t.end(ctx, out, nil); err != nil {
 		return err
@@ -468,10 +473,11 @@ func (t *tail) run(ctx context.Context, out chan<- TailFrame) error {
 // follow holds each reading instance's follow open from its edge
 // (logsync.Handle.Follow), or from its log's beginning with none, once catching up has
 // stood its reader there: the follow saves the lines past the edge, which the live part
-// sends. A follow another tail holds is joined.
+// sends. A follow another tail holds is joined. A previous log the cluster no longer
+// serves has none.
 func (t *tail) follow(ctx context.Context) error {
 	for tr := range t.readers() {
-		if tr.state != readerReading {
+		if tr.state != readerReading || tr.r.unserved != nil {
 			continue
 		}
 		f, err := tr.syncer.Follow(ctx, tr.edge)
@@ -570,6 +576,14 @@ func (t *tail) catchUp(ctx context.Context, out chan<- TailFrame) error {
 //
 // The page's lines go before the notice of an instance the page excludes, whose lines
 // a caller drops from then on (G32).
+//
+// A reader stopped Replaced reads on from the page's cut, now from its instance's
+// previous log, unless it read nothing: no request serves its instance as the page
+// asked, and the live part reads it from its place.
+//
+// A page whose demand finds a previous log the cluster no longer serves names it at
+// once, before its lines and any wait (G41), and the reader keeps the finding, so no
+// later read asks for the log again.
 func (t *tail) catchUpPage(ctx context.Context, out chan<- TailFrame, c pageCursor, streams []stream, behind []*tailReader, rx *conflate.Receiver[int64, struct{}], kept map[*tailReader]readerResult) (pageCursor, []*tailReader, error) {
 	pq := t.catchUpQuery(c, streams, behind)
 	// Read before the walks, so a line a follow saves after its walk shows as progress.
@@ -591,6 +605,16 @@ func (t *tail) catchUpPage(ctx context.Context, out chan<- TailFrame, c pageCurs
 	var err error
 	if pq.readerResults, err = pq.readAll(ctx, readers); err != nil {
 		return pageCursor{}, nil, err
+	}
+	// Named before any wait for another reader's follow.
+	for i, rr := range pq.readerResults {
+		if rr.unserved == nil {
+			continue
+		}
+		behind[i].r.unserved = rr.unserved
+		if err := t.nameUnserved(ctx, out, behind[i]); err != nil { // coverage:ignore only a cancel between a page's reads and its notice
+			return pageCursor{}, nil, err
+		}
 	}
 	waiting := map[int64]*tailReader{}
 	for i, rr := range pq.readerResults {
@@ -623,27 +647,12 @@ func (t *tail) catchUpPage(ctx context.Context, out chan<- TailFrame, c pageCurs
 	}
 	// A page that is sent moves the cursor, which a kept result was read from.
 	clear(kept)
-	records, cutAt, notices := pq.cut()
+	records, cutAt, notices, capped := pq.cutLines()
+	notices = append(notices, capped...)
+	shown := countByInstance(records)
 	excluded, err := pq.excludeStopped(records, nil)
 	if err != nil { // coverage:ignore with no view to check, excludeStopped does not fail
 		return pageCursor{}, nil, err
-	}
-	frames := make([]TailFrame, 0, len(notices)+len(records)+len(excluded))
-	notify := func(notices []Notice) {
-		for _, n := range notices {
-			frames = append(frames, TailFrame{Notice: &n})
-		}
-	}
-	notify(notices)
-	for i := range records {
-		frames = append(frames, TailFrame{Record: &records[i]})
-	}
-	// A caller drops an excluded instance's lines from its notice on (G32).
-	notify(excluded)
-	for _, f := range frames {
-		if !send(ctx, out, f) {
-			return pageCursor{}, nil, ctx.Err()
-		}
 	}
 	next := pq.cursor
 	// An instance the page did not read keeps its place.
@@ -651,14 +660,16 @@ func (t *tail) catchUpPage(ctx context.Context, out chan<- TailFrame, c pageCurs
 	maps.Copy(next.positions, c.positions)
 	positions, _ := pq.cursor.positionsAhead(pq.readerResults, records, cutAt)
 	maps.Copy(next.positions, positions)
-	shown := countByInstance(records)
 	var still []*tailReader
 	for i, rr := range pq.readerResults {
 		tr, key := behind[i], keyOf(rr.st)
 		sentAll := shown[key] == len(rr.records)
 		switch {
-		case rr.stop.kind == stopReplaced:
-			panic("not implemented: step 15") // coverage:ignore step 15 builds the read of an instance that restarted
+		case rr.stop.kind == stopReplaced && rr.last == nil:
+			// No request serves the instance as the page asked, and the read moved
+			// nowhere: the live part reads on from its place, under the view as it
+			// resolves then.
+			tr.edge = nil
 		case next.excludes(rr.st), rr.stop.kind == stopLive && tr.short && sentAll:
 		case (rr.stop.kind == stopFar || rr.stop.kind == stopEnd) && sentAll:
 			tr.short = false
@@ -672,6 +683,23 @@ func (t *tail) catchUpPage(ctx context.Context, out chan<- TailFrame, c pageCurs
 			}
 		default:
 			still = append(still, tr)
+		}
+	}
+	frames := make([]TailFrame, 0, len(notices)+len(records)+len(excluded))
+	notify := func(notices ...Notice) {
+		for _, n := range notices {
+			frames = append(frames, TailFrame{Notice: &n})
+		}
+	}
+	notify(notices...)
+	for i := range records {
+		frames = append(frames, TailFrame{Record: &records[i]})
+	}
+	// A caller drops an excluded instance's lines from its notice on (G32).
+	notify(excluded...)
+	for _, f := range frames {
+		if !send(ctx, out, f) {
+			return pageCursor{}, nil, ctx.Err()
 		}
 	}
 	return next, still, nil
@@ -743,8 +771,9 @@ func savedSince(was, now *logstore.Pos) bool {
 // instances, each up to its edge, at a page's caps of lines and bytes. Its keep is
 // the grep alone, so in the padding too. Each instance reads over the tail's own
 // handle, under a page's tries and the instance's limits for the page (demandLimits),
-// which read every second whole, so a loud second is not skipped (G38). The page holds no handle of its own: the tail gives back its
-// handles when it closes.
+// which read every second whole, so a loud second is not skipped (G38). A reader
+// starts with what the tail knows of its previous log (reader.unserved). The page holds
+// no handle of its own: the tail gives back its handles when it closes.
 func (t *tail) catchUpQuery(c pageCursor, streams []stream, behind []*tailReader) *pageQuery {
 	budget := &walkBudget{}
 	budget.left.Store(t.s.set.walkBudget)
@@ -760,7 +789,7 @@ func (t *tail) catchUpQuery(c pageCursor, streams []stream, behind []*tailReader
 		covering:  t.s.covering,
 	}
 	for _, tr := range behind {
-		pq.streams = append(pq.streams, pageStream{stream: tr.r.st, row: tr.r.row, syncer: tr.syncer, far: &tr.edge.At})
+		pq.streams = append(pq.streams, pageStream{stream: tr.r.st, row: tr.r.row, syncer: tr.syncer, far: &tr.edge.At, unserved: tr.r.unserved})
 	}
 	return pq
 }
@@ -780,8 +809,8 @@ func (t *tail) readers() iter.Seq[*tailReader] {
 
 // probe finds tr's edge (logsync.Handle.ProbeEdge) over the tail's claim, and leaves
 // it nil for an empty log. A probe that failed after its tries excludes the instance:
-// denied where the cluster refused it, else read-failed. A fatal failure, or ctx's
-// end, is the error.
+// denied where the cluster refused it, else read-failed. A previous log the cluster no
+// longer serves is no failure (unserved). A fatal failure, or ctx's end, is the error.
 func (t *tail) probe(ctx context.Context, tr *tailReader) error {
 	e, ok, err := tr.syncer.ProbeEdge(ctx, t.claim.Get)
 	if err == nil {
@@ -796,15 +825,32 @@ func (t *tail) probe(ctx context.Context, tr *tailReader) error {
 	if fatal := kubelet.FatalError(err); fatal != nil {
 		return fatal
 	}
+	if rf, _ := refusal.As(err); rf.Code == refusal.CodeStreamSkipped {
+		return t.unserved(ctx, tr, err)
+	}
+	st := tr.r.st
 	// The words of a demand that ends the same way (logsync's tried).
 	reason, message := refusal.CodeReadFailed, "reading this log failed: "
 	if kubelet.FailureKind(err) == kubelet.FailDenied {
 		reason, message = refusal.CodeDenied, "the cluster refused to show this log: "
 	}
-	st := tr.r.st
 	t.excluded = mergeExclusions(t.excluded, []Exclusion{{Stream: st.lineKey(), Instance: st.gen.instance, Reason: reason, Message: message + err.Error()}})
 	tr.state = readerDone
 	return nil
+}
+
+// unserved takes cause, a probe's answer that the cluster no longer serves tr's previous
+// log: a retry would not bring it back, and the file's lines are all there is of it
+// (G22). The edge is the newest line the file holds of it, nil with none, so catching
+// up sends them.
+func (t *tail) unserved(ctx context.Context, tr *tailReader, cause error) error {
+	tr.r.unserved = &unservedLog{at: logstore.Oldest, cause: cause}
+	return t.reg.File().Read(ctx, func(rd logstore.Reader) error {
+		return rd.Lines(tr.r.row, logstore.Newest, logstore.Oldest, func(l logstore.Line) bool {
+			tr.edge, tr.r.unserved.at = &logsync.Edge{At: l.Pos, Message: l.Message}, l.Pos
+			return false
+		})
+	})
 }
 
 // standAtEdge stands tr's reader where the live part reads on from: at its edge's
@@ -878,6 +924,30 @@ func (t *tail) sendHole(ctx context.Context, out chan<- TailFrame, tr *tailReade
 	}
 	tr.r.hole = nil
 	notice := holeNotice(tr.r.st.lineKey(), *h)
+	return sendTailFrame(ctx, out, TailFrame{Notice: &notice})
+}
+
+// nameProbed names each previous log the tail's probes found the cluster no longer
+// serves, in G11's order of instances.
+func (t *tail) nameProbed(ctx context.Context, out chan<- TailFrame) error {
+	byStream := func(a, b *tailReader) int { return compareStreams(a.r.st, b.r.st) }
+	for _, tr := range slices.SortedFunc(t.readers(), byStream) {
+		if err := t.nameUnserved(ctx, out, tr); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// nameUnserved names tr's previous log, which the cluster no longer serves, in a
+// stream-skipped notice, once. The tail names it as soon as it finds out, so no way a
+// reader ends can leave it unnamed; what the file holds of the log is still sent (G41).
+func (t *tail) nameUnserved(ctx context.Context, out chan<- TailFrame, tr *tailReader) error {
+	if tr.r.unserved == nil || tr.named {
+		return nil
+	}
+	tr.named = true
+	notice := unservedNotice(tr.r.st, tr.r.unserved)
 	return sendTailFrame(ctx, out, TailFrame{Notice: &notice})
 }
 
@@ -1069,11 +1139,14 @@ func (t *tail) live(ctx context.Context, out chan<- TailFrame) error {
 			if ctx.Err() != nil { // coverage:ignore a cancel and the answer it forced come together, and the select takes either
 				return ctx.Err()
 			}
-			if err := t.takeAnswer(a); err != nil {
+			if err := t.takeAnswer(ctx, out, a); err != nil {
 				return err
 			}
 		case a := <-t.follows:
 			if err := t.followed(ctx, a); err != nil {
+				return err
+			}
+			if err := t.nameUnserved(ctx, out, a.reader); err != nil { // coverage:ignore only a cancel as a joiner's notice is sent
 				return err
 			}
 		case <-t.moved:
@@ -1175,10 +1248,15 @@ func (t *tail) demand(ctx context.Context, tr *tailReader, d logsync.Demand) err
 	return nil
 }
 
-// takeAnswer takes a (answered), and queues its reader when it walks again now.
-func (t *tail) takeAnswer(a demandAnswer) error {
+// takeAnswer takes a (answered), and queues its reader when it walks again now. An
+// answer that the cluster no longer serves the reader's previous log is named at once
+// (nameUnserved).
+func (t *tail) takeAnswer(ctx context.Context, out chan<- TailFrame, a demandAnswer) error {
 	walk, err := t.answered(a)
 	if err != nil {
+		return err
+	}
+	if err := t.nameUnserved(ctx, out, a.reader); err != nil {
 		return err
 	}
 	if walk {
@@ -1189,11 +1267,13 @@ func (t *tail) takeAnswer(a demandAnswer) error {
 
 // answered takes a, how a reader's demand ended, and answers whether the reader walks
 // again now. Covered and Cut walk again, across what the read proved. Live waits for
-// the reader's next wake, unless one came while the demand ran. Replaced, as a deleted
-// pod's demand ends, waits for the view's next resolve, whatever it saved. An answer
-// to a demand the reader no longer waits on, since it left the view, is dropped. A
-// demand Replaced because its instance's container restarted is asked again as the
-// previous log, at once where a resolve has shown the restart, else once one does.
+// the reader's next wake, unless one came while the demand ran. A previous log the
+// cluster no longer serves walks again over what the file holds of it (G22). Replaced,
+// as a deleted pod's demand ends, waits for the view's next resolve, whatever it saved.
+// An answer to a demand the reader no longer waits on, since it left the view, is
+// dropped. A demand Replaced because its instance's container restarted is asked again
+// as the previous log, at once where a resolve has shown the restart, else once one
+// does. Either way the reader keeps what the read proved for its next walk.
 func (t *tail) answered(a demandAnswer) (walk bool, err error) {
 	tr, o := a.reader, a.outcome
 	if a.demand != tr.demand {
@@ -1214,8 +1294,21 @@ func (t *tail) answered(a demandAnswer) (walk bool, err error) {
 	case logsync.Live:
 		tr.covered, tr.idle = nil, !woken
 		return woken, nil
+	case logsync.Ended:
+		if u := unservedBy(o, at); u != nil {
+			tr.r.unserved, tr.r.proved, tr.covered = u, o.Proved, nil
+			// Its follow would ask for the log again.
+			t.release(tr.following, nil)
+			tr.following = nil
+			// The gap its first look stopped at is lost now, and its first line carries
+			// the hole.
+			tr.r.lookAgain()
+			return true, nil
+		}
 	case logsync.Replaced:
 		tr.covered = nil
+		// The read proved the stretch up to the lines it saved.
+		tr.r.proved = o.Proved
 		if tr.r.st.ask() != tr.asked {
 			// A resolve has shown the instance served another way since the demand was
 			// sent: the reader asks again.
@@ -1325,9 +1418,10 @@ func (t *tail) drainTo(ctx context.Context, out chan<- TailFrame, tr *tailReader
 			return err
 		}
 		// A walk that spent its bytes stops Cut with saved lines ahead.
-		if res.stop.kind != stopFull && res.stop.kind != stopCut {
-			return t.sendHole(ctx, out, tr)
+		if res.stop.kind == stopFull || res.stop.kind == stopCut {
+			continue
 		}
+		return t.sendHole(ctx, out, tr)
 	}
 }
 

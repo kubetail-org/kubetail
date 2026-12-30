@@ -166,8 +166,8 @@ owns the log store and is the cluster service's `CacheFileOwner`.
   generation.
 - **A later instance waits until each earlier one stops (`tail.stop`).**
 - A reader ended by an error sends one `stream-skipped` notice a generation, unless
-  waiting to start or gone. One whose instance no request serves sends what
-  the file holds, then leaves a `Gap` (`leave`).
+  waiting to start or gone. An unserved previous log is named when found
+  (`nameUnserved`); the file's lines are still sent.
 - **A tail walks the file from a watermark per reader.** One tailer per stream is shared through
   the registry and outlives its last tail by `TailGrace`. Tailers hand lines to the file's writer
   (`logstore/writer.go`) in batches; a tailer the writer cannot take from within `WriteWait`

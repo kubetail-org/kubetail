@@ -83,6 +83,9 @@ type tailReader struct {
 	// pageLimits is what the instance's demands of one catch-up page spend together,
 	// nil for a reader the live part reads. Its demands read it on their own goroutines.
 	pageLimits atomic.Pointer[kubelet.Limits]
+	// named is whether the tail has named the instance's previous log, which the cluster
+	// no longer serves (reader.unserved), in a notice.
+	named bool
 	// changes pings on each commit to the instance's row, from before the reader's
 	// first live walk.
 	changes *conflate.Receiver[int64, struct{}]

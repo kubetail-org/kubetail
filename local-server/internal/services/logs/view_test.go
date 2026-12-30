@@ -163,7 +163,7 @@ func TestAPodDeletedUnderATailLeavesTheOthersRead(t *testing.T) {
 	tl, _ := tailOf(t, svc, TailRequest{Scope: webScope, Since: timeAt(0)})
 	takeRecords(t, tl.Frames.Frames, 4)
 	// A line of web-1 sent live: its follow found it in the mirror. One that looks
-	// once the pod is gone ends, and its reader's demand is step 15's.
+	// once the pod is gone ends, its reader having left the view.
 	writeWeb(s, "web-1", 21)
 	takeRecords(t, tl.Frames.Frames, 1)
 	resolves.Drain()
@@ -675,6 +675,25 @@ func TestAJoinerWhoseHandleCannotBeTakenFailsTheTail(t *testing.T) {
 	assert.Empty(t, tl.ready)
 }
 
+// A joiner's probe found its previous log unserved, and the log file is cleared before
+// the tail takes the answer: the tail fails with the file's error.
+func TestAJoinerFoundUnservedOverAClearedFileFailsTheTail(t *testing.T) {
+	t.Parallel()
+	svc, f := followService(t, webServer())
+	reg, err := svc.registry("7", f.active.Cache.ID, f.active.Cache.Spec.ServerUID)
+	require.NoError(t, err)
+	tl := newTail(svc, "7", nil, reg, pageCursor{scope: webScope}, nil, TailRequest{})
+	ids, err := reg.PutStreams(t.Context(), []logstore.Stream{rowOf("web-1", "app")})
+	require.NoError(t, err)
+	tr := tl.newReader(web1Stream(), ids[0])
+	require.NoError(t, svc.Clear(int64(f.active.Cache.ID)))
+
+	err = tl.followed(t.Context(), followAnswer{reader: tr, unserved: errSkipped})
+
+	require.ErrorIs(t, err, logstore.ErrClosed)
+	assert.Empty(t, tl.ready)
+}
+
 // A reader that leaves the view with a demand in flight cancels it, gives back its
 // follow and its handle, and the demand's answer is dropped.
 func TestAReaderThatLeavesCancelsItsDemand(t *testing.T) {
@@ -731,11 +750,15 @@ func reconcilingTail(t *testing.T, f *fakeService, s http.Handler, req TailReque
 	require.NoError(t, err)
 	_, start, _, err := tailStartCursor(req, at(20*time.Second))
 	require.NoError(t, err)
-	tl := newTail(svc, "7", nil, reg, start, nil, req)
+	// A joiner that reads a previous log probes it over the claim.
+	claim, err := kubelet.Open(t.Context(), svc.clusters, "7", f.active.Cache.Spec.ServerUID, svc.set.retry)
+	require.NoError(t, err)
+	tl := newTail(svc, "7", claim, reg, start, nil, req)
 	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(func() {
 		cancel()
 		tl.running.Wait()
+		claim.Close()
 	})
 	return tl, ctx
 }
@@ -1329,11 +1352,15 @@ func TestAReaderThatJoinsAsAnotherLeavesSharesNoQueryYet(t *testing.T) {
 	svc, _ := movingService(t, f, s)
 	reg, err := svc.registry("7", f.active.Cache.ID, f.active.Cache.Spec.ServerUID)
 	require.NoError(t, err)
-	tl := newTail(svc, "7", nil, reg, pageCursor{scope: web1Scope}, nil, TailRequest{})
+	// A joiner that reads a previous log probes it over the claim.
+	claim, err := kubelet.Open(t.Context(), svc.clusters, "7", f.active.Cache.Spec.ServerUID, svc.set.retry)
+	require.NoError(t, err)
+	tl := newTail(svc, "7", claim, reg, pageCursor{scope: web1Scope}, nil, TailRequest{})
 	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(func() {
 		cancel()
 		tl.running.Wait()
+		claim.Close()
 		for tr := range tl.readers() {
 			tl.releaseNow(tr.following, tr.syncer)
 		}
@@ -1363,11 +1390,14 @@ func TestAReaderThatLeftJoinsAgainAheadOfALaterInstance(t *testing.T) {
 	svc, _ := movingService(t, f, s)
 	reg, err := svc.registry("7", f.active.Cache.ID, f.active.Cache.Spec.ServerUID)
 	require.NoError(t, err)
-	tl := newTail(svc, "7", nil, reg, pageCursor{scope: web1Scope}, nil, TailRequest{})
+	claim, err := kubelet.Open(t.Context(), svc.clusters, "7", f.active.Cache.Spec.ServerUID, svc.set.retry)
+	require.NoError(t, err)
+	tl := newTail(svc, "7", claim, reg, pageCursor{scope: web1Scope}, nil, TailRequest{})
 	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(func() {
 		cancel()
 		tl.running.Wait()
+		claim.Close()
 		for tr := range tl.readers() {
 			tl.releaseNow(tr.following, tr.syncer)
 		}
@@ -1384,4 +1414,157 @@ func TestAReaderThatLeftJoinsAgainAheadOfALaterInstance(t *testing.T) {
 	assert.Equal(t, readerJoining, earlier.state)
 	assert.Same(t, earlier, in.turn())
 	assert.Equal(t, readerReading, later.state)
+}
+
+// web-3 joins the Deployment after a restart: its previous instance finished at
+// 10:00:05, before the tail's start. The tail reads web-3's current instance, and
+// asks for no previous log (G41).
+func TestAPodThatJoinsAfterARestartIsNotAskedForAPreviousLogBeforeTheStart(t *testing.T) {
+	t.Parallel()
+	s := web3Server()
+	f := webMirror(t)
+	svc, resolves := movingService(t, f, s)
+	tl, _ := tailOf(t, svc, TailRequest{Scope: webScope, Since: timeAt(10 * time.Second)})
+	takeRecords(t, tl.Frames.Frames, 1)
+	resolves.Drain()
+
+	body := pod("web-3", "uid-web-3", "node-a", webReplicaSet(), container{name: "app", restarted: true})
+	appStatus(body)["lastState"].(map[string]any)["terminated"].(map[string]any)["finishedAt"] = "2026-10-08T10:00:05Z"
+	f.store.Apply(t, body)
+	tell(t, f.pods, bookmark)
+	tell(t, f.pods, podFrame(cluster.CollectionWatchFrameAdded, "web-3"))
+	resolves.Await(t, "the resolve after web-3 joined")
+	writeWeb(s, "web-3", 21)
+
+	live := takeRecords(t, tl.Frames.Frames, 1)
+	assert.Equal(t, []string{"web-3"}, podsOfRecords(live))
+	assert.Equal(t, []int{21}, secondsOf(live))
+	assert.Empty(t, s.RequestsOf("prod/web-3/app/previous"))
+}
+
+// web-3 joins the Deployment after a restart, its previous instance finished at
+// 10:00:15, after the tail's start, and the node has removed that log. The tail names
+// web-3's previous log, then reads its current instance: the previous one holds up
+// nothing (G41).
+func TestAPodThatJoinsWithItsPreviousLogRemovedIsNamedAndReadOn(t *testing.T) {
+	t.Parallel()
+	s := web3Server()
+	f := webMirror(t)
+	svc, resolves := movingService(t, f, s)
+	tl, _ := tailOf(t, svc, TailRequest{Scope: webScope, Since: timeAt(10 * time.Second)})
+	takeRecords(t, tl.Frames.Frames, 1)
+	resolves.Drain()
+
+	body := pod("web-3", "uid-web-3", "node-a", webReplicaSet(), container{name: "app", restarted: true})
+	appStatus(body)["lastState"].(map[string]any)["terminated"].(map[string]any)["finishedAt"] = "2026-10-08T10:00:15Z"
+	f.store.Apply(t, body)
+	tell(t, f.pods, bookmark)
+	tell(t, f.pods, podFrame(cluster.CollectionWatchFrameAdded, "web-3"))
+	resolves.Await(t, "the resolve after web-3 joined")
+	writeWeb(s, "web-3", 21)
+
+	n := takeFrame(t, tl.Frames.Frames)
+	require.NotNil(t, n.Notice, "a frame that is not a notice: %+v", n)
+	assert.Equal(t, refusal.CodeStreamSkipped, n.Notice.Code)
+	assert.Equal(t, &refusal.Stream{Namespace: "prod", PodName: "web-3", ContainerName: "app", Previous: true}, n.Notice.Stream)
+	live := takeRecords(t, tl.Frames.Frames, 1)
+	assert.Equal(t, []string{"web-3"}, podsOfRecords(live))
+	assert.Equal(t, []int{21}, secondsOf(live))
+	assert.NotEmpty(t, s.RequestsOf("prod/web-3/app/previous"))
+	assert.Zero(t, s.FollowsOpened("prod/web-3/app/previous"))
+}
+
+// web-3 joins after a restart, and the cluster answers 401 for its previous log: the
+// tail ends as unauthorized, as a tail that opens on that answer does (G42).
+func TestAJoinerWhosePreviousLogIsUnauthorizedEndsTheTail(t *testing.T) {
+	t.Parallel()
+	s := web3Server()
+	refusing := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "/web-3/") && r.URL.Query().Get("previous") == "true" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		s.ServeHTTP(w, r)
+	})
+	f := webMirror(t)
+	svc, resolves := movingService(t, f, refusing)
+	tl, _ := tailOf(t, svc, TailRequest{Scope: webScope, Since: timeAt(10 * time.Second)})
+	takeRecords(t, tl.Frames.Frames, 1)
+	resolves.Drain()
+
+	body := pod("web-3", "uid-web-3", "node-a", webReplicaSet(), container{name: "app", restarted: true})
+	appStatus(body)["lastState"].(map[string]any)["terminated"].(map[string]any)["finishedAt"] = "2026-10-08T10:00:15Z"
+	f.store.Apply(t, body)
+	tell(t, f.pods, bookmark)
+	tell(t, f.pods, podFrame(cluster.CollectionWatchFrameAdded, "web-3"))
+
+	ended := endedFrame(t, tl.Frames)
+	assert.Equal(t, refusal.CodeUnauthorized, ended.Code)
+	assert.Zero(t, s.FollowsOpened("prod/web-3/app/previous"))
+}
+
+// A reader that left the view before it sent a line joins again, and its probe finds
+// its previous log removed: its next walk looks below its start again. One that has
+// yet to look keeps the look it owes.
+func TestARejoiningReaderFoundUnservedLooksBelowItsStartAgain(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name             string
+		looked, lookFrom *logstore.Pos
+	}{
+		{"it looked before it left", new(posAt(3 * time.Second)), nil},
+		{"it has yet to look", nil, new(posAt(3 * time.Second))},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			file, row := readerFile(t)
+			tl := liveTailOf(liveReader(file, row, web1Stream(), liveEnd, posAt(3*time.Second)))
+			tl.reg = logsync.NewRegistry(file, nil, nil, logsync.DefaultTiming)
+			t.Cleanup(func() { _ = tl.reg.Close() })
+			tr := tl.containers[web1App].readers[0]
+			tr.r.looked, tr.r.lookFrom = tc.looked, tc.lookFrom
+
+			require.NoError(t, tl.followed(t.Context(), followAnswer{reader: tr, unserved: errSkipped}))
+			tr.unlisten()
+
+			assert.Equal(t, new(posAt(3*time.Second)), tr.r.lookFrom)
+			assert.NotNil(t, tr.r.unserved)
+		})
+	}
+}
+
+// web-1's app has finished, in a pod that runs on. A tail reads it to its end once,
+// and reads it no more when the pod changes for another reason (case 13, G42).
+func TestAFinishedContainerIsReadToItsEndOnce(t *testing.T) {
+	t.Parallel()
+	const key = "prod/web-1/app"
+	s := newLogServer()
+	s.Add(key, stampedLines(0, 1)...)
+	s.End(key)
+	f := webMirror(t)
+	stopped := func() map[string]any {
+		return finished(webPod("web-1", "node-a", container{name: "app"}, container{name: "istio-proxy"}))
+	}
+	f.store.Apply(t, stopped())
+	svc, resolves := movingService(t, f, s)
+	tl, _ := tailOf(t, svc, TailRequest{Scope: web1Scope, Since: timeAt(0)})
+	assert.Equal(t, []int{0, 1}, secondsOf(takeRecords(t, tl.Frames.Frames, 2)))
+	// The follow's end wakes the reader, whose read past the follow finds the end.
+	require.Eventually(t, func() bool {
+		asked := s.RequestsOf(key)
+		return s.FollowsOpened(key) == 1 && s.FollowsClosed(key) == 1 && asked[len(asked)-1].Get("follow") == ""
+	}, testutil.Timeout, time.Millisecond)
+	resolves.Drain()
+	asked := len(s.RequestsOf(key))
+
+	labelled := stopped()
+	labelled["metadata"].(map[string]any)["labels"] = map[string]any{"tier": "web"}
+	f.store.Apply(t, labelled)
+	tell(t, f.pods, bookmark)
+	tell(t, f.pods, podFrame(cluster.CollectionWatchFrameModified, "web-1"))
+	resolves.Await(t, "the resolve after web-1's labels moved")
+
+	noFrame(t, tl.Frames.Frames)
+	assert.Len(t, s.RequestsOf(key), asked)
+	assert.Equal(t, 1, s.FollowsOpened(key))
 }

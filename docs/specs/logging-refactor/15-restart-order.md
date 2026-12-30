@@ -76,12 +76,11 @@ wait. At 10:02:10 the rest of A's lines are sent, then B's, with none missing.
 ### 4. Previous logs
 
 - **A tail asks for no previous log that finished before its start.**
-- **A previous log the cluster does not serve is always named in a notice**, and what the file
-  holds of it is sent first.
+- **A previous log the cluster does not serve is always named in a notice**, as soon as the tail
+  finds out. What the file holds of it is still sent.
 - **A previous log that fails for a moment is asked for again.**
 - **A previous instance neither ends a tail nor keeps it open.**
-- **The lost end of an instance the caller holds a line of is a hole**, though this tail sent none
-  of it.
+- **The lost end of such a log is no hole.** The notice says the log is incomplete.
 
 ### 5. A restart within one second
 
@@ -135,7 +134,49 @@ Built in this order. Each is one PR into `wip/logging-refactor`.
      live tail, twice in a row now and then, and the tail must send each instance's lines once,
      in order, an earlier instance's first. A restart while a tail catches up, and a log the
      node no longer serves, are task 3's, and the script makes neither.
-3. **Previous logs.** Status: Planned.
+3. **Previous logs.** Status: Done.
+
+   - `tail.reads` is `pageQuery.past`'s rule going newer (`pageCursor.pastNewer`): it leaves
+     out a previous instance that finished before its own place in the start, or a later
+     instance's. `tail.add` leaves its reader done, so `open` and `reconcile` take no handle
+     and probe nothing.
+   - A probe that finds a previous log the cluster no longer serves excludes nothing
+     (`tail.unserved`). `logsync` says so by the request that failed (`unservedCause`), since a
+     restart can move an instance to its previous log between two tries. The reader is unserved,
+     its edge the newest line the file holds of it, and it follows nothing. A demand that ends
+     `Ended` as `stream-skipped` makes it unserved the same way (`unservedBy`, shared with the
+     page reader). It then walks the file, every live gap lost.
+   - The tail names an unserved log once, when it finds out (`nameUnserved`): before any line
+     for a probe's finding (`nameProbed`), before the page's lines and any wait for a catch-up
+     page's, and at the answer for a live demand's or a joiner's probe's. Nothing is owed when
+     the reader ends, so no way of ending leaves the log unnamed.
+   - A catch-up page's reader starts with what the tail knows (`pageStream.unserved`), so a log
+     found unserved is asked for once.
+   - The lost end of an unserved log is no hole: the notice says the log is incomplete.
+   - A joiner that reads a previous log probes it before it asks for its follow, on the
+     goroutine that asks (`readLive`): a follow does not say a log is unserved, and would hold
+     the container's next instance for good. A fatal failure of the probe fails the tail. Any
+     other answer is left to the follow.
+   - A reader a live demand finds unserved gives back its follow, which would ask for the log
+     again.
+   - The notice names the previous log whatever the resolve shows (`unservedNotice`): a restart
+     can outrun it.
+   - A reader found unserved before it sent a line, live or as it joins again, makes its first
+     look again (`reader.lookAgain`), so its first line carries a hole below its start.
+   - A previous log that fails for a moment is tried again under the caller's `Tries`, as any
+     read is. A test pins it.
+   - A demand that ends `Replaced` keeps what its read proved for the reader's next walk.
+     Catching up: a reader stopped `Replaced` that read nothing drops its edge and leaves
+     catching up, so the live part reads it from its place; one that read lines reads on from
+     the page's cut.
+   - A previous instance ends nothing and keeps nothing open: an unserved one is never
+     excluded, and `allGone` counts sources alone.
+   - Acceptance cases 6, 9, 10 and 13. Case 6 runs through `TailFromCursor` over a restart the
+     mirror drives under an open tail, A's follow held until the tail has resolved it. Case 9
+     runs over an opened tail and a pod that joins. Case 10 runs through `TailFromCursor` from
+     before the restart, over an opened tail's catching up, and live over a hand-built tail:
+     each sends the notice when the log is found unserved, A's lines, then B's lines. Case 13
+     runs through `TailFromCursor` over a pod that changes after its container finished.
 
 ## Acceptance cases
 
@@ -155,8 +196,8 @@ Built in this order. Each is one PR into `wip/logging-refactor`.
    (G41)
 8. The view shows A and B at once, and B's follow is taken first. B's lines wait for A's. (G41)
 9. A tail from now asks for no log of an instance that finished before now. (G41)
-10. A's log is gone from the node, and the file holds half of it. The tail sends that half, a
-    notice, then B's lines. (G41)
+10. A's log is gone from the node, and the file holds half of it. The tail sends a notice,
+    that half, then B's lines. (G41)
 11. A's log answers 403 while it waits its turn. The notice is sent at A's turn, and A is not
     read again, at any generation. (G28, G41)
 12. Two restarts in a row, A, B, C: the tail reads B though it never saw B run. (G16, G41)
@@ -166,3 +207,13 @@ Built in this order. Each is one PR into `wip/logging-refactor`.
 ## What still panics
 
 - A follow that reports a failure (step 16).
+
+## Left to step 16
+
+A follow does not say that its log is removed or refused. Until it does:
+
+- A joiner whose probe of its previous log fails for a moment, then finds the log removed, is
+  followed, and holds its container's next instance.
+- A joiner whose probe of its previous log is answered 403 is followed, not excluded.
+- A probe's or a demand's finding that a log is unserved is dropped when its reader leaves the
+  view before the tail takes the answer. The reader asks again if it joins again.

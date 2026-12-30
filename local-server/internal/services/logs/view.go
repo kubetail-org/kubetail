@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/kubelet"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logsync"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/refusal"
@@ -347,17 +348,36 @@ func (t *tail) add(tr *tailReader, streams []stream) {
 // wait behind another caller's demand of the instance, and holds up no other reader.
 // Until the loop takes the answer, the goroutine owns the follow; once the tail ends
 // it gives back the follow and the handle.
+//
+// A joiner that reads a previous log probes it first, on that goroutine: a follow
+// does not say that the cluster no longer serves a log, and would hold up the
+// container's next instance for good. A previous log found so has none to follow, and
+// reads at once. A fatal failure of the probe fails the tail, and any other answer is
+// left to the follow.
 func (t *tail) readLive(ctx context.Context, tr *tailReader) error {
 	if err := t.take(tr); err != nil {
 		return err
 	}
+	if tr.r.unserved != nil {
+		return t.followed(ctx, followAnswer{reader: tr, syncer: tr.syncer})
+	}
 	joinCtx, stop := context.WithCancel(ctx)
 	tr.state, tr.stopJoin = readerJoining, stop
-	h, edge := tr.syncer, tr.edge
+	h, edge, previous := tr.syncer, tr.edge, tr.r.st.ask() == askPrevious
 	t.running.Go(func() {
 		defer stop()
-		f, err := h.Follow(joinCtx, edge)
-		a := followAnswer{reader: tr, syncer: h, following: f, err: err}
+		a := followAnswer{reader: tr, syncer: h}
+		if previous {
+			_, _, err := h.ProbeEdge(joinCtx, t.claim.Get)
+			if rf, _ := refusal.As(err); rf.Code == refusal.CodeStreamSkipped {
+				a.unserved = err
+			}
+			a.err = kubelet.FatalError(err)
+		}
+		if a.unserved == nil && a.err == nil {
+			a.following, a.err = h.Follow(joinCtx, edge)
+		}
+		f := a.following
 		select {
 		case t.follows <- a:
 		case <-ctx.Done():
@@ -368,11 +388,13 @@ func (t *tail) readLive(ctx context.Context, tr *tailReader) error {
 }
 
 // followAnswer is how the follow a joiner asked for over syncer, its handle, was
-// taken: following, or err with none.
+// taken: following, or err with none. unserved is why no follow was asked for: the
+// joiner's probe found the cluster no longer serves its previous log.
 type followAnswer struct {
 	reader    *tailReader
 	syncer    *logsync.Handle
 	following *logsync.Following
+	unserved  error
 	err       error
 }
 
@@ -389,6 +411,14 @@ func (t *tail) followed(ctx context.Context, a followAnswer) error {
 	tr.stopJoin = nil
 	if a.err != nil {
 		return a.err
+	}
+	if a.unserved != nil {
+		if err := t.unserved(ctx, tr, a.unserved); err != nil {
+			return err
+		}
+		// A reader that left and joins again made its first look while the log was
+		// served.
+		tr.r.lookAgain()
 	}
 	tr.following, tr.state = a.following, readerReading
 	t.share()
