@@ -65,9 +65,6 @@ type settings struct {
 	// retry how long it waits to resolve again after the mirror could not answer.
 	settle time.Duration
 	retry  time.Duration
-	// instanceWait is how long an earlier instance may hold up a later one with no
-	// progress before a tail gives it up.
-	instanceWait time.Duration
 	// edgeWait is how long catching up waits, with no commit, for a follow to save up
 	// to an instance's edge before it goes on from where the follow stands.
 	edgeWait time.Duration
@@ -98,17 +95,16 @@ func New(clusters cluster.Service, dir string, ret logstore.Retention) *Service 
 		files:    files,
 		caches:   map[int64]*cacheFile{},
 		set: settings{
-			pageTries:    logsync.PageTries,
-			timing:       timing,
-			walkBudget:   64 << 20,
-			quota:        kubelet.DefaultQuota,
-			lookBytes:    ret.LookBytes,
-			settle:       250 * time.Millisecond,
-			retry:        time.Second,
-			instanceWait: 30 * time.Second,
-			edgeWait:     30 * time.Second,
-			outageLimit:  2 * time.Minute,
-			now:          time.Now,
+			pageTries:   logsync.PageTries,
+			timing:      timing,
+			walkBudget:  64 << 20,
+			quota:       kubelet.DefaultQuota,
+			lookBytes:   ret.LookBytes,
+			settle:      250 * time.Millisecond,
+			retry:       time.Second,
+			edgeWait:    30 * time.Second,
+			outageLimit: 2 * time.Minute,
+			now:         time.Now,
 		},
 	}
 	files.SetPodsGone(s.podsGone)

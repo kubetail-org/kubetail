@@ -539,8 +539,12 @@ moment later, comes after it.
 timestamps.** Guarantee, any history.
 
 Only the pod's status tells the order of a container's instances, since a node's clock can be
-set back. A later instance's lines wait for the earlier instance's. Once a later instance has
-sent a line, no earlier instance sends one.
+set back. A later instance's lines wait for the earlier instance's, for as long as the earlier
+one is still read (G41).
+
+An earlier instance's line that reaches the log file late is still sent, though a later
+instance has sent lines: catching up can leave one behind (G37). No line is dropped to keep
+the order.
 
 Catching up is paging, so it follows G14 instead.
 
@@ -1058,8 +1062,9 @@ G17, G45 and G47 state the exceptions to "once".
   match the grep.
 - `MaxMessageBytes` and `ForModel` cut each message as a page's do.
 - A tail reads every second whole, a loud one included. G23 holds for pages alone.
-- A hole is carried by the next line sent of its instance (G21). It reaches back no further
-  than the tail's start or the caller's `Seen` line, whichever is later.
+- A hole is carried by the next line sent of its instance (G21). A hole the tail makes, for a
+  stretch it did not read, starts no earlier than the tail's place in the instance. A hole the
+  log file already holds is given whole, though it starts before the tail does (G21).
 - A line older than the tail's place in an instance is never sent, whenever it reaches the log
   file.
 
@@ -1082,8 +1087,9 @@ sends none of them.
   the tail's start when it appears. The same holds for a container that has not started.
 - Under a node filter, a pod's lines stop when its node no longer passes the filter, and start
   when it does.
-- A deleted pod leaves the view once the lines the log file holds of it are sent. A pod is
-  deleted once the cluster cache records that the cluster deleted it.
+- A deleted pod leaves the view once the lines the log file holds of it are sent, a hole
+  marking each gap (G21). A pod is deleted once the cluster cache records that the cluster
+  deleted it.
 - A pod with a deleted pod's name and another UID is another pod.
 
 Example: a rollout adds `web-3` and deletes `web-1`. The tail goes on with `web-2` and `web-3`,
@@ -1112,16 +1118,21 @@ would have excluded `web-1` after two and gone on with `web-2`.
 
 #### G41. An instance that holds up the next
 
-**An earlier instance that holds up a later one is given up after a bounded wait.** Guarantee,
-any history.
+**A later instance waits until the earlier instance stops being read, and no longer.**
+Guarantee, any history.
 
-A later instance's lines wait for the earlier instance's (G16). When the earlier one makes no
-progress for about 30 seconds (a target) while a later one waits, the tail gives it up:
+A later instance's lines wait for the earlier instance's (G16). The earlier instance stops
+being read when:
 
-1. It sends what the log file holds of the earlier instance.
-2. It sends a notice that says so.
-3. It goes on with the later instance. That instance's first line carries a hole: the end of
-   the earlier instance may be missing (G21).
+- it is read to its end,
+- it leaves the view, or
+- it is excluded (G40).
+
+The tail then goes on with the later instance. An earlier instance that is slow but still read
+is waited for.
+
+While a later instance waits, the tail asks for the earlier instance's lines again every ten
+seconds. It gives up on none of them.
 
 Further rules for a previous instance:
 
@@ -1132,11 +1143,13 @@ Further rules for a previous instance:
 - A tail does not ask for a previous log that finished before the tail's start.
 - When the caller holds a line of an instance, the lost end of that instance is a hole, though
   this tail sent no line of it.
-- Live, an instance first seen after the tail has sent a line of a later instance is not read.
-  Catching up has no such rule: it orders instances by timestamp (G14).
+- Live, an instance first seen after the tail has sent a line of a later instance is read
+  too. Its lines come next, and the later instance's wait for them.
 
-Example: `web-1` restarts. The node cannot serve instance A's log for a minute. After 30 seconds
-the tail sends a notice and instance B's lines, the first of them carrying the hole.
+Example: `web-1` restarts. The node cannot serve instance A's log for a minute. Instance B's
+lines wait. After the minute the tail sends the rest of A's lines, then B's, with none missing.
+Had the node not served A's log for three minutes, the tail would have excluded A after two and
+gone on with B.
 
 #### G42. Endings
 
@@ -1153,7 +1166,8 @@ the tail sends a notice and instance B's lines, the first of them carrying the h
 | The log file closes or fails, or a watch of the cluster cache fails | An error, with no frame |
 | The caller cancels | Nothing: no frame and no error |
 
-A tail delivers the lines it holds before it ends. An ending the user can read is an `Ended`
+A tail delivers what the log file holds of each instance it reads before it ends, a hole
+marking each gap (G21). An ending the user can read is an `Ended`
 frame, not an error.
 
 A source is **finished** or **gone** when no new line can come from it:

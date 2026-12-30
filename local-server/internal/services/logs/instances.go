@@ -36,8 +36,8 @@ type readerState int
 const (
 	// readerReading is a reader that has the turn, or waits for it.
 	readerReading readerState = iota
-	// readerDone is a reader whose instance was read to its end, or given up. It stays
-	// done.
+	// readerDone is a reader whose instance was read to its end, or is not read. It
+	// stays done.
 	readerDone
 	// readerStopped is a reader whose log is gone from the node. It keeps its place,
 	// and reads on when the view shows its instance at another generation. A reader a
@@ -83,8 +83,6 @@ type tailReader struct {
 	// pageLimits is what the instance's demands of one catch-up page spend together,
 	// nil for a reader the live part reads. Its demands read it on their own goroutines.
 	pageLimits atomic.Pointer[kubelet.Limits]
-	// sent is whether the tail has sent a line of the instance.
-	sent bool
 	// changes pings on each commit to the instance's row, from before the reader's
 	// first live walk.
 	changes *conflate.Receiver[int64, struct{}]
@@ -97,6 +95,14 @@ type tailReader struct {
 	// to its row, or its follow reading from a new place. woken is a wake that came
 	// while its demand was in flight.
 	idle, woken bool
+	// held is a reader with a walk to make that waits for an earlier instance of its
+	// container to pass the turn on.
+	held bool
+	// asked is the request that served the reader's instance when its demand was sent.
+	// replaced is a reader whose demand ended Replaced under the request that serves it
+	// still: it walks again at the view's next resolve (stay).
+	asked    ask
+	replaced bool
 	// covered is where the reader's last demand stood when it ended Covered or Cut,
 	// nil otherwise, and resent whether the demand after it stood there too: a third
 	// leaves the reader in the gap (errNoProgress).
@@ -110,6 +116,12 @@ func (tr *tailReader) ready() bool {
 	return tr.state == readerReading && tr.demand == nil && !tr.idle
 }
 
+// active is whether tr reads live or is joining: its instance is in the view, and its
+// lines are still to send.
+func (tr *tailReader) active() bool {
+	return tr.state == readerReading || tr.state == readerJoining
+}
+
 // unlisten closes tr's listen on its row's commits, if it has one.
 func (tr *tailReader) unlisten() {
 	if tr.changes != nil {
@@ -120,19 +132,14 @@ func (tr *tailReader) unlisten() {
 
 // instances is one container's readers, in restart order, which only the pod's status
 // tells: a node's clock can be set back, so timestamps cannot. A later instance's lines
-// wait for an earlier one's, though its follow may have saved them first. Once a later
-// instance sends a line, no earlier one does.
+// wait for an earlier one's, though its follow may have saved them first.
 type instances struct {
 	readers []*tailReader
-	// waitSince is when a later instance began to wait on an earlier one that is not
-	// being read, zero while none waits.
-	waitSince time.Time
 }
 
 // join puts tr in restart order among in's readers: before the first whose instance
 // started after its own, or else last. Only tr's stream tells the order: the readers
-// it joins may hold theirs from an earlier resolve. Live, an instance first seen once
-// the tail has sent a line of a later one is not read: tr is done.
+// it joins may hold theirs from an earlier resolve.
 func (in *instances) join(tr *tailReader) {
 	at := slices.IndexFunc(in.readers, func(other *tailReader) bool {
 		return startedAfter(tr.r.st, other.r.st.gen.instance)
@@ -141,16 +148,6 @@ func (in *instances) join(tr *tailReader) {
 		at = len(in.readers)
 	}
 	in.readers = slices.Insert(in.readers, at, tr)
-	if in.sentAfter(tr) {
-		tr.state = readerDone
-	}
-}
-
-// sentAfter is whether the tail has sent a line of an instance after tr's, so tr's
-// sends no more.
-func (in *instances) sentAfter(tr *tailReader) bool {
-	at := slices.Index(in.readers, tr)
-	return slices.ContainsFunc(in.readers[at+1:], func(later *tailReader) bool { return later.sent })
 }
 
 // startedAfter is whether id names an instance of st's container that started after
@@ -169,29 +166,30 @@ func startedAfter(st stream, id string) bool {
 	return false
 }
 
-// turn is the reader whose lines go out now, nil with none: the earliest one reading,
-// from the last that has sent a line on, since no instance before that one sends
-// again. A reader done, stopped or left passes the turn on. A refusal of a later
-// instance is kept for its turn.
+// turn is the reader whose lines go out now, nil with none: the earliest one reading
+// or joining. A joining reader keeps the turn while its follow is asked for: its
+// lines go before a later instance's. A reader done, stopped or left passes the turn
+// on. A refusal of a later instance is kept for its turn.
 func (in *instances) turn() *tailReader {
-	from := 0
-	for i, tr := range in.readers {
-		if tr.sent {
-			from = i
-		}
-	}
-	for _, tr := range in.readers[from:] {
-		if tr.state == readerReading {
+	for _, tr := range in.readers {
+		if tr.active() {
 			return tr
 		}
 	}
 	return nil
 }
 
-// heldUp is the earlier reader to give up at now, nil with none: one that has held up a
-// later instance for wait with no progress. A walk past lines is progress, whether the
-// grep passes them or not. The tail sends what was saved of it, says so in a notice,
-// and goes on with the later instance, its first line marked with the hole.
-func (in *instances) heldUp(now time.Time, wait time.Duration) *tailReader {
-	panic("not implemented: step 15")
+// holds is whether a reader of the container is held.
+func (in *instances) holds() bool {
+	return slices.ContainsFunc(in.readers, func(tr *tailReader) bool { return tr.held })
+}
+
+// release is the held reader whose turn has come, held no longer, nil with none.
+func (in *instances) release() *tailReader {
+	tr := in.turn()
+	if tr == nil || !tr.held {
+		return nil
+	}
+	tr.held = false
+	return tr
 }

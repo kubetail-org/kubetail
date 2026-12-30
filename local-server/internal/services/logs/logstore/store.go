@@ -273,6 +273,18 @@ func (s *Store) ListenForStreamChanges(ids ...int64) (*conflate.Receiver[int64, 
 	return f.bus.Receiver(f.bus.WithKeyFilter(func(id int64) bool { return slices.Contains(ids, id) })), nil
 }
 
+// PingStream pings id on the bus as a commit of its lines does, though none was
+// written: its listeners look again.
+func (s *Store) PingStream(id int64) error {
+	f, done, err := s.use()
+	if err != nil {
+		return fmt.Errorf("ping: %w", err)
+	}
+	defer done()
+	f.committed([]int64{id}, 0)
+	return nil
+}
+
 // Context ends once the file behind the claim closes, by a Clear, a Remove or the
 // manager's Close.
 func (s *Store) Context() (context.Context, error) {

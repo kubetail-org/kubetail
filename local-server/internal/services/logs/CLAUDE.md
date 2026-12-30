@@ -139,7 +139,8 @@ owns the log store and is the cluster service's `CacheFileOwner`.
   and a Cut with no edge fails the page (`errCutWithNoEdge`). A read that fails part way on a
   transient failure is such a stop, and the page names its stream.
 - **A change to a read path answers to `TestServicePagesJoinWithoutLossOrRepeat`,
-  `TestTheFileKeepsItsInvariant` and `TestChangingHistoryIsReported`** (seeded, over `built`).
+  `TestTheFileKeepsItsInvariant` and `TestChangingHistoryIsReported`** (seeded, over `built`), a
+  tail's to `TestATailSendsEveryLineAcrossRestarts`.
 - **A read that reaches its backend's beginning never links**: it writes an `at_beginning` chunk
   with no link, so the hole is a lost gap. →
   [ADR: a head read never links](../../../docs/adr/2026-10-17-a-head-read-never-links.md).
@@ -159,19 +160,20 @@ owns the log store and is the cluster service's `CacheFileOwner`.
 - **A tail asks for no previous log that finished before its start.** `NoNodes` refuses its open.
 - **A tail has one reader per instance** (`reader.go`). The request that serves it (`stream.ask`) is
   worked out from the latest resolve, never kept.
-- **A container's instances are sent in restart order**, which only the pod's status tells. Once a
-  later instance sends a line, no earlier one does.
+- **A container's instances are sent in restart order**, which only the pod's status tells. No
+  line is dropped to keep it.
 - **A done reader stays done; a stopped one keeps its watermark** and reads on at another
-  generation. One that holds up a later instance for `instanceWait` with no progress is retired.
+  generation.
+- **A later instance waits until each earlier one stops (`tail.stop`).**
 - A reader ended by an error sends one `stream-skipped` notice a generation, unless
   waiting to start or gone. One whose instance no request serves sends what
-  the file holds up to its first gap, then leaves a `Gap` (`leave`).
+  the file holds, then leaves a `Gap` (`leave`).
 - **A tail walks the file from a watermark per reader.** One tailer per stream is shared through
-  the file's registry and outlives its last tail by `TailGrace`. Tailers hand lines to the file's
-  writer (`logstore/writer.go`) in batches; a tailer the writer cannot take from within
-  `WriteWait` closes its chunk and reads from now, or ends with no tail. Every commit pings the
-  file's bus. A walk crosses a tailer's gap only up to `Tail.Committed`. From now a tailer reads
-  from `sinceTime`, never `tailLines=0`.
+  the registry and outlives its last tail by `TailGrace`. Tailers hand lines to the file's writer
+  (`logstore/writer.go`) in batches; a tailer the writer cannot take from within `WriteWait`
+  closes its chunk and reads from now, or ends with no tail. A commit or a tailer's end pings the
+  bus. A walk crosses a tailer's gap only up to `Tail.Committed`. From now a tailer reads from
+  `sinceTime`, never `tailLines=0`.
 - **A live reader listens to its row before it walks**, a batch a turn (`reader.walkOn`). Its
   demand runs on a goroutine of its own and answers the loop (`tail.answered`); until then it
   waits at the gap.

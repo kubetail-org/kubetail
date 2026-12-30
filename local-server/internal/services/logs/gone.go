@@ -59,12 +59,12 @@ func (t *tail) sendDeleted(ctx context.Context, out chan<- TailFrame) error {
 	return nil
 }
 
-// podsHeld is the UID of each pod the tail reads now, once each, for a resolve to say
-// which are deleted.
+// podsHeld is the UID of each pod the tail reads now or is joining, once each, for a
+// resolve to say which are deleted.
 func (t *tail) podsHeld() []string {
 	var pods []string
 	for tr := range t.readers() {
-		if uid := tr.r.st.gen.uid; tr.state == readerReading && !slices.Contains(pods, uid) {
+		if uid := tr.r.st.gen.uid; tr.active() && !slices.Contains(pods, uid) {
 			pods = append(pods, uid)
 		}
 	}

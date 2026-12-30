@@ -90,7 +90,7 @@ A tail follows the rules of [step 8](8-failures.md#3-an-exclusion), with these o
 | A container has not started | Waits for it, and says nothing |
 | A quiet connection closed with no error | Opens it again, and says nothing |
 | A finished container | Reads it to its end once |
-| An earlier instance that holds up a later one | Gives it up after 30 seconds, and marks the hole (step 15) |
+| An earlier instance that holds up a later one | Waits for it. Its own outage excludes it, and the later one goes on (step 15) |
 
 ### 4. What ends a tail
 

@@ -104,6 +104,9 @@ type reader struct {
 	// unserved is the instance's previous log once a demand found the cluster no longer
 	// serves it, nil until then. The file's lines are then all there is of it.
 	unserved *unservedLog
+	// draining is a tail's reader sending what the file holds of its instance
+	// (tail.drain): it demands no gap, and crosses each as a lost one (lostToDrain).
+	draining bool
 }
 
 // unservedLog is a previous log the cluster no longer serves, as a reader met it: at
@@ -573,8 +576,9 @@ func (r *reader) walkToEdge(ctx context.Context, n int, res *readerResult, o log
 // The ranges the last demand proved are crossed by this walk alone. Once a line spends
 // the budget it reads no more lines: it stops Cut at that line where a saved line or a
 // gap lies before the far bound, and crosses what the last demand proved to reach it.
-// Once the cluster no longer serves the instance's log (r.unserved), it crosses every
-// gap a fill could have read as a lost one.
+// Once the cluster no longer serves the instance's log (r.unserved), or while a tail
+// drains the reader (lostToDrain), it crosses every gap a fill could have read as a
+// lost one.
 func (r *reader) walk(rd logstore.Reader, cov logstore.Coverage, n int, res *readerResult) (*logsync.Demand, error) {
 	proved := r.proved
 	r.proved = nil
@@ -631,6 +635,9 @@ func (r *reader) walk(rd logstore.Reader, cov logstore.Coverage, n int, res *rea
 		}
 		// No span holds next, so a gap does.
 		g := r.gapAt(cov, next)
+		if r.draining && g.Live() {
+			g = r.lostToDrain(g)
+		}
 		if p, ok := provedAt(proved, next); ok {
 			switch {
 			case p.Lost && r.dir == logline.Newer:
@@ -679,6 +686,18 @@ func (r *reader) gapAt(cov logstore.Coverage, p logstore.Pos) logstore.Gap {
 	g, _ := cov.GapAt(p)
 	if r.unserved != nil && g.Live() {
 		g.Lost, g.BeforeBeginning = true, g.After == nil
+	}
+	return g
+}
+
+// lostToDrain is g, a live gap a draining walk stands in, as the lost one it crosses:
+// a drain waits for no read. Its hole starts no older than the reader's place, which a
+// tail's start can set inside the gap (G38). A look back makes no such gap: what lies
+// below the reader's start is not the drain's to report.
+func (r *reader) lostToDrain(g logstore.Gap) logstore.Gap {
+	g.Lost, g.BeforeBeginning = true, g.After == nil
+	if g.After != nil && r.at.Compare(*g.After) > 0 {
+		g.After = new(r.at)
 	}
 	return g
 }

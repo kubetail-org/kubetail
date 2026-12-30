@@ -70,9 +70,9 @@ reader is started or stopped.
 - **A view of several sources ends once every one is gone**, naming each once.
 - **A pod deleted under a view that names other sources** leaves the others followed.
 - **A deleted pod's saved lines are sent first**, whatever source led to it: what the file
-  holds of it, up to the first gap. No request serves a deleted pod, so a demand in flight is
-  cancelled and none is made. A pod that left another way, as by its node leaving a filter,
-  stops at once.
+  holds of it, each gap a hole on the next line sent. No request serves a deleted pod, so a
+  demand in flight is cancelled and none is made. A pod that left another way, as by its node
+  leaving a filter, stops at once.
 - **A view with no container yet is not refused.** The tail waits for its pods and reads them
   from its start.
 
@@ -136,8 +136,8 @@ Built in this order. Each is one PR into `wip/logging-refactor`.
      cluster made of that UID under its name. A deleted pod is gone. A workload is never
      gone: `sendDeleted` names a deleted one in a notice, and its walk starts from its UID,
      so its pods stand in the view after it.
-   - `drain` sends what the file holds of a reader past its place, a batch a walk, up to its
-     first gap. It cancels a demand in flight and makes none.
+   - `drain` sends what the file holds of a reader past its place, a batch a walk, each gap it
+     crosses a hole on the next line it sends. It cancels a demand in flight and makes none.
    - A deleted pod's live demand can end `Replaced` before the `reconcile` that drains it: the
      mirror no longer shows its instance. It leaves its reader idle and pings the view,
      whatever it saved: the `reconcile` sends that.

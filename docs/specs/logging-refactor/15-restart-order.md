@@ -20,7 +20,8 @@ Every example uses one container, `web-1`, whose old instance is A and whose new
 | Tail | `instances.go` | A container's readers, in restart order. Whose turn it is |
 | Tail | `tail.go` | The wait for an earlier instance. The notice for a previous log |
 
-Nothing in the reader or the syncer changes. Each instance has its own reader and its own syncer.
+Nothing in the reader changes; in the syncer, a follow that ends pings its row, as a commit does.
+Each instance has its own reader and its own syncer.
 
 ## Design
 
@@ -36,16 +37,18 @@ timestamps cannot.
   cursor or in `Seen`. An instance with none starts from the tail's start.
 - **A container's instances are sent in restart order.** A later instance's lines wait for an
   earlier instance's, though its follow may have saved them first.
-- **Once a later instance sends a line, no earlier one does.**
-- **Live, an instance first seen once the tail has sent a line of a later one is not read.**
-  Catching up orders instances by timestamp and has no such rule.
+- **No line is dropped to keep the order.** An earlier instance's line that is saved late, as
+  after catching up left its follow behind, is sent when it comes, though a later instance has
+  sent lines.
+- **Live, an instance first seen once the tail has sent a line of a later one is read too.** Its
+  lines come next, and the later one's wait for them.
 
 ### 2. A reader's states
 
 | State | Meaning | What moves it on |
 | --- | --- | --- |
-| Reading | It has the turn, or waits for it | Its instance ends, fails or is given up |
-| Done | Its instance was read to its end, or given up | Nothing. It stays done |
+| Reading | It has the turn, or waits for it | Its instance ends, fails or leaves the view |
+| Done | Its instance was read to its end, or is not read | Nothing. It stays done |
 | Stopped | Its log is gone from the node | The view shows its instance at another generation |
 
 - **A stopped reader keeps its place** and reads on from it.
@@ -56,25 +59,19 @@ timestamps cannot.
 
 ### 3. An instance that holds up the next
 
-**An earlier instance may hold a later one up for 30 seconds with no progress.** Then it is given
-up. The tail:
+**A later instance waits until the earlier one stops being read.** The earlier one stops when it
+is read to its end, leaves the view, or is excluded ([step 16](16-the-outage.md)). The turn then
+passes on.
 
-1. sends what was saved of the old instance,
-2. says so in a notice,
-3. goes on with the new instance, the first of its lines marked with the hole.
+- **A slow read of a big previous log is waited for.** One that fails for two minutes is
+  excluded by its outage, as any failing container is.
+- **An instance that is joining keeps the turn** while its follow is asked for.
+- **An old instance whose follow ends with nothing new passes the turn on at once.**
+- **While a later instance waits, the earlier one's lines are asked for again every ten
+  seconds.** No line is given up, and nothing is asked again where no instance waits.
 
-It does not end.
-
-- **A walk past lines is progress**, whether the grep passes them or not.
-- **The clock runs only while a later instance waits and no earlier one is being read.** An
-  instance's silence before a restart does not count against it.
-- **A read that answered just as the clock ran out is taken**, not given up.
-
-The 30 seconds are a setting (`settings.instanceWait`).
-
-Example: the connection to `web-1` breaks at 10:01:00. `web-1` restarts at 10:01:10. The node
-cannot serve A's log until 10:02:10. At 10:01:40 the tail gives up A, sends a notice, and B's
-lines start, the first of them marked with the hole.
+Example: `web-1` restarts at 10:01:10. The node cannot serve A's log until 10:02:10. B's lines
+wait. At 10:02:10 the rest of A's lines are sent, then B's, with none missing.
 
 ### 4. Previous logs
 
@@ -105,12 +102,39 @@ Built in this order. Each is one PR into `wip/logging-refactor`.
      last instances, and an instance it does not name is older than both.
    - `tail.open` and `tail.reconcile` file every reader through `join` (`tail.add`), so a
      container's readers stand in restart order from the first.
-   - A reader that joins, or one that left and joins again, behind one that has sent a line is
-     done, and is not read.
-   - `instances.turn` is the earliest reader reading, from the last that sent a line on. A
-     reader done, stopped or left passes the turn on. It changes no state.
+   - `instances.turn` is the earliest reader reading or joining. A reader done, stopped or left
+     passes the turn on. It changes no state.
    - Acceptance cases 1 to 3.
-2. **An instance that holds up the next.** Status: Planned.
+2. **An instance that holds up the next.** `tail.go`, with the turn in `instances.go`. Status:
+   Done.
+
+   - The live loop gives each container's turn by `instances.turn` (`takeTurn`). A later reader
+     with a walk to make is held.
+   - `instances.turn` counts a joining reader: a later instance whose follow was taken first
+     waits for it.
+   - `tail.stop` is the one way a live reader stops, as done or as left. It gives back the
+     reader's follow and handle, counts the instances that share a query anew, and queues the
+     held reader whose turn has come.
+   - A reader catching up left behind a later instance's lines still takes its turn live.
+   - A drain sends what the file holds past every gap, each a hole on the next line it sends.
+     The hole starts no older than the reader's place. A joining reader is drained too, in its
+     turn.
+   - A follow that ends pings its row as a commit does (`Store.PingStream`), though its close may
+     commit nothing. A reader waiting at its live end walks again, finds the end and passes the
+     turn on.
+   - A reader whose demand ended Replaced walks again at the view's next resolve (`tail.stay`).
+   - While a reader is held, the live loop wakes the reader it waits for every `heldWait`
+     (`tail.wakeTurns`), which asks for its lines again.
+   - A follow whose connection is quiet checks every `Timing.Steady` that the mirror still shows
+     its instance where its GET asked, and ends where it does not: a GET sent as the container
+     restarted follows the next instance.
+   - Acceptance cases 5, 7 and 8. Cases 5 and 8 run over a live tail whose readers a test
+     scripts. Case 7 runs through `TailFromCursor` over a restart the mirror drives. The turn is
+     tested on `instances` as values.
+   - `TestATailSendsEveryLineAcrossRestarts` is seeded: web-1's app writes and restarts under a
+     live tail, twice in a row now and then, and the tail must send each instance's lines once,
+     in order, an earlier instance's first. A restart while a tail catches up, and a log the
+     node no longer serves, are task 3's, and the script makes neither.
 3. **Previous logs.** Status: Planned.
 
 ## Acceptance cases
@@ -120,16 +144,16 @@ Built in this order. Each is one PR into `wip/logging-refactor`.
 1. A container's readers stand in the order the pod's status gives, whatever the instances' start
    times.
 2. A stopped reader passes the turn on, and takes it again only at another generation.
-3. A reader that joins behind one that has sent a line is done.
+3. A reader that joins between two others stands between them, and is read.
 
 **The tail**
 
 4. `web-1` restarts. The tail sends A's lines, then B's, whatever their timestamps. (G16)
 5. B's follow saves lines before A's read ends. B's lines wait for A's. (G16)
 6. A's lines sent before the restart are not marked previous. The ones after are. (G20)
-7. A's log never answers. 30 seconds after B has lines waiting, the tail gives up A, sends a
-   notice, and sends B's lines with the hole marked. It does not end. (G41)
-8. A's log answers one second before the clock runs out. A's lines are sent, with no notice. (G41)
+7. A's follow ends at the restart with nothing new. B's lines are sent at once, with no notice.
+   (G41)
+8. The view shows A and B at once, and B's follow is taken first. B's lines wait for A's. (G41)
 9. A tail from now asks for no log of an instance that finished before now. (G41)
 10. A's log is gone from the node, and the file holds half of it. The tail sends that half, a
     notice, then B's lines. (G41)
