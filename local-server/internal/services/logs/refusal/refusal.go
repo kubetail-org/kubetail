@@ -85,6 +85,9 @@ const (
 	CodePageByteLimitExceeded Code = "page-byte-limit-exceeded"
 	// CodeStreamSkipped is a stream of the scope the page could not read.
 	CodeStreamSkipped Code = "stream-skipped"
+	// CodeSourceDeleted is a workload of a tail's view, bound to a UID, whose object
+	// was deleted. The tail goes on with the pods it leaves.
+	CodeSourceDeleted Code = "source-deleted"
 	// CodeStreamExcluded is an instance the view has stopped reading for good.
 	CodeStreamExcluded Code = "stream-excluded"
 )

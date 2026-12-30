@@ -509,6 +509,35 @@ func TestEachSourceSaysWhatItHoldsNow(t *testing.T) {
 	assert.Equal(t, []logline.StreamKey{{Namespace: "prod", PodName: "web-1", ContainerName: "app"}}, keysOf(got))
 }
 
+// A source bound to a UID reads nothing under another object's name once that object
+// is deleted too: the mirror keeps what the UID named. The object's own source reads
+// the pods it left.
+func TestABoundSourceNamingAnotherDeletedObjectIsMissing(t *testing.T) {
+	t.Parallel()
+	f := webMirror(t)
+	f.store.Apply(t, workload("apps/v1", "Deployment", "idle", "dep-idle", nil))
+	f.store.Delete(t, webObjects()[0])
+	web1 := []logline.StreamKey{{Namespace: "prod", PodName: "web-1", ContainerName: "app"}, {Namespace: "prod", PodName: "web-2", ContainerName: "app"}}
+
+	other, err := resolveOf(t, f, Scope{Sources: []ScopeSource{{Namespace: "prod", Kind: SourceDeployment, Name: "idle", UID: "dep-web"}}})
+	require.NoError(t, err)
+	assert.Equal(t, []SourceState{Missing}, other.states)
+	assert.Empty(t, other.streams)
+
+	own, err := resolveOf(t, f, Scope{Sources: []ScopeSource{{Namespace: "prod", Kind: SourceDeployment, Name: "web", UID: "dep-web"}}})
+	require.NoError(t, err)
+	assert.Equal(t, web1, keysOf(own))
+
+	// Once the mirror trims the deleted object, nothing ties the UID to a name, and
+	// neither source reads the pods its ReplicaSet still links to it.
+	trimDeleted(t, f, "dep-web")
+	for _, name := range []string{"idle", "web"} {
+		got, err := resolveOf(t, f, Scope{Sources: []ScopeSource{{Namespace: "prod", Kind: SourceDeployment, Name: name, UID: "dep-web"}}})
+		require.NoError(t, err)
+		assert.Empty(t, got.streams, name)
+	}
+}
+
 // A container whose runtime id a line cursor could not carry is left out, so a
 // pod with no other reads as idle.
 func TestAContainerWithAnUnreadableIDIsLeftOut(t *testing.T) {
@@ -588,10 +617,14 @@ func TestAFailedReadIsTheFailure(t *testing.T) {
 	starting := Scope{Sources: []ScopeSource{{Namespace: "prod", Kind: SourcePod, Name: "web-2", Previous: true}, webScope.Sources[0]}}
 	nowhere := webScope
 	nowhere.Filters = []ScopeFilter{{Field: FilterZone, Values: []string{"nowhere"}}}
+	// bound names a pod by a UID the mirror lacks, whose deletion the check asks of.
+	bound := podSource("web-9", false, "app")
+	bound.Sources[0].UID = "uid-web-9"
 	for name, c := range map[string]struct {
 		set    func(f *fakeService)
 		view   Scope
 		follow bool
+		pods   []string
 	}{
 		"reading":         {set: func(f *fakeService) { f.readActiveErr = errors.New("db closed") }, view: webScope},
 		"health":          {set: func(f *fakeService) { f.healthErr = errors.New("db closed") }, view: webScope},
@@ -607,12 +640,18 @@ func TestAFailedReadIsTheFailure(t *testing.T) {
 		"the starting query": {set: func(f *fakeService) {
 			f.queryErr, f.queryErrOn = errors.New("db closed"), "coalesce(c.last_container_id, '') = '' LIMIT 1"
 		}, view: starting, follow: true},
+		"a source's deletion": {set: func(f *fakeService) {
+			f.queryErr, f.queryErrOn = errors.New("db closed"), "FROM deleted_objects d WHERE d.uid"
+		}, view: bound, follow: true},
+		"the pods' deletions": {set: func(f *fakeService) {
+			f.queryErr, f.queryErrOn = errors.New("db closed"), "json_group_array"
+		}, view: webScope, follow: true, pods: []string{"uid-web-1"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			f := sharedMirror(t)
 			c.set(f)
-			_, err := resolveScope(t.Context(), f, "7", "", c.view, c.follow)
+			_, err := resolveWith(t.Context(), f, "7", "", c.view, c.follow, c.pods)
 			assert.EqualError(t, err, "db closed")
 		})
 	}

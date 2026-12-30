@@ -181,6 +181,249 @@ func TestAPodDeletedUnderATailLeavesTheOthersRead(t *testing.T) {
 	noFrame(t, tl.Frames.Frames)
 }
 
+// unsentWeb1 is heldWeb1 whose mirror has lost web-1.
+func unsentWeb1(t *testing.T, scope Scope, seconds ...int) *tail {
+	t.Helper()
+	tl, f := heldWeb1(t, scope, seconds...)
+	f.store.Delete(t, webObjects()[2])
+	return tl
+}
+
+// heldWeb1 is a tail of scope, which reads web-1 and web-2, caught up and following,
+// whose file holds a line of web-1 at each of seconds that it has not sent, and its
+// mirror. No loop runs, so the lines wait for the tail's next resolve.
+func heldWeb1(t *testing.T, scope Scope, seconds ...int) (*tail, *fakeService) {
+	t.Helper()
+	s := twoWebs()
+	f := webMirror(t)
+	svc, _ := movingService(t, f, s)
+	tl := catchingUp(t, svc, scope, 0)
+	caughtUp(t, tl)
+	require.NoError(t, tl.follow(t.Context()))
+	for _, second := range seconds {
+		writeWeb(s, "web-1", second)
+		awaitSaved(t, tailReaderOf(t, tl, "web-1").r, second)
+	}
+	return tl, f
+}
+
+// reconciled is the frames one reconcile of tl sends.
+func reconciled(t *testing.T, tl *tail) []TailFrame {
+	t.Helper()
+	out := make(chan TailFrame, 10)
+	require.NoError(t, tl.reconcile(t.Context(), out))
+	close(out)
+	var frames []TailFrame
+	for f := range out {
+		frames = append(frames, f)
+	}
+	return frames
+}
+
+// frameRecords is frames' lines, each frame being one.
+func frameRecords(t *testing.T, frames []TailFrame) []logline.Record {
+	t.Helper()
+	var records []logline.Record
+	for _, f := range frames {
+		require.NotNil(t, f.Record, "a frame that is not a line: %+v", f)
+		records = append(records, *f.Record)
+	}
+	return records
+}
+
+// A deleted pod's reader sends every line the file holds of it, however few bytes a
+// turn reads: each walk has a turn's bytes of its own (G39).
+func TestADeletedPodSendsABacklogLongerThanATurn(t *testing.T) {
+	t.Parallel()
+	tl := unsentWeb1(t, web1Web2, 21, 22, 23)
+	tl.batchBytes = 1
+	// The reader's own budget, nearly spent by its last live turn.
+	spent := &walkBudget{}
+	spent.left.Store(1)
+	web1 := tailReaderOf(t, tl, "web-1")
+	web1.r.budget = spent
+
+	held := frameRecords(t, reconciled(t, tl))
+
+	assert.Equal(t, []int{21, 22, 23}, secondsOf(held))
+	assert.Equal(t, readerLeft, web1.state)
+}
+
+// A deleted pod's reader that passed a hole no line carried names it in a notice
+// before it leaves (G21).
+func TestADeletedPodNamesTheHoleNoLineCarried(t *testing.T) {
+	t.Parallel()
+	tl := unsentWeb1(t, web1Web2)
+	tr := tailReaderOf(t, tl, "web-1")
+	hole := holeOver(posAt(11*time.Second).TS, posAt(12*time.Second).TS)
+	tr.r.hole = hole
+
+	frames := reconciled(t, tl)
+
+	require.Len(t, frames, 1)
+	assert.Equal(t, new(holeNotice(tr.r.st.lineKey(), *hole)), frames[0].Notice)
+	assert.Nil(t, tr.r.hole)
+	assert.Equal(t, readerLeft, tr.state)
+}
+
+// web-1 is deleted from the Deployment web, as a rollout deletes it, while the file
+// holds a line of it the tail has not sent. Its reader sends the line before it
+// leaves, though no source of the view is deleted (G39).
+func TestAPodDeletedFromItsWorkloadSendsWhatTheFileHolds(t *testing.T) {
+	t.Parallel()
+	tl := unsentWeb1(t, webScope, 21)
+	web1 := tailReaderOf(t, tl, "web-1")
+
+	held := frameRecords(t, reconciled(t, tl))
+
+	assert.Equal(t, []string{"web-1"}, podsOfRecords(held))
+	assert.Equal(t, []int{21}, secondsOf(held))
+	assert.Equal(t, readerLeft, web1.state)
+	assert.Equal(t, readerReading, tailReaderOf(t, tl, "web-2").state)
+}
+
+// web-1 goes from the mirror with no deletion recorded, as a clear of the pods takes
+// it out. It is not a deleted pod: its reader stops, and the file's line of it is not
+// sent (G39).
+func TestAPodTheMirrorLacksWithNoDeletionStopsAtOnce(t *testing.T) {
+	t.Parallel()
+	tl, f := heldWeb1(t, webScope, 21)
+	f.store.Exec(t, `DELETE FROM containers WHERE pod_uid = 'uid-web-1'`)
+	f.store.Exec(t, `DELETE FROM objects WHERE uid = 'uid-web-1'`)
+	web1 := tailReaderOf(t, tl, "web-1")
+
+	assert.Empty(t, reconciled(t, tl))
+	assert.Equal(t, readerLeft, web1.state)
+	assert.Equal(t, readerReading, tailReaderOf(t, tl, "web-2").state)
+}
+
+// web's ReplicaSet releases web-1 to another. web-1 still runs, so its reader stops,
+// and the file's line of it is not sent (G39).
+func TestAPodItsWorkloadReleasedStopsAtOnce(t *testing.T) {
+	t.Parallel()
+	tl, f := heldWeb1(t, webScope, 21)
+	f.store.Apply(t, workload("apps/v1", "ReplicaSet", "other", "rs-other", nil))
+	f.store.Apply(t, pod("web-1", "uid-web-1", "node-a", controller("apps/v1", "ReplicaSet", "other", "rs-other"), container{name: "app"}, container{name: "istio-proxy"}))
+
+	assert.Empty(t, reconciled(t, tl))
+	assert.Equal(t, readerLeft, tailReaderOf(t, tl, "web-1").state)
+	assert.Equal(t, readerReading, tailReaderOf(t, tl, "web-2").state)
+}
+
+// web-1 holds a hole no line carried when it leaves a node filter, so its reader
+// stops with the hole. Once both pods are deleted, the tail names the hole before it
+// ends (G21, G46).
+func TestATailEndingNamesTheHoleOfAReaderThatLeft(t *testing.T) {
+	t.Parallel()
+	scope := Scope{Sources: web1Web2.Sources, Filters: []ScopeFilter{{Field: FilterNode, Values: []string{"node-a", "node-b"}}}}
+	tl, f := heldWeb1(t, scope)
+	tr := tailReaderOf(t, tl, "web-1")
+	hole := holeOver(posAt(11*time.Second).TS, posAt(12*time.Second).TS)
+	tr.r.hole = hole
+	f.store.Apply(t, pod("web-1", "uid-web-1", "node-c", webReplicaSet(), container{name: "app"}, container{name: "istio-proxy"}))
+	require.Empty(t, reconciled(t, tl))
+	require.Equal(t, readerLeft, tr.state)
+
+	objects := webObjects()
+	f.store.Delete(t, objects[2])
+	f.store.Delete(t, objects[3])
+	frames := reconciled(t, tl)
+	out := make(chan TailFrame, 10)
+	ended, err := tl.ending(t.Context(), out)
+	close(out)
+	for frame := range out {
+		frames = append(frames, frame)
+	}
+
+	require.NoError(t, err)
+	assert.True(t, ended)
+	require.Len(t, frames, 2)
+	assert.Equal(t, new(holeNotice(tr.r.st.lineKey(), *hole)), frames[0].Notice)
+	assert.Equal(t, new(goneEnding(web1Web2.Sources)), frames[1].Ended)
+}
+
+// web-1 leaves a node filter while it stands. Its lines stop at once: the file's line
+// of it is not sent (G39).
+func TestAPodThatLeavesAFilterSendsNothingOfWhatTheFileHolds(t *testing.T) {
+	t.Parallel()
+	scope := Scope{Sources: webScope.Sources, Filters: []ScopeFilter{{Field: FilterNode, Values: []string{"node-a", "node-b"}}}}
+	tl, f := heldWeb1(t, scope, 21)
+	f.store.Apply(t, pod("web-1", "uid-web-1", "node-c", webReplicaSet(), container{name: "app"}, container{name: "istio-proxy"}))
+
+	assert.Empty(t, reconciled(t, tl))
+	assert.Equal(t, readerLeft, tailReaderOf(t, tl, "web-1").state)
+	assert.Equal(t, readerReading, tailReaderOf(t, tl, "web-2").state)
+}
+
+// web-1 is deleted under a view of web-1 and web-2 while the file holds a line of
+// web-1 the tail has not sent. The resolve that finds it gone sends the line, and
+// web-1's reader leaves; web-2 is read on, and the tail does not end (case 2, G39).
+// The same holds when an earlier source, web's Deployment, leads to web-1 too.
+func TestAPodDeletedUnderAViewOfOthersSendsWhatTheFileHolds(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		scope Scope
+	}{
+		{"two pods", web1Web2},
+		{"its Deployment first", Scope{Sources: []ScopeSource{webScope.Sources[0], web1Scope.Sources[0]}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			tl := unsentWeb1(t, tc.scope, 21)
+			web1 := tailReaderOf(t, tl, "web-1")
+			out := make(chan TailFrame, 10)
+
+			require.NoError(t, tl.reconcile(t.Context(), out))
+			ended, err := tl.ending(t.Context(), out)
+			close(out)
+
+			require.NoError(t, err)
+			assert.False(t, ended)
+			var held []logline.Record
+			for f := range out {
+				require.NotNil(t, f.Record, "a frame that is not a line: %+v", f)
+				held = append(held, *f.Record)
+			}
+			assert.Equal(t, []string{"web-1"}, podsOfRecords(held))
+			assert.Equal(t, []int{21}, secondsOf(held))
+			assert.Equal(t, readerLeft, web1.state)
+			assert.Equal(t, readerReading, tailReaderOf(t, tl, "web-2").state)
+		})
+	}
+}
+
+// A resolve that cannot send what the file holds of a deleted pod, its caller gone
+// after the first line, fails with the cancel.
+func TestAResolveThatCannotSendWhatTheFileHoldsFails(t *testing.T) {
+	t.Parallel()
+	tl := unsentWeb1(t, web1Web2, 21, 22)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	out := make(chan TailFrame)
+	go func() {
+		<-out
+		cancel()
+	}()
+
+	assert.ErrorIs(t, tl.reconcile(ctx, out), context.Canceled)
+}
+
+// awaitSaved waits until r's file holds a line of its row stamped second seconds past
+// 10:00.
+func awaitSaved(t *testing.T, r *reader, second int) {
+	t.Helper()
+	from, to := posAt(time.Duration(second)*time.Second).Prev(), posAt(time.Duration(second+1)*time.Second).Prev()
+	require.Eventually(t, func() bool {
+		var saved bool
+		err := r.file.Read(t.Context(), func(rd logstore.Reader) (err error) {
+			saved, err = rd.HasLine(r.row, from, to)
+			return err
+		})
+		return err == nil && saved
+	}, testutil.Timeout, time.Millisecond)
+}
+
 // web-3 joins the mirror after the tail resolved its view and before its pods watch
 // opened, so it is in the watch's snapshot and no frame past it names it. The tail
 // reads it once the snapshot closes (case 3, G39).
@@ -415,7 +658,7 @@ func TestAReconcileOverAClearedLogFileFailsTheTail(t *testing.T) {
 	tl := newTail(svc, "7", nil, reg, pageCursor{scope: webScope}, nil, TailRequest{})
 	require.NoError(t, svc.Clear(int64(f.active.Cache.ID)))
 
-	assert.ErrorIs(t, tl.reconcile(t.Context()), logstore.ErrClosed)
+	assert.ErrorIs(t, tl.reconcile(t.Context(), nil), logstore.ErrClosed)
 }
 
 // A joiner whose handle cannot be taken, its log file cleared after its row was
@@ -528,6 +771,23 @@ func watchReleases(tl *tail) (released func(h *logsync.Handle) bool) {
 	}
 }
 
+// A pod the start cursor owes a hole joins the tail: its reader takes the hole, which
+// the tail's ending then does not name (G21).
+func TestAJoinersReaderTakesTheHoleTheCursorOwesIt(t *testing.T) {
+	t.Parallel()
+	f := webMirror(t)
+	tl, ctx := reconcilingTail(t, f, web3Server(), TailRequest{Scope: webScope, Since: timeAt(0)})
+	resolved, err := resolveScope(ctx, f, "7", "", webScope, true)
+	require.NoError(t, err)
+	for _, st := range resolved.streams {
+		tl.unread[keyOf(st)] = *holeOver(posAt(time.Second).TS, posAt(2*time.Second).TS)
+	}
+
+	require.NoError(t, tl.reconcile(ctx, nil))
+
+	assert.Empty(t, tl.unread)
+}
+
 // A pod joins a tail from 10:00:10 with a previous instance that finished at
 // 10:00:05. The tail does not read that instance, as at its open, and reads the one
 // that runs (G22).
@@ -539,7 +799,7 @@ func TestAPodThatJoinsReadsNoPreviousLogFinishedBeforeTheStart(t *testing.T) {
 	appStatus(body)["lastState"].(map[string]any)["terminated"].(map[string]any)["finishedAt"] = "2026-10-08T10:00:05Z"
 	f.store.Apply(t, body)
 
-	require.NoError(t, tl.reconcile(ctx))
+	require.NoError(t, tl.reconcile(ctx, nil))
 
 	web3 := tl.containers[podContainer{podUID: "uid-web-3", container: "app"}].readers
 	require.Len(t, web3, 2)
@@ -728,7 +988,7 @@ func TestATailGivesBackWhatADeletedPodsDoneReaderHolds(t *testing.T) {
 	f := webMirror(t)
 	tl, ctx := reconcilingTail(t, f, s, TailRequest{Scope: webScope, Since: timeAt(0)})
 	released := watchReleases(tl)
-	require.NoError(t, tl.reconcile(ctx))
+	require.NoError(t, tl.reconcile(ctx, nil))
 	takeFollows(t, ctx, tl, 2)
 	tr := tl.containers[web1App].readers[0]
 	h := tr.syncer
@@ -739,7 +999,7 @@ func TestATailGivesBackWhatADeletedPodsDoneReaderHolds(t *testing.T) {
 	tr.unlisten()
 
 	f.store.Delete(t, webPod("web-1", "node-a", container{name: "app"}, container{name: "istio-proxy"}))
-	require.NoError(t, tl.reconcile(ctx))
+	require.NoError(t, tl.reconcile(ctx, nil))
 
 	assert.NotContains(t, tl.containers, web1App)
 	require.Eventually(t, func() bool { return released(h) }, testutil.Timeout, time.Millisecond)
@@ -758,24 +1018,24 @@ func TestATailDropsTheReadersOfADeletedPod(t *testing.T) {
 	containers := func() []podContainer {
 		return slices.SortedFunc(maps.Keys(tl.containers), func(a, b podContainer) int { return strings.Compare(a.podUID, b.podUID) })
 	}
-	require.NoError(t, tl.reconcile(ctx))
+	require.NoError(t, tl.reconcile(ctx, nil))
 	require.Equal(t, []podContainer{web1App}, containers())
 
 	// node-a leaves the zone and node-b enters it: web-1 is out of the view, and in
 	// the mirror.
 	f.store.Apply(t, node("node-a", "eu", "eu-1c", "linux", "amd64"))
 	f.store.Apply(t, node("node-b", "eu", "eu-1a", "linux", "arm64"))
-	require.NoError(t, tl.reconcile(ctx))
+	require.NoError(t, tl.reconcile(ctx, nil))
 	assert.Equal(t, []podContainer{web1App, web2App}, containers())
 	assert.Equal(t, readerLeft, tl.containers[web1App].readers[0].state)
 
 	f.store.Delete(t, webPod("web-1", "node-a", container{name: "app"}, container{name: "istio-proxy"}))
 	f.set(func() { f.queryErr, f.queryErrOn = errors.New("db closed"), "AND uid IN (SELECT value FROM json_each" })
-	require.NoError(t, tl.reconcile(ctx))
+	require.NoError(t, tl.reconcile(ctx, nil))
 	assert.Equal(t, []podContainer{web1App, web2App}, containers(), "a mirror that cannot say")
 
 	f.set(func() { f.queryErr = nil })
-	require.NoError(t, tl.reconcile(ctx))
+	require.NoError(t, tl.reconcile(ctx, nil))
 	assert.Equal(t, []podContainer{web2App}, containers())
 }
 

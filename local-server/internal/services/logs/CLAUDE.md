@@ -178,7 +178,7 @@ owns the log store and is the cluster service's `CacheFileOwner`.
 - **Once a tail is live, only `tail.reconcile` (`view.go`) starts or stops a reader**, after
   watch pings settle. A joiner reads from `startOf` under `reads`, taking its follow off the
   loop. A leaver gives back its follow and handle and keeps its place (`readerLeft`) until its
-  pod is deleted; its demand's late answer is dropped.
+  pod is deleted, which drains it; its demand's late answer is dropped.
 - **An ending the user can read is an `Ended` frame, not an error** (any `Refusal`); any other
   ending sets `Err`, and a cancel sets none. Its caller is the viewer's `logsTail`.
 
