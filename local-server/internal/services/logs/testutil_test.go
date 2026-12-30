@@ -44,6 +44,7 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstest"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstore"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logsync"
 )
 
 // fakeService is the cluster service as the logs service reads it: one active
@@ -919,6 +920,17 @@ func fileOf(t testing.TB, svc *Service, f *fakeService) *logstore.Store {
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, file.Close()) })
 	return file
+}
+
+// servesBy is a Serves that checks a write by locate's answer.
+func servesBy(locate logsync.Locate) logsync.Serves {
+	return func(ctx context.Context, inst logsync.Instance, read kubelet.Log) (int64, bool, error) {
+		log, ok, err := locate(ctx, inst)
+		if !ok || log.Key != read.Key || log.Previous != read.Previous {
+			return 0, false, err
+		}
+		return log.FinishedAt, true, err
+	}
 }
 
 // webPod is a pod under web's replica set on node, running containers.

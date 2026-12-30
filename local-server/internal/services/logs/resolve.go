@@ -965,3 +965,63 @@ func (s *Service) locate(id cluster.ClusterID, serverUID string) logsync.Locate 
 		return kubelet.Log{}, false, nil
 	}
 }
+
+// serves is how the syncers of cluster id's log file check a write against the mirror
+// of serverUID: whether locate would still find the instance where the read asked for
+// it, and its finish time. A syncer asks before every batch it writes, so the check is
+// one statement where locate resolves a scope. Only a miss pays for a whole locate,
+// which tells a pod gone from a mirror that cannot show it: that refusal fails the try,
+// which retries.
+func (s *Service) serves(id cluster.ClusterID, serverUID string) logsync.Serves {
+	locate := s.locate(id, serverUID)
+	return func(ctx context.Context, inst logsync.Instance, read kubelet.Log) (int64, bool, error) {
+		var log kubelet.Log
+		var served, found bool
+		err := s.clusters.CachedData().ReadActive(ctx, id, serverUID, maxRows, maxBytes, func(q cluster.CacheReading, _ cluster.ActiveCluster) (err error) {
+			log, served, found, err = reading{q}.served(inst)
+			return err
+		})
+		if err != nil {
+			return 0, false, mirrorErr(err)
+		}
+		if !found {
+			if log, served, err = locate(ctx, inst); err != nil {
+				return 0, false, err
+			}
+		}
+		if !served || log.Key != read.Key || log.Previous != read.Previous {
+			return 0, false, nil
+		}
+		return log.FinishedAt, true, nil
+	}
+}
+
+// served is locate's answer for inst, as far as a write's check reads it, from the
+// mirror's row of inst's pod, by its UID, and container. found is false when the mirror
+// holds no such row.
+func (r reading) served(inst logsync.Instance) (log kubelet.Log, served, found bool, err error) {
+	rows, err := r.rows(`SELECT c.container_id, c.last_container_id,
+(SELECT s.value FROM json_each(p.body,
+	CASE c.is_init WHEN 1 THEN '$.status.initContainerStatuses' ELSE '$.status.containerStatuses' END) s
+WHERE s.value ->> '$.name' = c.name)
+FROM objects p JOIN containers c ON c.pod_uid = p.uid
+WHERE p.api_version = 'v1' AND p.kind = 'Pod' AND p.uid = ? AND p.namespace = ? AND p.name = ? AND c.name = ?`,
+		inst.PodUID, inst.Namespace, inst.PodName, inst.ContainerName)
+	if err != nil || len(rows) == 0 {
+		return kubelet.Log{}, false, false, err
+	}
+	st := stream{
+		key:     logline.StreamKey{Namespace: inst.Namespace, PodName: inst.PodName, ContainerName: inst.ContainerName},
+		gen:     generation{instance: inst.ContainerID},
+		current: cluster.CellText(rows[0][0]),
+		last:    cluster.CellText(rows[0][1]),
+	}
+	// A resolve hands out no instance without a valid id, which ask takes for granted.
+	if !logline.ValidContainerID(inst.ContainerID) || st.ask() == askNone {
+		return kubelet.Log{}, false, true, nil
+	}
+	// The finish time as streams gives it: the last instance's when inst is that one,
+	// which locate finds first.
+	_, st.finishedAt = instanceTimes(cluster.CellText(rows[0][2]), inst.ContainerID == st.last)
+	return st.log(), true, true, nil
+}

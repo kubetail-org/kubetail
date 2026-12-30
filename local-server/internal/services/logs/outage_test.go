@@ -276,7 +276,7 @@ func outageRegistry(t *testing.T, file *logstore.Store, c outageCluster, timing 
 	open := func(context.Context) (logsync.FollowClaim, error) {
 		return logsync.FollowClaim{Backend: backend, Release: func() {}}, nil
 	}
-	reg := logsync.NewRegistry(file, c.locate, open, timing)
+	reg := logsync.NewRegistry(file, c.locate, servesBy(c.locate), open, timing)
 	t.Cleanup(func() { _ = reg.Close() })
 	return reg
 }

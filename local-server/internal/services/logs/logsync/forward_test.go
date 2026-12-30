@@ -338,7 +338,7 @@ func TestADemandFailsWhenTheFileFailsAWrite(t *testing.T) {
 				}
 				return web1Log, true, nil
 			}
-			reg := NewRegistry(file, locate, nil, DefaultTiming)
+			reg := NewRegistry(file, locate, servesBy(locate), nil, DefaultTiming)
 			t.Cleanup(func() { _ = reg.Close() })
 
 			_, err := handleOn(t, reg, row, web1Backend()).Cover(t.Context(), Demand{At: from(10), Want: 10, Keep: keepAll})
@@ -1084,7 +1084,7 @@ func restartedFile(t *testing.T) (*logstore.Store, int64) {
 func TestADemandWhoseWriteTheFileRefusesForARestartEndsReplaced(t *testing.T) {
 	t.Parallel()
 	file, row := restartedFile(t)
-	reg := NewRegistry(file, servesWeb1, nil, DefaultTiming)
+	reg := NewRegistry(file, servesWeb1, servesBy(servesWeb1), nil, DefaultTiming)
 	t.Cleanup(func() { _ = reg.Close() })
 
 	o, err := handleOn(t, reg, row, web1Backend()).Cover(t.Context(), Demand{At: from(10), Want: 100, Keep: keepAll})
@@ -1688,7 +1688,7 @@ func TestAReplacementThatCannotReadOrWriteFails(t *testing.T) {
 			}
 			return servesWeb1(ctx, inst)
 		}
-		reg := NewRegistry(file, locate, nil, DefaultTiming)
+		reg := NewRegistry(file, locate, servesBy(locate), nil, DefaultTiming)
 		t.Cleanup(func() { _ = reg.Close() })
 
 		b := logstest.NewBackend(stamped(time.Second, "y"))

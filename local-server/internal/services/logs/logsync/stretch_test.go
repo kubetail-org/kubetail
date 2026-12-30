@@ -69,7 +69,7 @@ func twoClaims(t *testing.T) (files *logstore.Manager, reg *Registry, row int64)
 	other, err := files.OpenOrCreate(1)
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, other.Close()) })
-	reg = NewRegistry(file, servesWeb1, nil, DefaultTiming)
+	reg = NewRegistry(file, servesWeb1, servesBy(servesWeb1), nil, DefaultTiming)
 	t.Cleanup(func() { _ = reg.Close() })
 	return files, reg, row
 }

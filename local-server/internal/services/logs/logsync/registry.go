@@ -46,7 +46,7 @@ type Timing struct {
 	// a wait for a commit.
 	Flush time.Duration
 	// WriteGrace is how long a read's writes go on once its demand has ended, so a
-	// stalled locate or write cannot hold up the registry's close.
+	// stalled check or write cannot hold up the registry's close.
 	WriteGrace time.Duration
 	// AnswerWait is how long a follow's GET waits for its response to start.
 	AnswerWait time.Duration
@@ -96,6 +96,7 @@ type File interface {
 type Registry struct {
 	file   *logstore.Store
 	locate Locate
+	serves Serves
 	open   OpenBackend
 	timing Timing
 	// ctx ends every syncer's read when the registry closes, or when the file under it
@@ -117,9 +118,10 @@ type Registry struct {
 	after func(time.Duration) <-chan time.Time
 }
 
-// NewRegistry is the registry of file's syncers. It takes over file, the caller's
-// claim on the log file, and closes it in Close. It owes a Close.
-func NewRegistry(file *logstore.Store, locate Locate, open OpenBackend, timing Timing) *Registry {
+// NewRegistry is the registry of file's syncers, which find their instances in the
+// mirror by locate and check each write against it by serves. It takes over file, the
+// caller's claim on the log file, and closes it in Close. It owes a Close.
+func NewRegistry(file *logstore.Store, locate Locate, serves Serves, open OpenBackend, timing Timing) *Registry {
 	// The file closing under the registry, as a cache's clear closes it, ends every
 	// syncer, and so every demand waiting on one.
 	fileCtx, err := file.Context()
@@ -132,7 +134,7 @@ func NewRegistry(file *logstore.Store, locate Locate, open OpenBackend, timing T
 		after = time.After
 	}
 	return &Registry{
-		file: file, locate: locate, open: open, timing: timing, ctx: ctx, cancel: cancel,
+		file: file, locate: locate, serves: serves, open: open, timing: timing, ctx: ctx, cancel: cancel,
 		syncers: map[int64]*syncer{}, after: after,
 	}
 }
@@ -223,8 +225,8 @@ func (r *Registry) endedBy(err error) error {
 
 // Close cancels every syncer's read, waits for every goroutine of the registry, then
 // closes the file. A waiting demand gets an error. The wait is bounded only where each
-// call under a read's write honours its context: Store.WriteHeld behind a sweep, a
-// Locate's reopen of the mirror and Tail.Close's closing batch do not.
+// call under a read's write honours its context: Store.WriteHeld behind a sweep, the
+// mirror's reopen under a Locate or a Serves, and Tail.Close's closing batch do not.
 func (r *Registry) Close() error {
 	return r.CloseWith(nil)
 }

@@ -150,7 +150,7 @@ func (s *Service) registry(id cluster.ClusterID, cacheID cluster.ClusterCacheID,
 	if err != nil {
 		return nil, err
 	}
-	c.reg = logsync.NewRegistry(file, s.locate(id, serverUID), s.openBackend(id, serverUID), s.set.timing)
+	c.reg = logsync.NewRegistry(file, s.locate(id, serverUID), s.serves(id, serverUID), s.openBackend(id, serverUID), s.set.timing)
 	return c.reg, nil
 }
 

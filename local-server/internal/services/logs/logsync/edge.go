@@ -46,10 +46,10 @@ var ErrStale = errors.New("logsync: the status does not answer for the instance"
 // which kubelet.FailureKind classifies. A previous log the cluster no longer serves
 // fails it as a stream-skipped refusal, as it ends a demand (tried), and another status
 // under 500 that does not answer for the instance as ErrStale. It locates the instance
-// as a read does, before its GETs and after them: one no request serves fails it as
-// ErrMoved, tried again as a transient failure is, since the mirror can lose an
-// instance for a moment. It sends its GETs through get, since it needs the
-// raw body: a backend's reads drop an unfinished message and choose their own windows.
+// as a read does, before its GETs, and checks it after them: one no request serves
+// fails it as ErrMoved, tried again as a transient failure is, since the mirror can
+// lose an instance for a moment. It sends its GETs through get, since it needs the raw
+// body: a backend's reads drop an unfinished message and choose their own windows.
 // The registry's close, or its file's, cuts the probe as it cuts a demand's read
 // (syncer.serve), and the probe answers the registry's cause (Registry.endedBy).
 func (h *Handle) ProbeEdge(ctx context.Context, get kubelet.Getter) (Edge, bool, error) {

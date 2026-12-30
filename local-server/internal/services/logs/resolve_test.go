@@ -1001,6 +1001,106 @@ func TestLocateOfAMirrorThatCannotAnswerIsAnError(t *testing.T) {
 	assert.Error(t, err)
 }
 
+// A write's check answers as locate's log compared with the read's does, for each
+// instance of the pod and of another under its name, read as the current log and as
+// the previous: through a restart, a second, a wait to start again, the pod's delete
+// and a pod created under its name (G20). The last two are misses, which a whole
+// locate answers.
+func TestServesAnswersAsLocateDoes(t *testing.T) {
+	t.Parallel()
+	f := webMirror(t)
+	svc, _ := serviceOver(t, f, newLogServer())
+	serves, byLocate := svc.serves("7", ""), servesBy(svc.locate("7", ""))
+	// An instance without an id is none a resolve hands out.
+	insts := []logsync.Instance{{Namespace: "prod", PodName: "web-1", PodUID: "uid-web-1", ContainerName: "app"}}
+	for _, uid := range []string{"uid-web-1", "uid-other"} {
+		for n := range 3 {
+			insts = append(insts, logsync.Instance{Namespace: "prod", PodName: "web-1", PodUID: uid, ContainerName: "app", ContainerID: containerID(uid, "app", n)})
+		}
+	}
+	key := logline.StreamKey{Namespace: "prod", PodName: "web-1", ContainerName: "app"}
+	previous := key
+	previous.Previous = true
+	reads := []kubelet.Log{{Key: key}, {Key: previous, Previous: true}}
+	finished := 0
+
+	for _, c := range []struct {
+		name string
+		// change is what the mirror sees, and served how many of the answers are true
+		// after it: the two checks agreeing on none would pin nothing.
+		change func()
+		served int
+	}{
+		{"running", func() {}, 1},
+		{"restarted", func() { f.store.Apply(t, web1At(1)) }, 2},
+		{"restarted, the last instance finished", func() {
+			body := web1At(1)
+			appStatus(body)["lastState"].(map[string]any)["terminated"].(map[string]any)["finishedAt"] = "2026-10-08T10:00:05Z"
+			f.store.Apply(t, body)
+		}, 2},
+		{"terminated", func() {
+			body := web1At(1)
+			appStatus(body)["state"] = map[string]any{"terminated": map[string]any{"startedAt": "2026-10-08T10:00:06Z", "finishedAt": "2026-10-08T10:00:09Z"}}
+			f.store.Apply(t, body)
+		}, 2},
+		{"restarted twice", func() { f.store.Apply(t, web1At(2)) }, 2},
+		{"waiting to start again", func() { f.store.Apply(t, waiting(web1At(2))) }, 1},
+		{"waiting with no log", func() { f.store.Apply(t, waiting(web1At(0))) }, 0},
+		{"deleted", func() { f.store.Delete(t, web1At(0)) }, 0},
+		{"created again", func() {
+			f.store.Apply(t, pod("web-1", "uid-other", "node-a", webReplicaSet(), container{name: "app"}))
+		}, 1},
+	} {
+		c.change()
+		served := 0
+		for _, inst := range insts {
+			for _, read := range reads {
+				finishedAt, got, err := serves(t.Context(), inst, read)
+				require.NoError(t, err, c.name)
+				wantFinishedAt, want, err := byLocate(t.Context(), inst, read)
+				require.NoError(t, err, c.name)
+				assert.Equal(t, want, got, "%s: %q read as previous %v", c.name, inst.ContainerID, read.Previous)
+				assert.Equal(t, wantFinishedAt, finishedAt, "%s: %q read as previous %v", c.name, inst.ContainerID, read.Previous)
+				if got {
+					served++
+				}
+				if finishedAt != 0 {
+					finished++
+				}
+			}
+		}
+		assert.Equal(t, c.served, served, c.name)
+	}
+	// The two agreeing on no finish time would pin nothing of it.
+	assert.Positive(t, finished)
+}
+
+// A write's check of a mirror that holds no pods is refused as a locate is, so the try
+// fails and is retried rather than ending as moved.
+func TestServesOfAMirrorWithoutPodsIsRefusedAsLocateIs(t *testing.T) {
+	t.Parallel()
+	svc, _ := serviceOver(t, newMirror(t, workload("apps/v1", "Deployment", "web", "dep-web", nil)), newLogServer())
+	inst := logsync.Instance{Namespace: "prod", PodName: "web-1", PodUID: "uid-web-1", ContainerName: "app", ContainerID: containerID("uid-web-1", "app", 0)}
+	read := kubelet.Log{Key: logline.StreamKey{Namespace: "prod", PodName: "web-1", ContainerName: "app"}}
+
+	_, _, want := servesBy(svc.locate("7", ""))(t.Context(), inst, read)
+	_, served, err := svc.serves("7", "")(t.Context(), inst, read)
+	_, unmirrored := errors.AsType[refusal.Unmirrored](err)
+	assert.True(t, unmirrored)
+	assert.Equal(t, want, err)
+	assert.False(t, served)
+}
+
+// A write's check the mirror cannot answer is an error.
+func TestServesOfAMirrorThatCannotAnswerIsAnError(t *testing.T) {
+	t.Parallel()
+	f := sharedMirror(t)
+	svc, _ := serviceOver(t, f, newLogServer())
+
+	_, _, err := svc.serves("7", "another-server")(t.Context(), logsync.Instance{Namespace: "prod", PodName: "web-1", PodUID: "uid-web-1", ContainerName: "app"}, kubelet.Log{})
+	assert.Error(t, err)
+}
+
 // Streams order as G11 breaks a tie: by namespace, pod and container, then a
 // container's earlier instance first. One no request serves is older than both the
 // mirror names, and two of those go by their ids.

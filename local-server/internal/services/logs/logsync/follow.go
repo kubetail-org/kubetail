@@ -546,7 +546,7 @@ func (f *follow) try(ctx context.Context, s *syncer, b kubelet.Backend) (end try
 		drain(r)
 	}()
 
-	// A hand-over, and the locate before it, outlives the follow's stop by WriteGrace:
+	// A hand-over, and the check before it, outlives the follow's stop by WriteGrace:
 	// what the follow received is written though its last holder let go meanwhile.
 	wctx, stopWrites := outlive(ctx, s.reg.timing.WriteGrace)
 	defer stopWrites()
@@ -585,7 +585,7 @@ func (f *follow) try(ctx context.Context, s *syncer, b kubelet.Backend) (end try
 			}
 			return tryAgain, err
 		}
-		// The locate failed: the next try reads on from the last line handed.
+		// The check failed: the next try reads on from the last line handed.
 		return tryFailed, err
 	}
 	// first is the read's first line yet to come. skip is the moment whose lines this

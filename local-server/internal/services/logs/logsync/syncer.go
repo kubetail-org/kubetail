@@ -43,10 +43,15 @@ type Instance struct {
 
 // Locate finds in the mirror how the kubelet serves inst now: its log, with Previous
 // set once the container has restarted, or false when no request serves it. The
-// kubelet names no instance, so a syncer locates before each GET and again before each
-// write. A read whose log moved between the two writes nothing and ends Replaced. A
-// backward read sends several GETs, and locates before each.
+// kubelet names no instance, so a syncer locates its own where a read starts, then
+// asks Serves before each write, and a backward read before each GET. A read whose log
+// moved meanwhile writes nothing more and ends Replaced.
 type Locate func(ctx context.Context, inst Instance) (kubelet.Log, bool, error)
+
+// Serves is whether Locate would still find inst where it did for read: under read's
+// key, and as the previous log or not. finishedAt is then the FinishedAt Locate would
+// give. A syncer asks before every write, so it is to cost far less than a Locate.
+type Serves func(ctx context.Context, inst Instance, read kubelet.Log) (finishedAt int64, ok bool, err error)
 
 // Caller is who a Handle's demands read for: a page or a tail.
 type Caller struct {
@@ -80,8 +85,8 @@ func (c Caller) demandLimits() *kubelet.Limits {
 // that waited behind another often ends Covered with no request. The follow is the one
 // read that runs beside the queue.
 type syncer struct {
-	// reg is the syncer's registry: its file, its Locate, its OpenBackend and its
-	// timing.
+	// reg is the syncer's registry: its file, its Locate and Serves, its OpenBackend
+	// and its timing.
 	reg  *Registry
 	row  int64
 	inst Instance

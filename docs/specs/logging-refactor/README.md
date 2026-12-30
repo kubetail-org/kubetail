@@ -262,7 +262,7 @@ syncer holds its stream's row (`Store.Hold`) for as long as it lives.
 | Islands | Stay, as a fact of the file: a chunk linked to nothing, which a read apart from the others leaves |
 | `Store.WriteHeld` | Stays, called by the syncer alone |
 | `Tail.Committed` and the `Tailed` gap | Stay, as the follow's own state. Pages now wait at it too, which fixes #2824 |
-| The `serves` check before a write | Stays, in the syncer alone, as `Locate`. The kubelet names no container instance, so a write must check the mirror still shows the instance where it asked for it |
+| The `serves` check before a write | Stays, in the syncer alone, as `Serves`. The kubelet names no container instance, so a write must check the mirror still shows the instance where it asked for it |
 | The filler's five flags | Go. `Proved` replaces them |
 | `cursorTail.walk` and the tail's own filler | Go. The reader replaces them |
 | The `registry`, the `tailer` and its `handle` | Go. The syncer and its registry replace them |

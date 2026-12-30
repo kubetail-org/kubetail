@@ -350,7 +350,7 @@ func TestAnInstanceReadToItsEndLetsGoOfItsRow(t *testing.T) {
 	rest.Prev, rest.AtEnd = &prev, true
 	_, err := file.Write(t.Context(), []logstore.Fill{rest})
 	require.NoError(t, err)
-	reg := logsync.NewRegistry(file, nil, nil, logsync.DefaultTiming)
+	reg := logsync.NewRegistry(file, nil, nil, nil, logsync.DefaultTiming)
 	t.Cleanup(func() { _ = reg.Close() })
 	sa, _ := web1Restarted()
 	h, err := reg.Handle(a, sa.syncerInstance(), logsync.Caller{})
@@ -1154,7 +1154,7 @@ func TestALiveTailExcludesAReaderWhoseReadIsSlowToReturn(t *testing.T) {
 			liveReader(file, web1, web1Stream(), held, logstore.Oldest),
 			liveReader(file, web2, web2Running(), liveEnd, posAt(3*time.Second).Prev()))
 		tl.s = &Service{set: settings{settle: time.Second}}
-		tl.reg = logsync.NewRegistry(file, nil, nil, logsync.DefaultTiming)
+		tl.reg = logsync.NewRegistry(file, nil, nil, nil, logsync.DefaultTiming)
 		t.Cleanup(func() { _ = tl.reg.Close() })
 		// web-1's demands hold an outage's clock, which runs out with the next in flight:
 		// time in the bubble moves only once the loop waits.

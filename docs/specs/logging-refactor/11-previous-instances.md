@@ -49,10 +49,10 @@ Example: a page of `web-1` has B's and C's lines. It has no line of A.
 
 ### 2. A restart in the middle of a read
 
-- **The syncer locates before every GET and every write.** A read whose instance the mirror no
-  longer shows where the GET asked for it writes nothing. The read stops, and what was written
-  before it stays. The demand ends Replaced, not Ended, and the page is cut at what was written,
-  so the next page resolves both instances.
+- **The syncer checks the mirror before every GET and every write.** A read whose instance the
+  mirror no longer shows where the GET asked for it writes nothing. The read stops, and what was
+  written before it stays. The demand ends Replaced, not Ended, and the page is cut at what was
+  written, so the next page resolves both instances.
 - **A backward read stops at a restart between two windows**, after the window's write.
 - **A first page is cut the same way.**
 - **A restart before a read's first write leaves no edge.** The page is cut at that reader's

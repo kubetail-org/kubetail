@@ -1439,7 +1439,7 @@ func closedRegistry(t *testing.T, svc *Service, f *fakeService) *logsync.Registr
 	t.Helper()
 	file, err := svc.files.OpenOrCreate(int64(f.active.Cache.ID))
 	require.NoError(t, err)
-	reg := logsync.NewRegistry(file, nil, nil, logsync.Timing{})
+	reg := logsync.NewRegistry(file, nil, nil, nil, logsync.Timing{})
 	require.NoError(t, reg.Close())
 	return reg
 }

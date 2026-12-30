@@ -154,7 +154,7 @@ func TestATailEndsWithTheCauseOfItsLogFilesClose(t *testing.T) {
 			file, _ := readerFile(t)
 			tl := liveTailOf()
 			tl.refused = tc.refused
-			tl.reg = logsync.NewRegistry(file, nil, nil, logsync.Timing{})
+			tl.reg = logsync.NewRegistry(file, nil, nil, nil, logsync.Timing{})
 			t.Cleanup(func() { _ = tl.reg.Close() })
 			if tc.cause != nil {
 				require.NoError(t, tl.reg.CloseWith(tc.cause))
@@ -301,7 +301,7 @@ func TestARevokedTailWhoseDrainItsLogFilesCloseCutsShortEndsRevoked(t *testing.T
 	require.NoError(t, err)
 	tl := liveTailOf(liveReader(file, row, web1Stream(), liveEnd, fromStart))
 	tl.start.scope, tl.outlooks = web1Scope, []outlook{outlookRestarts}
-	tl.reg = logsync.NewRegistry(file, nil, nil, logsync.Timing{})
+	tl.reg = logsync.NewRegistry(file, nil, nil, nil, logsync.Timing{})
 	require.NoError(t, tl.reg.CloseWith(errCacheCleared))
 
 	err = tl.end(t.Context(), make(chan TailFrame), errIdentityMoved)
@@ -319,7 +319,7 @@ func TestATailThatTookAFatalFailureEndsWithItThoughItsDrainIsCutShort(t *testing
 	require.NoError(t, err)
 	tl := liveTailOf(liveReader(file, row, web1Stream(), liveEnd, fromStart))
 	tl.start.scope, tl.outlooks = web1Scope, []outlook{outlookRestarts}
-	tl.reg = logsync.NewRegistry(file, nil, nil, logsync.Timing{})
+	tl.reg = logsync.NewRegistry(file, nil, nil, nil, logsync.Timing{})
 	require.NoError(t, tl.reg.CloseWith(errCacheCleared))
 	tl.fatal = unauthorized()
 
@@ -615,7 +615,7 @@ func TestATailThatEndsNamesAJoinersUnservedLog(t *testing.T) {
 	t.Parallel()
 	file, row := readerFile(t)
 	tl := liveTailOf(liveReader(file, row, web1Stream(), liveEnd, posAt(3*time.Second)))
-	tl.reg = logsync.NewRegistry(file, nil, nil, logsync.DefaultTiming)
+	tl.reg = logsync.NewRegistry(file, nil, nil, nil, logsync.DefaultTiming)
 	t.Cleanup(func() { _ = tl.reg.Close() })
 	tr := tailReaderOf(t, tl, web1A)
 	t.Cleanup(tr.unlisten)

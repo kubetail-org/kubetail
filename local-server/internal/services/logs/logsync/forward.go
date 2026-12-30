@@ -63,7 +63,7 @@ func (s *syncer) forward(ctx context.Context, h *Handle, d Demand, e edges, limi
 		return Outcome{}, err
 	}
 	defer drain(f.r)
-	// A write, and the locate before it, outlives the demand by WriteGrace: what the
+	// A write, and the check before it, outlives the demand by WriteGrace: what the
 	// read received is written though the demand ends meanwhile.
 	wctx, stop := outlive(ctx, s.reg.timing.WriteGrace)
 	defer stop()
@@ -659,6 +659,16 @@ func (s *syncer) locate(ctx context.Context, h *Handle) (kubelet.Log, bool, erro
 	return log, ok, err
 }
 
+// serves asks the registry's Serves for the syncer's instance, noting on h's caller a
+// server the mirror's read met, as locate does.
+func (s *syncer) serves(ctx context.Context, h *Handle, read kubelet.Log) (int64, bool, error) {
+	finishedAt, ok, err := s.reg.serves(ctx, s.inst, read)
+	if h != nil {
+		h.caller.Move.Note(err)
+	}
+	return finishedAt, ok, err
+}
+
 // locateServed is how the kubelet serves the syncer's instance now, ErrMoved when no
 // request serves it: it restarted twice, or its pod is gone or created again under its
 // name. The read then sends no GET, and its demand ends Replaced with no edge.
@@ -804,15 +814,15 @@ func (s *syncer) servesAsRead(ctx context.Context, h *Handle, read kubelet.Log) 
 //     (restartedPast) could not ask the current log for a line past the finish, so its
 //     lines may be the next instance's: the reader asks again, under the finish.
 func (s *syncer) servesLines(ctx context.Context, h *Handle, read kubelet.Log, lines []logstore.Line) error {
-	log, ok, err := s.locate(ctx, h)
+	finishedAt, ok, err := s.serves(ctx, h, read)
 	switch {
 	case err != nil:
 		return err
-	case !ok || log.Key != read.Key || log.Previous != read.Previous:
+	case !ok:
 		return ErrMoved
-	case len(lines) == 0 || log.FinishedAt == 0:
+	case len(lines) == 0 || finishedAt == 0:
 		return nil
-	case lines[len(lines)-1].TS >= logstore.FinishedBy(log.FinishedAt), !read.Previous && read.FinishedAt == 0:
+	case lines[len(lines)-1].TS >= logstore.FinishedBy(finishedAt), !read.Previous && read.FinishedAt == 0:
 		return ErrMoved
 	}
 	return nil

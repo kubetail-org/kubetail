@@ -980,7 +980,7 @@ func TestADemandOlderWhoseMarkTheFileFailsFails(t *testing.T) {
 		}
 		return servesWeb1(ctx, inst)
 	}
-	reg := NewRegistry(file, locate, nil, DefaultTiming)
+	reg := NewRegistry(file, locate, servesBy(locate), nil, DefaultTiming)
 	t.Cleanup(func() { _ = reg.Close() })
 
 	_, err := handleOn(t, reg, row, web1Backend()).Cover(t.Context(), older(from(5), 100))

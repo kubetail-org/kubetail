@@ -112,6 +112,12 @@ the simplified engine, and each records that run, not the first.
    - This task replaces that resolve with one statement. It merges only if task 3's second
      measurement still finds a result more than a quarter worse than `main`'s. Otherwise it is
      dropped.
+   - A write, a backward window and a follow's hand-over ask `logsync.Serves`
+     (`Service.serves`), one statement that answers as comparing a locate's log did, with
+     the instance's finish time. Only a miss, a pod or container the statement does not
+     find, pays for a whole locate, so a mirror that holds no pods still fails the try,
+     which retries. A server move the statement meets is noted on the caller's claim, as
+     a locate's is.
 5. **Land.** The pull request from `wip/logging-refactor` into `main`, with everything the
    [README](README.md#when-it-lands) lists. Status: Planned.
 

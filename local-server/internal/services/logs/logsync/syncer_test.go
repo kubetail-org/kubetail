@@ -155,7 +155,7 @@ func TestADemandBeforeTheLogsBeginningSendsNoRequest(t *testing.T) {
 	ret := noJanitor
 	ret.Bytes = bytesOf(web1Lines(10, 12))
 	file, row := testFile(t, ret)
-	reg := NewRegistry(file, servesWeb1, nil, DefaultTiming)
+	reg := NewRegistry(file, servesWeb1, servesBy(servesWeb1), nil, DefaultTiming)
 	t.Cleanup(func() { _ = reg.Close() })
 	_, err := file.Write(t.Context(), []logstore.Fill{{Stream: row, Lines: web1Lines(10, 12), AtBeginning: true}})
 	require.NoError(t, err)
@@ -275,7 +275,7 @@ func TestARegistryThatClosesWritesWhatItsReadReceived(t *testing.T) {
 	t.Parallel()
 	files := testFiles(t, noJanitor)
 	file, row := web1File(t, files)
-	reg := NewRegistry(file, servesWeb1, nil, DefaultTiming)
+	reg := NewRegistry(file, servesWeb1, servesBy(servesWeb1), nil, DefaultTiming)
 	h, err := reg.Handle(row, web1, Caller{Backend: kubelet.New(stallAfter(web1Backend().Get, 5))})
 	require.NoError(t, err)
 	t.Cleanup(h.Release)
@@ -297,7 +297,7 @@ func TestARegistryThatClosesWritesWhatItsReadReceived(t *testing.T) {
 
 	assert.ErrorIs(t, testutil.Recv(t, done, "the demand's end"), logstore.ErrClosed)
 	again, _ := web1File(t, files)
-	after := NewRegistry(again, servesWeb1, nil, DefaultTiming)
+	after := NewRegistry(again, servesWeb1, servesBy(servesWeb1), nil, DefaultTiming)
 	t.Cleanup(func() { assert.NoError(t, after.Close()) })
 	_, lines := saved(t, after, row)
 	assert.Equal(t, web1Lines(10, 14), lines)
@@ -369,7 +369,7 @@ func TestAWriteThatOutlivesItsDemandByTheGraceFails(t *testing.T) {
 	file, row := testFile(t, noJanitor)
 	timing := DefaultTiming
 	timing.WriteGrace = time.Millisecond
-	reg := NewRegistry(file, locate, nil, timing)
+	reg := NewRegistry(file, locate, servesBy(locate), nil, timing)
 	t.Cleanup(func() { _ = reg.Close() })
 
 	_, err := handleOn(t, reg, row, web1Backend()).Cover(ctx, Demand{At: from(10), Far: upTo(19), Want: 100, Keep: keepAll})
@@ -387,7 +387,7 @@ func TestADemandWhoseGapWasFilledHoldsItUntilItsCallerWalks(t *testing.T) {
 	ret := noJanitor
 	ret.Bytes = bytesOf(web1Lines(10, 19))
 	file, row := testFile(t, ret)
-	reg := NewRegistry(file, servesWeb1, nil, DefaultTiming)
+	reg := NewRegistry(file, servesWeb1, servesBy(servesWeb1), nil, DefaultTiming)
 	t.Cleanup(func() { _ = reg.Close() })
 	b := web1Backend()
 	d := Demand{At: from(10), Far: upTo(19), Want: 100, Keep: keepAll}
@@ -420,7 +420,7 @@ func TestADemandWhoseFilledGapIsEvictedBeforeItsHoldReadsIt(t *testing.T) {
 	ret := noJanitor
 	ret.Bytes = 0
 	file, row := testFile(t, ret)
-	reg := NewRegistry(file, servesWeb1, nil, DefaultTiming)
+	reg := NewRegistry(file, servesWeb1, servesBy(servesWeb1), nil, DefaultTiming)
 	t.Cleanup(func() { _ = reg.Close() })
 	b := web1Backend()
 	d := Demand{At: from(10), Far: upTo(19), Want: 100, Keep: keepAll}
@@ -447,7 +447,7 @@ func TestADemandBetweenTwoLinkedChunksHoldsBoth(t *testing.T) {
 	ret := noJanitor
 	ret.Bytes = bytesOf(web1Lines(10, 15))
 	file, row := testFile(t, ret)
-	reg := NewRegistry(file, servesWeb1, nil, DefaultTiming)
+	reg := NewRegistry(file, servesWeb1, servesBy(servesWeb1), nil, DefaultTiming)
 	t.Cleanup(func() { _ = reg.Close() })
 	_, err := file.Write(t.Context(), []logstore.Fill{{Stream: row, Lines: web1Lines(10, 12)}})
 	require.NoError(t, err)
@@ -559,7 +559,7 @@ func TestARegistryOverAClosedFileStartsNoSyncer(t *testing.T) {
 	files := testFiles(t, noJanitor)
 	file, row := web1File(t, files)
 	require.NoError(t, files.Clear(1))
-	reg := NewRegistry(file, servesWeb1, nil, DefaultTiming)
+	reg := NewRegistry(file, servesWeb1, servesBy(servesWeb1), nil, DefaultTiming)
 	t.Cleanup(func() { _ = reg.Close() })
 
 	_, err := reg.Handle(row, web1, Caller{})
@@ -575,7 +575,7 @@ func TestTheFilesCloseEndsEveryWaitingDemand(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		files := testFiles(t, noJanitor)
 		file, row := web1File(t, files)
-		reg := NewRegistry(file, servesWeb1, nil, DefaultTiming)
+		reg := NewRegistry(file, servesWeb1, servesBy(servesWeb1), nil, DefaultTiming)
 		t.Cleanup(func() { _ = reg.Close() })
 		b := web1Backend()
 		b.Script(logstest.Answer{Hold: make(chan struct{})})
@@ -647,7 +647,7 @@ func TestTheRegistrysCloseWaitsForAStalledLocateThenReturns(t *testing.T) {
 func TestADemandFailsWhenTheFileFailsARead(t *testing.T) {
 	t.Parallel()
 	file, row := testFile(t, noJanitor)
-	reg := NewRegistry(file, servesWeb1, nil, DefaultTiming)
+	reg := NewRegistry(file, servesWeb1, servesBy(servesWeb1), nil, DefaultTiming)
 	t.Cleanup(func() { _ = reg.Close() })
 	h := handleOn(t, reg, row, web1Backend())
 	require.NoError(t, file.Close())
@@ -772,7 +772,7 @@ func TestALineOfTheNextInstanceFiledUnderTheLastIsReadOnceUnderItsOwn(t *testing
 		log.Instance = inst.ContainerID
 		return log, true, nil
 	}
-	reg := NewRegistry(file, locate, nil, DefaultTiming)
+	reg := NewRegistry(file, locate, servesBy(locate), nil, DefaultTiming)
 	t.Cleanup(func() { _ = reg.Close() })
 	b := logstest.NewBackend(stamped(10*time.Second+500*time.Millisecond, "next"))
 	d := Demand{At: from(10), Far: upTo(11), Want: 10, Keep: keepAll}
