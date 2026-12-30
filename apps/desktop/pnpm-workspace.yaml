@@ -13,7 +13,7 @@ overrides:
   browserslist: ^4.28.8
   js-yaml@4: ^4.3.2
   # Patched major (GHSA-g3hv-75wg-m249); graphql-config asks for ^10 but calls only `minimatch()`.
-  minimatch: ^11.0.10
+  minimatch: ^11.0.25
   shell-quote: ^1.11.0
   ws: ^8.23.0
   zod@4: ^4.6.6
@@ -40,7 +40,8 @@ minimumReleaseAgeExclude:
   - '@tauri-apps/cli-win32-ia32-msvc@2.12.4'
   - '@tauri-apps/cli-win32-x64-msvc@2.12.4'
   - '@kubetail/ui@3.2.2'
-  - minimatch@11.0.10
+  - minimatch@11.0.25
+  - '@isaacs/nonrecursive-glob-match@1.1.13'
   - fancy-ansi@0.3.0
 # Explicit, so a change in pnpm's defaults can't loosen them. The age matches
 # Dependabot's 7-day cooldown.
