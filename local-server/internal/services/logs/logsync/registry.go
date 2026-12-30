@@ -80,9 +80,9 @@ type Registry struct {
 	locate Locate
 	open   OpenBackend
 	timing Timing
-	// ctx ends every syncer's read when the registry closes.
+	// ctx ends every syncer's read when the registry closes, with the close's cause.
 	ctx    context.Context
-	cancel context.CancelFunc
+	cancel context.CancelCauseFunc
 	// mu guards syncers, each syncer's handles and closed.
 	mu      sync.Mutex
 	syncers map[int64]*syncer
@@ -100,7 +100,7 @@ type Registry struct {
 // NewRegistry is the registry of file's syncers. It takes over file, the caller's
 // claim on the log file, and closes it in Close. It owes a Close.
 func NewRegistry(file *logstore.Store, locate Locate, open OpenBackend, timing Timing) *Registry {
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancelCause(context.Background())
 	after := timing.After
 	if after == nil {
 		after = time.After
@@ -157,13 +157,25 @@ func (r *Registry) Stamp(ctx context.Context, chunks []logstore.Chunk) error {
 	return r.file.Stamp(ctx, chunks)
 }
 
+// Context ends once the registry's close has begun, with the close's cause: the file is
+// closing or closed under its callers.
+func (r *Registry) Context() context.Context {
+	return r.ctx
+}
+
 // Close cancels every syncer's read, waits for every goroutine of the registry, then
 // closes the file. A waiting demand gets an error.
 func (r *Registry) Close() error {
+	return r.CloseWith(nil)
+}
+
+// CloseWith is Close, with cause as why: what Context ends with.
+func (r *Registry) CloseWith(cause error) error {
 	r.mu.Lock()
 	r.closed = true
+	// Under mu, so a caller refused for the close finds its cause.
+	r.cancel(cause)
 	r.mu.Unlock()
-	r.cancel()
 	r.running.Wait()
 	return r.file.Close()
 }

@@ -31,6 +31,7 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/kubelet"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstore"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logsync"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/refusal"
 )
 
 // Service reads views' lines off the clusters the cluster service connects to, and
@@ -168,15 +169,22 @@ func (s *Service) openBackend(id cluster.ClusterID, serverUID string) logsync.Op
 	}
 }
 
+// errCacheCleared ends a tail whose cache was cleared or removed under it. The caller
+// resumes the tail from its last cursor and Seen.
+var errCacheCleared = refusal.New(refusal.CodeReplaced, "Kubetail's saved logs of this cluster were cleared, so this tail ended. Open it again to read on.")
+
+// errServiceClosed ends a tail the service closed under, which clears nothing.
+var errServiceClosed = fmt.Errorf("logs: the service closed: %w", logstore.ErrClosed)
+
 // closeRegistryLocked closes c's registry, if it has one, ending every read into its
-// file.
-func (c *cacheFile) closeRegistryLocked() error {
+// file and, with cause, every tail of it.
+func (c *cacheFile) closeRegistryLocked(cause error) error {
 	if c.reg == nil {
 		return nil
 	}
 	reg := c.reg
 	c.reg = nil
-	return reg.Close()
+	return reg.CloseWith(cause)
 }
 
 // retire closes the cache cacheID's registry, then does fn to the file, in one step
@@ -186,7 +194,7 @@ func (s *Service) retire(cacheID int64, fn func(cacheID int64) error) error {
 	c := s.cache(cacheID)
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return errors.Join(c.closeRegistryLocked(), fn(cacheID))
+	return errors.Join(c.closeRegistryLocked(errCacheCleared), fn(cacheID))
 }
 
 // recoverUnbuilt turns a panic of code not built yet into *err, so a request that
@@ -220,7 +228,7 @@ func (s *Service) Close() error {
 	var errs []error
 	for _, c := range caches {
 		c.mu.Lock()
-		errs = append(errs, c.closeRegistryLocked())
+		errs = append(errs, c.closeRegistryLocked(errServiceClosed))
 		c.mu.Unlock()
 	}
 	return errors.Join(append(errs, s.files.Close())...)

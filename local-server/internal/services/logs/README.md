@@ -1210,7 +1210,8 @@ continuous history.
   continuity was lost (G47).
 
 A caller does not open a tail again by itself after `Ended`. The cause usually still holds, so
-the new tail would end the same way. A person may try again.
+the new tail would end the same way. A person may try again. `replaced` is the exception: the
+log file was cleared, and the caller resumes the tail as above.
 
 Example: the connection drops after `web-1`'s 10:00:05 and `web-2`'s 10:00:03. A tail opened
 with those two as `Seen` sends `web-2`'s 10:00:12 next, and nothing before it.

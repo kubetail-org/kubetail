@@ -18,12 +18,16 @@ package logs
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"maps"
 	"slices"
+	"time"
 
 	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logsync"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/refusal"
 )
 
 // objectWatch is one watch of the mirror's objects of one kind.
@@ -77,15 +81,24 @@ func (t *tail) watch(ctx context.Context, cacheID cluster.ClusterCacheID) error 
 		}
 	}
 	v.ended = make(chan objectWatch, 2+len(v.workloads))
-	anyFrame := func(objectFrame) bool { return true }
-	go v.forward(v.pods, t.moved, anyFrame)
+	v.follow(v.pods, t.moved)
 	for _, w := range v.workloads {
-		go v.forward(w, t.moved, anyFrame)
+		v.follow(w, t.moved)
 	}
 	if v.nodes != nil {
-		go v.forward(v.nodes, t.moved, nodeMoves())
+		v.follow(v.nodes, t.moved)
 	}
 	return nil
+}
+
+// follow forwards w, one of the view's watches, to moved on a goroutine of its own
+// (forward): every frame of the pods and the workloads, and a node's that moves it.
+func (v *view) follow(w objectWatch, moved chan<- struct{}) {
+	moves := func(objectFrame) bool { return true }
+	if w == v.nodes {
+		moves = nodeMoves()
+	}
+	go v.forward(w, moved, moves)
 }
 
 // forward pings moved for the bookmark that closes w's opening snapshot, and for each
@@ -133,24 +146,54 @@ func nodeMoves() func(objectFrame) bool {
 	}
 }
 
-// watchEnded takes the end of the watch w. A watch ends with the tail's ctx, which
-// ends the tail with no error.
-func (t *tail) watchEnded(ctx context.Context, w objectWatch) error {
-	if ctx.Err() != nil { // coverage:ignore a cancel ends the watches and the loop together, and the loop takes either
-		return ctx.Err()
+// watchEnd is the error that ends a tail under ctx whose watch w, one of its view's,
+// has ended. A watch ends clean once its cache is gone, cleared or removed, so the
+// tail ends as one whose cache was cleared. One that failed ends it with its reason,
+// and one that ended with ctx with ctx's error.
+func watchEnd(ctx context.Context, w objectWatch) error {
+	if err := ctx.Err(); err != nil {
+		return err
 	}
-	panic("not implemented: step 14") // coverage:ignore step 14's third task builds a watch that ends
+	if err := w.Err(); err != nil {
+		return fmt.Errorf("watching the cluster's cache: %w", err)
+	}
+	return errCacheCleared
+}
+
+// errIdentityMoved ends a tail whose cluster's record names another server than the
+// one the tail reads.
+var errIdentityMoved = refusal.New(refusal.CodeRevoked, "this cluster now answers as another server, so Kubetail reads it no more")
+
+// unresolved takes err, why a resolve of the view had no answer, and answers the
+// error that ends the tail, nil when the tail asks again after settings.retry
+// (tail.retry). It asks again of a mirror still syncing, one with no cache to read, and
+// one with no node for a label filter, as while it syncs its nodes. A cluster that
+// answers as another server than the tail's ends the tail as revoked, here so that the
+// tail sends what it holds first (end). Any other err ends it as it is: an answer cut
+// at the mirror's bounds, or a view past MaxStreams, would be refused the same way
+// again.
+func (t *tail) unresolved(err error) error {
+	_, noNodes := errors.AsType[refusal.NoNodes](err)
+	switch {
+	case errors.Is(err, ErrSyncing), errors.Is(err, ErrNoCache), noNodes:
+		t.retry = time.After(t.s.set.retry)
+		return nil
+	case errors.Is(err, cluster.ErrIdentityMismatch):
+		return errIdentityMoved
+	}
+	return err
 }
 
 // reconcile turns the view into readers. It resolves the scope again, on the tail's
 // server, starts a reader for each instance that joined, and stops the reader of each
-// that left. It runs once the watches' pings have settled. Once the tail is live, it
-// alone starts or stops a reader.
+// that left. It runs once the watches' pings have settled, and at a retry. Once the
+// tail is live, it alone starts or stops a reader.
 //
 // It notes the view's sources first (noteSources), and names a workload newly deleted
 // (sendDeleted). A reader whose pod's deletion the mirror records sends to out what the
 // file holds of it (drain) before it leaves, whatever source led to it. A pod that
 // left another way, as by its node leaving a filter, may come back: its reader stops.
+// A resolve the mirror could not answer leaves the readers as they are (unresolved).
 //
 // A reader of an instance that joined starts from the tail's start (startOf): its
 // place in the start cursor, Seen's included, or else the window's Since, the
@@ -165,13 +208,17 @@ func (t *tail) reconcile(ctx context.Context, out chan<- TailFrame) error {
 	switch {
 	case ctx.Err() != nil: // coverage:ignore only a cancel while the resolve reads
 		return ctx.Err()
-	case err != nil, resolved.noNodes != nil:
-		panic("not implemented: step 14") // coverage:ignore step 14's third task builds a mirror that cannot be read
+	case err != nil:
+		return t.unresolved(err)
 	}
 	t.noteSources(resolved)
 	if err := t.sendDeleted(ctx, out); err != nil { // coverage:ignore only a cancel between the resolve and the notice
 		return err
 	}
+	if resolved.noNodes != nil {
+		return t.unresolved(resolved.noNodes)
+	}
+	t.retry = nil
 	ids, err := t.fileRows(ctx, resolved.streams)
 	if err != nil {
 		return err
@@ -211,7 +258,7 @@ func (t *tail) reconcile(ctx context.Context, out chan<- TailFrame) error {
 			continue
 		}
 		if tr.state == readerReading && t.deletedPods[tr.r.st.gen.uid] {
-			if err := t.drain(ctx, out, tr); err != nil {
+			if err := t.drain(ctx, out, []*tailReader{tr}); err != nil {
 				return err
 			}
 		}

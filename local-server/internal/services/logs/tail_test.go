@@ -1567,7 +1567,8 @@ func liveReader(file logsync.File, row int64, st stream, c coverer, at logstore.
 }
 
 // liveTailOf is a tail of one container per reader, as catching up leaves it, whose
-// lines it sends whole. Its view has no watch.
+// lines it sends whole. Its view has no watch, and its registry is over the first
+// reader's file, a *logstore.Store, nil with no reader.
 func liveTailOf(readers ...*reader) *tail {
 	tl := newTail(nil, "7", nil, nil, pageCursor{}, nil, TailRequest{MaxMessageBytes: MaxMessageBytesCap})
 	tl.view = &view{}
@@ -2013,75 +2014,189 @@ func TestALiveTailEndsOnAnError(t *testing.T) {
 	}
 }
 
-// The log file closes under a live tail whose reader waits at the live end. The tail
-// ends with the file's error: nothing would wake its reader again.
-func TestALiveTailEndsOnceItsLogFileCloses(t *testing.T) {
+// A cache's clear or removal closes the log file under a live tail. The tail ends with
+// an ending its caller reads, and opens again from where it stood (G42).
+func TestATailEndsOnceItsLogFileIsCleared(t *testing.T) {
 	t.Parallel()
-	file, row := readerFile(t)
-	asked := testutil.NewSignal()
-	c := liveCoverer{cover: func(context.Context, logsync.Demand) (logsync.Outcome, error) {
-		asked.Fire()
-		return logsync.Outcome{Ending: logsync.Live}, nil
-	}}
-	tl := liveTailOf(liveReader(file, row, web1Stream(), c, logstore.Oldest))
-	done := make(chan error, 1)
-	go func() { done <- tl.live(t.Context(), make(chan TailFrame)) }()
-	asked.Wait(t, "the demand")
+	for _, tc := range []struct {
+		name   string
+		retire func(svc *Service, cacheID int64) error
+	}{
+		{"cleared", (*Service).Clear},
+		{"removed", (*Service).Remove},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := sharedMirror(t)
+			s := twoWebs()
+			svc, _ := movingService(t, f, s)
+			tl, _ := tailOf(t, svc, TailRequest{Scope: webScope, Since: timeAt(0)})
+			takeRecords(t, tl.Frames.Frames, 4)
+			// A line past the edges: the tail is live.
+			s.Add("prod/web-1/app", logstest.Stamped(20*time.Second, "live"))
+			takeRecords(t, tl.Frames.Frames, 1)
 
-	require.NoError(t, file.Close())
+			require.NoError(t, tc.retire(svc, int64(f.active.Cache.ID)))
 
-	assert.ErrorIs(t, testutil.Recv(t, done, "the tail's end"), logstore.ErrClosed)
-}
-
-// Under a filter on eu-1a, node-a leaves the zone and comes back before the close of
-// the listen web-1 left behind reaches the loop. That listen is no longer web-1's, so
-// its close ends no tail, and web-1 goes on.
-func TestAListenClosedBeforeItsReaderRejoinedEndsNoTail(t *testing.T) {
-	t.Parallel()
-	s := webServer()
-	f := webMirror(t)
-	svc, resolves := movingService(t, f, s)
-	tl, err := openTail(t.Context(), t, svc, TailRequest{Scope: zoneScope, Since: timeAt(0)})
-	require.NoError(t, err)
-	held := testutil.NewSignal()
-	release := make(chan struct{})
-	var holdOnce, releaseOnce sync.Once
-	free := func() { releaseOnce.Do(func() { close(release) }) }
-	tl.holdClose = func() {
-		holdOnce.Do(func() {
-			held.Fire()
-			<-release
+			assert.Equal(t, &errCacheCleared, endOf(t, tl.Frames.Frames))
+			assert.NoError(t, tl.Frames.Err())
 		})
 	}
-	ctx, cancel := context.WithCancel(t.Context())
-	out := make(chan TailFrame)
-	done := make(chan error, 1)
-	go func() {
-		var err error
-		defer func() { done <- err }()
-		// As TailFromCursor runs it: the cancel at the end can end a watch first.
-		defer recoverUnbuilt(&err)
-		err = tl.run(ctx, out)
-	}()
-	t.Cleanup(func() {
-		free()
-		cancel()
-		<-done
-	})
-	require.Equal(t, []int{0, 5}, secondsOf(takeRecords(t, out, 2)))
-	resolves.Drain()
+}
 
-	moveNode(t, f, node("node-a", "eu", "eu-1c", "linux", "amd64"))
-	held.Wait(t, "the close of the listen web-1 left")
-	moveNode(t, f, node("node-a", "eu", "eu-1a", "linux", "amd64"))
-	writeWeb(s, "web-1", 21)
-	back := takeRecords(t, out, 1)
-	free()
-	writeWeb(s, "web-1", 22)
-	more := takeRecords(t, out, 1)
+// A tail of a Deployment with no pod has no reader to see its log file close. Its
+// cache removed, the tail still ends, as replaced (G42).
+func TestATailWithNoReaderEndsOnceItsLogFileIsRemoved(t *testing.T) {
+	t.Parallel()
+	// The Deployment and its ReplicaSet, and a pod of no workload.
+	objects := webObjects()
+	f := newMirror(t, append([]map[string]any{objects[0], objects[1], objects[4]}, webNodes()...)...)
+	svc, _ := movingService(t, f, newLogServer())
+	tl, _ := tailOf(t, svc, TailRequest{Scope: webScope, Since: timeAt(0)})
+	noFrame(t, tl.Frames.Frames)
 
-	assert.Equal(t, []int{21}, secondsOf(back))
-	assert.Equal(t, []int{22}, secondsOf(more))
+	require.NoError(t, svc.Remove(int64(f.active.Cache.ID)))
+
+	assert.Equal(t, &errCacheCleared, endOf(t, tl.Frames.Frames))
+	assert.NoError(t, tl.Frames.Err())
+}
+
+// The service's close under a live tail clears no saved log: the tail ends with an
+// error, not as replaced.
+func TestATailEndsWithAnErrorOnceTheServiceCloses(t *testing.T) {
+	t.Parallel()
+	f := sharedMirror(t)
+	s := twoWebs()
+	svc, _ := movingService(t, f, s)
+	tl, _ := tailOf(t, svc, TailRequest{Scope: webScope, Since: timeAt(0)})
+	takeRecords(t, tl.Frames.Frames, 4)
+
+	require.NoError(t, svc.Close())
+
+	assert.Nil(t, endOf(t, tl.Frames.Frames))
+	assert.ErrorIs(t, tl.Frames.Err(), logstore.ErrClosed)
+}
+
+// Once a tail's log file has closed, the tail ends with the close's cause, whichever
+// error its loop met the close as. An ending the tail had reached stands: a refusal,
+// one whose drain the close cut short, and a cluster that answers as another server.
+// So do the tail's own cancel and any error under a file still open.
+func TestATailEndsWithTheCauseOfItsLogFilesClose(t *testing.T) {
+	t.Parallel()
+	boom := errors.New("boom")
+	closedFile := fmt.Errorf("reading: %w", logstore.ErrClosed)
+	moved := fmt.Errorf("reading: %w", cluster.ErrIdentityMismatch)
+	for _, tc := range []struct {
+		name      string
+		err       error
+		refused   error
+		cause     error
+		cancelled bool
+		want      error
+	}{
+		{"the file's error", closedFile, nil, errCacheCleared, false, errCacheCleared},
+		{"the cancel the close forces", context.Canceled, nil, errCacheCleared, false, errCacheCleared},
+		{"another failure", boom, nil, errCacheCleared, false, errCacheCleared},
+		{"the service's close", closedFile, nil, errServiceClosed, false, errServiceClosed},
+		{"a refusal", ErrTooMany, ErrTooMany, errCacheCleared, false, ErrTooMany},
+		{"a refusal whose drain the close cut short", closedFile, errIdentityMoved, errCacheCleared, false, errIdentityMoved},
+		{"another server", moved, nil, errCacheCleared, false, moved},
+		{"the tail's own cancel", context.Canceled, nil, errCacheCleared, true, context.Canceled},
+		{"an open file", boom, nil, nil, false, boom},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			file, _ := readerFile(t)
+			tl := liveTailOf()
+			tl.refused = tc.refused
+			tl.reg = logsync.NewRegistry(file, nil, nil, logsync.Timing{})
+			t.Cleanup(func() { _ = tl.reg.Close() })
+			if tc.cause != nil {
+				require.NoError(t, tl.reg.CloseWith(tc.cause))
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			if tc.cancelled {
+				cancel()
+			}
+
+			assert.Equal(t, tc.want, tl.ending(ctx, tc.err))
+		})
+	}
+}
+
+// heldDemands is a covering under which each demand of a reader that takes its syncer
+// while held is set waits for its context to end, as a read the kubelet does not
+// answer, and fires waiting first. A reader that took its syncer before demands as it
+// would.
+func heldDemands(held *atomic.Bool, waiting *testutil.Probe[struct{}]) func(int64, coverer) coverer {
+	return func(_ int64, c coverer) coverer {
+		if !held.Load() {
+			return c
+		}
+		return coverFunc{h: c.(*logsync.Handle), cover: func(ctx context.Context, _ logsync.Demand) (logsync.Outcome, error) {
+			waiting.Fire(struct{}{})
+			<-ctx.Done()
+			return logsync.Outcome{}, ctx.Err()
+		}}
+	}
+}
+
+// A cache cleared while a tail catches up, its read not yet answered, ends the tail as
+// replaced (G42).
+func TestATailCatchingUpEndsOnceItsLogFileIsCleared(t *testing.T) {
+	t.Parallel()
+	f := sharedMirror(t)
+	svc, _ := movingService(t, f, twoWebs())
+	var held atomic.Bool
+	held.Store(true)
+	waiting := testutil.NewProbe[struct{}](4)
+	svc.covering = heldDemands(&held, waiting)
+	tl, _ := tailOf(t, svc, TailRequest{Scope: webScope, Since: timeAt(0)})
+	waiting.Await(t, "a catch-up read")
+
+	require.NoError(t, svc.Clear(int64(f.active.Cache.ID)))
+
+	assert.Equal(t, &errCacheCleared, endOf(t, tl.Frames.Frames))
+	assert.NoError(t, tl.Frames.Err())
+}
+
+// A cache cleared under a live tail whose demand is not yet answered, a joiner's,
+// ends the tail as replaced (G42).
+func TestATailWithADemandInFlightEndsOnceItsLogFileIsCleared(t *testing.T) {
+	t.Parallel()
+	s := web3Server()
+	f := webMirror(t)
+	svc, _ := movingService(t, f, s)
+	var held atomic.Bool
+	waiting := testutil.NewProbe[struct{}](4)
+	svc.covering = heldDemands(&held, waiting)
+	tl, _ := tailOf(t, svc, TailRequest{Scope: webScope, Since: timeAt(0)})
+	takeRecords(t, tl.Frames.Frames, 4)
+	held.Store(true)
+	joinWeb3(t, f)
+	waiting.Await(t, "the joiner's demand")
+
+	require.NoError(t, svc.Clear(int64(f.active.Cache.ID)))
+
+	assert.Equal(t, &errCacheCleared, endOf(t, tl.Frames.Frames))
+	assert.NoError(t, tl.Frames.Err())
+}
+
+// A tail whose log file is cleared gives back its claim though its caller takes no
+// frame, its ending among them.
+func TestATailWhoseEndingIsNotTakenHoldsNoClaim(t *testing.T) {
+	t.Parallel()
+	f := sharedMirror(t)
+	svc, _ := movingService(t, f, twoWebs())
+	held := claimsHeld(f)
+	tl, _ := tailOf(t, svc, TailRequest{Scope: webScope, Since: timeAt(0)})
+	// A record no one takes fills the stream, so the ending after it has no room.
+	require.Eventually(t, func() bool { return len(tl.Frames.Frames) > 0 }, testutil.Timeout, time.Millisecond)
+
+	require.NoError(t, svc.Clear(int64(f.active.Cache.ID)))
+
+	require.Eventually(t, func() bool { return held() == 0 }, testutil.Timeout, time.Millisecond)
 }
 
 // followService is the service over the mirror's web pods and the kubelet s. A demand
@@ -2640,40 +2755,105 @@ func markGone(tl *tail, scope Scope, gone ...bool) {
 	tl.start.scope, tl.gone, tl.deleted = scope, gone, slices.Clone(gone)
 }
 
-// A deleted pod's reader sends what the file holds of its instance, a batch a walk. A
-// demand in flight is cancelled, and its reader sends what the file holds too. With
-// every source gone, the tail then ends finished, naming each (step 14, case 9, G42).
-func TestATailWhoseEverySourceIsGoneEndsAfterWhatItHolds(t *testing.T) {
+// A tail whose every source is gone, or that a refusal ends, as a view grown past
+// MaxStreams, sends what the file holds of each instance it reads, a batch a walk,
+// then ends finished, naming each source, or with the refusal. A demand in flight is
+// cancelled, and its reader sends what the file holds too (step 14, cases 9 and 14,
+// case 14, G42).
+func TestATailThatEndsSendsWhatItHoldsFirst(t *testing.T) {
 	t.Parallel()
-	file, web1, web2 := liveFile(t, t.TempDir())
-	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(web1, 0, 5), web2Fill(web2, 3, 3)}, false)
+	wrapped := fmt.Errorf("resolving: %w", errCut)
+	for _, tc := range []struct {
+		name string
+		gone bool
+		// err is what the reconcile answered, and want what ends the tail.
+		err, want error
+	}{
+		{"every source gone", true, nil, goneEnding(web1Web2.Sources)},
+		{"too many", false, ErrTooMany, ErrTooMany},
+		{"a wrapped refusal", false, wrapped, wrapped},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			file, web1, web2 := liveFile(t, t.TempDir())
+			_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(web1, 0, 5), web2Fill(web2, 3, 3)}, false)
+			require.NoError(t, err)
+			tl := liveTailOf(
+				liveReader(file, web1, web1Stream(), liveEnd, fromStart),
+				liveReader(file, web2, web2Running(), liveEnd, posAt(3*time.Second).Prev()))
+			waiting := tl.containers[podContainer{podUID: "uid-web-2", container: "app"}].readers[0]
+			cancelled := false
+			waiting.demand, waiting.stopDemand = &logsync.Demand{}, func() { cancelled = true }
+			markGone(tl, web1Web2, tc.gone, tc.gone)
+			tl.batch = 2
+			out := make(chan TailFrame, 100)
+
+			err = tl.end(t.Context(), out, tc.err)
+			close(out)
+
+			assert.Equal(t, tc.want, err)
+			var records []logline.Record
+			for f := range out {
+				records = append(records, *f.Record)
+			}
+			assert.ElementsMatch(t, append(web1Records(0, 5), line("web-2", "app", 3*time.Second, "web-2 3")), records)
+			assert.True(t, cancelled)
+			assert.Nil(t, waiting.demand)
+		})
+	}
+}
+
+// A tail that ends sends what the file held of each instance as it ended, and no line
+// a follow saves while it sends: a busy stream would keep its drain going for good.
+func TestATailThatEndsSendsNoLineSavedAfterItsEnding(t *testing.T) {
+	t.Parallel()
+	file, row := readerFile(t)
+	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 5)}, false)
 	require.NoError(t, err)
-	tl := liveTailOf(
-		liveReader(file, web1, web1Stream(), liveEnd, fromStart),
-		liveReader(file, web2, web2Running(), liveEnd, posAt(3*time.Second).Prev()))
-	waiting := tl.containers[podContainer{podUID: "uid-web-2", container: "app"}].readers[0]
-	cancelled := false
-	waiting.demand, waiting.stopDemand = &logsync.Demand{}, func() { cancelled = true }
-	markGone(tl, web1Web2, true, true)
+	tl := liveTailOf(liveReader(file, row, web1Stream(), liveEnd, fromStart))
 	tl.batch = 2
+	out := make(chan TailFrame)
+	done := make(chan error, 1)
+	go func() { done <- tl.end(t.Context(), out, ErrTooMany) }()
+
+	records := takeRecords(t, out, 1)
+	// As a follow saves: on from the last line saved, with no gap between.
+	more := web1Fill(row, 6, 9)
+	more.Prev = new(posAt(5 * time.Second))
+	_, err = file.Write(t.Context(), []logstore.Fill{more}, false)
+	require.NoError(t, err)
+	records = append(records, takeRecords(t, out, 5)...)
+
+	assert.Equal(t, ErrTooMany, testutil.Recv(t, done, "the ending"))
+	assert.Equal(t, web1Records(0, 5), records)
+}
+
+// A tail that ends right after a live turn spent its reader's bytes still sends all
+// the file holds: each walk of the drain reads under bytes of its own, and the drain
+// goes on past a walk its bytes cut.
+func TestATailThatEndsAfterASpentTurnSendsWhatItHolds(t *testing.T) {
+	t.Parallel()
+	file, row := readerFile(t)
+	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 5)}, false)
+	require.NoError(t, err)
+	r := liveReader(file, row, web1Stream(), liveEnd, fromStart)
+	spent := &walkBudget{}
+	r.budget = spent
+	tl := liveTailOf(r)
+	// A line a walk: the drain goes on past each walk its bytes cut.
+	tl.batchBytes = 1
 	out := make(chan TailFrame, 100)
 
-	for tr := range tl.readers() {
-		require.NoError(t, tl.drain(t.Context(), out, tr))
-	}
-	f, err := tl.end(t.Context(), out)
-	require.NoError(t, err)
+	require.Equal(t, ErrTooMany, tl.end(t.Context(), out, ErrTooMany))
 	close(out)
 
-	require.NotNil(t, f)
-	assert.Equal(t, new(goneEnding(web1Web2.Sources)), f.Ended)
+	assert.NotSame(t, spent, r.budget)
+
 	var records []logline.Record
 	for f := range out {
 		records = append(records, *f.Record)
 	}
-	assert.ElementsMatch(t, append(web1Records(0, 5), line("web-2", "app", 3*time.Second, "web-2 3")), records)
-	assert.True(t, cancelled)
-	assert.Nil(t, waiting.demand)
+	assert.Equal(t, web1Records(0, 5), records)
 }
 
 // A deleted pod's reader whose lines cannot all be sent, its caller gone after the
@@ -2682,53 +2862,59 @@ func TestADeletedPodsReaderThatCannotSendWhatTheFileHoldsFails(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name string
-		// spoil breaks the sending of a tail over file, whose frames go to out under a
-		// context cancel ends.
-		spoil func(out chan TailFrame, cancel context.CancelFunc, file *logstore.Store) error
-		err   error
+		// spoil breaks the ending of a tail over file, kept in dir, whose frames go to
+		// out under a context cancel ends.
+		spoil func(t *testing.T, out chan TailFrame, cancel context.CancelFunc, file *logstore.Store, dir string)
+		want  string
 	}{
-		{"cancelled", func(out chan TailFrame, cancel context.CancelFunc, _ *logstore.Store) error {
+		{"cancelled", func(_ *testing.T, out chan TailFrame, cancel context.CancelFunc, _ *logstore.Store, _ string) {
 			go func() {
 				<-out
 				cancel()
 			}()
-			return nil
-		}, context.Canceled},
-		{"closed", func(_ chan TailFrame, _ context.CancelFunc, file *logstore.Store) error {
-			return file.Close()
-		}, logstore.ErrClosed},
+		}, context.Canceled.Error()},
+		{"closed", func(t *testing.T, _ chan TailFrame, _ context.CancelFunc, file *logstore.Store, _ string) {
+			require.NoError(t, file.Close())
+		}, logstore.ErrClosed.Error()},
+		// The newest line is read, and the walk up to it fails.
+		{"a walk's read", func(t *testing.T, _ chan TailFrame, _ context.CancelFunc, _ *logstore.Store, dir string) {
+			dropTable(t, dir, "chunks")
+		}, "no such table"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			file, row := readerFile(t)
+			dir := t.TempDir()
+			file, row := readerFileIn(t, dir)
 			_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 5)}, false)
 			require.NoError(t, err)
 			tl := liveTailOf(liveReader(file, row, web1Stream(), liveEnd, fromStart))
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			out := make(chan TailFrame)
-			require.NoError(t, tc.spoil(out, cancel, file))
+			tc.spoil(t, out, cancel, file, dir)
 
-			require.ErrorIs(t, tl.drain(ctx, out, tl.containers[web1App].readers[0]), tc.err)
+			err = tl.drain(ctx, out, []*tailReader{tl.containers[web1App].readers[0]})
+
+			require.ErrorContains(t, err, tc.want)
 		})
 	}
 }
 
-// A tail that cannot name a hole as it ends, its caller gone, fails with the cancel
-// and sends no ending.
+// A tail that cannot name the hole of a reader that left as it ends, its caller gone,
+// fails with the cancel and sends no ending.
 func TestATailThatCannotNameAHoleFailsToEnd(t *testing.T) {
 	t.Parallel()
 	file, row := readerFile(t)
 	tl := liveTailOf(liveReader(file, row, web1Stream(), liveEnd, fromStart))
-	tl.containers[web1App].readers[0].r.hole = holeOver(posAt(11*time.Second).TS, posAt(12*time.Second).TS)
+	left := tl.containers[web1App].readers[0]
+	left.state, left.r.hole = readerLeft, holeOver(posAt(11*time.Second).TS, posAt(12*time.Second).TS)
 	markGone(tl, web1Scope, true)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	ended, err := tl.ending(ctx, make(chan TailFrame))
+	err := tl.end(ctx, make(chan TailFrame), nil)
 
 	require.ErrorIs(t, err, context.Canceled)
-	assert.False(t, ended)
 }
 
 // A tail from a cursor that owes web-1 a hole, opened once web-1 is deleted, has no
@@ -2746,21 +2932,37 @@ func TestATailEndingNamesAHoleItsCursorOwesAnInstanceItNeverRead(t *testing.T) {
 	}
 
 	out := make(chan TailFrame, 10)
-	ended, err := gone().ending(t.Context(), out)
+	err := gone().end(t.Context(), out, nil)
 	close(out)
-	require.NoError(t, err)
-	assert.True(t, ended)
+	assert.Equal(t, goneEnding(web1Scope.Sources), err)
 	assert.Equal(t, new(holeNotice(lineKeyOfGone(key), *hole)), (<-out).Notice)
-	assert.Equal(t, new(goneEnding(web1Scope.Sources)), (<-out).Ended)
+	assert.Empty(t, out)
 
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	ended, err = gone().ending(ctx, make(chan TailFrame))
-	require.ErrorIs(t, err, context.Canceled)
-	assert.False(t, ended)
+	require.ErrorIs(t, gone().end(ctx, make(chan TailFrame), nil), context.Canceled)
 }
 
-// A tail with a source left goes on, and sends nothing.
+// A tail that ends revoked, whose log file closes under the drain of what it holds,
+// still ends revoked: its caller must not resume it on another server.
+func TestARevokedTailWhoseDrainItsLogFilesCloseCutsShortEndsRevoked(t *testing.T) {
+	t.Parallel()
+	file, row := readerFile(t)
+	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 5)}, false)
+	require.NoError(t, err)
+	tl := liveTailOf(liveReader(file, row, web1Stream(), liveEnd, fromStart))
+	tl.start.scope, tl.gone = web1Scope, []bool{false}
+	tl.reg = logsync.NewRegistry(file, nil, nil, logsync.Timing{})
+	require.NoError(t, tl.reg.CloseWith(errCacheCleared))
+
+	err = tl.end(t.Context(), make(chan TailFrame), errIdentityMoved)
+
+	require.ErrorIs(t, err, logstore.ErrClosed)
+	assert.Equal(t, errIdentityMoved, tl.ending(t.Context(), err))
+}
+
+// A tail with a source left goes on, and sends nothing; one whose reconcile failed
+// otherwise ends with that error, and sends nothing either.
 func TestATailWithASourceLeftDoesNotEnd(t *testing.T) {
 	t.Parallel()
 	file, row := readerFile(t)
@@ -2769,11 +2971,11 @@ func TestATailWithASourceLeftDoesNotEnd(t *testing.T) {
 	tl := liveTailOf(liveReader(file, row, web1Stream(), liveEnd, fromStart))
 	markGone(tl, web1Web2, true, false)
 	out := make(chan TailFrame, 100)
+	boom := errors.New("boom")
 
-	ended, err := tl.ending(t.Context(), out)
+	require.NoError(t, tl.end(t.Context(), out, nil))
+	assert.Equal(t, boom, tl.end(t.Context(), out, boom))
 
-	require.NoError(t, err)
-	assert.False(t, ended)
 	assert.Empty(t, out)
 	assert.Equal(t, readerReading, tl.containers[web1App].readers[0].state)
 }
@@ -3106,4 +3308,94 @@ func TestATailWhoseHandleCannotBeTakenFailsToOpen(t *testing.T) {
 	_, err := openTail(t.Context(), t, svc, TailRequest{Scope: webScope, Since: timeAt(0)})
 
 	assert.ErrorIs(t, err, logstore.ErrClosed)
+}
+
+// A refusal ends a tail with an Ended frame and no error. Any other error is the
+// tail's.
+func TestATailEndsOnARefusalWithAnEndedFrame(t *testing.T) {
+	t.Parallel()
+	boom := errors.New("boom")
+	for _, tc := range []struct {
+		name  string
+		err   error
+		ended *refusal.Refusal
+		want  error
+	}{
+		{"a refusal", ErrTooMany, &ErrTooMany, nil},
+		{"a wrapped refusal", fmt.Errorf("resolving: %w", errCut), &errCut, nil},
+		{"a failure", boom, nil, boom},
+		{"no error", nil, nil, nil},
+		// As a catch-up page's read meets the other server before the mirror says so.
+		{"another server", fmt.Errorf("reading: %w", cluster.ErrIdentityMismatch), &errIdentityMoved, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			out := make(chan TailFrame, 1)
+
+			err := endWith(t.Context(), out, tc.err)
+			close(out)
+
+			assert.Equal(t, tc.want, err)
+			assert.Equal(t, tc.ended, endOf(t, out))
+		})
+	}
+}
+
+// endOf drains frames until they close, and answers the refusal of the Ended frame
+// among them, nil with none.
+func endOf(t *testing.T, frames <-chan TailFrame) *refusal.Refusal {
+	t.Helper()
+	var ended *refusal.Refusal
+	for {
+		select {
+		case f, ok := <-frames:
+			if !ok {
+				return ended
+			}
+			if f.Ended != nil {
+				ended = f.Ended
+			}
+		case <-time.After(testutil.Timeout): // coverage:ignore the failsafe arm: reaching it waits out Timeout
+			t.Fatal("the tail did not end")
+			return nil
+		}
+	}
+}
+
+// A view that grows past MaxStreams containers ends the tail, saying so (step 14,
+// case 14, G42).
+func TestATailWhoseViewGrowsPastMaxStreamsEnds(t *testing.T) {
+	t.Parallel()
+	f := webMirror(t)
+	svc, f := serviceOver(t, f, twoWebs())
+	tl, _ := tailOf(t, svc, TailRequest{Scope: webScope, Since: timeAt(0)})
+	takeRecords(t, tl.Frames.Frames, 4)
+
+	addPods(t, f, MaxStreams-1)
+	tell(t, f.pods, bookmark)
+	sendPod(t, f, "many-0")
+
+	assert.Equal(t, &ErrTooMany, endOf(t, tl.Frames.Frames))
+	assert.NoError(t, tl.Frames.Err())
+}
+
+// Until a view that did not resolve resolves again, nothing is read: a reader with a
+// walk to make, and one a commit wakes, take no turn while the retry waits (G39).
+func TestATailReadsNothingUntilItsViewResolvesAgain(t *testing.T) {
+	t.Parallel()
+	file, web1, web2 := liveFile(t, t.TempDir())
+	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(web1, 0, 2), web2Fill(web2, 3, 3)}, false)
+	require.NoError(t, err)
+	tl := liveTailOf(
+		liveReader(file, web1, web1Stream(), liveEnd, fromStart),
+		liveReader(file, web2, web2Running(), liveEnd, posAt(3*time.Second).Prev()))
+	tl.retry = make(chan time.Time)
+	frames := runLive(t, tl)
+
+	next := web1Fill(web1, 3, 3)
+	next.Prev = new(posAt(2 * time.Second))
+	_, err = file.Write(t.Context(), []logstore.Fill{next}, false)
+	require.NoError(t, err)
+
+	noFrame(t, frames)
 }
