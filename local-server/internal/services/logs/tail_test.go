@@ -2237,6 +2237,27 @@ func TestATailFromBeforeARestartNamesTheOldInstancesUnservedLog(t *testing.T) {
 	noFrame(t, tl.Frames)
 }
 
+// web-1 restarts under an open tail, and the mirror does not show it. A wrote no line,
+// and its status gives no start time, so no read of the node tells its restart
+// (restartedPast). The tail sends B's line under A, as a line of the current instance,
+// and no notice (G25, G45).
+func TestATailSendsTheNextInstancesLineUnderTheOldWhileTheMirrorLags(t *testing.T) {
+	t.Parallel()
+	const key = "prod/web-1/app"
+	s := newLogServer()
+	svc, _ := followService(t, s)
+	svc.set.timing.Retry = time.Millisecond
+	tl, _ := tailOf(t, svc, TailRequest{Scope: web1Scope, Since: timeAt(0)})
+
+	s.Restart(key, stampedLines(10)...)
+
+	sent := takeRecords(t, tl.Frames, 1)
+	assert.Equal(t, []int{10}, secondsOf(sent))
+	assert.Equal(t, []string{containerID("uid-web-1", "app", 0)}, instancesOf(sent))
+	assert.Equal(t, []bool{false}, previousOf(sent))
+	noFrame(t, tl.Frames)
+}
+
 // previousOf is whether each record is of its container's previous instance.
 func previousOf(records []logline.Record) []bool {
 	out := make([]bool, len(records))
@@ -2823,15 +2844,16 @@ func TestAReaderWhoseContainerStillWaitsDemandsNoMore(t *testing.T) {
 }
 
 // web-1 answers 403 once its follow is open: the tail excludes it as denied at once,
-// in a stream-excluded notice, lets go of its follow, and goes on with web-2. web-1 is
-// read no more once it works again (case 15, G27, G29, G40).
+// in a stream-excluded notice, lets go of its follow, and goes on with web-2. web-1's
+// lines sent before it stay sent, and web-1 is read no more once it works again (case
+// 15, G27, G29, G40, G44).
 func TestALiveTailExcludesAnInstanceTheClusterRefuses(t *testing.T) {
 	t.Parallel()
 	s := twoWebs()
 	svc, _ := followService(t, s)
 	svc.set.timing.Retry = time.Millisecond
 	tl, _ := tailOf(t, svc, TailRequest{Scope: webScope, Since: timeAt(0)})
-	takeRecords(t, tl.Frames, 4)
+	assert.Equal(t, []int{0, 5}, secondsOfPod(takeRecords(t, tl.Frames, 4), "web-1"))
 
 	// The follow's connection closes, and its next try is refused.
 	s.SetRefusal("prod/web-1/app", &logstest.Denial{Code: http.StatusForbidden, Message: "forbidden"})
@@ -2854,6 +2876,53 @@ func TestALiveTailExcludesAnInstanceTheClusterRefuses(t *testing.T) {
 	records := takeRecords(t, tl.Frames, 1)
 	assert.Equal(t, []string{"web-2"}, podsOfRecords(records))
 	assert.Equal(t, []int{21}, secondsOf(records))
+}
+
+// web-1's follow is answered 400, waiting to start, while the cluster cache still shows
+// its container running: the tail excludes it as read-failed, and does not wait for it
+// to start.
+func TestALiveTailExcludesAContainerWaitingToStartBeforeTheCacheShowsIt(t *testing.T) {
+	t.Parallel()
+	s := twoWebs()
+	svc, _ := followService(t, s)
+	svc.set.timing.Retry = time.Millisecond
+	tl, _ := tailOf(t, svc, TailRequest{Scope: webScope, Since: timeAt(0)})
+	takeRecords(t, tl.Frames, 4)
+
+	// The follow's connection closes, and its next try is answered waiting to start.
+	s.SetRefusal("prod/web-1/app", waitingToStart)
+	s.End("prod/web-1/app")
+
+	f := takeFrame(t, tl.Frames)
+	require.NotNil(t, f.Notice, "a frame that is not a notice: %+v", f)
+	assert.Equal(t, refusal.CodeStreamExcluded, f.Notice.Code)
+	require.NotNil(t, f.Notice.Exclusion)
+	assert.Equal(t, refusal.CodeReadFailed, f.Notice.Exclusion.Reason)
+	assert.Equal(t, containerID("uid-web-1", "app", 0), f.Notice.Exclusion.Instance)
+}
+
+// web-1's follow reads a log file twice, as one that sees a rotation late can. The
+// file's lines share one second, so each read again gets a new position, and the
+// tail sends it again, with no hole and no notice (G50).
+func TestALiveTailSendsAFileItsFollowReadTwiceInSilence(t *testing.T) {
+	t.Parallel()
+	s := twoWebs()
+	svc, _ := followService(t, s)
+	tl, _ := tailOf(t, svc, TailRequest{Scope: webScope, Since: timeAt(0)})
+	takeRecords(t, tl.Frames, 4)
+
+	file := []string{logstest.Stamped(20*time.Second, "x"), logstest.Stamped(20*time.Second, "y")}
+	s.Add("prod/web-1/app", file...)
+	// The follow reopens the log and reads the newest file from its start again.
+	s.Add("prod/web-1/app", file...)
+	s.Add("prod/web-1/app", logstest.Stamped(22*time.Second, "z"))
+
+	records := takeRecords(t, tl.Frames, 5)
+	assert.Equal(t, []string{"x", "y", "x", "y", "z"}, messagesOf(records))
+	for _, rec := range records {
+		assert.Nil(t, rec.Gap, "a hole before %q", rec.Message)
+	}
+	noFrame(t, tl.Frames)
 }
 
 // web-1 and web-2 are pods named by themselves, and the cluster refuses each one's

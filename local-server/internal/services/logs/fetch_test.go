@@ -742,7 +742,7 @@ func TestAPollWithMoreThanAPageSetsNext(t *testing.T) {
 }
 
 // web-1's clock runs slow. After a page that showed 10:00:12, web-1 writes a line
-// stamped 10:00:08. The next poll shows it, once, and no later poll does (G12).
+// stamped 10:00:08. The next poll shows it, once, and no later poll does (G12, G13).
 func TestAPollShowsALateLineOnce(t *testing.T) {
 	t.Parallel()
 	s := webServer()
@@ -759,6 +759,72 @@ func TestAPollShowsALateLineOnce(t *testing.T) {
 	again := poll(t, svc, polled.Page.Follow)
 	assert.Empty(t, again.Records)
 	assert.NotNil(t, again.Page.Follow)
+}
+
+// As above, but web-1 is deleted before the poll. The late line stopped being readable
+// first: the poll shows web-2's next line alone, and says nothing (G12).
+func TestAPollShowsNoLateLineOfADeletedPod(t *testing.T) {
+	t.Parallel()
+	s := webServer()
+	f := webMirror(t)
+	svc, _ := serviceOver(t, f, s)
+	first, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, PageFrom: PageFromFirst})
+	require.NoError(t, err)
+	require.Equal(t, []int{0, 3, 5, 12}, secondsOf(first.Records))
+
+	writeWeb(s, "web-1", 8)
+	writeWeb(s, "web-2", 13)
+	f.store.Delete(t, webObjects()[2])
+	polled := poll(t, svc, first.Page.Follow)
+
+	assert.Equal(t, []int{13}, secondsOf(polled.Records))
+	assert.Empty(t, polled.Notices)
+	assert.Empty(t, polled.Excluded)
+}
+
+// A page from the end of a closed window shows 10:00:05 and 10:00:12. web-1 then
+// writes a line stamped 10:00:08, behind the page. The pages toward older lines do not
+// show it, and say nothing; a new first page shows it (G12).
+func TestPagesReadOlderSayNothingOfALineWrittenBehindThem(t *testing.T) {
+	t.Parallel()
+	s := webServer()
+	svc, _ := serviceOver(t, sharedMirror(t), s)
+	req := FetchRequest{Scope: webScope, PageFrom: PageFromLast, Until: timeAt(time.Minute), PageSize: 2}
+	page, err := svc.Fetch(t.Context(), "7", req)
+	require.NoError(t, err)
+	require.Equal(t, []int{5, 12}, secondsOf(page.Records))
+
+	writeWeb(s, "web-1", 8)
+	var older []int
+	for page.Page.Prev != nil {
+		page, err = svc.Fetch(t.Context(), "7", FetchRequest{Cursor: page.Page.Prev, PageSize: 2})
+		require.NoError(t, err)
+		older = append(secondsOf(page.Records), older...)
+		assert.Empty(t, page.Notices)
+	}
+	assert.Equal(t, []int{0, 3}, older)
+
+	req.PageSize = 0
+	fresh, err := svc.Fetch(t.Context(), "7", req)
+	require.NoError(t, err)
+	assert.Equal(t, []int{0, 3, 5, 8, 12}, secondsOf(fresh.Records))
+}
+
+// After a page that showed 10:00:12, web-1's clock is set back and it writes a line
+// stamped 10:00:02, behind its own 10:00:05. The poll misses it, and says nothing (G17).
+func TestAPollMissesALineStampedBehindItsInstancesLast(t *testing.T) {
+	t.Parallel()
+	s := webServer()
+	svc, _ := serviceOver(t, sharedMirror(t), s)
+	first, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, PageFrom: PageFromFirst})
+	require.NoError(t, err)
+	require.Equal(t, []int{0, 3, 5, 12}, secondsOf(first.Records))
+
+	writeWeb(s, "web-1", 2)
+	polled := poll(t, svc, first.Page.Follow)
+
+	assert.Empty(t, polled.Records)
+	assert.Empty(t, polled.Notices)
 }
 
 // A view no pod passes answers an empty page, with Follow while its window is live and
