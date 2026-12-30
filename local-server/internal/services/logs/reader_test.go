@@ -52,6 +52,8 @@ func (s *scriptedSyncer) Cover(_ context.Context, d logsync.Demand) (logsync.Out
 
 func (s *scriptedSyncer) Walked() { s.walked++ }
 
+func (s *scriptedSyncer) FollowSaved() *logstore.Pos { return nil }
+
 // noDemand is a syncer's answer in a test whose reader must demand nothing.
 func noDemand(t *testing.T) func(logsync.Demand) (logsync.Outcome, error) {
 	return func(d logsync.Demand) (logsync.Outcome, error) {
@@ -1639,7 +1641,7 @@ func TestAReaderCrossesTheLogsBeginningAfterItsMarkIsEvicted(t *testing.T) {
 	r := &reader{
 		file: file, st: web1Stream(), row: row, dir: logline.Newer, at: logstore.Oldest,
 		keep: func(int64, string) bool { return true },
-		syncer: coverFunc{h, func(ctx context.Context, d logsync.Demand) (logsync.Outcome, error) {
+		syncer: coverFunc{h: h, cover: func(ctx context.Context, d logsync.Demand) (logsync.Outcome, error) {
 			_, err := file.Write(ctx, []logstore.Fill{later}, false)
 			require.NoError(t, err)
 			o, err := h.Cover(ctx, d)
@@ -1671,7 +1673,7 @@ func TestAReaderGoingOlderEndsAtTheLogsBeginningAfterItsMarkIsEvicted(t *testing
 		file: file, st: web1Stream(), row: row, dir: logline.Older, at: posAt(10 * time.Second),
 		from: new(logsync.PassedLineOf(web1Line(10))),
 		keep: func(int64, string) bool { return true },
-		syncer: coverFunc{h, func(ctx context.Context, d logsync.Demand) (logsync.Outcome, error) {
+		syncer: coverFunc{h: h, cover: func(ctx context.Context, d logsync.Demand) (logsync.Outcome, error) {
 			_, err := file.Write(ctx, []logstore.Fill{marked}, false)
 			require.NoError(t, err)
 			o, err := h.Cover(ctx, d)
@@ -1688,10 +1690,12 @@ func TestAReaderGoingOlderEndsAtTheLogsBeginningAfterItsMarkIsEvicted(t *testing
 	assert.Empty(t, b.Requests())
 }
 
-// coverFunc is a coverer whose demands go to cover, and whose walks to h.
+// coverFunc is a coverer whose demands go to cover, and whose walks to h. Its follow's
+// last saved line is since's, or with none set, h's.
 type coverFunc struct {
 	h     *logsync.Handle
 	cover func(context.Context, logsync.Demand) (logsync.Outcome, error)
+	since func() *logstore.Pos
 }
 
 func (c coverFunc) Cover(ctx context.Context, d logsync.Demand) (logsync.Outcome, error) {
@@ -1699,6 +1703,13 @@ func (c coverFunc) Cover(ctx context.Context, d logsync.Demand) (logsync.Outcome
 }
 
 func (c coverFunc) Walked() { c.h.Walked() }
+
+func (c coverFunc) FollowSaved() *logstore.Pos {
+	if c.since != nil {
+		return c.since()
+	}
+	return c.h.FollowSaved()
+}
 
 // evictingFile is a file with web-1's app filed in it, whose sweep evicts every chunk
 // nothing holds, and the row's id.

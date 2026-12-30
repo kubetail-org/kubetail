@@ -97,6 +97,28 @@ func (s *syncer) followSince() *logstore.Pos {
 	return nil
 }
 
+// FollowSaved is the last line a follow of the instance has saved, nil before the
+// first. It moves only as a follow commits, so a caller that waits for the follow
+// tells its progress from another read's writes to the row. A follow that ends, or
+// starts again, takes none of it back.
+func (h *Handle) FollowSaved() *logstore.Pos {
+	if f := h.s.follow.Load(); f != nil {
+		if c := f.read().tail.Committed(); c != nil {
+			return c
+		}
+	}
+	return h.s.saved.Load()
+}
+
+// keepSaved keeps the last line r's writer saved, which FollowSaved answers once the
+// follow has left r. It is called before the follow leaves, so no caller finds
+// neither.
+func (s *syncer) keepSaved(r *followRead) {
+	if c := r.tail.Committed(); c != nil {
+		s.saved.Store(c)
+	}
+}
+
 // step is what a demand at the follow's stretch does after a look at the follow.
 type step int
 

@@ -18,6 +18,7 @@ package logs
 
 import (
 	"context"
+	"slices"
 
 	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster"
 )
@@ -35,14 +36,40 @@ type view struct {
 	// nodes watches the nodes when a filter names a label: a node that leaves the
 	// zone a view filters on ends its pod's stream, with no pod frame.
 	nodes objectWatch
+	// stop ends every watch.
+	stop context.CancelFunc
 }
 
-// watch opens the view's watches on the cache cacheID, each frame an event of the
-// tail's loop. Frames settle: the first of a burst arms one wait of settings.settle,
-// the frames after it share it, and one reconcile follows. A watch that ends clean,
-// as a cache's clear ends it, is opened again; one that fails ends the tail.
+// watch opens the view's watches on the cache cacheID, which last until the tail
+// closes. Their frames wait for step 14, which makes each an event of the tail's loop.
+// Frames settle: the first of a burst arms one wait of settings.settle, the frames
+// after it share it, and one reconcile follows. A watch that ends clean, as a cache's
+// clear ends it, is opened again; one that fails ends the tail.
 func (t *tail) watch(ctx context.Context, cacheID cluster.ClusterCacheID) error {
-	panic("not implemented: step 13")
+	ctx, stop := context.WithCancel(ctx)
+	v := &view{stop: stop}
+	t.view = v
+	data := t.s.clusters.CachedData()
+	scope := t.start.scope
+	namespaces := scope.namespaces()
+	var err error
+	if v.pods, err = data.WatchObjectCollectionByNamespaces(ctx, t.id, cacheID, "v1", "pods", namespaces); err != nil {
+		return err
+	}
+	for _, kind := range scope.workloadKinds() {
+		w, err := data.WatchObjectCollectionByNamespaces(ctx, t.id, cacheID, kind.apiVersion, kind.resource, namespaces)
+		if err != nil {
+			return err
+		}
+		v.workloads = append(v.workloads, w)
+	}
+	labels := slices.ContainsFunc(scope.Filters, func(f ScopeFilter) bool { return filterLabels[f.Field] != "" })
+	if labels {
+		if v.nodes, err = data.WatchObjectCollection(ctx, t.id, cacheID, "v1", "nodes"); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // reconcile turns the view into readers. It resolves the scope again, starts a reader

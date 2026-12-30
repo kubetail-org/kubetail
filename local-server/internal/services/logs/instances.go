@@ -19,6 +19,8 @@ package logs
 import (
 	"time"
 
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstore"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logsync"
 )
 
@@ -45,6 +47,20 @@ type tailReader struct {
 	// edge is where catching up ends on the instance, nil for an empty log. With an
 	// edge that is a moment, the reader owes its first live line a hole (reader.hole).
 	edge *logsync.Edge
+	// short is whether catching up gave the reader up short of its edge: the follow it
+	// shares went quiet there. It stands where catching up left it, not at its edge.
+	short bool
+	// waitUntil is when catching up gives the reader up short of its edge, unless its
+	// follow saves a line first. Zero while it waits for no follow. waitAt is the last
+	// line the follow had saved when the wait began, nil with none.
+	waitUntil time.Time
+	waitAt    *logstore.Pos
+	// owed is the hole catching up left the reader owing, where the cursor holds no
+	// position of its instance to carry it.
+	owed *logline.Gap
+	// saved is, on a tail from now, where catching up leaves the reader: past the
+	// newest line the file held of the instance before its probe.
+	saved readerStart
 	// following holds the instance's follow open while the tail reads it live.
 	following *logsync.Following
 	// syncer is the tail's handle on the instance's syncer, which it owes back.

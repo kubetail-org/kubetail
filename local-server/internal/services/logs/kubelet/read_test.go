@@ -2535,3 +2535,40 @@ func TestAFirstLineReadCutInsideAFailureEndsWithTheCut(t *testing.T) {
 	assert.Empty(t, drain(r))
 	assert.ErrorIs(t, r.Err, logstest.ErrBroken)
 }
+
+// A message over 16 KiB that a sinceTime read starts inside reaches the read as its
+// rest, with no timestamp of the kubelet's. When that rest begins with text shaped like
+// a timestamp and a space, it reads as a line the cluster never wrote, and shifts the
+// ordinals of the lines at that time (G49).
+func TestARestThatOpensWithATimestampReadsAsALine(t *testing.T) {
+	t.Parallel()
+	get := func(context.Context, string, url.Values) (io.ReadCloser, error) {
+		return io.NopCloser(strings.NewReader(
+			"2026-10-08T10:00:01.5Z from the application\n" +
+				logstest.Stamped(1500*time.Millisecond, "real") + "\n")), nil
+	}
+
+	recs := drain(readForward(t.Context(), get, web, Options{Since: from(time.Second)}))
+
+	assert.Equal(t, []string{"from the application", "real"}, messages(recs))
+	assert.Equal(t, 1, recs[1].Ordinal)
+}
+
+// When the rest opens with a timestamp past a read's Until, the read takes it for the
+// first line past the window and stops: every real line in the window after it is
+// lost, with nothing to say so (G49).
+func TestARestThatOpensWithALaterTimestampEndsTheRead(t *testing.T) {
+	t.Parallel()
+	get := func(context.Context, string, url.Values) (io.ReadCloser, error) {
+		return io.NopCloser(strings.NewReader(
+			"2026-10-08T10:00:09Z from the application\n" +
+				logstest.Stamped(1100*time.Millisecond, "real") + "\n" +
+				logstest.Stamped(1200*time.Millisecond, "also real") + "\n")), nil
+	}
+
+	r := readForward(t.Context(), get, web, Options{Since: from(time.Second), Until: to(2 * time.Second)})
+	recs := drain(r)
+
+	require.NoError(t, r.Err)
+	assert.Empty(t, recs)
+}

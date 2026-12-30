@@ -88,6 +88,9 @@ type syncer struct {
 	// has closed. A start waits for it under its ctx.
 	follow     atomic.Pointer[follow]
 	followTurn chan struct{}
+	// saved is the last line a follow had saved through a writer it has left, nil with
+	// none (keepSaved).
+	saved atomic.Pointer[logstore.Pos]
 	// done closes once run has returned.
 	done chan struct{}
 }
@@ -453,27 +456,4 @@ func (s *syncer) letGo() {
 		default:
 		}
 	}
-}
-
-// Edge is where a tail's catching up ends on one instance, found when the tail opens:
-// the newest finished line the instance's log held, or with Moment, the moment of
-// that line alone, when the read that numbers it returned no line. Catching up reads
-// up to At, At included; a Moment edge's At is the last place before the moment, so
-// catching up takes every line before it and the live part every line from it on.
-type Edge struct {
-	At      logstore.Pos
-	Message string
-	Moment  bool
-}
-
-// ProbeEdge asks the kubelet for the newest finished line the instance's log holds
-// now: the tail's edge. tailLines=1 gives its moment T; a read from the second before
-// T's, cut at T, numbers T's lines, and the edge is the last line it returns, or the
-// moment T alone when it returns none. A message still being written is live, and not
-// the edge. False is an empty log, which has no edge. A failure of any GET fails the
-// probe: none reads as an empty log or an older edge. It locates the instance as a
-// read does. It sends its GETs through get, since it needs the raw body: a backend's
-// reads drop an unfinished message and choose their own windows.
-func (h *Handle) ProbeEdge(ctx context.Context, get kubelet.Getter) (Edge, bool, error) {
-	panic("not implemented: step 13")
 }

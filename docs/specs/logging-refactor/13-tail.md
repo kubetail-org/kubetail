@@ -107,7 +107,11 @@ over more than a second, or the log rotated between the two reads.
   carries a hole, with or without a rotation (G21, G37). The tail gives the instance's reader
   that hole when it starts it, and the first line that passes the grep carries it.
 - **An instance with an empty log has no edge.** It has nothing to catch up on, and its follow
-  starts from the log's beginning.
+  starts from the log's beginning. Its reader stands where catching up left it, its place in the
+  cursor or the window's start, or on a tail from now past the newest line the file holds of
+  it, so the live part sends no line the file holds before it. Any
+  other reader stands at the later of its edge and that place, so a tail never sends a line
+  stamped before `Since`.
 - **The desktop's clock plays no part.** A node whose clock is an hour ahead or an hour behind
   changes nothing: its instance's edge is in its own time.
 
@@ -192,10 +196,54 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
    - The echoed request has the cursor's scope on a cursor start and the message cap filled.
    - `close` gives back the claim, so a tail that does not open holds nothing.
    - Cases 1 to 4 are tested at `tailStartCursor` and through `TailFromCursor`'s refusals; its
-     response needs the open that tasks 2 and 3 build. Cases 5 to 7 send lines, so they wait
-     for task 2.
+     response needs the open that task 2 builds. Cases 5 to 7 send lines: task 2 tests 6 and
+     7, and task 3 tests 5, which needs the live part.
 2. **Catch up.** Moves the edge cases of `kubelet/continuity_test.go` onto `Handle.ProbeEdge` and
-   the tail, and deletes the file. Status: Planned.
+   the tail, and deletes the file. Status: Done.
+
+   - `tail.open` opens the mirror's watches (`tail.watch`: the pods, each workload kind, the
+     nodes where a filter names a label; their frames wait for step 14), then files each
+     instance's row, takes its handle under `kubelet.FollowLimits` and probes its edge. It
+     probes no instance the start excludes. `close` gives back the handles, the watches and
+     the claim, though `open` fails. `run` catches up, then panics until task 3.
+   - The probe's GETs are `kubelet.ProbeEdge`, over the reader's own GET, so each keeps the
+     caller's `AnswerWait` and `StallWait`. `Handle.ProbeEdge` locates the instance, tries a
+     transient failure again under the caller's `Tries`, and turns the line into a position:
+     a moment edge's `At` is the place before the moment.
+   - `tail.probe` excludes an instance whose probe failed after its tries: `denied` where the
+     cluster refused it, else `read-failed`. That takes in a pod that is gone, a container
+     that has not started and an instance no request serves, until steps 15 and 16 build
+     their endings. A fatal failure fails the tail. Catching up names each such exclusion
+     first.
+   - `tail.catchUp` runs `pageQuery` pages over the start cursor. Each page takes a handle per
+     instance still behind, under `kubelet.FollowLimits`, with the instance's edge as its far
+     bound and the grep alone as its keep. An instance is caught up when its reader stopped
+     `Far` or `End` with every line it read on the page. A reader stopped `Replaced` panics
+     until step 15.
+   - A reader that stops `Live` is short of its edge: a follow another tail started has yet
+     to save lines that may sort before another instance's. The page is then not sent, and
+     is read again after a commit on that reader's row. A reader whose stop excludes its
+     instance is not asked again: its result is kept for the page's next read. After
+     `edgeWait` with no commit the page is sent as it is, and the reader is caught up where
+     the follow stands (`tailReader.short`): it stands there, not at its edge, and the live
+     part sends what the follow saves later.
+   - An instance that is caught up owes every hole its reader passed, one past the page's
+     cut too.
+   - `Handle.ProbeEdge` locates the instance again after its GETs, and probes again when
+     the log moved between them.
+   - Once caught up, each reader stands at its edge (`standAtEdge`): at the edge's line, or
+     before a moment, owing its first live line a hole over the moment; with no edge, where
+     catching up left it, its place in the cursor or the window's start; and at that place
+     when it is past the edge. It still owes a hole catching up crossed and gave to no line.
+     A tail from now catches up nothing, and each reader stands at its edge, in its node's
+     own time, or with no edge past the newest line the file held of it before its probe,
+     at the log's beginning where it held none: a clock behind the desktop's holds back no
+     line.
+   - The edge cases are `kubelet/probe_test.go` (every GET of the probe) and
+     `logsync/edge_test.go` (the probe, a demand up to the edge and the follow from it). The
+     cases where a rest opens with a timestamp are in `kubelet/read_test.go`. Tail tests over
+     an opened tail cover cases 8, 12, 13, 15 and 18, and through `TailFromCursor` 6, 7 and
+     16. Cases 5, 9 to 11, 14 at the tail, 17, 19 and 20 need the live part.
 3. **The live part.** Status: Planned.
 4. **A tail's demand.** Held writes and whole seconds, at the syncer. Status: Planned.
 

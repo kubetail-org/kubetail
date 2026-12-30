@@ -375,6 +375,7 @@ func (f *follow) rest(ctx context.Context, s *syncer, d time.Duration) error {
 // demand looks again, and finds its stretch another follow's or the queue's. Its last
 // view's changed is closed too, so one who loads that view waits on nothing.
 func (f *follow) leave(s *syncer) {
+	s.keepSaved(f.read())
 	s.reg.mu.Lock()
 	s.follow.CompareAndSwap(f, nil)
 	s.reg.mu.Unlock()
@@ -599,6 +600,7 @@ func (f *follow) cutAt(s *syncer, start logstore.Pos, fromNow bool) error {
 		return err // coverage:ignore the registry closes its file only once every follow has ended
 	}
 	start = logstore.MaxPos(start, old.since())
+	s.keepSaved(old)
 	f.publish(func(v *followView) { v.read = &followRead{start: &start, tail: tail, fromNow: fromNow} })
 	f.next, f.handed = place{at: &start}, nil
 	return nil
