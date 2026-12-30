@@ -428,10 +428,10 @@ func (c pageCursor) owedIn(dir logline.Direction) int {
 // bound or its instance's lines, or the page shows the last line the counted padding
 // ahead owes, or reaches the edge a first page found of it, and nothing cut the page
 // or moved the view (G3, G19). Going newer, a live window's end is where the pages
-// poll (G5).
+// poll (G5), and a reader the follow stopped Live has reached it.
 func (c pageCursor) reachesEnd(readerResults []readerResult, records []logline.Record, cut *mergePlace, viewMoved bool) bool {
 	readToEnd := !slices.ContainsFunc(readerResults, func(rr readerResult) bool {
-		return rr.stop.kind != stopFar && rr.stop.kind != stopEnd && !c.excludes(rr.st)
+		return rr.stop.kind != stopFar && rr.stop.kind != stopEnd && rr.stop.kind != stopLive && !c.excludes(rr.st)
 	})
 	// Toward a padding's edge, a page nothing cut has reached it: cut drops the lines
 	// past the edge, and with them the place it would end at.

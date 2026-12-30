@@ -142,7 +142,12 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
      line comes on the first poll, and G5 says how far the pages before it read a counted
      `After`.
    - Acceptance cases 1 to 5 are service tests.
-2. **The reader demands at the follow's stretch**, over a syncer a test scripts. Status: Planned.
+2. **The reader demands at the follow's stretch**, over a syncer a test scripts. Status: Done.
+
+   - The reader's coverage has no tail, so its walk meets no `Tailed` gap: the stretch past
+     `Committed` is a gap it demands, and a demand that ends Live stops it Live.
+   - Cases 7 to 12 run over a scripted syncer. The waits are `Cover`'s, so task 3 pins that no
+     timer runs (case 10).
 3. **`Cover` answers at the follow's stretch.** Tested over a follow a test drives.
    Status: Planned.
 4. **The follow.** Status: Planned.

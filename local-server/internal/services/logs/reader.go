@@ -296,7 +296,10 @@ var errCutWithNoEdge = errors.New("logs: a demand ended cut with no edge")
 // instance, every gap lost (walk), and its result says where the log broke off (G22).
 // A reader whose instance is past its caller does the same, so what it gives does not
 // hang on how the file marks its spans, and stops at End with no cause wherever a
-// demand ends Ended or Failed.
+// demand ends Ended, Failed or Live.
+//
+// A demand that ended Live stops the reader Live, where it stands: past every line
+// the follow has saved, with none received and unsaved. A Live ending has no edge.
 //
 // A demand that ended Replaced stops the reader Replaced, at its edge: the page is cut
 // there, and the next page resolves the instances again (G20). With no edge, a restart
@@ -357,7 +360,7 @@ func (r *reader) walkToStop(ctx context.Context, n int) (readerResult, error) {
 			}
 			ended = stop{kind: stopCut, edge: r.cutEdge(*o.Edge), cause: o.Cause}
 		case logsync.Live:
-			panic("not implemented: step 12")
+			ended = stop{kind: stopLive}
 		default: // Replaced
 			ended = stop{kind: stopReplaced, edge: o.Edge}
 		}
@@ -434,6 +437,8 @@ func (r *reader) walkFile(ctx context.Context, n int, res *readerResult) ([]logs
 			return err
 		}
 		r.replaced = slices.DeleteFunc(slices.Clone(chunks), func(c logstore.Chunk) bool { return !c.Replaced })
+		// No tail: the reader demands the stretch past the follow's commit as any gap,
+		// and the syncer answers it from the follow.
 		d, err = r.walk(rd, logstore.CoverageOf(chunks, r.st.ask() != askNone, nil), n, res)
 		return err
 	})
@@ -621,9 +626,6 @@ func (r *reader) walk(rd logstore.Reader, cov logstore.Coverage, n int, res *rea
 			r.passLostGap(res, g)
 			r.at = to
 			continue
-		}
-		if g.Tailed {
-			panic("not implemented: step 12") // coverage:ignore step 12 builds the follow
 		}
 		// A gap no demand proved may hold lines, which a walk that spent its budget
 		// leaves to the next page.
