@@ -74,16 +74,16 @@ func (t Tries) wait(ctx context.Context, try int, err error) (time.Duration, boo
 // with none, kept lines that the demand's test keeps, padded lines of its counted
 // padding, and proved the ranges in proved empty, oldest first. from is the line at edge, nil when edge is a moment a backward
 // read's empty windows began at, and up then the saved line above them, nil with none.
-// previous is whether it read a previous instance's log.
+// log is the log it asked for.
 type failedTry struct {
 	error
-	edge     *logstore.Pos
-	from     *PassedLine
-	up       *logstore.Pos
-	kept     int
-	padded   int
-	proved   []Proved
-	previous bool
+	edge   *logstore.Pos
+	from   *PassedLine
+	up     *logstore.Pos
+	kept   int
+	padded int
+	proved []Proved
+	log    kubelet.Log
 }
 
 // passedAt is the line at p, nil with none.
@@ -103,7 +103,8 @@ func passedAt(p *logstore.Pos) *PassedLine {
 // tried again: a 403 or a gone pod ends Ended, any other status ends Failed at once,
 // and a 401 or a revoked claim is an error. On a previous log that other status ends
 // Ended, as stream-skipped: the node removed the log, and a retry would not bring it
-// back (G22). Ended or Failed, the outcome has the edge the reads reached and every
+// back (G22). On a plain one it is Stale where it does not answer for the instance
+// (answersInstance). Ended or Failed, the outcome has the edge the reads reached and every
 // range they proved, so the caller reads the lines they saved. A read sending lines is
 // not failing, however long it takes: only a GET that does not answer, or a body that
 // stalls, fails it.
@@ -135,10 +136,12 @@ func (s *syncer) tried(ctx context.Context, h *Handle, d Demand) (Outcome, error
 		}
 		kind := kubelet.FailureKind(f.error)
 		switch {
-		case kind == kubelet.FailEnded && f.previous:
+		case kind == kubelet.FailEnded && f.log.Previous:
 			done.Ending = Ended
 			done.Cause = unservedCause(f.error)
 			return done, nil
+		case kind == kubelet.FailEnded:
+			done.Stale = !s.answersInstance(ctx, f.log)
 		case kind == kubelet.FailDenied:
 			done.Ending = Ended
 			done.Cause = fmt.Errorf("%w: %w", refusal.New(refusal.CodeDenied, "the cluster refused to show this log"), f.error)

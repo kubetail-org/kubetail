@@ -897,13 +897,14 @@ type span struct {
 // reads to o's limits. A second of the log holding more than loud bytes ends the
 // GET with a loudSecond, counted as each line's parts arrive, so a long line stops
 // the read before it ends; zero checks none. The bounds are applied here and
-// nowhere else, so no read can miss one. A read its context ended is a clean one.
+// nowhere else, so no read can miss one. A read its context ended is a clean one, but
+// for a fatal answer to its GET, which a cancel after it does not erase.
 func (r *reader) lines(q url.Values, o Options, loud int64, each func(rec logline.Record, size int) bool) (span, error) {
 	var read span
 	body, err := r.open(q, o)
 	switch {
 	case err == nil:
-	case r.ctx.Err() != nil:
+	case r.ctx.Err() != nil && FailureKind(err) != FailFatal:
 		return read, nil
 	default:
 		return read, err

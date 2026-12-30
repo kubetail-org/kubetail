@@ -66,7 +66,7 @@ type Window struct {
 // and raises its own. Stream is the container it names, nil for none. Reason is
 // why a stream-skipped notice skipped its container, or why a padding-short
 // notice's padding ended, empty on every other. Exclusion is set on a
-// stream-excluded notice alone: the instance the page excluded.
+// stream-excluded notice alone: the instance the page or tail excluded.
 type Notice struct {
 	Code      refusal.Code
 	Message   string

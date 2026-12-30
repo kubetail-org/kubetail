@@ -251,6 +251,10 @@ func (f *forwardRead) finish(ctx, wctx context.Context) (Outcome, error) {
 		if err := b.flush(wctx, false); err != nil && !logMoved(err) {
 			return Outcome{}, err
 		}
+		// A fatal failure the read met before the cancel is still the demand's answer.
+		if err := kubelet.FatalError(r.Err); err != nil {
+			return Outcome{}, err
+		}
 		return Outcome{}, ctx.Err()
 	}
 	if err := kubelet.FatalError(r.Err); err != nil {
@@ -293,7 +297,7 @@ func (f *forwardRead) finish(ctx, wctx context.Context) (Outcome, error) {
 	out := Outcome{Ending: Covered}
 	f.proveBelow(&out)
 	if f.end == endFailed {
-		return Outcome{}, &failedTry{error: r.Err, edge: b.last, from: passedAt(b.last), kept: f.kept, padded: f.padded, proved: out.Proved, previous: f.log.Previous}
+		return Outcome{}, &failedTry{error: r.Err, edge: b.last, from: passedAt(b.last), kept: f.kept, padded: f.padded, proved: out.Proved, log: f.log}
 	}
 	// past is the first place past the last line the read served.
 	past := d.At.Next()
@@ -385,14 +389,15 @@ func (s *syncer) replace(ctx, wctx context.Context, h *Handle, log kubelet.Log, 
 	}
 	// The read's ending is set once its lines close.
 	drain(r)
-	if err := ctx.Err(); err != nil {
-		return Outcome{}, err
-	}
+	// Ahead of a cancel: a fatal failure the read met first is still the answer.
 	if err := kubelet.FatalError(r.Err); err != nil {
 		return Outcome{}, err
 	}
+	if err := ctx.Err(); err != nil {
+		return Outcome{}, err
+	}
 	if r.Err != nil {
-		return Outcome{}, &failedTry{error: r.Err, proved: proved, previous: log.Previous}
+		return Outcome{}, &failedTry{error: r.Err, proved: proved, log: log}
 	}
 	switch err := s.write(wctx, h, log, logstore.Fill{Stream: s.row, Lines: lines, Replace: true}); {
 	case logMoved(err):
@@ -576,6 +581,17 @@ func (s *syncer) locateServed(ctx context.Context) (kubelet.Log, error) {
 		return kubelet.Log{}, ErrMoved
 	}
 	return log, nil
+}
+
+// answersInstance is whether a status under 500 that failed a plain GET of log answers
+// for the syncer's instance: the mirror shows it served as the GET asked, before and
+// after, and its container not waiting to start again. A node says that a waiting
+// container is waiting, and a restart under the GET moves the instance to its previous
+// log: neither says anything of the instance's log. Nor does an answer the mirror
+// cannot bear out.
+func (s *syncer) answersInstance(ctx context.Context, log kubelet.Log) bool {
+	now, ok, err := s.reg.locate(ctx, s.inst)
+	return err == nil && ok && now.Key == log.Key && now.Previous == log.Previous && !log.Waiting && !now.Waiting
 }
 
 // ErrMoved is a read whose instance the mirror no longer shows where the read asked

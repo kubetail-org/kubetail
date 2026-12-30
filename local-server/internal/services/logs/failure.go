@@ -23,9 +23,10 @@ import (
 )
 
 // readFailure is what a read of one instance that failed after its tries asks of its
-// reader. Every way a tail meets such a failure, a probe, a joiner's probe or a demand,
-// a page's demand too, reads it through failureOf, so each answers it the same way. A follow's failure is
-// its own to try again, but for a fatal one (logsync.FollowState.Fatal).
+// reader. Every way a tail meets such a failure, a probe, a joiner's probe, a demand,
+// a page's demand too, or a follow's ending, reads it through failureOf, so each
+// answers it the same way. A follow's failure is its own to try again, but for one no
+// try mends, which ends it (logsync.FollowState.EndedBy).
 type readFailure int
 
 const (
@@ -43,9 +44,16 @@ const (
 	// it. The mirror says what became of it, so it is neither failed nor excluded: its
 	// reader waits for the view's next resolve, which sends what the file holds of it.
 	failureMoved
+	// failureStale is a status that does not answer for the instance, as of a container
+	// that waits to start again (logsync.ErrStale): it is neither failed nor excluded,
+	// and the view's next resolve says how it is served.
+	failureStale
 )
 
-// failureOf is what err, a failed read of one instance, asks of its tail.
+// failureOf is what err, a failed read of one instance or the failure its follow ended
+// by, asks of its tail. Whether a status answers for the instance is the read's to say:
+// a probe by its error (failureStale) and a demand by logsync.Outcome.Stale, and a
+// follow tries a stale status again.
 func failureOf(err error) readFailure {
 	rf, _ := refusal.As(err)
 	switch {
@@ -55,17 +63,23 @@ func failureOf(err error) readFailure {
 		return failureUnserved
 	case kubelet.FailureKind(err) == kubelet.FailGone, errors.Is(err, logsync.ErrMoved):
 		return failureMoved
+	case errors.Is(err, logsync.ErrStale):
+		return failureStale
 	}
 	return failureExcludes
 }
 
 // readExclusion is the exclusion of st's instance by err, a read that excludes it
 // (failureExcludes), in the words of a page's demand that ends the same way (logsync's
-// tried).
+// tried). The words of a demand's cause already wrap the status it met, so the
+// message is the status's own.
 func readExclusion(st stream, err error) Exclusion {
 	reason, message := refusal.CodeReadFailed, "reading this log failed: "
 	if kubelet.FailureKind(err) == kubelet.FailDenied {
 		reason, message = refusal.CodeDenied, "the cluster refused to show this log: "
+	}
+	if se, ok := errors.AsType[*kubelet.StatusError](err); ok {
+		err = se
 	}
 	return Exclusion{Stream: st.lineKey(), Instance: st.gen.instance, Reason: reason, Message: message + err.Error()}
 }

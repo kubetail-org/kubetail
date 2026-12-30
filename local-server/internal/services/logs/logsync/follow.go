@@ -131,13 +131,18 @@ type place struct {
 // FollowState is how a follow's read is going. Connected is a GET open now. A failure
 // sets FailingSince, the first failed try of the run of failures, and Failure, the
 // last; a try that has worked clears both. A try has worked when it handed the file a
-// line, or kept its connection open for Timing.Steady with no error. Fatal is a Failure
-// no try can get past, which ended the follow for every holder (kubelet.FatalError).
-// Ended is the follow having ended: it reads no more, and its state changes no more.
+// line, or kept its connection open for Timing.Steady with no error. Ended is the
+// follow having ended: it reads no more, and its state changes no more.
+//
+// EndedBy is the failure that ends the follow, nil for one that ends another way. No
+// try mends it: a fatal failure, as the read met it, or a status that refused the
+// instance's log (failedGet). A holder acts on it alone, and need not know how the
+// instance was served. It is set with Failure, before Ended: the follow's writer may
+// still be saving its last lines.
 type FollowState struct {
 	Connected    bool
 	Ended        bool
-	Fatal        bool
+	EndedBy      error
 	FailingSince time.Time
 	Failure      error
 }
@@ -163,11 +168,13 @@ type Following struct {
 //
 // A follow holds the registry's claim until it ends, and pings its row once more when
 // it ends, after its syncer has dropped it. A failed try is tried again under Timing's
-// backoff from the last line handed to the file, for as long as a holder remains; a
-// fatal failure ends it. A finished instance's follow, or one whose instance moved,
-// ends with its chunk closed at its last line. One the file's writer cannot keep up
-// with, or whose write fails, closes its chunk and reads again from now. Once the
-// registry's close has begun no follow starts and none is joined.
+// backoff from the last line handed to the file, for as long as a holder remains. One
+// no try mends, a fatal failure or a status the cluster refuses the instance's log
+// with (failedGet), ends the follow, which keeps it (FollowState.EndedBy). A finished
+// instance's follow, or one whose instance moved, ends with its chunk closed at its
+// last line. One the file's writer cannot keep up with, or whose write fails, closes
+// its chunk and reads again from now. Once the registry's close has begun no follow
+// starts and none is joined.
 func (h *Handle) Follow(ctx context.Context, from *Edge) (*Following, error) {
 	s, reg := h.s, h.s.reg
 	select {
@@ -307,14 +314,17 @@ const (
 	// tryEnded is a follow that ends: its instance finished or moved, its claim
 	// failed, or its last holder let go.
 	tryEnded
+	// tryRefused is a GET the cluster refused with a status no try mends: the follow
+	// ends by it.
+	tryRefused
 )
 
 // errFollowEnded is a follow's GET that ended clean while its instance runs on.
 var errFollowEnded = errors.New("logsync: the cluster ended the follow of a running container")
 
 // run is the follow's read over b and its tries, until its last holder lets go, its
-// instance finishes or moves, or a failure is fatal. An ended follow is the syncer's
-// no longer: its stretch is a demand's, and the next caller starts another.
+// instance finishes or moves, or a failure is one no try mends. An ended follow is the
+// syncer's no longer: its stretch is a demand's, and the next caller starts another.
 func (f *follow) run(ctx context.Context, s *syncer, b kubelet.Backend) {
 	defer f.leave(s)
 	defer f.closeTail(s)
@@ -325,6 +335,9 @@ func (f *follow) run(ctx context.Context, s *syncer, b kubelet.Backend) {
 		switch {
 		case end == tryEnded:
 			return
+		case end == tryRefused:
+			f.failed(err, err)
+			return
 		case end == tryAgain && f.stalls == 0:
 			continue
 		case end == tryAgain:
@@ -333,13 +346,13 @@ func (f *follow) run(ctx context.Context, s *syncer, b kubelet.Backend) {
 			wait = backoff(s.reg.timing, f.stalls-1)
 		default:
 			if fatal := kubelet.FatalError(err); fatal != nil {
-				f.failed(fatal, true)
+				f.failed(fatal, err)
 				return
 			}
 			wait = backoff(s.reg.timing, f.failures)
 			f.failures++
 		}
-		f.failed(err, false)
+		f.failed(err, nil)
 		if f.rest(ctx, s, wait) != nil {
 			return
 		}
@@ -403,7 +416,7 @@ func backoff(t Timing, failures int) time.Duration {
 }
 
 // try is one GET of the follow, from f.next, until it ends: how it ended, and for a
-// failed one, why. run tells a fatal failure from one to try again.
+// failed or a refused one, why. run tells a fatal failure from one to try again.
 func (f *follow) try(ctx context.Context, s *syncer, b kubelet.Backend) (tryEnd, error) {
 	log, err := s.locateServed(ctx)
 	switch {
@@ -545,7 +558,7 @@ func (f *follow) try(ctx context.Context, s *syncer, b kubelet.Backend) (tryEnd,
 		return tryEnded, nil
 	}
 	if r.Err != nil {
-		return tryFailed, r.Err
+		return s.failedGet(ctx, log, r.Err)
 	}
 	// The GET is over, and the mirror may take its time to answer.
 	f.setConnected(false)
@@ -557,6 +570,24 @@ func (f *follow) try(ctx context.Context, s *syncer, b kubelet.Backend) (tryEnd,
 		return tryEnded, nil
 	}
 	return tryFailed, errFollowEnded
+}
+
+// failedGet is how a try ends whose GET of log failed with err. A 403 is one no try
+// mends, however the instance is served: the try is refused. So is another status
+// under 500 that answers for the instance: a previous log's as the stream-skipped
+// refusal of a log the node removed (unservedCause), a plain one where the mirror
+// bears it out (answersInstance). Any other failure is run's to end the follow by or
+// try again.
+func (s *syncer) failedGet(ctx context.Context, log kubelet.Log, err error) (tryEnd, error) {
+	switch kind := kubelet.FailureKind(err); {
+	case kind == kubelet.FailDenied:
+		return tryRefused, err
+	case kind == kubelet.FailEnded && log.Previous:
+		return tryRefused, unservedCause(err)
+	case kind == kubelet.FailEnded && s.answersInstance(ctx, log):
+		return tryRefused, err
+	}
+	return tryFailed, err
 }
 
 // errBehind is a hand-over the file's writer did not take within Retention.WriteWait,
@@ -657,13 +688,13 @@ func (f *follow) setConnected(on bool) {
 }
 
 // failed reports err as the follow's failure, begun now unless it follows another.
-// fatal is whether it ends the follow.
-func (f *follow) failed(err error, fatal bool) {
+// endedBy is the failure the follow ends by, nil for one it tries again.
+func (f *follow) failed(err, endedBy error) {
 	f.publish(func(v *followView) {
 		if v.state.Failure == nil {
 			v.state.FailingSince = time.Now()
 		}
-		v.state.Connected, v.state.Failure, v.state.Fatal = false, err, fatal
+		v.state.Connected, v.state.Failure, v.state.EndedBy = false, err, endedBy
 	})
 }
 

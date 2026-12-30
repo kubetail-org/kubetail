@@ -55,6 +55,11 @@ const (
 	// readerJoining is a reader whose instance joined the view, and whose follow is
 	// being asked for. It holds its handle, and reads once the follow is taken.
 	readerJoining
+	// readerExcluding is a reader whose instance the live part has excluded
+	// (tailReader.exclusion), and whose saved lines and notice are still to send, at
+	// its container's turn (tail.sendExcluded). It holds its handle and no follow, and
+	// asks the cluster nothing. Then it is readerExcluded.
+	readerExcluding
 )
 
 // tailReader is one instance a tail reads: its reader, its edge, what it holds of the
@@ -66,8 +71,19 @@ type tailReader struct {
 	// edge is where catching up ends on the instance, nil for an empty log. With an
 	// edge that is a moment, the reader owes its first live line a hole (reader.hole).
 	edge *logsync.Edge
-	// exclusion is the exclusion of a readerExcluded reader's instance.
+	// exclusion is the exclusion of a readerExcluding or readerExcluded reader's
+	// instance.
 	exclusion Exclusion
+	// settled closes once the file holds every line the reads of a reader excluded
+	// live had to save (tail.settle), nil for any other reader. Its drain waits for it.
+	// settledAt is the newest line the file held of the instance then, which its drain
+	// sends nothing past: settle writes it before settled closes, and nil where it could
+	// not read the file.
+	settled   <-chan struct{}
+	settledAt *logstore.Pos
+	// settleErr is why settle could not read settledAt: the drain fails with it, since
+	// without the bound it would send lines past the exclusion.
+	settleErr error
 	// short is whether catching up gave the reader up short of its edge: the follow it
 	// shares went quiet there. It stands where catching up left it, not at its edge.
 	short bool
@@ -101,7 +117,8 @@ type catchUpState struct {
 }
 
 // liveState is what the live part keeps of a reader it reads. A reader that stops
-// gives back what it holds, then drops all of it (tail.stop).
+// gives back what it holds, then drops all of it (tail.stop). An excluded one keeps
+// its handle alone until its turn (tail.quiet).
 type liveState struct {
 	// following holds the instance's follow open while the tail reads it live.
 	following *logsync.Following
@@ -115,6 +132,9 @@ type liveState struct {
 	// the gap.
 	demand     *logsync.Demand
 	stopDemand context.CancelFunc
+	// demandDone closes once the demand's read has returned, cancelled or not: it
+	// writes nothing more.
+	demandDone chan struct{}
 	// idle is a reader at the live end, which walks again on its next wake: a commit
 	// to its row, or its follow reading from a new place. woken is a wake that came
 	// while its demand was in flight.
@@ -123,7 +143,8 @@ type liveState struct {
 	// container to pass the turn on.
 	held bool
 	// replaced is a reader whose demand ended Replaced under the request that serves it
-	// still (tailReader.asked): it walks again at the view's next resolve (stay).
+	// still (tailReader.asked), or found its container waiting to start again or its
+	// pod gone: it walks again at the view's next resolve (stay).
 	replaced bool
 	// covered is where the reader's last demand stood when it ended Covered or Cut,
 	// nil otherwise, and resent whether the demand after it stood there too: a third
@@ -144,6 +165,12 @@ func (tr *tailReader) active() bool {
 	return tr.state == readerReading || tr.state == readerJoining
 }
 
+// sending is whether tr has lines still to send: it is active, or waits for its turn
+// to send what the file holds of an excluded instance.
+func (tr *tailReader) sending() bool {
+	return tr.active() || tr.state == readerExcluding
+}
+
 // done is whether tr reads no more, for good: its instance was read to its end, is
 // excluded or is skipped. A done reader stays done.
 func (tr *tailReader) done() bool {
@@ -151,8 +178,9 @@ func (tr *tailReader) done() bool {
 }
 
 // exclude has tr read no more: e excludes its instance. It is the one way a reader is
-// excluded. The reader keeps hole, what it owes its instance, which none of its lines
-// will carry now: the tail names it as it ends (tail.end).
+// excluded before the tail is live; the live part's is tail.exclude. The reader keeps
+// hole, what it owes its instance, which none of its lines will carry now: the tail
+// names it as it ends (tail.end).
 func (tr *tailReader) exclude(e Exclusion, hole *logline.Gap) {
 	tr.state, tr.exclusion, tr.r.hole = readerExcluded, e, hole
 }
@@ -165,7 +193,7 @@ const (
 	// prospectUnknown is a reader that says nothing: it left, its log is gone from
 	// the node, or the tail does not read its instance.
 	prospectUnknown prospect = iota
-	// prospectReading is a reader with lines still to send: it reads or is joining.
+	// prospectReading is a reader with lines still to send (tailReader.sending).
 	prospectReading
 	// prospectExcluded is a reader whose instance is excluded.
 	prospectExcluded
@@ -181,7 +209,7 @@ const (
 // instance (stream.ask), the same answer its reads go by.
 func (tr *tailReader) prospect() prospect {
 	switch tr.state {
-	case readerReading, readerJoining:
+	case readerReading, readerJoining, readerExcluding:
 		return prospectReading
 	case readerExcluded:
 		return prospectExcluded
@@ -238,13 +266,14 @@ func startedAfter(id string, st stream) bool {
 	return false
 }
 
-// turn is the reader whose lines go out now, nil with none: the earliest one reading
-// or joining. A joining reader keeps the turn while its follow is asked for: its
-// lines go before a later instance's. A reader done, stopped or left passes the turn
-// on.
+// turn is the reader whose lines go out now, nil with none: the earliest one with
+// lines still to send (sending). A joining reader keeps the turn while its follow is
+// asked for: its lines go before a later instance's. So does an excluded one until it
+// has sent its saved lines and its notice. A reader done, stopped or left passes the
+// turn on.
 func (in *instances) turn() *tailReader {
 	for _, tr := range in.readers {
-		if tr.active() {
+		if tr.sending() {
 			return tr
 		}
 	}

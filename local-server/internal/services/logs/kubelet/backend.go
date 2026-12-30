@@ -26,14 +26,16 @@ import (
 
 // Log is one container's log as the kubelet serves it: the path it is read at,
 // whether the request asks for the previous instance's, where its pod runs, the
-// runtime id of the instance read, which names the stream in each line's cursor, and
-// whether that instance has stopped, so the log never grows.
+// runtime id of the instance read, which names the stream in each line's cursor,
+// whether that instance has stopped, so the log never grows, and whether its container
+// waits to start again, so the node may answer that it is waiting to start.
 type Log struct {
 	Key      logline.StreamKey
 	Previous bool
 	Place    logline.Place
 	Instance string
 	Finished bool
+	Waiting  bool
 }
 
 // Backend reads streams' lines, so a read has one shape whoever serves it. A read

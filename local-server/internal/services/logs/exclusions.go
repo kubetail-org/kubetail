@@ -39,8 +39,8 @@ type Exclusion struct {
 	// Reason is read-failed or denied.
 	Reason refusal.Code
 	// Message is why, for people: cluster text, which the wire cleans. Only the page
-	// that excludes the instance has it: a token carries none, so an exclusion a
-	// request or a cursor sent has none.
+	// or tail that excludes the instance has it: a token carries none, so an exclusion
+	// a request or a cursor sent has none.
 	Message string
 }
 
@@ -206,7 +206,8 @@ func (rr readerResult) exclusion() (Exclusion, bool) {
 	return Exclusion{Stream: rr.st.lineKey(), Instance: rr.st.gen.instance, Reason: reason, Message: message}, true
 }
 
-// excludedNotice is the stream-excluded notice of e, an exclusion a page made.
+// excludedNotice is the stream-excluded notice of e, an exclusion a page or a tail
+// made.
 func excludedNotice(e Exclusion) Notice {
 	return Notice{
 		Code:      refusal.CodeStreamExcluded,

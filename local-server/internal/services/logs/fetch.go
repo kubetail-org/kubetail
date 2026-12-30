@@ -313,6 +313,8 @@ type pageStream struct {
 	// unserved is what the caller already knows of the stream's previous log
 	// (reader.unserved), nil on a page of Fetch.
 	unserved *unservedLog
+	// catchingUp is a stream of a tail's catch-up page (reader.catchingUp).
+	catchingUp bool
 
 	padSyncer *logsync.Handle
 	padLimits *kubelet.Limits
@@ -433,18 +435,19 @@ func (pq *pageQuery) reader(ps pageStream, dir logline.Direction) *reader {
 		start = readerStart{at: logline.StreamPos(pq.cursor.start, ps.instanceCursor(), pq.cursor.dir)}
 	}
 	r := &reader{
-		file:      pq.reg.File(),
-		syncer:    ps.syncer,
-		st:        ps.stream,
-		row:       ps.row,
-		at:        start.at,
-		from:      start.from,
-		hole:      start.hole,
-		dir:       dir,
-		keep:      pq.keep,
-		budget:    pq.budget,
-		lookBytes: pq.lookBytes,
-		unserved:  ps.unserved,
+		file:       pq.reg.File(),
+		syncer:     ps.syncer,
+		st:         ps.stream,
+		row:        ps.row,
+		at:         start.at,
+		from:       start.from,
+		hole:       start.hole,
+		dir:        dir,
+		keep:       pq.keep,
+		budget:     pq.budget,
+		lookBytes:  pq.lookBytes,
+		unserved:   ps.unserved,
+		catchingUp: ps.catchingUp,
 	}
 	if dir == logline.Newer {
 		r.lookFrom = start.lookFrom()

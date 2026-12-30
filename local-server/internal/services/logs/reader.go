@@ -109,6 +109,11 @@ type reader struct {
 	// draining is a tail's reader sending what the file holds of its instance
 	// (tail.drain): it demands no gap, and crosses each as a lost one (lostToDrain).
 	draining bool
+	// catchingUp is a reader of a tail's catch-up page. A demand that fails on a status
+	// that does not answer for its instance (logsync.Outcome.Stale) stops it Replaced,
+	// not Failed: the page excludes nothing, and the live part reads on under the view
+	// as it resolves then.
+	catchingUp bool
 }
 
 // unservedLog is a previous log the cluster no longer serves, as a reader met it: at
@@ -462,6 +467,9 @@ func (r *reader) stopOf(o logsync.Outcome) (stop, error) {
 		s = stop{kind: stopEnd, cause: o.Cause}
 	case logsync.Failed:
 		s = stop{kind: stopFailed, edge: o.Edge, cause: o.Cause}
+		if o.Stale && r.catchingUp {
+			s = stop{kind: stopReplaced, edge: o.Edge}
+		}
 	case logsync.Cut:
 		if o.Edge == nil {
 			return stop{}, errCutWithNoEdge

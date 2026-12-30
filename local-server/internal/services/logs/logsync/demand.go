@@ -124,6 +124,11 @@ type Outcome struct {
 	// refusal.Code where one applies (too-loud, denied, read-failed,
 	// stream-skipped).
 	Cause error
+	// Stale is a Failed read whose status, one under 500, does not answer for the
+	// instance: its container waits to start again, a restart moved it under the GET,
+	// or the mirror could not say. A caller that would exclude the instance for the
+	// status resolves it again first.
+	Stale bool
 }
 
 // Proved is a range of an instance's log the walk after a read may cross, From and

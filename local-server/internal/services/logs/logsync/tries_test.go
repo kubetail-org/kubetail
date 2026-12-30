@@ -16,6 +16,7 @@ package logsync
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -354,7 +355,52 @@ func TestAnAnswerThatIsNotTransientIsNotTriedAgain(t *testing.T) {
 				assert.Equal(t, c.ending, o.Ending)
 				assert.Equal(t, c.code, codeOf(o.Cause))
 				assert.ErrorContains(t, o.Cause, c.denial.Message)
+				assert.False(t, o.Stale)
 				assert.Len(t, b.Requests(), 1)
+			})
+		})
+	}
+}
+
+// A status under 500 fails the demand, and is Stale where it does not answer for the
+// instance: its container waits to start again, a restart moved it to its previous
+// log under the GET, or the mirror cannot say.
+func TestAFailedDemandIsStaleWhereItsStatusIsNotTheInstances(t *testing.T) {
+	t.Parallel()
+	for name, locate := range map[string]func(n int32) (kubelet.Log, error){
+		"waiting": func(int32) (kubelet.Log, error) {
+			log := web1Log
+			log.Waiting = true
+			return log, nil
+		},
+		"restarted": func(n int32) (kubelet.Log, error) {
+			log := web1Log
+			log.Previous = n > 1
+			return log, nil
+		},
+		"no mirror": func(n int32) (kubelet.Log, error) {
+			if n > 1 {
+				return kubelet.Log{}, errors.New("syncing")
+			}
+			return web1Log, nil
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				var located atomic.Int32
+				reg, row := testRegistry(t, noJanitor, func(context.Context, Instance) (kubelet.Log, bool, error) {
+					log, err := locate(located.Add(1))
+					return log, err == nil, err
+				})
+				b := web1Backend()
+				b.Script(logstest.Answer{Deny: &logstest.Denial{Code: http.StatusBadRequest, Message: "no"}})
+
+				o, err := triedOn(t, reg, row, b, PageTries).Cover(t.Context(), Demand{At: from(10), Want: 10, Keep: keepAll})
+				require.NoError(t, err)
+
+				assert.Equal(t, Failed, o.Ending)
+				assert.True(t, o.Stale)
 			})
 		})
 	}
