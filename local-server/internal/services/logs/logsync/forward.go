@@ -91,7 +91,7 @@ import (
 func (s *syncer) forward(ctx context.Context, h *Handle, d Demand, e edges, l *kubelet.Limits) (Outcome, error) {
 	log, err := s.locateServed(ctx)
 	if errors.Is(err, errMoved) {
-		return Outcome{Ending: Replaced}, nil
+		return replacedAt(nil), nil
 	}
 	if err != nil {
 		return Outcome{}, err
@@ -141,7 +141,7 @@ func (s *syncer) forward(ctx context.Context, h *Handle, d Demand, e edges, l *k
 		if !logMoved(err) {
 			return Outcome{}, err
 		}
-		out := Outcome{Ending: Replaced, Edge: b.last}
+		out := replacedAt(b.last)
 		if b.first != nil && !rotated {
 			out.prove(d.At.Next(), b.first.Prev())
 		}
@@ -262,13 +262,17 @@ func (s *syncer) forward(ctx context.Context, h *Handle, d Demand, e edges, l *k
 	case cut && loud:
 		// The page is cut past the loud second, so the next reads on from the second
 		// after it. The walk to the edge passes over what the read left of the second.
-		out.Ending, out.Cause = Cut, r.Err
-		out.Edge = new(logstore.EndOf(r.Stop.Timestamp.UnixNano()))
-		out.prove(past, *out.Edge)
+		edge := logstore.EndOf(r.Stop.Timestamp.UnixNano())
+		out.prove(past, edge)
+		proved := out.Proved
+		out = cutAt(edge, r.Err)
+		out.Proved = proved
 	case cut:
 		// The read is never cut before its first line past the one it joined, so it
 		// wrote a line.
-		out.Ending, out.Edge, out.Cause = Cut, b.last, errSpent
+		proved := out.Proved
+		out = cutAt(*b.last, errSpent)
+		out.Proved = proved
 	case pastMoved:
 		// The read served every line before the chunk past the gap's timestamp.
 		out.prove(past, logstore.Pos{TS: e.past.TS}.Prev())
@@ -278,9 +282,10 @@ func (s *syncer) forward(ctx context.Context, h *Handle, d Demand, e edges, l *k
 		// where it reached its first line.
 		out.prove(past, e.past.Pos.Prev())
 	case d.Far != nil:
-		out.prove(past, *d.Far)
 		if gone {
-			out.Proved[len(out.Proved)-1].Lost = true
+			out.proveLost(past, *d.Far)
+		} else {
+			out.prove(past, *d.Far)
 		}
 	default:
 		// A finished instance gives no line past its last. A running one gave none past
@@ -320,7 +325,9 @@ func (s *syncer) replace(ctx, wctx context.Context, h *Handle, log kubelet.Log, 
 	}
 	switch err := s.write(wctx, h, log, logstore.Fill{Stream: s.row, Lines: lines, Replace: true}); {
 	case logMoved(err):
-		return Outcome{Ending: Replaced, Proved: proved}, nil
+		out := replacedAt(nil)
+		out.Proved = proved
+		return out, nil
 	case err != nil:
 		return Outcome{}, err
 	}

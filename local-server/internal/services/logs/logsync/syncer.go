@@ -258,7 +258,7 @@ func (s *syncer) cover(ctx context.Context, h *Handle, d Demand, l *kubelet.Limi
 			if e.from == nil {
 				edge = cutPlace(d.At, d.Dir)
 			}
-			return Outcome{Ending: Cut, Edge: &edge, Cause: errSpent}, nil
+			return cutAt(edge, errSpent), nil
 		case inGap && d.Dir == logline.Older:
 			return s.backward(ctx, h, d, e, l)
 		case inGap:

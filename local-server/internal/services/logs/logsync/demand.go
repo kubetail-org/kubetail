@@ -136,10 +136,28 @@ type Proved struct {
 	Lost     bool
 }
 
+// cutAt is a read cut at edge, for cause. It takes edge as a value: every cut has one.
+func cutAt(edge logstore.Pos, cause error) Outcome {
+	return Outcome{Ending: Cut, Edge: &edge, Cause: cause}
+}
+
+// replacedAt is a read whose instance moved, stopped at edge: nil where it proved no
+// place.
+func replacedAt(edge *logstore.Pos) Outcome {
+	return Outcome{Ending: Replaced, Edge: edge}
+}
+
 // prove adds the range from from to to, both included, to what the walk after o's
 // read may cross. A range that holds no place adds nothing.
 func (o *Outcome) prove(from, to logstore.Pos) {
 	if from.Compare(to) <= 0 {
 		o.Proved = append(o.Proved, Proved{From: from, To: to})
+	}
+}
+
+// proveLost adds the range from from to to as prove does, its lines rotated away.
+func (o *Outcome) proveLost(from, to logstore.Pos) {
+	if from.Compare(to) <= 0 {
+		o.Proved = append(o.Proved, Proved{From: from, To: to, Lost: true})
 	}
 }

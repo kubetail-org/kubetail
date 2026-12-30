@@ -19,6 +19,7 @@ package logs
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"sync/atomic"
 	"time"
@@ -395,31 +396,19 @@ func (r *reader) walkToStop(ctx context.Context, n int) (readerResult, error) {
 			return readerResult{}, err
 		}
 		covered = o.Ending == logsync.Covered
-		var ended stop
-		switch o.Ending {
-		case logsync.Covered:
+		if covered {
 			r.proved = o.Proved
 			continue
-		case logsync.Ended:
+		}
+		if o.Ending == logsync.Ended {
 			if u := unservedBy(o, d.At); u != nil {
 				r.unserved, r.proved = u, o.Proved
 				continue
 			}
-			ended = stop{kind: stopEnd, cause: o.Cause}
-		case logsync.Failed:
-			ended = stop{kind: stopFailed, edge: o.Edge, cause: o.Cause}
-		case logsync.Cut:
-			if o.Edge == nil {
-				return readerResult{}, errCutWithNoEdge
-			}
-			ended = stop{kind: stopCut, edge: r.cutEdge(*o.Edge), cause: o.Cause}
-		case logsync.Live:
-			ended = stop{kind: stopLive}
-		default: // Replaced
-			ended = stop{kind: stopReplaced, edge: o.Edge}
 		}
-		if r.past && ended.kind != stopCut {
-			ended = stop{kind: stopEnd}
+		ended, err := r.stopOf(o)
+		if err != nil {
+			return readerResult{}, err
 		}
 		// A walk that stops at a gap sets no stop, so the demand's ending stands.
 		res.stop = ended
@@ -460,6 +449,34 @@ func (r *reader) walkToStop(ctx context.Context, n int) (readerResult, error) {
 		res.chunks = chunksHolding(chunks, res.passed)
 		return res, nil
 	}
+}
+
+// stopOf is the stop of a demand that ended o, which is neither Covered nor an
+// unserved previous log. A reader past its caller stops at End wherever a demand
+// does not cut it.
+func (r *reader) stopOf(o logsync.Outcome) (stop, error) {
+	var s stop
+	switch o.Ending {
+	case logsync.Ended:
+		s = stop{kind: stopEnd, cause: o.Cause}
+	case logsync.Failed:
+		s = stop{kind: stopFailed, edge: o.Edge, cause: o.Cause}
+	case logsync.Cut:
+		if o.Edge == nil {
+			return stop{}, errCutWithNoEdge
+		}
+		s = stop{kind: stopCut, edge: r.cutEdge(*o.Edge), cause: o.Cause}
+	case logsync.Live:
+		s = stop{kind: stopLive}
+	case logsync.Replaced:
+		s = stop{kind: stopReplaced, edge: o.Edge}
+	default:
+		return stop{}, fmt.Errorf("logs: a demand ended %d, which stops no reader", o.Ending) // coverage:ignore a walk handles Covered before it asks for a stop
+	}
+	if r.past && s.kind != stopCut {
+		s = stop{kind: stopEnd}
+	}
+	return s, nil
 }
 
 // cutEdge is where a reader whose demand ended Cut at edge stops: edge, or the reader's

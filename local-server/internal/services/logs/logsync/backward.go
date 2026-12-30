@@ -76,7 +76,7 @@ import (
 func (s *syncer) backward(ctx context.Context, h *Handle, d Demand, e edges, l *kubelet.Limits) (Outcome, error) {
 	log, err := s.locateServed(ctx)
 	if errors.Is(err, errMoved) {
-		return Outcome{Ending: Replaced}, nil
+		return replacedAt(nil), nil
 	}
 	if err != nil {
 		return Outcome{}, err
@@ -252,7 +252,7 @@ func (s *syncer) firstAbove(ctx context.Context, h *Handle, d Demand, out Outcom
 		return Outcome{}, err
 	}
 	if o.Ending == Replaced {
-		return Outcome{Ending: Replaced}, nil
+		return replacedAt(nil), nil
 	}
 	// The read newer's proof goes first: a walk crosses a range by the first proof
 	// that holds it, and only that one says the range is lost.
@@ -294,8 +294,8 @@ type backwardRead struct {
 // replaced is the outcome of a read whose instance's log moved: Replaced at the
 // oldest line written, with what the windows written proved.
 func (b *backwardRead) replaced() Outcome {
-	out := b.out
-	out.Ending, out.Edge = Replaced, b.oldest
+	out := replacedAt(b.oldest)
+	out.Proved = b.out.Proved
 	slices.Reverse(out.Proved)
 	return out
 }
@@ -348,19 +348,23 @@ func (b *backwardRead) unjoined(ctx, rctx context.Context, nj *notJoined) (Outco
 // A read cut with no window complete has no edge: the tailLines window off the log's
 // end held no whole line.
 func (b *backwardRead) cut(r *kubelet.Read) Outcome {
-	out := b.out
-	out.Ending, out.Cause = Cut, errSpent
+	cause := errSpent
 	if r.Err != nil {
-		out.Cause = r.Err
+		cause = r.Err
 	}
+	var out Outcome
 	switch {
 	case r.Stop.IsZero():
+		// The one Cut with no edge, which fails the page (errCutWithNoEdge).
+		out = Outcome{Ending: Cut, Cause: cause}
 	case r.Stop.IsMoment():
-		out.Edge = &logstore.Pos{TS: r.Stop.Timestamp.UnixNano()}
-		out.prove(*out.Edge, b.top)
+		edge := logstore.Pos{TS: r.Stop.Timestamp.UnixNano()}
+		b.out.prove(edge, b.top)
+		out = cutAt(edge, cause)
 	default:
-		out.Edge = new(r.Stop.Pos())
+		out = cutAt(r.Stop.Pos(), cause)
 	}
+	out.Proved = b.out.Proved
 	slices.Reverse(out.Proved)
 	return out
 }
