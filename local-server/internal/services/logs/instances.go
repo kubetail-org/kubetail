@@ -133,8 +133,10 @@ type liveState struct {
 	demand     *logsync.Demand
 	stopDemand context.CancelFunc
 	// demandDone closes once the demand's read has returned, cancelled or not: it
-	// writes nothing more.
-	demandDone chan struct{}
+	// writes nothing more. demandSaved is whether the demand's own read has written a
+	// line (logsync.Demand.Saved), set on the read's goroutine.
+	demandDone  chan struct{}
+	demandSaved *atomic.Bool
 	// idle is a reader at the live end, which walks again on its next wake: a commit
 	// to its row, or its follow reading from a new place. woken is a wake that came
 	// while its demand was in flight.
@@ -151,6 +153,15 @@ type liveState struct {
 	// leaves the reader in the gap (errNoProgress).
 	covered *logstore.Pos
 	resent  bool
+	// outage is the clock of the instance's failing follow or, with no follow trying,
+	// of its failing demands: the zero outage while none runs.
+	outage outage
+}
+
+// demandHasSaved is whether tr's last demand's own read has written a line
+// (liveState.demandSaved).
+func (tr *tailReader) demandHasSaved() bool {
+	return tr.demandSaved != nil && tr.demandSaved.Load()
 }
 
 // ready is whether tr has a walk to make now: it reads, with no demand in flight, and

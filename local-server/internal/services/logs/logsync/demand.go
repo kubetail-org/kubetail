@@ -66,6 +66,18 @@ type Demand struct {
 	// same place (G3), and an earlier try for the empty windows it read below the line.
 	// A read links up only while the line is the gap's newer edge.
 	Up *logstore.Pos
+	// Saved, where set, is called on the read's goroutine after each batch of lines the
+	// demand's own read writes: a try that saves a line has worked, though the demand
+	// may still be reading or fail later. A demand answered from the follow's stretch
+	// writes nothing of its own.
+	Saved func()
+}
+
+// saved tells d's caller that its read wrote f (Saved), where f holds a line.
+func (d Demand) saved(f logstore.Fill) {
+	if d.Saved != nil && len(f.Lines) > 0 {
+		d.Saved()
+	}
 }
 
 // PadCount is a counted padding a reader moves into: Beyond is whether a line stamped

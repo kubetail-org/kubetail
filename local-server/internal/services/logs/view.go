@@ -209,7 +209,7 @@ func (t *tail) retryResolve(err error) error {
 // takes the instance as the resolve shows it now, so its next line carries its node's
 // labels as they stand.
 func (t *tail) reconcile(ctx context.Context, out chan<- TailFrame) error {
-	resolved, err := resolveWith(ctx, t.s.clusters, t.id, t.serverUID, t.start.scope, true, t.podsHeld())
+	resolved, err := t.resolve(ctx)
 	switch {
 	case ctx.Err() != nil: // coverage:ignore only a cancel while the resolve reads
 		return ctx.Err()
@@ -255,6 +255,14 @@ func (t *tail) reconcile(ctx context.Context, out chan<- TailFrame) error {
 			joined = append(joined, tr)
 		default:
 			t.stay(tr, st)
+			if tr.outage.ranOut {
+				// The view still shows the instance whose outage ran out (ranOutBy). Its
+				// follow may have mended while the resolve read: it is looked at again.
+				t.observeFollow(tr, time.Now())
+			}
+			if tr.outage.ranOut {
+				t.exclude(ctx, tr, readExclusion(tr.r.st, tr.outage.cause))
+			}
 		}
 	}
 	// An instance the view does not show is no source's, whatever its reader's state,

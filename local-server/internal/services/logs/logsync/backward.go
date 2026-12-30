@@ -430,7 +430,11 @@ func (b *backwardRead) write(ctx context.Context, f logstore.Fill) error {
 	if !worthWriting(f) {
 		return nil
 	}
-	return b.s.write(ctx, b.h, b.log, f)
+	if err := b.s.write(ctx, b.h, b.log, f); err != nil {
+		return err
+	}
+	b.d.saved(f)
+	return nil
 }
 
 // rateAbove is the rate of row's saved lines above gap in rd, sampled oldest first from

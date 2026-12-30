@@ -293,6 +293,40 @@ func TestAFollowWhoseConnectionBreaksGoesOnFromTheLastLineSaved(t *testing.T) {
 	})
 }
 
+// A follow answered that its container waits to start, then that the node is
+// unreachable, reports the second failure as begun when it came: the wait is no part
+// of the run of failures a holder's outage counts.
+func TestAFollowsFailureBeginsAnewWhenItsKindChanges(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		waiting := logstest.Answer{Deny: &logstest.Denial{Code: http.StatusBadRequest, Message: "waiting to start"}}
+		b := backendUpTo(30)
+		b.Script(waiting, waiting, unavailable(), unavailable())
+		file, row := testFile(t, noJanitor)
+		reg, _ := followRegistry(t, file, b, func(context.Context, Instance) (kubelet.Log, bool, error) {
+			log := web1Log
+			log.Waiting = true
+			return log, true, nil
+		}, noGrace)
+		saveUpTo(t, reg, row, 30)
+		start := time.Now()
+
+		hf := followOn(t, handleOn(t, reg, row, b), nil)
+		synctest.Wait()
+		assert.Equal(t, start, hf.State().FailingSince)
+		// The waits after the first two tries: 1, then 2 seconds.
+		time.Sleep(3 * time.Second)
+		synctest.Wait()
+		require.Len(t, b.Requests(), 3)
+		assert.Equal(t, start.Add(3*time.Second), hf.State().FailingSince)
+
+		time.Sleep(4 * time.Second)
+		synctest.Wait()
+		require.Len(t, b.Requests(), 4)
+		assert.Equal(t, start.Add(3*time.Second), hf.State().FailingSince, "a second failure of the kind")
+	})
+}
+
 // A follow that keeps failing waits Retry, doubled after each failure: 1, 2, then 4
 // seconds. Its failure began at the first; the try that keeps its connection open for
 // Timing.Steady clears it.

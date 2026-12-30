@@ -260,13 +260,62 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
    - A probe that finds the container waiting to start excludes nothing: the reader has no edge
      and reads from the tail's start. A demand that meets it waits for the next resolve
      (`awaitView`, G39), and a resolve that shows the container still waiting leaves the reader
-     waiting (`stay`). A live `Failed` answer whose tries are spent is task 4's, and still
-     panics.
+     waiting (`stay`). A live `Failed` answer whose tries are spent is task 4's.
    - Step 13's tests meet cases 13 and 14. Case 15 is
      `TestALiveTailExcludesAnInstanceTheClusterRefuses`. Case 16 also runs with each instance
      excluded live. Case 18 is task 2's `TestATailWhoseFollowMeetsA401EndsAsUnauthorized`.
 4. **The outage.** `outage.go`, tested as a value under `testing/synctest`, then in the tail.
-   Status: Planned.
+   Status: Done.
+
+   - Each live reader holds its clock in its `liveState` (`tailReader.outage`), so a reader
+     that stops, is excluded or leaves the view drops it with the rest. An outage names
+     its holder: the follow, or with no follow trying, the reader's demands.
+   - `outage.observe` starts the clock at the follow's `FailingSince`, which may predate the
+     tail's hold, and ends it once `Failure` clears. Past the limit it excludes, unless a
+     try is connected: that try finishes its `Timing.Steady`, no timer runs meanwhile, and
+     the follow's next change decides.
+   - A follow's `FailingSince` begins anew when the kind of its failure changes
+     (`kubelet.FailureKind`), so an outage after a wait for a container to start has the
+     limit to itself.
+   - `observeFollow` is the one look at a follow's state: at each `Following.Changed`,
+     once as the reader's listen opens, and when an outage runs out (`observeOverdue`).
+     A failure a try may mend runs the clock. A status that does not answer for the
+     instance, a gone pod and a failure that ends the follow run none: those are
+     `followEnded`'s and the next resolve's.
+   - An outage that runs out excludes nothing itself (`ranOutBy`): it asks for the view's
+     next resolve, and `reconcile` excludes the instance through task 3's `tail.exclude`,
+     as `read-failed`, where the view still shows it. A deleted pod has left the view
+     and is drained (case 12); a mirror that cannot answer, or answers for another
+     server, ends as any resolve does. Until then the reader sends no demand; one in
+     flight goes on, and one that works ends the outage. The resolve looks at the follow
+     again before it excludes, since it may have mended while the resolve read, and a
+     reader whose outage stops running out walks again: a quiet follow may commit
+     nothing to wake it. The excluded reader keeps its follow until its turn, as any
+     live exclusion does, so a fatal failure the follow meets meanwhile still ends
+     the tail.
+   - A demand whose own read saves a line has worked (`logsync.Demand.Saved`, called
+     after each batch the read writes): it ends the clock its demands hold, though it
+     reads on, so a demand catching up on a long backlog is not cut off. One that saved
+     a line and then failed starts a clock of its own. Another caller's commits, and a
+     demand waiting in the syncer's queue, save nothing of the demand's.
+   - A live `Failed` answer whose tries are spent on a failure a try may mend
+     (`outageFailed`) walks what the read saved, and the next demand of the gap waits
+     (`outage.retryLater`). While its follow tries, it waits `Timing.RetryCap`: a quiet
+     follow may commit nothing to wake the reader. With no follow trying, none or one
+     that has ended, the failure holds the clock (`outage.demandFailed`) and the next
+     demand goes at once. Either way a `Retry-After` its tries had no time for holds the
+     next demand back until then, whoever holds the clock.
+   - A demand that works, or meets an answer the tail waits out, `Replaced` too, ends
+     the clock its demands held. A demand that finds its log unserved ends any clock
+     (`unfollow`).
+   - A demand failed by its follow's fatal failure ends the tail. An answer logsync never
+     gives is an error (`errUnknownEnding`).
+   - An exclusion made from a demand's failure keeps the demand's words, said once
+     (`readExclusion`).
+   - Cases 4, 5, 6 and 8 to 11 run over a live tail of two readers, each following a
+     scripted `logstest.Backend` through a real registry under `testing/synctest`. Cases 7
+     and 12 run through `TailFromCursor`; `TestAnInstanceThatLeavesTheViewEndsItsOutage`
+     pins the clock case 12 drops.
 
 ## Acceptance cases
 

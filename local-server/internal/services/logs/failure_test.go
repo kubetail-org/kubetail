@@ -75,4 +75,7 @@ func TestAReadExclusionSaysWhy(t *testing.T) {
 	words := refusal.New(refusal.CodeDenied, "the cluster refused to show this log")
 	assert.Equal(t, denied, readExclusion(st, fmt.Errorf("%w: %w", words, &kubelet.StatusError{Code: http.StatusForbidden, Message: "forbidden"})))
 	assert.Equal(t, Exclusion{Stream: st.lineKey(), Instance: st.gen.instance, Reason: refusal.CodeReadFailed, Message: "reading this log failed: the connection broke"}, failed)
+	// A demand's cause with no status keeps its words, said once.
+	spent := fmt.Errorf("%w: %w", refusal.New(refusal.CodeReadFailed, "reading this log failed"), errors.New("the connection broke"))
+	assert.Equal(t, failed, readExclusion(st, spent))
 }

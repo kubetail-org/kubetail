@@ -44,28 +44,6 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/refusal"
 )
 
-// A tail that reaches code not built yet is an error that names the step, and the
-// process goes on: here a live demand that fails, which step 16 builds. It gives back
-// everything it holds.
-func TestATailThatReachesUnbuiltCodeIsAnError(t *testing.T) {
-	t.Parallel()
-	svc, f := serviceOver(t, sharedMirror(t), twoWebs())
-	held := claimsHeld(f)
-	svc.covering = func(int64, coverer) coverer {
-		return liveCoverer{cover: func(context.Context, logsync.Demand) (logsync.Outcome, error) {
-			return logsync.Outcome{Ending: logsync.Failed}, nil
-		}}
-	}
-
-	resp, err := svc.TailFromCursor(t.Context(), "7", TailRequest{Scope: web1Scope})
-	require.NoError(t, err)
-	for range resp.Frames.Frames {
-	}
-
-	assert.EqualError(t, resp.Frames.Err(), "logs: not implemented: step 16")
-	require.Eventually(t, func() bool { return held() == 0 }, testutil.Timeout, time.Millisecond)
-}
-
 // claimsHeld counts the claims on f's cluster, and is how many are not given back:
 // a tail's own and each follow's.
 func claimsHeld(f *fakeService) func() int32 {
@@ -1573,6 +1551,14 @@ func liveReader(file logsync.File, row int64, st stream, c coverer, at logstore.
 func liveTailOf(readers ...*reader) *tail {
 	tl := newTail(nil, "7", &kubelet.Claim{}, nil, pageCursor{}, nil, TailRequest{MaxMessageBytes: MaxMessageBytesCap})
 	tl.view = &view{}
+	// Each resolve shows the tail's readers' instances as they stand.
+	tl.resolve = func(context.Context) (resolvedScope, error) {
+		var streams []stream
+		for tr := range tl.readers() {
+			streams = append(streams, tr.r.st)
+		}
+		return resolvedScope{streams: streams}, nil
+	}
 	for _, r := range readers {
 		key := podContainer{podUID: r.st.gen.uid, container: r.st.key.ContainerName}
 		tl.containers[key] = &instances{readers: []*tailReader{{r: r}}}
@@ -2398,8 +2384,8 @@ func TestALiveTailWalksOnPastACut(t *testing.T) {
 }
 
 // A live tail ends with an error where it cannot go on: a demand that leaves its reader
-// in the gap, a demand cut with no edge, a demand's error, a file it cannot listen to
-// or read.
+// in the gap, a demand cut with no edge or failed by no cause, a demand failed by its
+// follow's fatal failure, a demand's error, a file it cannot listen to or read.
 func TestALiveTailEndsOnAnError(t *testing.T) {
 	t.Parallel()
 	boom := errors.New("boom")
@@ -2414,6 +2400,8 @@ func TestALiveTailEndsOnAnError(t *testing.T) {
 	}{
 		{"no progress", answer(logsync.Outcome{Ending: logsync.Covered}, nil), nil, errNoProgress.Error()},
 		{"a cut with no edge", answer(logsync.Outcome{Ending: logsync.Cut}, nil), nil, errCutWithNoEdge.Error()},
+		{"an ending no demand has", answer(logsync.Outcome{Ending: logsync.Failed}, nil), nil, errUnknownEnding.Error()},
+		{"a demand failed by a revoked follow", answer(logsync.Outcome{Ending: logsync.Failed, Cause: fmt.Errorf("read failed: %w", kubelet.ErrRevoked)}, nil), nil, kubelet.ErrRevoked.Error()},
 		{"a demand's error", answer(logsync.Outcome{}, boom), nil, "boom"},
 		{"a closed file", liveEnd, func(t *testing.T, _ string, file *logstore.Store, _ *reader) {
 			require.NoError(t, file.Close())

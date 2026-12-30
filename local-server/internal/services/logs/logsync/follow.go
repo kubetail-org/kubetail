@@ -129,10 +129,12 @@ type place struct {
 }
 
 // FollowState is how a follow's read is going. Connected is a GET open now. A failure
-// sets FailingSince, the first failed try of the run of failures, and Failure, the
-// last; a try that has worked clears both. A try has worked when it handed the file a
-// line, or kept its connection open for Timing.Steady with no error. Ended is the
-// follow having ended: it reads no more, and its state changes no more.
+// sets Failure, the last, and FailingSince, the first failed try of the run of
+// failures of its kind (kubelet.FailureKind): a wait for a container to start is no
+// part of the outage that follows it. A try that has worked clears both. A try has
+// worked when it handed the file a line, or kept its connection open for Timing.Steady
+// with no error. Ended is the follow having ended: it reads no more, and its state
+// changes no more.
 //
 // EndedBy is the failure that ends the follow, nil for one that ends another way. No
 // try mends it: a fatal failure, as the read met it, or a status that refused the
@@ -687,11 +689,11 @@ func (f *follow) setConnected(on bool) {
 	}
 }
 
-// failed reports err as the follow's failure, begun now unless it follows another.
-// endedBy is the failure the follow ends by, nil for one it tries again.
+// failed reports err as the follow's failure, begun now unless it follows another of
+// its kind. endedBy is the failure the follow ends by, nil for one it tries again.
 func (f *follow) failed(err, endedBy error) {
 	f.publish(func(v *followView) {
-		if v.state.Failure == nil {
+		if kubelet.FailureKind(v.state.Failure) != kubelet.FailureKind(err) {
 			v.state.FailingSince = time.Now()
 		}
 		v.state.Connected, v.state.Failure, v.state.EndedBy = false, err, endedBy
