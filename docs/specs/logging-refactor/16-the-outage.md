@@ -139,7 +139,27 @@ contract, and every ending in the table above keeps it.
 Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 
 1. **The viewer and `LogsWatch`.** Built against the wire, with a fake client that sends the
-   notices and `Ended`. Status: Planned.
+   notices and `Ended`. Status: Done.
+
+   - `LogsTailInput` gains `excluded`, passed to `TailRequest.Excluded`. `Client.tail` takes,
+     after `seen`, a function answering the view's exclusions as they stand, which it reads on
+     open and on each reconnect. The inline card sends those of every page it read on.
+   - A follow's `Notice` carries `exclusion` on a `stream-excluded` notice. The window joins it
+     to the view's set as it arrives: a line the follow sent before the notice is kept, one
+     after is dropped. The lines wait as one batch for the animation frame, and a pause, a
+     scroll up, a page or the follow's close takes the batch first, so none is let go. The
+     window and the inline card each hold their exclusions in an `ExclusionSet`. The logs
+     client keeps the tokens a tail made and sends them with the view's on a reconnect.
+   - `Ended` carries `code`. The window stops following on any `Ended` and leaves the view as
+     it was, so `read-failed` needs no case of its own: both edges page, the warning shows each
+     exclusion, and Reload lands again. An `Ended` with a blank reason shows its code. An
+     `Ended` that arrives while the window is paused or scrolled up counts too.
+   - The fake client names an instance it excludes under a follow once, in a notice that
+     carries the exclusion, and never reads it again in that follow. `endFollows` takes a code.
+   - `LogsWatch` prints each instance a notice excluded, once by `logs.Exclusion.Key`, ahead of
+     the notices under a budget of their own, formatted as it arrives. Past the budget it counts
+     them and keeps no key. An `Ended` with no reason ends the watch with its code.
+   - Acceptance cases 1 to 3.
 2. **The endings.** Section 4, and the `Ended` frame. Status: Planned.
 3. **Exclusions in a tail.** Section 2. Status: Planned.
 4. **The outage.** `outage.go`, tested as a value under `testing/synctest`, then in the tail.

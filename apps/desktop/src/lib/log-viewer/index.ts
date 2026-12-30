@@ -15,7 +15,8 @@
 // The library's surface. The fake client is left out: a test imports it by its file.
 export { LogViewerCore, createCoreStore, useCoreFields } from './core';
 export type { CoreHandle, CoreRow, CoreRows, CoreStore, LogViewerCoreProps } from './core';
-export { compareTimestamps, containerKey, previousNanosecond } from './lines';
+export { ExclusionSet } from './exclusions';
+export { compareTimestamps, instanceKey, previousNanosecond } from './lines';
 export { CORE_INITIAL_STATE, LogWindow, resumeOf } from './window';
 export type { CoreState, Edge, EdgeState, Effect, LogWindowOptions } from './window';
 export type { Anchor, Client, Cursor, Exclusion, FetchQuery, TailFrame, LogLine, Notice, Page, Stream } from './types';

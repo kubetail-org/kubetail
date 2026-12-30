@@ -114,9 +114,9 @@ func goldenCursors() []goldenCursor {
 	last := first
 	last.dir, last.start = logline.Older, first.window.end()
 	with := func(c pageCursor, positions ...position) pageCursor {
-		c.positions = map[instanceKey]position{}
+		c.positions = map[InstanceKey]position{}
 		for _, p := range positions {
-			c.positions[instanceKey{ContainerKey: p.ContainerKey, ContainerID: p.ContainerID}] = p
+			c.positions[InstanceKey{ContainerKey: p.ContainerKey, ContainerID: p.ContainerID}] = p
 		}
 		return c
 	}
@@ -525,7 +525,7 @@ func TestTheLargestCursorAPageWritesFits(t *testing.T) {
 				Before: Padding{Lines: MaxPageSize}, After: Padding{Lines: MaxPageSize},
 			}, at(time.Hour))
 			require.NoError(t, err)
-			c.positions = map[instanceKey]position{}
+			c.positions = map[InstanceKey]position{}
 			for range 2 * MaxStreams {
 				p := position{
 					Namespace: randomText(r, nameChars, 253), PodName: randomText(r, nameChars, 253),
@@ -534,7 +534,7 @@ func TestTheLargestCursorAPageWritesFits(t *testing.T) {
 					sum: math.MaxUint32, hasSum: true,
 					hole: &logline.Gap{After: minBound, Before: maxBound},
 				}
-				c.positions[instanceKey{ContainerKey: p.ContainerKey, ContainerID: p.ContainerID}] = p
+				c.positions[InstanceKey{ContainerKey: p.ContainerKey, ContainerID: p.ContainerID}] = p
 				// An exclusion names what Kubernetes could hold: labels of 63 bytes, and a
 				// subdomain of 253 for the pod.
 				label := func() string { return randomText(r, labelChars, 63) }

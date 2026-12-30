@@ -42,14 +42,9 @@ export function previousNanosecond(timestamp: string): string {
   return `${new Date(whole).toISOString().slice(0, 19)}.${String(rest).padStart(9, '0')}Z`;
 }
 
-/** A line's container as the server keys `seen`: its current and previous runs are one. */
-export function containerKey({ namespace, podName, containerName }: LogLine['stream']): string {
-  return `${namespace}/${podName}/${containerName}`;
-}
-
-/** A line's container instance as the server keys an exclusion: the runtime's id alone may repeat across containers. */
-export function instanceKey(stream: LogLine['stream']): string {
-  return `${containerKey(stream)}/${stream.instance ?? ''}`;
+/** A line's container instance as the server keys `seen` and an exclusion: the runtime's id alone may repeat across containers. */
+export function instanceKey({ namespace, podName, containerName, instance }: LogLine['stream']): string {
+  return `${namespace}/${podName}/${containerName}/${instance ?? ''}`;
 }
 
 // What the window holds: the lines in the order the client answered them, and every
@@ -77,9 +72,12 @@ export class Lines {
     this.append(lines.slice(zero));
   }
 
-  /** Adds the lines not held, each once, after the last. Answers how many it added; a line put in a held line's place is not one. */
-  append(lines: readonly LogLine[]): number {
-    const fresh = this.fresh(lines);
+  /**
+   * Adds the lines not held, each once, after the last. Answers how many it added; a line put in a
+   * held line's place is not one. `holes` are those of lines appended earlier in the same batch.
+   */
+  append(lines: readonly LogLine[], holes: readonly LogLine[] = []): number {
+    const fresh = this.fresh(lines, holes);
     this.items.append(fresh);
     this.hold(fresh, this.length - fresh.length);
     return fresh.length;
@@ -136,21 +134,26 @@ export class Lines {
     added.forEach((line, i) => this.held.set(line.cursor, this.items.keyAt(from + i)));
   }
 
-  // The lines not held, each cursor once. A held line's repeat that its batch gives a hole at
-  // its instance's timestamp is put in the held line's place instead.
-  private fresh(lines: readonly LogLine[]): LogLine[] {
-    const holes = lines.filter((line) => line.gap !== null);
-    const added = new Set<Cursor>();
-    return lines.filter((line) => {
+  // The lines not held, each cursor once. A repeat, of a held line or of one earlier in the
+  // batch, that its batch gives a hole at its instance's timestamp takes that line's place.
+  private fresh(lines: readonly LogLine[], earlier: readonly LogLine[] = []): LogLine[] {
+    const holes = [...earlier, ...lines.filter((line) => line.gap !== null)];
+    const fresh: LogLine[] = [];
+    const added = new Map<Cursor, number>();
+    lines.forEach((line) => {
+      const replaces = holes.some((hole) => sameMoment(hole, line));
       const key = this.held.get(line.cursor);
+      const at = added.get(line.cursor);
       if (key !== undefined) {
-        if (holes.some((hole) => sameMoment(hole, line))) this.items.set(this.items.indexOfKey(key), line);
-        return false;
+        if (replaces) this.items.set(this.items.indexOfKey(key), line);
+      } else if (at !== undefined) {
+        if (replaces) fresh[at] = line;
+      } else {
+        added.set(line.cursor, fresh.length);
+        fresh.push(line);
       }
-      if (added.has(line.cursor)) return false;
-      added.add(line.cursor);
-      return true;
     });
+    return fresh;
   }
 }
 

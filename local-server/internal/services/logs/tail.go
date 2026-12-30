@@ -236,11 +236,11 @@ type tail struct {
 	deletedPods         map[string]bool
 	// unread is the hole the start cursor owes each instance the tail has had no
 	// reader of. A reader takes its instance's (newReader); end names the rest.
-	unread map[instanceKey]logline.Gap
+	unread map[InstanceKey]logline.Gap
 	// containers are each container's readers, in restart order.
 	containers map[podContainer]*instances
 	// outages are the clocks of the instances whose follow fails.
-	outages map[instanceKey]*outage
+	outages map[InstanceKey]*outage
 	// excluded is the exclusions the probes made, and once the tail has caught up,
 	// every exclusion in effect: the start cursor's and catching up's too.
 	excluded []Exclusion
@@ -294,7 +294,7 @@ type demandAnswer struct {
 func newTail(s *Service, id cluster.ClusterID, claim *kubelet.Claim, reg *logsync.Registry, start pageCursor, grep *regexp.Regexp, req TailRequest) *tail {
 	// noteSources binds the view's pod sources in place, which the request does not see.
 	start.scope.Sources = slices.Clone(start.scope.Sources)
-	unread := map[instanceKey]logline.Gap{}
+	unread := map[InstanceKey]logline.Gap{}
 	for key, p := range start.positions {
 		if p.hole != nil {
 			unread[key] = *p.hole
@@ -314,7 +314,7 @@ func newTail(s *Service, id cluster.ClusterID, claim *kubelet.Claim, reg *logsyn
 		told:       make([]bool, len(start.scope.Sources)),
 		unread:     unread,
 		containers: map[podContainer]*instances{},
-		outages:    map[instanceKey]*outage{},
+		outages:    map[InstanceKey]*outage{},
 		batch:      liveBatch,
 		batchBytes: liveBatchBytes,
 		heldWait:   liveHeldWait,
@@ -649,7 +649,7 @@ func (t *tail) catchUpPage(ctx context.Context, out chan<- TailFrame, c pageCurs
 	}
 	next := pq.cursor
 	// An instance the page did not read keeps its place.
-	next.positions = map[instanceKey]position{}
+	next.positions = map[InstanceKey]position{}
 	maps.Copy(next.positions, c.positions)
 	positions, _ := pq.cursor.positionsAhead(pq.readerResults, records, cutAt)
 	maps.Copy(next.positions, positions)

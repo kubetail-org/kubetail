@@ -291,7 +291,7 @@ func TestPageOfAContinuation(t *testing.T) {
 }
 
 // A follow maps field by field from each start: a moment with its scope, a
-// cursor alone, and a cursor with seen and a message cap.
+// cursor alone, and a cursor with seen, the view's exclusions and a message cap.
 func TestTailRequestOfEachStart(t *testing.T) {
 	since := time.Date(2026, 10, 8, 10, 0, 0, 0, time.UTC)
 	cursor, msgCap := "opaque", 100
@@ -302,8 +302,8 @@ func TestTailRequestOfEachStart(t *testing.T) {
 		{model.LogsTailInput{Scope: &scope, Since: &since}, logs.TailRequest{Scope: scope, Since: &since}},
 		{model.LogsTailInput{Cursor: &cursor}, logs.TailRequest{Cursor: &cursor}},
 		{
-			model.LogsTailInput{Cursor: &cursor, Seen: []string{"line-a"}, MaxMessageBytes: &msgCap},
-			logs.TailRequest{Cursor: &cursor, Seen: []string{"line-a"}, MaxMessageBytes: 100},
+			model.LogsTailInput{Cursor: &cursor, Seen: []string{"line-a"}, Excluded: []string{"token-a"}, MaxMessageBytes: &msgCap},
+			logs.TailRequest{Cursor: &cursor, Seen: []string{"line-a"}, Excluded: []string{"token-a"}, MaxMessageBytes: 100},
 		},
 	} {
 		assert.Equal(t, c.want, tailRequestOf(c.in))

@@ -38657,7 +38657,7 @@ func (ec *executionContext) unmarshalInputLogsTailInput(ctx context.Context, obj
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"scope", "since", "seen", "cursor", "maxMessageBytes"}
+	fieldsInOrder := [...]string{"scope", "since", "seen", "cursor", "excluded", "maxMessageBytes"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -38692,6 +38692,13 @@ func (ec *executionContext) unmarshalInputLogsTailInput(ctx context.Context, obj
 				return it, err
 			}
 			it.Cursor = data
+		case "excluded":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("excluded"))
+			data, err := ec.unmarshalOString2ᚕstringᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Excluded = data
 		case "maxMessageBytes":
 			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("maxMessageBytes"))
 			data, err := ec.unmarshalOInt2ᚖint(ctx, v)

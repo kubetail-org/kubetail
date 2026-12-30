@@ -26,7 +26,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 
-import type { Anchor, Client, TailFrame, LogLine } from './types';
+import type { Anchor, Client, LogLine } from './types';
 import { CORE_INITIAL_STATE, type CoreState, type Edge, type EdgeState, type Effect, LogWindow } from './window';
 
 // The window behind a scroller. Every rule about lines, edges and the pin is the window's; this
@@ -336,7 +336,7 @@ function Landing({
   const { loadMore, held } = useClient({ client, logWindow, anchor, paused, following, perform, onError });
   const { measuring, measure } = useMeasure(virtualizer, perform);
   useImperativeHandle(ref, () => ({ measure }), [measure]);
-  useIntent(scrollRef, logWindow, pinTolerance, loadMore);
+  useIntent(scrollRef, logWindow, pinTolerance, loadMore, perform);
 
   // The visible range without overscan, handed to the window after every commit; an unchanged
   // range emits nothing, so it settles.
@@ -462,8 +462,8 @@ function useClient({ client, logWindow, anchor, paused, following, perform, onEr
 
   // Declared before the landing, so a landing made while paused lands paused.
   useEffect(() => {
-    logWindow.setPaused(paused);
-  }, [logWindow, paused]);
+    perform(logWindow.setPaused(paused));
+  }, [logWindow, paused, perform]);
 
   // The landing, once: StrictMode runs the effect twice, so a ref says whether it started.
   const started = useRef(false);
@@ -493,23 +493,20 @@ function useClient({ client, logWindow, anchor, paused, following, perform, onEr
     };
   }, [client, logWindow, anchor, perform]);
 
-  // The follow, open exactly while the window follows. Its frames go to the window once per
-  // frame; a batch still waiting when it closes is dropped.
+  // The follow, open exactly while the window follows. Each frame goes to the window as it
+  // arrives; the window takes its lines once per frame, and when the follow closes.
   useEffect(() => {
     // StrictMode runs this twice; a refused follow has unpinned the window by the second run.
     if (!following || !logWindow.following()) return undefined;
     logWindow.followOpened();
-    let batch: TailFrame[] = [];
     let cancelFlush: (() => void) | null = null;
     const flush = () => {
-      const frames = batch;
-      batch = [];
       cancelFlush = null;
-      perform(logWindow.followed(frames));
+      perform(logWindow.followFlushed());
     };
     let closed = false;
     const failed = (error: unknown) => {
-      logWindow.followFailed();
+      perform(logWindow.followFailed());
       report.current?.(error);
     };
     let unsubscribe: () => void;
@@ -518,8 +515,9 @@ function useClient({ client, logWindow, anchor, paused, following, perform, onEr
       unsubscribe = client.tail(
         cursor,
         seen,
+        () => logWindow.excludedTokens(),
         (frame) => {
-          batch.push(frame);
+          logWindow.followReceived(frame);
           cancelFlush ??= onNextFrame(flush);
         },
         // Unpinning closes the follow through this effect's cleanup.
@@ -535,7 +533,7 @@ function useClient({ client, logWindow, anchor, paused, following, perform, onEr
       closed = true;
       unsubscribe();
       cancelFlush?.();
-      batch = [];
+      perform(logWindow.followClosed());
     };
   }, [following, client, logWindow, perform]);
 
@@ -570,9 +568,11 @@ function useMeasure(virtualizer: Virtualizer<HTMLDivElement, Element>, perform: 
 }
 
 // An answer the scroller performs after the commit it brings. A hold carries the first visible
-// row's key and how far into it the scroll sat, read off the layout still on screen.
+// row's key, where it starts and how far into it the scroll sat, read off the layout still on
+// screen.
 type Answer =
-  | { kind: 'hold'; at: { key: number; offset: number } | null }
+  | { kind: 'hold'; at: { key: number; start: number; offset: number } | null }
+  | { kind: 'shift'; at: { key: number; start: number } }
   | { kind: 'toEnd' }
   | { kind: 'toKey'; key: number };
 
@@ -587,16 +587,34 @@ function useAnswers(
 ): (effect: Effect) => void {
   const [answer, setAnswer] = useState<Answer | null>(null);
   const pending = useRef<Answer | null>(null);
+  // Where the scroll sat while a shift waits for its commit. The user's scroll moves it; a
+  // commit that shrinks the content clamps the scroll before the layout effect reads it, but
+  // fires that scroll only after, so the clamp does not.
+  const shiftFrom = useRef(0);
 
   const perform = useCallback(
     (effect: Effect) => {
       if (effect.kind === 'none') return;
+      // Only the first hold or shift before a commit reads the screen: a second is read against
+      // lines the screen does not show yet. A shift after a hold keeps the hold's row, but moves
+      // with the user's scroll from where it is now, which the hold would undo.
+      const keeping = (kind: Effect['kind'] | undefined) => kind === 'hold' || kind === 'shift';
+      const held = pending.current;
       let next: Answer;
-      if (effect.kind === 'hold') {
-        // Only the first hold before a commit counts: a second is read against lines the
-        // screen does not show yet.
-        if (pending.current?.kind === 'hold') return;
+      if (keeping(effect.kind) && keeping(held?.kind)) {
+        if (effect.kind === 'hold' || held?.kind === 'shift') return;
+        /* v8 ignore next -- a pending hold before a shift read a row on a mounted scroller */
+        if (held?.kind !== 'hold' || held.at === null || scrollRef.current === null) return;
+        shiftFrom.current = scrollRef.current.scrollTop;
+        next = { kind: 'shift', at: { key: held.at.key, start: held.at.start } };
+      } else if (effect.kind === 'hold') {
         next = { kind: 'hold', at: firstVisible(scrollRef.current, virtualizer) };
+      } else if (effect.kind === 'shift') {
+        const at = firstVisible(scrollRef.current, virtualizer);
+        /* v8 ignore next -- a shift follows a drop, which leaves rows on screen */
+        if (at === null) return;
+        shiftFrom.current = at.start + at.offset;
+        next = { kind: 'shift', at: { key: at.key, start: at.start } };
       } else {
         next = { ...effect };
       }
@@ -616,6 +634,11 @@ function useAnswers(
       virtualizer.getTotalSize();
       const item = virtualizer.measurementsCache[logWindow.indexOfKey(answer.at.key)];
       if (item) el.scrollTop = item.start + answer.at.offset;
+    } else if (answer.kind === 'shift') {
+      virtualizer.getTotalSize();
+      const item = virtualizer.measurementsCache[logWindow.indexOfKey(answer.at.key)];
+      /* v8 ignore next -- a drop never takes the visible rows, so the first visible row is held */
+      if (item) el.scrollTop = shiftFrom.current + item.start - answer.at.start;
     } else if (answer.kind === 'toEnd') {
       el.scrollTop = el.scrollHeight;
     } else {
@@ -637,7 +660,14 @@ function useAnswers(
       if (logWindow.following()) el.scrollTop = el.scrollHeight;
     });
     observer.observe(el);
-    return () => observer.disconnect();
+    const onScroll = () => {
+      if (pending.current?.kind === 'shift') shiftFrom.current = el.scrollTop;
+    };
+    el.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      observer.disconnect();
+      el.removeEventListener('scroll', onScroll);
+    };
   }, [scrollRef, logWindow]);
 
   return perform;
@@ -646,7 +676,7 @@ function useAnswers(
 function firstVisible(el: HTMLDivElement | null, virtualizer: Virtualizer<HTMLDivElement, Element>) {
   if (el === null) return null;
   const item = virtualizer.getVirtualItemForOffset(el.scrollTop);
-  return item ? { key: item.key as number, offset: el.scrollTop - item.start } : null;
+  return item ? { key: item.key as number, start: item.start, offset: el.scrollTop - item.start } : null;
 }
 
 /** How long after an input on the scroller a scroll event still reads as the user's. */
@@ -662,6 +692,7 @@ function useIntent(
   logWindow: LogWindow,
   pinTolerance: number,
   loadMore: (edge: Edge) => void,
+  perform: (effect: Effect) => void,
 ) {
   useEffect(() => {
     const el = scrollRef.current;
@@ -679,6 +710,7 @@ function useIntent(
     const mark = () => {
       inputAt = Date.now();
     };
+    const scrolledUp = () => perform(logWindow.scrolledUp());
 
     const onScroll = () => {
       const top = el.scrollTop;
@@ -690,7 +722,7 @@ function useIntent(
       if (atBottom()) {
         if (moved > 0) reachedBottom();
       } else if (moved < 0) {
-        logWindow.scrolledUp();
+        scrolledUp();
       }
     };
     // A wheel up unpins directly, since its scroll may stay within the tolerance. A scroller at
@@ -700,7 +732,7 @@ function useIntent(
     let wheelFrame: number | null = null;
     const onWheel = (event: WheelEvent) => {
       mark();
-      if (event.deltaY < 0) logWindow.scrolledUp();
+      if (event.deltaY < 0) scrolledUp();
       if (event.deltaY <= 0 || wheelFrame !== null) return;
       wheelFrame = requestAnimationFrame(() => {
         wheelFrame = null;
@@ -714,14 +746,14 @@ function useIntent(
       mark();
       // An up key unpins directly: its scroll may be clamped to no move, or stay within the
       // tolerance. The scroll End causes may be clamped too.
-      if (up) logWindow.scrolledUp();
+      if (up) scrolledUp();
       else if (event.key === 'End' || atBottom()) reachedBottom();
     };
     // A pointer down on the lines is the user's hand on them, which the pin yields to at once:
     // a row clicked while pinned would otherwise scroll away as lines arrive.
     const onPointerDown = () => {
       pointerDown = true;
-      logWindow.scrolledUp();
+      scrolledUp();
     };
     const onPointerEnd = () => {
       pointerDown = false;
@@ -759,5 +791,5 @@ function useIntent(
       window.removeEventListener('pointercancel', onPointerEnd);
       window.removeEventListener('blur', onPointerEnd);
     };
-  }, [scrollRef, logWindow, pinTolerance, loadMore]);
+  }, [scrollRef, logWindow, pinTolerance, loadMore, perform]);
 }

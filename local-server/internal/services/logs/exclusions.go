@@ -89,10 +89,10 @@ func (j exclusionJSON) exclusion() (Exclusion, error) {
 	}, nil
 }
 
-// key is the instance e names. Its Previous takes no part: it says only which request
-// served the instance when it was excluded.
-func (e Exclusion) key() instanceKey {
-	return instanceKey{
+// Key is the instance e names, the identity of an exclusion. Its Previous takes no
+// part: it says only which request served the instance when it was excluded.
+func (e Exclusion) Key() InstanceKey {
+	return InstanceKey{
 		Namespace: e.Stream.Namespace, PodName: e.Stream.PodName, ContainerName: e.Stream.ContainerName,
 		ContainerID: e.Instance,
 	}
@@ -100,7 +100,7 @@ func (e Exclusion) key() instanceKey {
 
 // excludes is whether e is the exclusion of the instance st reads.
 func (e Exclusion) excludes(st stream) bool {
-	return e.key() == keyOf(st)
+	return e.Key() == keyOf(st)
 }
 
 // Encode is e as the opaque string a caller sends back: its JSON, base64url with no
@@ -168,8 +168,8 @@ func validContainerName(namespace, pod, container string) bool {
 func mergeExclusions(a, b []Exclusion) []Exclusion {
 	out := slices.Concat(a, b)
 	// Stable, so an instance's first exclusion is the one compacting keeps.
-	slices.SortStableFunc(out, func(x, y Exclusion) int { return compareInstances(x.key(), y.key()) })
-	return slices.CompactFunc(out, func(x, y Exclusion) bool { return x.key() == y.key() })
+	slices.SortStableFunc(out, func(x, y Exclusion) int { return compareInstances(x.Key(), y.Key()) })
+	return slices.CompactFunc(out, func(x, y Exclusion) bool { return x.Key() == y.Key() })
 }
 
 // exclusionsIn is those of excluded whose instance one of streams reads. An exclusion of

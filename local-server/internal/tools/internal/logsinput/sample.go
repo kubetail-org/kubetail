@@ -38,59 +38,80 @@ const NoticesBudget = 2 << 10
 
 // Notices is a header's notices and the instances its read left out: one line each,
 // its message through logline.ForModel, while they fit NoticesBudget, and the rest
-// counted.
+// counted, the notices apart from the exclusions.
 type Notices struct {
-	lines         []string
-	size, leftOut int
+	lines                     []string
+	size                      int
+	noticesOut, exclusionsOut int
 }
 
 // Add keeps n's line, or counts it once the budget is spent.
 func (ns *Notices) Add(n logs.Notice) {
-	if ns.spent() {
+	if ns.spent(&ns.noticesOut) {
 		return
 	}
-	ns.add("notice: " + string(n.Code) + ": " + logline.ForModel(n.Message))
+	ns.add("notice: "+string(n.Code)+": "+logline.ForModel(n.Message), &ns.noticesOut)
 }
 
 // AddExcluded keeps the line of an instance the read left out, or counts it once
 // the budget is spent: its container, then why. An exclusion a request or cursor
-// carried has no message.
+// carried has no message. A message is cut to the room left, so a long one never
+// costs the line that names the container.
 func (ns *Notices) AddExcluded(e logs.Exclusion) {
-	if ns.spent() {
+	if ns.spent(&ns.exclusionsOut) {
 		return
 	}
-	line := "excluded: " + streamOf(e.Stream) + ": " + string(e.Reason)
+	named := "excluded: " + streamOf(e.Stream) + ": " + string(e.Reason)
+	line := named
 	if e.Message != "" {
 		line += ": " + logline.ForModel(e.Message)
 	}
-	ns.add(line)
-}
-
-// spent counts one more line left out once the budget is spent, so a day-long follow's
-// notices past it cost no formatting.
-func (ns *Notices) spent() bool {
-	if ns.leftOut > 0 {
-		ns.leftOut++
-		return true
+	// As much of the message as fits after the name, or the name alone.
+	if room := NoticesBudget - ns.size - 1; len(line) > room {
+		if cut := room - len(cutMark); cut > len(named) {
+			line = line[:tools.RuneBoundary(line, cut)] + cutMark
+		} else {
+			line = named
+		}
 	}
-	return false
+	ns.add(line, &ns.exclusionsOut)
 }
 
-func (ns *Notices) add(line string) {
+// cutMark ends an exclusion's message cut to the budget.
+const cutMark = "…"
+
+// Full is whether the budget is spent: a line added now is only counted.
+func (ns *Notices) Full() bool { return ns.noticesOut+ns.exclusionsOut > 0 }
+
+// spent counts one more line left out in out once the budget is spent, so a
+// day-long follow's notices past it cost no formatting.
+func (ns *Notices) spent(out *int) bool {
+	if ns.Full() {
+		*out++
+	}
+	return ns.Full()
+}
+
+func (ns *Notices) add(line string, out *int) {
 	if ns.size+len(line)+1 > NoticesBudget {
-		ns.leftOut++
+		*out++
 		return
 	}
 	ns.lines = append(ns.lines, line)
 	ns.size += len(line) + 1
 }
 
-// Lines is the lines kept, then one counting the notices left out.
+// Lines is the lines kept, then one counting the notices left out and one the
+// exclusions, so an exclusion past the budget still reads as one.
 func (ns *Notices) Lines() []string {
-	if ns.leftOut == 0 {
-		return ns.lines
+	lines := ns.lines
+	if ns.noticesOut > 0 {
+		lines = append(lines, fmt.Sprintf("notice: %d more notices left out", ns.noticesOut))
 	}
-	return append(ns.lines, fmt.Sprintf("notice: %d more notices left out", ns.leftOut))
+	if ns.exclusionsOut > 0 {
+		lines = append(lines, fmt.Sprintf("excluded: %d more exclusions left out", ns.exclusionsOut))
+	}
+	return lines
 }
 
 // The marks of a line outside a read's range, which LineText prints before its

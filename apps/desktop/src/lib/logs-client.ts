@@ -28,8 +28,8 @@ import type {
   LogsTailSubscription as LogsTailResult,
 } from '@/gql/graphql';
 import { refusalOf } from '@/lib/graphql/refusal';
-import { containerKey, previousNanosecond } from '@/lib/log-viewer';
-import type { Client, Cursor, LogLine, Page, Stream } from '@/lib/log-viewer';
+import { instanceKey, previousNanosecond } from '@/lib/log-viewer';
+import type { Client, Cursor, Exclusion, LogLine, Notice, Page, Stream } from '@/lib/log-viewer';
 import { scopeInput } from '@/lib/logs-view';
 import type { LogsViewAction } from '@/lib/logs-view';
 
@@ -117,6 +117,18 @@ const LogsTailDocument = graphql(`
       notice {
         code
         message
+        exclusion {
+          stream {
+            namespace
+            podName
+            containerName
+            previous
+            instance
+          }
+          reason
+          message
+          token
+        }
       }
       ended {
         code
@@ -147,19 +159,25 @@ function lineOf({ timestamp, message, truncatedBytes, cursor, stream, place, gap
 
 type LogsPage = LogsFetchResult['logsFetch'];
 
+function exclusionOf({ stream, reason, message, token }: LogsPage['excluded'][number]): Exclusion {
+  return { stream: streamOf(stream), reason, message, token };
+}
+
 function pageOf({ records, page, notices, excluded }: LogsPage): Page {
   return {
     lines: records.map(lineOf),
     edges: { prev: page.prev, next: page.next, follow: page.follow },
     anchor: null,
     notices: notices.map(({ code, message }) => ({ code, message })),
-    excluded: excluded.map(({ stream, reason, message, token }) => ({
-      stream: streamOf(stream),
-      reason,
-      message,
-      token,
-    })),
+    excluded: excluded.map(exclusionOf),
   };
+}
+
+type TailNotice = NonNullable<LogsTailResult['logsTail']['notice']>;
+
+// A tail's `stream-excluded` notice carries the exclusion: a tail answers no `excluded` list.
+function tailNoticeOf({ code, message, exclusion }: TailNotice): Notice {
+  return exclusion ? { code, message, exclusion: exclusionOf(exclusion) } : { code, message };
 }
 
 // Tells one tail's operation from the next. urql keys an operation on query + variables
@@ -205,12 +223,19 @@ export function createLogsClient(urql: UrqlClient, clusterId: string, action: Lo
       };
     },
 
-    tail: (cursor, seen, onFrame, onFailed) => {
+    tail: (cursor, seen, excluded, onFrame, onFailed) => {
       // A reconnect goes on from the same cursor, past the newest line it handed on of each
-      // container. The given `seen` is opaque, so it goes too: Local-Server keeps the newer of
-      // two lines of one container.
+      // instance (G43). The given `seen` is opaque, so it goes too: Local-Server keeps the newer
+      // of two lines of one instance. The view's exclusions as they stand go with those this tail
+      // made, which the view may not have taken yet, and a tail opened without them would read
+      // again (G32).
       const newest = new Map<string, Cursor>();
-      const request = () => ({ cursor, seen: [...seen, ...newest.values()] });
+      const made: string[] = [];
+      const request = () => ({
+        cursor,
+        seen: [...seen, ...newest.values()],
+        excluded: [...new Set([...excluded(), ...made])],
+      });
       let ended = false;
       // A tail that never opened is handed here rather than retried: its cursor would fail
       // the same way, so the window stops following. A tail that dies once open is
@@ -235,17 +260,20 @@ export function createLogsClient(urql: UrqlClient, clusterId: string, action: Lo
           if (frame.type === 'Line') {
             if (frame.record) {
               const line = lineOf(frame.record);
-              newest.set(containerKey(line.stream), line.cursor);
+              newest.set(instanceKey(line.stream), line.cursor);
               onFrame({ kind: 'Line', line });
             }
           } else if (frame.type === 'Notice') {
-            if (frame.notice)
-              onFrame({ kind: 'Notice', notice: { code: frame.notice.code, message: frame.notice.message } });
+            if (frame.notice) {
+              const notice = tailNoticeOf(frame.notice);
+              if (notice.exclusion) made.push(notice.exclusion.token);
+              onFrame({ kind: 'Notice', notice });
+            }
           } else {
             // Tailing again would end the same way, so the reconnect the server's
             // `complete` brings must not happen.
             ended = true;
-            onFrame({ kind: 'Ended', reason: frame.ended?.message ?? '' });
+            onFrame({ kind: 'Ended', code: frame.ended?.code ?? '', reason: frame.ended?.message ?? '' });
             subscription.unsubscribe();
           }
         }),

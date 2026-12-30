@@ -16,14 +16,15 @@ import { describe, expect, it } from 'vitest';
 import * as library from '.';
 
 describe('the library’s index', () => {
-  it('exports the core, its store and its reader, the window and its first snapshot, the line order and the step back from a moment, how a line’s time reads, and leaves the fake out', () => {
+  it('exports the core, its store and its reader, the window and its first snapshot, the exclusion set, the line order, an instance’s key and the step back from a moment, how a line’s time reads, and leaves the fake out', () => {
     expect(Object.keys(library).toSorted()).toEqual([
       'CORE_INITIAL_STATE',
+      'ExclusionSet',
       'LogViewerCore',
       'LogWindow',
       'compareTimestamps',
-      'containerKey',
       'createCoreStore',
+      'instanceKey',
       'previousNanosecond',
       'resumeOf',
       'useCoreFields',

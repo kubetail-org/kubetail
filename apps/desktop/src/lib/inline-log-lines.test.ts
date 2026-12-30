@@ -309,10 +309,44 @@ describe('InlineLines', () => {
     expect(lines.getSnapshot().more).toBe(false);
   });
 
+  it('sends each exclusion a page read on made with every page after, and to the follow (G32)', async () => {
+    const fake = log();
+    const exclusion = (containerName: string) => ({
+      stream: { ...fake.lineAt(0).stream, containerName },
+      reason: 'read-failed',
+      message: 'the node did not answer',
+      token: `x-${containerName}`,
+    });
+    // Each page is empty, so the read goes on; the second and the fourth each exclude an
+    // instance. The fake reads with no exclusion, since it refuses a token it did not write.
+    const made: Record<number, string> = { 2: 'sidecar', 4: 'db' };
+    const fetch = vi.fn(async (query: Parameters<Client['fetch']>[0]) => {
+      const page = await fake.fetch({ ...query, excluded: undefined });
+      const by = made[fetch.mock.calls.length];
+      return { ...page, lines: [], excluded: by ? [exclusion(by)] : [] };
+    });
+    const tail = vi.fn(() => () => {});
+    const lines = new InlineLines({ fetch, tail }, action(), null);
+    lines.start();
+    // Each of the five pages waits on a timer of its own.
+    await vi.runAllTimersAsync();
+    expect(fetch).toHaveBeenCalledTimes(5);
+    expect(fetch.mock.calls.map(([query]) => query.excluded)).toEqual([
+      undefined,
+      undefined,
+      ['x-sidecar'],
+      ['x-sidecar'],
+      ['x-sidecar', 'x-db'],
+    ]);
+    const excluded = (tail.mock.calls[0] as unknown[])[2] as () => string[];
+    expect(excluded()).toEqual(['x-sidecar', 'x-db']);
+    lines.close();
+  });
+
   it('an ended follow keeps its lines and stops', async () => {
     const fake = log();
     const lines = await started(fake);
-    fake.endFollows('the pod is gone');
+    fake.endFollows('finished', 'the pod is gone');
     write(fake, 3);
     await settle();
     expect(lines.getSnapshot().stopped).toBe(true);
@@ -323,6 +357,17 @@ describe('InlineLines', () => {
     const fake = log();
     fake.failNext('follow');
     const lines = await started(fake);
+    expect(lines.getSnapshot().stopped).toBe(true);
+    expect(indexes(lines.getSnapshot().lines)).toEqual(range(92, 100));
+  });
+
+  it('a follow that fails once open keeps its lines and stops', async () => {
+    const fake = log();
+    const stop = vi.fn();
+    const tail = vi.fn<Client['tail']>(() => stop);
+    const lines = await started({ fetch: fake.fetch.bind(fake), tail });
+    tail.mock.calls[0][4](new Error('the tail died'));
+    expect(stop).toHaveBeenCalled();
     expect(lines.getSnapshot().stopped).toBe(true);
     expect(indexes(lines.getSnapshot().lines)).toEqual(range(92, 100));
   });
@@ -404,7 +449,13 @@ describe('useInlineLogLines', () => {
     const { unmount } = renderHook(() => useInlineLogLines({ fetch: fake.fetch.bind(fake), tail }, action(), null));
     await settle();
     expect(tail).toHaveBeenCalledTimes(1);
-    expect(tail).toHaveBeenCalledWith(expect.any(String), [], expect.any(Function), expect.any(Function));
+    expect(tail).toHaveBeenCalledWith(
+      expect.any(String),
+      [],
+      expect.any(Function),
+      expect.any(Function),
+      expect.any(Function),
+    );
     unmount();
     expect(stop).toHaveBeenCalled();
   });

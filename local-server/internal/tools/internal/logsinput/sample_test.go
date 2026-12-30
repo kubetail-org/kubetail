@@ -19,8 +19,10 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
@@ -157,10 +159,43 @@ func TestAnExclusionIsALineOfItsOwn(t *testing.T) {
 		"excluded: prod/web-1/app (previous): read-failed",
 	}, ns.Lines())
 
-	ns = Notices{}
-	e.Message = strings.Repeat("n", NoticesBudget)
+}
+
+// A message longer than the budget's room is cut, so the line still names its
+// container and reason, and an exclusion past the budget is counted apart from
+// the notices.
+func TestAnExclusionKeepsItsContainerPastTheBudget(t *testing.T) {
+	t.Parallel()
+	e := logs.Exclusion{
+		Stream:   refusal.Stream{Namespace: "prod", PodName: "web-1", ContainerName: "app"},
+		Instance: "containerd://a", Reason: refusal.CodeReadFailed, Message: strings.Repeat("é", NoticesBudget),
+	}
+	var ns Notices
 	ns.AddExcluded(e)
 	ns.Add(logs.Notice{Code: "stream-skipped", Message: "after"})
 	ns.AddExcluded(e)
-	assert.Equal(t, []string{"notice: 3 more notices left out"}, ns.Lines())
+	ns.AddExcluded(e)
+	lines := ns.Lines()
+	require.Len(t, lines, 3)
+	assert.True(t, strings.HasPrefix(lines[0], "excluded: prod/web-1/app: read-failed: éé"))
+	assert.True(t, strings.HasSuffix(lines[0], "…"))
+	assert.True(t, utf8.ValidString(lines[0]))
+	assert.LessOrEqual(t, len(lines[0])+1, NoticesBudget)
+	assert.Equal(t, []string{"notice: 1 more notices left out", "excluded: 2 more exclusions left out"}, lines[1:])
+
+	// A notice that leaves room for the name but not for a cut message: the name
+	// alone. named is 37 bytes, so the notice's 2010 leave it exactly its line.
+	ns = Notices{}
+	ns.Add(logs.Notice{Code: "stream-skipped", Message: strings.Repeat("n", 1985)})
+	ns.AddExcluded(e)
+	assert.Equal(t, "excluded: prod/web-1/app: read-failed", ns.Lines()[1])
+
+	// A notice that leaves too little room to name the container: the exclusion is
+	// counted.
+	ns = Notices{}
+	ns.Add(logs.Notice{Code: "stream-skipped", Message: strings.Repeat("n", NoticesBudget-52)})
+	ns.AddExcluded(e)
+	lines = ns.Lines()
+	require.Len(t, lines, 2)
+	assert.Equal(t, "excluded: 1 more exclusions left out", lines[1])
 }

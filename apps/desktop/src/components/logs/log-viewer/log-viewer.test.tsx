@@ -172,7 +172,12 @@ const START = { prev: null };
 const END = { next: null, follow: 'live-end' };
 
 type Fetch = { query: FetchQuery; resolve: (p: Page) => void; reject: (error: unknown) => void };
-type Follow = { onFrame: (frame: TailFrame) => void; onFailed: (error: unknown) => void; closed: boolean };
+type Follow = {
+  excluded: () => string[];
+  onFrame: (frame: TailFrame) => void;
+  onFailed: (error: unknown) => void;
+  closed: boolean;
+};
 
 function scripted() {
   const fetches: Fetch[] = [];
@@ -183,13 +188,13 @@ function scripted() {
       new Promise<Page>((resolve, reject) => {
         fetches.push({ query, resolve, reject });
       }),
-    tail: (_cursor, _seen, onFrame, onFailed) => {
+    tail: (_cursor, _seen, excluded, onFrame, onFailed) => {
       if (refusal.next) {
         const error = refusal.next;
         refusal.next = null;
         throw error;
       }
-      const follow: Follow = { onFrame, onFailed, closed: false };
+      const follow: Follow = { excluded, onFrame, onFailed, closed: false };
       follows.push(follow);
       return () => {
         follow.closed = true;
@@ -523,7 +528,7 @@ describe('LogViewer', { timeout: 30_000 }, () => {
       mount();
       await answer(s.fetches[0], page(0, 20, { edges: { ...START, ...END } }));
       await act(async () => {
-        s.follows.at(-1)!.onFrame({ kind: 'Ended', reason: 'the pod was deleted' });
+        s.follows.at(-1)!.onFrame({ kind: 'Ended', code: 'finished', reason: 'the pod was deleted' });
       });
       await frame(2);
       expect(screen.getByText(/No new lines:/)).toHaveTextContent('No new lines: the pod was deleted');
@@ -609,6 +614,8 @@ describe('LogViewer', { timeout: 30_000 }, () => {
       message: 'the node answered 503',
       token: 'x-sidecar',
     };
+    const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+    const open = (s: ReturnType<typeof scripted>) => s.follows.filter((f) => !f.closed);
 
     it('warns while the view has one, sends it with every page, and Reload lands where the user is with none (G32)', async () => {
       const s = scripted();
@@ -668,6 +675,51 @@ describe('LogViewer', { timeout: 30_000 }, () => {
       await frame();
       expect(s.fetches).toHaveLength(asked + 1);
       expect(s.last().query).toEqual({ kind: 'Last', limit: 300 });
+    });
+
+    it('warns of what a follow excluded, and follows again with it (G32)', async () => {
+      const s = scripted();
+      mount();
+      await answer(s.fetches[0], page(0, 20, { edges: { ...START, ...END } }));
+      const notice = { code: 'stream-excluded', message: 'prod/webapp/sidecar left out', exclusion: sidecar };
+      await act(async () => {
+        open(s)[0].onFrame({ kind: 'Notice', notice });
+      });
+      await frame(2);
+      expect(screen.getByTestId('log-excluded')).toHaveTextContent(
+        'prod/webapp/sidecar: could not be read (the node answered 503)',
+      );
+      expect(screen.queryByText('prod/webapp/sidecar left out')).not.toBeInTheDocument();
+
+      press('Pause');
+      await frame();
+      press('Play');
+      await frame();
+      expect(open(s)).toHaveLength(1);
+      expect(open(s)[0].excluded()).toEqual(['x-sidecar']);
+    });
+
+    it('stops following on an Ended with read-failed, and stays usable: its next page sends the exclusion (G42)', async () => {
+      const s = scripted();
+      mount();
+      await answer(s.fetches[0], page(0, 20, { edges: { ...START, ...END } }));
+      const follow = open(s)[0];
+      const notice = { code: 'stream-excluded', message: 'prod/webapp/sidecar left out', exclusion: sidecar };
+      const asked = s.fetches.length;
+      await act(async () => {
+        follow.onFrame({ kind: 'Notice', notice });
+        follow.onFrame({ kind: 'Ended', code: 'read-failed', reason: 'every container was excluded' });
+      });
+      await frame(2);
+      expect(follow.closed).toBe(true);
+      expect(screen.getByTestId('log-excluded')).toBeInTheDocument();
+      expect(screen.getByText(/No new lines:/)).toHaveTextContent('No new lines: every container was excluded');
+      expect(rowTexts().at(-1)).toContain('line 19');
+
+      expect(s.fetches.length).toBeGreaterThan(asked);
+      expect(s.last().query).toMatchObject({ kind: 'Continue', cursor: 'live-end', excluded: ['x-sidecar'] });
+      await answer(s.last(), page(20, 22, { edges: END }));
+      expect(rowTexts().at(-1)).toContain('line 21');
     });
 
     it('draws a stream-excluded notice that comes with no exclusion', async () => {
@@ -1642,7 +1694,7 @@ describe('LogViewer', { timeout: 30_000 }, () => {
       fireEvent.click(screen.getByRole('button', { name: 'Play' }));
       await frame();
       await act(async () => {
-        s.follows.at(-1)!.onFrame({ kind: 'Ended', reason: 'the pod was deleted' });
+        s.follows.at(-1)!.onFrame({ kind: 'Ended', code: 'finished', reason: 'the pod was deleted' });
       });
       await frame(2);
       // The end is a notice too.

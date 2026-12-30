@@ -12,11 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { Lines, compareTimestamps, containerKey, instanceKey } from './lines';
+import { ExclusionSet } from './exclusions';
+import { Lines, compareTimestamps, instanceKey } from './lines';
 import type { Anchor, Cursor, Exclusion, FetchQuery, TailFrame, LogLine, Notice, Page } from './types';
 
 // A window of a log, with no React in it. It holds the lines, both edges, the pin, the pause,
-// where the after edge resumes and the newest line of each container; it takes every event —
+// where the after edge resumes and the newest line of each instance; it takes every event —
 // a landing, a page, a follow's frames, the user's scroll, a pause — and answers what the
 // scroller must do next. The adapter performs the answers and never decides anything itself.
 
@@ -38,6 +39,11 @@ export type Effect =
   | { kind: 'none' }
   /** Keep the first visible row where it is on screen across this change. */
   | { kind: 'hold' }
+  /**
+   * Move the scroll by as far as the first visible row moved, so the rows on screen stay there
+   * and a scroll the user made since still lands.
+   */
+  | { kind: 'shift' }
   | { kind: 'toEnd' }
   | { kind: 'toKey'; key: number };
 
@@ -68,7 +74,7 @@ export type CoreState = {
   after: EdgeState;
   /** What this landing's pages and follow could not do, once per code and message, first seen first. */
   notices: Notice[];
-  /** The instances this landing's pages excluded, first seen first: every page of the landing sends them. */
+  /** The instances this landing's pages and follows excluded, first seen first: each page and follow after sends them. */
   excluded: Exclusion[];
 };
 
@@ -107,6 +113,10 @@ export const CORE_INITIAL_STATE: CoreState = {
 
 const NONE: Effect = { kind: 'none' };
 
+type Pending = { lines: LogLine[]; holes: LogLine[]; ended: string | null };
+
+const emptyPending = (): Pending => ({ lines: [], holes: [], ended: null });
+
 // The page on that way. After, `next` alone: a poll of the live end through `follow` spends no
 // budget and pages on to nothing.
 const onward = (page: Page, edge: Edge): Cursor | null => (edge === 'before' ? page.edges.prev : page.edges.next);
@@ -144,7 +154,7 @@ export class LogWindow {
   /** Where the after edge continues, and the follow opens: the last page's `resumeOf`. */
   private resume: Cursor | null = null;
 
-  /** Each container's newest line held, by its cursor: what a page on from `resume` reads past. */
+  /** Each instance's newest line held, by its cursor: what a page on from `resume` reads past. */
   private newest = new Map<string, Cursor>();
 
   /**
@@ -174,13 +184,25 @@ export class LogWindow {
   private notices: Notice[] = [];
 
   /**
-   * The view's exclusions: the union of every page's since the landing, one browsing session, one
-   * per instance. Each page sends them all, and a line of one of their instances that arrives
-   * after is dropped.
+   * The view's exclusions: every page's, and every follow's `stream-excluded` notice's, since the
+   * landing, one browsing session. Each page and follow sends them all, and a line of one of
+   * their instances that arrives after is dropped.
    */
-  private excluded: Exclusion[] = [];
+  private exclusions = new ExclusionSet();
 
-  private excludedInstances = new Set<string>();
+  /**
+   * What the follow sent since the window last took it: its lines, less those excluded, the
+   * lines with a hole taken since the last flush, and why it ended, null until it does.
+   */
+  private pending: Pending = emptyPending();
+
+  /**
+   * The window stopped following, by a pause or a scroll up, and the follow has not closed yet.
+   * Its frames still land as though followed: they go on from the window's end, and a line sent
+   * before a notice that excludes its instance would be read by nothing else. A page after or a
+   * drop at the after edge moves the end the follow went on from, so its frames land no more.
+   */
+  private draining = false;
 
   private snapshot: CoreState = CORE_INITIAL_STATE;
 
@@ -232,7 +254,8 @@ export class LogWindow {
   query(edge: Edge): FetchQuery | null {
     if (!this.edges()[edge].more) return null;
     const { pageSize: limit } = this.options;
-    const excluded = this.excluded.length > 0 ? { excluded: this.excluded.map(({ token }) => token) } : {};
+    const tokens = this.exclusions.tokens();
+    const excluded = tokens.length > 0 ? { excluded: tokens } : {};
     const seam = this.seam[edge];
     if (edge === 'before') {
       if (seam !== null)
@@ -248,6 +271,14 @@ export class LogWindow {
   /** Only called while following, when `resume` is never null. */
   followFrom(): { cursor: Cursor; seen: Cursor[] } {
     return { cursor: this.resume as Cursor, seen: this.seen() };
+  }
+
+  /**
+   * The view's exclusions as they stand now. A follow reads them on each open and reconnect, as a
+   * page sends them, so one a concurrent page made leaves its instance out (G32).
+   */
+  excludedTokens(): string[] {
+    return this.exclusions.tokens();
   }
 
   /** A landing starts a browsing session, so it sends no exclusion and tries every instance again. */
@@ -271,9 +302,10 @@ export class LogWindow {
     this.noteNewest(page.lines);
     this.notices = [];
     this.joinNotices(page.notices);
-    this.excluded = [];
-    this.excludedInstances = new Set();
-    this.joinExcluded(page.excluded);
+    this.exclusions = new ExclusionSet();
+    this.exclusions.join(page.excluded);
+    this.pending = emptyPending();
+    this.draining = false;
     this.repeats = { before: false, after: false };
     this.ticket = { before: null, after: null };
     this.landingTicket = this.nextTicket;
@@ -303,15 +335,17 @@ export class LogWindow {
   }
 
   paged(ticket: number, page: Page): Effect {
+    // As a flush before the page would: the drop may let this page's ticket go.
+    const taken = this.takeLines();
+    const dropped = taken && this.drop('before') > 0;
     const edge = this.edgeOfTicket(ticket);
     if (edge === null) {
       // A page of this landing that a pause or a drop let go still excluded its instances, and
       // no later page names them again (G32). Its lines are not taken.
-      if (ticket > this.landingTicket && page.excluded.length > 0) {
-        this.joinExcluded(page.excluded);
-        this.emit();
-      }
-      return NONE;
+      const excluded = ticket > this.landingTicket && this.exclusions.join(page.excluded);
+      if (taken || excluded) this.emit();
+      // While following, the core keeps the end in view whatever the drop.
+      return dropped && !this.following() ? { kind: 'shift' } : NONE;
     }
     this.ticket[edge] = null;
     // A drop that way clears its ticket, so this page read from the seam when one was set.
@@ -322,7 +356,7 @@ export class LogWindow {
     const added = edge === 'before' ? this.lines.prepend(lines) : this.lines.append(lines);
     this.repeats[edge] = page.lines.length > 0 && added === 0 && onward(page, edge) !== null;
     this.joinNotices(page.notices);
-    this.joinExcluded(page.excluded);
+    this.exclusions.join(page.excluded);
     let effect: Effect = NONE;
     if (edge === 'before') {
       this.beforeCursor = page.edges.prev;
@@ -332,6 +366,7 @@ export class LogWindow {
       // the drop takes the edge the page did not add to.
       this.drop(this.following() ? 'before' : 'after');
     } else {
+      this.draining = false;
       this.noteNewest(lines);
       this.resume = resumeOf(page);
       if (this.wantsPin && page.edges.next === null) {
@@ -343,7 +378,8 @@ export class LogWindow {
         // Rows to read before the bottom; reaching it again asks again.
         this.wantsPin = false;
       }
-      if (this.drop('before') > 0 && effect.kind === 'none') effect = { kind: 'hold' };
+      const droppedForPage = this.drop('before') > 0;
+      if ((dropped || droppedForPage) && effect.kind === 'none') effect = { kind: 'hold' };
     }
     this.emit();
     return effect;
@@ -366,43 +402,77 @@ export class LogWindow {
   /** A page after asked before the follow opened is dropped when it lands. */
   followOpened(): void {
     this.ticket.after = null;
+    this.pending = emptyPending();
+    this.draining = false;
   }
 
   /**
-   * A batch the adapter flushes after the follow closed — the user scrolled up or paused before
-   * the unsubscribe ran — must neither add a line behind the reader nor pull the scroller to
-   * the end; the page after that comes next reads those lines again from `resume`.
+   * Holds one frame of the follow as it arrives. A line is checked against the exclusions as they
+   * stand then, so one sent before the notice that excludes its instance is kept, as the excluding
+   * page's are, and one sent after is dropped. A notice and its exclusion count at once. Once
+   * the window stopped following, a line or a notice lands only while it drains; otherwise it is
+   * dropped, and the page that comes next reads the line from `resume` and tries the instance
+   * again. An `Ended` is the last frame read, following or not.
    */
-  followed(frames: readonly TailFrame[]): Effect {
-    if (!this.following()) return NONE;
-    // An `Ended` is the last frame read; what follows it is ignored.
-    const ended = frames.findIndex((frame) => frame.kind === 'Ended');
-    const taken = ended === -1 ? frames : frames.slice(0, ended + 1);
-    const lines: LogLine[] = [];
-    taken.forEach((frame) => {
-      if (frame.kind === 'Line') lines.push(frame.line);
-      else if (frame.kind === 'Notice') this.joinNotices([frame.notice]);
-      else this.ended = frame.reason;
-    });
-    const kept = this.notExcluded(lines);
-    this.lines.append(kept);
-    this.noteNewest(kept);
-    this.drop('before');
+  followReceived(frame: TailFrame): void {
+    if (!this.isLanded || this.ended !== null || this.pending.ended !== null) return;
+    if (frame.kind === 'Ended') {
+      // A reason may be blank; the code still says why.
+      this.pending.ended = frame.reason.trim() || frame.code;
+      return;
+    }
+    if (!this.following() && !this.draining) return;
+    if (frame.kind === 'Line') {
+      if (!this.exclusions.excludes(frame.line.stream)) this.pending.lines.push(frame.line);
+      return;
+    }
+    const noticed = this.joinNotices([frame.notice]);
+    const excluded = frame.notice.exclusion ? this.exclusions.join([frame.notice.exclusion]) : false;
+    if (noticed || excluded) this.emit();
+  }
+
+  /**
+   * Takes what the follow sent since the last flush, once per animation frame, and goes to the
+   * end; lines a draining follow sent shift the scroller instead.
+   */
+  followFlushed(): Effect {
+    const following = this.following();
+    const taken = this.takeLines();
+    this.pending.holes = [];
+    // Before the end is taken, so the drop keeps the end the scroller goes to.
+    const dropped = taken && this.drop('before') > 0;
+    const ended = this.takeEnded();
+    if (!taken && !ended) return NONE;
     this.emit();
-    return { kind: 'toEnd' };
+    if (following) return { kind: 'toEnd' };
+    return dropped ? { kind: 'shift' } : NONE;
+  }
+
+  /** The follow closed: the window takes what it sent since the last flush, and the scroller stays. */
+  followClosed(): Effect {
+    const taken = this.takeLines();
+    this.draining = false;
+    const dropped = taken && this.drop('before') > 0;
+    const ended = this.takeEnded();
+    if (taken || ended) this.emit();
+    return dropped ? { kind: 'shift' } : NONE;
   }
 
   /** The client refused to open the follow, so the window is behind until a page pins it again. The adapter reports the error. */
-  followFailed(): void {
+  followFailed(): Effect {
+    const taken = this.takeLines();
+    this.draining = false;
     this.pinned = false;
     this.wantsPin = false;
-    this.emit();
+    return this.dropTaken(taken);
   }
 
-  scrolledUp(): void {
+  scrolledUp(): Effect {
+    const taken = this.takeLines();
+    if (this.following()) this.draining = true;
     this.wantsPin = false;
     this.pinned = false;
-    this.emit();
+    return this.dropTaken(taken);
   }
 
   /**
@@ -416,13 +486,15 @@ export class LogWindow {
     return true;
   }
 
-  setPaused(paused: boolean): void {
+  setPaused(paused: boolean): Effect {
+    const taken = this.takeLines();
+    if (paused && this.following()) this.draining = true;
     this.paused = paused;
     if (paused) {
       this.ticket.after = null;
       this.wantsPin = false;
     }
-    this.emit();
+    return this.dropTaken(taken);
   }
 
   setVisibleRange(start: number, end: number): void {
@@ -458,6 +530,7 @@ export class LogWindow {
     } else {
       // The newest lines are gone, so the window is behind and pages on from the seam.
       this.resume = null;
+      this.draining = false;
       this.edge.after = { more: false, empty: false };
       this.pinned = false;
       this.wantsPin = false;
@@ -509,9 +582,44 @@ export class LogWindow {
     return null;
   }
 
+  // Appends the lines the follow sent since the last take, as one batch, and says whether there
+  // were any. Each change that can stop the following calls it first. So the lines land while the
+  // window still follows, at its live end, and a line sent ahead of the notice that excludes its
+  // instance, which no later read would fetch, is never let go. The caller drops once it has made
+  // its change, so the drop keeps the rows the reader is left on. A take before the flush, a
+  // page's, splits the frame's batch, so the holes of the lines it took still count for the rest
+  // of the batch: a rotation's line after the split still takes the place of the one held.
+  private takeLines(): boolean {
+    const { lines, holes } = this.pending;
+    if (lines.length === 0) return false;
+    this.pending.lines = [];
+    this.lines.append(lines, holes);
+    holes.push(...lines.filter((line) => line.gap !== null));
+    this.noteNewest(lines);
+    return true;
+  }
+
+  // Drops before once a change that stopped the following took a batch. The scroller no longer
+  // goes to the end, so it shifts with the rows on screen, which the drop moved up. The scroll
+  // that stopped the following may land after the answer is read, so a hold would undo it.
+  private dropTaken(taken: boolean): Effect {
+    const dropped = taken && this.drop('before') > 0;
+    this.emit();
+    return dropped ? { kind: 'shift' } : NONE;
+  }
+
+  // Takes the follow's end, and says whether it had one.
+  private takeEnded(): boolean {
+    const { ended } = this.pending;
+    if (ended === null) return false;
+    this.pending.ended = null;
+    this.ended = ended;
+    return true;
+  }
+
   // A follow sends a notice once per container generation and a page may repeat one, so a
-  // notice is held once per code and message.
-  private joinNotices(notices: readonly Notice[]): void {
+  // notice is held once per code and message. Says whether any was new.
+  private joinNotices(notices: readonly Notice[]): boolean {
     const held = new Set(this.notices.map(noticeKey));
     const fresh = notices.filter((notice) => {
       const key = noticeKey(notice);
@@ -520,42 +628,30 @@ export class LogWindow {
       return true;
     });
     if (fresh.length > 0) this.notices = [...this.notices, ...fresh];
-  }
-
-  // Held once per instance, the first seen: a page answers those the window sent, and two reads
-  // in flight may each exclude one instance, in words of their own.
-  private joinExcluded(excluded: readonly Exclusion[]): void {
-    const fresh = excluded.filter(({ stream }) => {
-      const key = instanceKey(stream);
-      if (this.excludedInstances.has(key)) return false;
-      this.excludedInstances.add(key);
-      return true;
-    });
-    if (fresh.length > 0) this.excluded = [...this.excluded, ...fresh];
+    return fresh.length > 0;
   }
 
   // A line of an instance excluded before it arrived could land among lines already shown. The
   // page that excludes an instance keeps its lines, since they arrived with the exclusion.
   private notExcluded(lines: LogLine[]): LogLine[] {
-    if (this.excluded.length === 0) return lines;
-    return lines.filter(({ stream }) => !this.excludedInstances.has(instanceKey(stream)));
+    return lines.filter(({ stream }) => !this.exclusions.excludes(stream));
   }
 
-  // Lines on the after side come in each container's log order, so the last of one is its newest.
+  // Lines on the after side come in each instance's log order, so the last of one is its newest.
   private noteNewest(lines: readonly LogLine[]): void {
-    lines.forEach((line) => this.newest.set(containerKey(line.stream), line.cursor));
+    lines.forEach((line) => this.newest.set(instanceKey(line.stream), line.cursor));
   }
 
   private seen(): Cursor[] {
     return [...this.newest.values()];
   }
 
-  // Each container's line held nearest `edge`, by its cursor. A container's held lines are one
-  // run of its log, so before it is the container's oldest line and after its newest.
+  // Each instance's line held nearest `edge`, by its cursor. An instance's held lines are one
+  // run of its log, so before it is the instance's oldest line and after its newest.
   private nearest(edge: Edge): Map<string, Cursor> {
     const nearest = new Map<string, Cursor>();
     this.lines.forEach((line) => {
-      const key = containerKey(line.stream);
+      const key = instanceKey(line.stream);
       if (edge === 'after' || !nearest.has(key)) nearest.set(key, line.cursor);
     });
     return nearest;
@@ -606,7 +702,7 @@ export class LogWindow {
       before: same(prev.before, before) ? prev.before : before,
       after: same(prev.after, after) ? prev.after : after,
       notices: this.notices,
-      excluded: this.excluded,
+      excluded: this.exclusions.list(),
     };
     if (same(prev, next)) return;
     this.snapshot = next;

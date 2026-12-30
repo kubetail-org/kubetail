@@ -2175,7 +2175,7 @@ type LogNotice {
   stream: LogStream
   "Why a `stream-skipped` notice skipped its container (`too-loud`), or why a `padding-short` notice's padding ended (`read-failed`, `denied`, `read-limit`). Null on every other."
   reason: String
-  "On a page's `stream-excluded` notice, the instance the page excluded. Null on every other."
+  "On a `stream-excluded` notice, the instance the page or the tail excluded. Null on every other."
   exclusion: LogExclusion
 }
 
@@ -2321,6 +2321,8 @@ input LogsTailInput {
   seen: [String!]
   "A page's `next` or `follow`: each stream reads past where that page left it, and on past the page's window."
   cursor: String
+  "The view's exclusions, each a `LogExclusion`'s `token`, as a page takes them: an instance here or in the cursor is not read."
+  excluded: [String!]
   "Cuts each message; 0 is the server's cap."
   maxMessageBytes: Int
 }

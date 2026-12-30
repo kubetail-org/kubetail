@@ -143,12 +143,12 @@ func (p *modelPager) cursorsOf(view FetchRequest, cur worldCursor, page worldPag
 // owes, by instance. Each instance reads back from strictly before it, as the service's
 // instances read back from the first line their readers read; one the page owes no
 // line of reads back from the window's edge (pageCursor.cursorBack).
-func (p *modelPager) firstDue(view FetchRequest, cur worldCursor) map[instanceKey]logstore.Pos {
+func (p *modelPager) firstDue(view FetchRequest, cur worldCursor) map[InstanceKey]logstore.Pos {
 	lines := p.w.sides(view.Window, view.Grep, cur).eligible()
 	if cur.dir == logline.Older {
 		slices.Reverse(lines)
 	}
-	out := map[instanceKey]logstore.Pos{}
+	out := map[InstanceKey]logstore.Pos{}
 	for _, l := range lines {
 		if _, ok := out[l.in.key()]; !ok && cur.due(l) {
 			out[l.in.key()] = l.cursor().Pos()
