@@ -11,6 +11,9 @@ is the field's: take it from the field's name, and take the name from [GraphQL](
   `useClusterDataRateSampleFeed`.
 - **A provider's hook that joins, sorts or shapes what it holds is named for what it returns**:
   `useClusters`, `useChats`.
+- **A hook that serves a read with the mutations that change it is named for the value they
+  share**, not for the read's contract: `useEnvVars` over `envVarsGet`, `useToolSettings` over a
+  state watch. Its header comment names what makes it read again.
 
 The names each field gives. The table shows the pattern, not what exists.
 
@@ -22,6 +25,22 @@ The names each field gives. The table shows the pattern, not what exists.
 | Clusters | `clusterCollectionWatch` | `ClusterCollectionWatch` | `ClusterCollectionWatchDocument` |
 | Cluster data rate | `clusterDataRateSampleFeed` | `ClusterDataRateSampleFeed` | `ClusterDataRateSampleFeedDocument` |
 | Logs | `logsFetch`, `logsTail` | `LogsFetch`, `LogsTail` | `LogsFetchDocument`, `LogsTailDocument` |
+
+## Asking a Get again
+
+A hook over a Get and its mutations asks the Get again after each write, and, where another window
+can change the value, [on window focus](README.md#kubetails-policies): `useEnvVars`,
+`useSandboxPath`, `useCustomInstructions`.
+
+- **Ask past the cache**: `requestPolicy: 'network-only'` for each re-ask, and
+  `'cache-and-network'` for the first ask, since each window caches its own answer.
+- **Answer for the scope asked.** urql keeps the last variables' answer while it asks for the next,
+  so a hook that takes a scope checks the answered operation's variables, and is undefined until
+  they match.
+- **Keep what is on show while asking.** A re-ask is no loading state, and never replaces text the
+  user is typing.
+
+→ [ADR: ask a Get only the user changes again on window focus](../adr/2026-12-30-ask-a-get-only-the-user-changes-again-on-window-focus.md)
 
 ## Folding a subscription
 

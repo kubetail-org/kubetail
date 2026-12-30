@@ -171,3 +171,4 @@ What differs here:
 | 2026-12-28 | [Dock the approval request above the composer](2026-12-28-dock-the-approval-request-above-the-composer.md) | frontend | Accepted |
 | 2026-12-28 | [Draw each scope's rule in the scope menu](2026-12-28-draw-each-scopes-rule-in-the-scope-menu.md) | frontend | Accepted |
 | 2026-12-28 | [Start the scope menu on Once and keep a chat's last pick](2026-12-28-start-the-scope-menu-on-once-and-keep-a-chats-last-pick.md) | frontend | Accepted |
+| 2026-12-30 | [Ask a Get only the user changes again on window focus](2026-12-30-ask-a-get-only-the-user-changes-again-on-window-focus.md) | frontend | Accepted |
