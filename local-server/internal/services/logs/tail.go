@@ -1015,10 +1015,8 @@ func (t *tail) stop(tr *tailReader, state readerState) {
 		t.release(tr.following, tr.syncer)
 	}
 	t.ready = slices.DeleteFunc(t.ready, func(r *tailReader) bool { return r == tr })
-	tr.state, tr.stopJoin = state, nil
-	tr.following, tr.syncer, tr.r.syncer = nil, nil, nil
-	tr.demand, tr.stopDemand, tr.idle, tr.woken, tr.held = nil, nil, false, false, false
-	tr.covered, tr.resent, tr.replaced = nil, false, false
+	tr.state, tr.stopJoin, tr.r.syncer = state, nil, nil
+	tr.liveState = liveState{}
 	t.share()
 	if next := t.instancesOf(tr).release(); next != nil {
 		t.ready = append(t.ready, next)
