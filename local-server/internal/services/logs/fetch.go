@@ -134,7 +134,7 @@ func (s *Service) acquirePageQuery(ctx context.Context, id cluster.ClusterID, sp
 	bothWays := spec.req.Cursor == nil && spec.cursor.readsBothWays()
 	// The streams order a Seen line at a padding edge's moment.
 	spec.cursor = spec.cursor.withSeen(spec.seen, resolved.streams)
-	pq = &pageQuery{pageSpec: spec, resolved: resolved, reg: reg, keep: spec.keepLine, budget: budget, lookBytes: s.set.lookBytes, bothWays: bothWays}
+	pq = &pageQuery{pageSpec: spec, resolved: resolved, reg: reg, keep: spec.keepLine, budget: budget, lookBytes: s.set.lookBytes, bothWays: bothWays, covering: s.covering}
 	if bothWays {
 		pq.padBudget = &walkBudget{}
 		pq.padBudget.left.Store(s.set.walkBudget)
@@ -269,7 +269,7 @@ func (spec pageSpec) emptyPadding() []Notice {
 
 // pageQuery is one page being read: its spec, its scope as resolved, and each stream
 // it reads. A tail's catch-up is one too, which the tail builds its own way
-// (tail.catchUp).
+// (tail.catchUpQuery).
 type pageQuery struct {
 	pageSpec
 	resolved resolvedScope
@@ -289,6 +289,8 @@ type pageQuery struct {
 	budget    *walkBudget
 	padBudget *walkBudget
 	lookBytes int64
+	// covering is the service's: nil outside tests.
+	covering func(row int64, c coverer) coverer
 	// readerResults is how each stream's reader went, in the streams' order, once
 	// collectLines returns.
 	readerResults []readerResult
@@ -457,30 +459,48 @@ func (pq *pageQuery) reader(ps pageStream, dir logline.Direction) *reader {
 			r.pad = &padCount{beyond: func(ts int64) bool { return w.side(ts) == sideIn(dir) }, left: owed}
 		}
 	}
+	if pq.covering != nil {
+		r.syncer = pq.covering(ps.row, r.syncer)
+	}
 	r.past = pq.past(r)
 	return r
 }
 
 // past is whether the instance r reads has nothing for the page: a previous one that
-// finished before the stretch r reads. Going newer, that is before r's start, or
-// before the place the cursor holds of a later instance of its container, a line the
-// pages passed or the caller holds (Seen). Going older, it is before r's far bound. An
-// instance finished by the end of the second its container finished in, where the
-// store's trim cuts it (G22).
+// finished before the stretch r reads. Going newer, that is before r's start
+// (pageCursor.pastNewer). Going older, it is before r's far bound.
 func (pq *pageQuery) past(r *reader) bool {
-	st := r.st
+	if r.dir == logline.Newer {
+		return pq.cursor.pastNewer(r.st, r.at, pq.resolved.streams)
+	}
+	end, ok := finishedBy(r.st)
+	return ok && r.far != nil && r.far.TS >= end
+}
+
+// finishedBy is the moment st, a previous instance, had finished by: the end of the
+// second its container finished in, where the store's trim cuts it (G22). It is false
+// for any other instance, and where the pod's status does not say.
+func finishedBy(st stream) (int64, bool) {
 	if st.ask() != askPrevious || st.finishedAt == 0 {
+		return 0, false
+	}
+	return time.Unix(0, st.finishedAt).Truncate(time.Second).Add(time.Second).UnixNano(), true
+}
+
+// pastNewer is whether a read of st going newer from at has nothing to read: st is a
+// previous instance that finished before at, or before the place c holds of a later
+// instance of its container among streams, a line the pages passed or the caller
+// holds (Seen).
+func (c pageCursor) pastNewer(st stream, at logstore.Pos, streams []stream) bool {
+	end, ok := finishedBy(st)
+	if !ok {
 		return false
 	}
-	end := time.Unix(0, st.finishedAt).Truncate(time.Second).Add(time.Second).UnixNano()
-	if r.dir == logline.Older {
-		return r.far != nil && r.far.TS >= end
-	}
-	if r.at.TS >= end {
+	if at.TS >= end {
 		return true
 	}
-	return slices.ContainsFunc(pq.resolved.streams, func(later stream) bool {
-		p, ok := pq.cursor.positions[keyOf(later)]
+	return slices.ContainsFunc(streams, func(later stream) bool {
+		p, ok := c.positions[keyOf(later)]
 		return ok && keyOf(later).ContainerKey == keyOf(st).ContainerKey && later.age() > st.age() && p.Pos().TS >= end
 	})
 }

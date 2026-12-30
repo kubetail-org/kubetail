@@ -18,6 +18,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -1002,4 +1003,35 @@ func TestADemandWaitingForACommitTheWriterFailsWaitsAsAtAnOutage(t *testing.T) {
 	assert.Equal(t, 750*time.Millisecond, testutil.Recv(t, started, "the wait for the follow"))
 	cancel()
 	assert.ErrorIs(t, testutil.Recv(t, done, "the demand's end").err, context.Canceled)
+}
+
+// A handle tells the last line its instance's follow has saved: none with no follow,
+// none while the follow only holds a line it received, each line it commits, and the
+// last of them once the follow has ended.
+func TestFollowSavedMovesWithTheFollowsCommits(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		b := backendUpTo(30)
+		file, row := testFile(t, noJanitor)
+		reg, _ := followRegistry(t, file, b, servesWeb1, noGrace)
+		saveUpTo(t, reg, row, 30)
+		h := handleOn(t, reg, row, b)
+		assert.Nil(t, h.FollowSaved())
+
+		hf := followOn(t, h, nil)
+		tick()
+		assert.Nil(t, h.FollowSaved(), "a follow's start is no line it saved")
+
+		b.Add(web1Text(31))
+		synctest.Wait()
+		require.Equal(t, new(posAt(31)), hf.f.read().received.Load())
+		assert.Nil(t, h.FollowSaved(), "a line received is not yet saved")
+		tick()
+		assert.Equal(t, new(posAt(31)), h.FollowSaved())
+
+		hf.Release()
+		tick()
+		require.Nil(t, followOf(h))
+		assert.Equal(t, new(posAt(31)), h.FollowSaved(), "an ended follow's last line stays saved")
+	})
 }

@@ -1,0 +1,85 @@
+// Copyright 2024 The Kubetail Authors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package logsync
+
+import (
+	"context"
+	"errors"
+
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/kubelet"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstore"
+)
+
+// Edge is where a tail's catching up ends on one instance, found when the tail opens:
+// the newest finished line the instance's log held, or with Moment, the moment of
+// that line alone, when the read that numbers it returned no line. Catching up reads
+// up to At, At included; a Moment edge's At is the last place before the moment, so
+// catching up takes every line before it and the live part every line from it on.
+type Edge struct {
+	At      logstore.Pos
+	Message string
+	Moment  bool
+}
+
+// ProbeEdge asks the kubelet for the newest finished line the instance's log holds
+// now: the tail's edge (kubelet.ProbeEdge). A message still being written is live, and
+// not the edge. False is an empty log, which has no edge. A failure of any GET fails
+// the probe: none reads as an empty log or an older edge. A transient failure is tried
+// again whole under the caller's Tries; any other, or the tries spent, is the error,
+// which kubelet.FailureKind classifies. It locates the instance as a read does, before
+// its GETs and after them: one no request serves fails it as moved. It sends its GETs through get, since it needs the
+// raw body: a backend's reads drop an unfinished message and choose their own windows.
+func (h *Handle) ProbeEdge(ctx context.Context, get kubelet.Getter) (Edge, bool, error) {
+	o := kubelet.Options{AnswerWait: h.caller.Tries.AnswerWait, StallWait: h.caller.Tries.StallWait}
+	for try := 0; ; try++ {
+		e, ok, err := h.s.probe(ctx, get, o)
+		if err == nil || ctx.Err() != nil || kubelet.FailureKind(err) != kubelet.FailTransient {
+			return e, ok, err
+		}
+		wait, again := h.caller.Tries.wait(ctx, try, err)
+		if !again {
+			return Edge{}, false, err
+		}
+		if err := sleep(ctx, wait); err != nil {
+			return Edge{}, false, err
+		}
+	}
+}
+
+// probe is one try of ProbeEdge. A restart during its GETs makes the same request
+// serve another instance, so it probes again once the instance's log has moved.
+func (s *syncer) probe(ctx context.Context, get kubelet.Getter, o kubelet.Options) (Edge, bool, error) {
+	for {
+		log, err := s.locateServed(ctx)
+		if err != nil {
+			return Edge{}, false, err
+		}
+		e, ok, err := kubelet.ProbeEdge(ctx, get, log, o)
+		if err != nil {
+			return Edge{}, false, err
+		}
+		switch err := s.servesAsRead(ctx, log); {
+		case errors.Is(err, errMoved):
+			continue
+		case err != nil:
+			return Edge{}, false, err
+		case !ok:
+			return Edge{}, false, nil
+		case e.Line == nil:
+			return Edge{At: logstore.Pos{TS: e.Moment.UnixNano()}.Prev(), Moment: true}, true, nil
+		}
+		return Edge{At: logstore.Pos{TS: e.Line.Timestamp.UnixNano(), Ord: e.Line.Ordinal}, Message: e.Line.Message}, true, nil
+	}
+}

@@ -39,6 +39,9 @@ type Service struct {
 	clusters cluster.Service
 	files    *logstore.Manager
 	set      settings
+	// covering wraps the syncer of each page reader of a row, nil outside tests.
+	covering func(row int64, c coverer) coverer
+
 	// mu guards caches and closed.
 	mu     sync.Mutex
 	caches map[int64]*cacheFile
@@ -64,6 +67,9 @@ type settings struct {
 	// instanceWait is how long an earlier instance may hold up a later one with no
 	// progress before a tail gives it up.
 	instanceWait time.Duration
+	// edgeWait is how long catching up waits, with no commit, for a follow to save up
+	// to an instance's edge before it goes on from where the follow stands.
+	edgeWait time.Duration
 	// outageLimit is how long a tail tries a failing instance before it excludes it.
 	outageLimit time.Duration
 	// now is the clock a first page and a tail's start resolve at.
@@ -99,6 +105,7 @@ func New(clusters cluster.Service, dir string, ret logstore.Retention) *Service 
 			settle:       250 * time.Millisecond,
 			retry:        time.Second,
 			instanceWait: 30 * time.Second,
+			edgeWait:     30 * time.Second,
 			outageLimit:  2 * time.Minute,
 			now:          time.Now,
 		},

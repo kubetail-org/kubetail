@@ -18,12 +18,19 @@ package logs
 
 import (
 	"context"
+	"iter"
+	"maps"
+	"math"
 	"regexp"
+	"slices"
 	"time"
+
+	"github.com/amorey/gobus/conflate"
 
 	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/kubelet"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstore"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logsync"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/refusal"
 )
@@ -173,7 +180,9 @@ type tail struct {
 	// containers are each container's readers, in restart order.
 	containers map[podContainer]*instances
 	// outages are the clocks of the instances whose follow fails.
-	outages  map[instanceKey]*outage
+	outages map[instanceKey]*outage
+	// excluded is the exclusions the probes made, and once the tail has caught up,
+	// every exclusion in effect: the start cursor's and catching up's too.
 	excluded []Exclusion
 	// answers carries each demand's answer back to the loop, and moved each mirror
 	// frame.
@@ -208,29 +217,449 @@ func newTail(s *Service, id cluster.ClusterID, claim *kubelet.Claim, reg *logsyn
 }
 
 // open readies the tail over resolved, its view, which TailFromCursor has checked: it
-// opens the mirror's watches, probes each instance's edge and starts each reader. A
-// failed probe is a failed read: tried, then the instance is excluded.
+// opens the mirror's watches, then files each instance's row, takes its syncer and
+// probes its edge. An instance the tail does not read (reads) is done, and its edge is
+// not probed. A failed probe is a failed read: tried, then the instance is excluded.
+// What open took, close gives back, though open fails.
 func (t *tail) open(ctx context.Context, resolved resolvedScope) error {
-	panic("not implemented: step 13")
+	if err := t.watch(ctx, resolved.cacheID); err != nil {
+		return err
+	}
+	rows := make([]logstore.Stream, len(resolved.streams))
+	read := 0
+	for i, st := range resolved.streams {
+		rows[i] = st.fileRow()
+		if t.reads(st, resolved.streams) {
+			read++
+		}
+	}
+	ids, err := t.reg.PutStreams(ctx, rows)
+	if err != nil {
+		return err
+	}
+	for i, st := range resolved.streams {
+		tr := &tailReader{r: &reader{file: t.reg.File(), st: st, row: ids[i], dir: logline.Newer, keep: t.keep, lookBytes: t.s.set.lookBytes}}
+		pc := podContainer{podUID: st.gen.uid, container: st.key.ContainerName}
+		if t.containers[pc] == nil {
+			t.containers[pc] = &instances{}
+		}
+		t.containers[pc].readers = append(t.containers[pc].readers, tr)
+		if !t.reads(st, resolved.streams) {
+			tr.state = readerDone
+			continue
+		}
+		h, err := t.reg.Syncer(ids[i], st.syncerInstance(), logsync.Caller{Backend: t.backend, Limits: kubelet.FollowLimits(t.s.set.quota, read), Tries: t.s.set.pageTries})
+		if err != nil { // coverage:ignore the registry closes between the rows and the handles only in a race
+			return err
+		}
+		tr.syncer, tr.r.syncer = h, h
+		if t.fromNow() {
+			// Read before the probe, so a line saved after it is live.
+			if tr.saved, err = t.newestSaved(ctx, tr); err != nil {
+				return err
+			}
+		}
+		if err := t.probe(ctx, tr); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// reads is whether the tail reads st, an instance of streams, its view: not one its
+// start excludes, nor a previous one that finished before its start.
+func (t *tail) reads(st stream, streams []stream) bool {
+	return !t.start.excludes(st) && !t.start.pastNewer(st, t.start.startOf(st).at, streams)
+}
+
+// fromNow is whether the tail starts from now: from no cursor and no Since.
+func (t *tail) fromNow() bool {
+	return t.req.Cursor == nil && t.req.Since == nil
+}
+
+// newestSaved is past the newest line the file holds of tr's instance, or the log's
+// beginning where it holds none.
+func (t *tail) newestSaved(ctx context.Context, tr *tailReader) (readerStart, error) {
+	start := readerStart{at: logstore.Oldest}
+	err := t.reg.File().Read(ctx, func(rd logstore.Reader) error {
+		return rd.Lines(tr.r.row, logstore.Newest, logstore.Oldest, func(l logstore.Line) bool {
+			start = readerStart{at: l.Pos, from: new(logsync.PassedLineOf(l))}
+			return false
+		})
+	})
+	return start, err
+}
+
+// keep is a tail's test of a line, in its padding too: the grep alone.
+func (t *tail) keep(_ int64, message string) bool {
+	return logline.Matches(t.grep, message)
 }
 
 // run is the tail's loop. It catches up, then goes live until the tail ends. A caller
 // that stops taking frames delays only its own tail: its readers stop walking and
 // nothing else waits for them.
 func (t *tail) run(ctx context.Context, out chan<- TailFrame) error {
+	if err := t.catchUp(ctx, out); err != nil {
+		return err
+	}
 	panic("not implemented: step 13")
 }
 
 // catchUp sends each instance's lines up to its edge, in time order, as pages of the
-// tail's start cursor. It ends once every instance reached its edge or its log's end,
-// or was excluded: a short page proves nothing.
-//
-// It builds each page its own way. A stream's far bound is its edge. Its syncer reads
-// under a page's tries and kubelet.FollowLimits, which read every second whole, so a
-// loud second is not skipped (G38). Its keep holds the grep in the padding too. It
+// tail's start cursor, and then stands each reader at its edge for the live part
+// (standAtEdge). It names first each instance the tail's probes excluded. It ends
+// once every instance has reached its edge or its log's end, or is excluded: a short
+// page proves nothing. An instance with no edge, an empty log, has nothing to catch
+// up on, and neither has a tail from now: its readers stand at their edges, which
+// are in their nodes' own time, so a node's clock behind the desktop's holds back no
+// line, and with no edge past the newest line the file held of the instance. It
 // stamps nothing.
+//
+// An instance whose follow, another tail's, goes quiet short of its edge is waited for
+// no longer than the edge wait: its reader then stands where the follow does, and the
+// live part sends what the follow saves later (tailReader.short).
 func (t *tail) catchUp(ctx context.Context, out chan<- TailFrame) error {
-	panic("not implemented: step 13")
+	for _, e := range t.excluded {
+		if !send(ctx, out, TailFrame{Notice: new(excludedNotice(e))}) {
+			return ctx.Err()
+		}
+	}
+	c := t.start
+	c.excluded = mergeExclusions(c.excluded, t.excluded)
+	fromNow := t.fromNow()
+	var streams []stream
+	var behind []*tailReader
+	for tr := range t.readers() {
+		streams = append(streams, tr.r.st)
+		if tr.edge != nil && tr.state == readerReading && !c.excludes(tr.r.st) && !fromNow {
+			behind = append(behind, tr)
+		}
+	}
+	// A page reads its streams in G11's order of instances.
+	slices.SortFunc(behind, func(a, b *tailReader) int { return compareStreams(a.r.st, b.r.st) })
+	if len(behind) > 0 {
+		rows := make([]int64, len(behind))
+		for i, tr := range behind {
+			rows[i] = tr.r.row
+		}
+		// One receiver for every page, opened before the first walk, so no commit's
+		// ping is missed between two reads.
+		rx, err := t.reg.File().ListenForStreamChanges(rows...)
+		if err != nil {
+			return err
+		}
+		defer rx.Close()
+		kept := map[*tailReader]readerResult{}
+		for len(behind) > 0 {
+			if c, behind, err = t.catchUpPage(ctx, out, c, streams, behind, rx, kept); err != nil {
+				return err
+			}
+		}
+	}
+	t.excluded = exclusionsIn(c.excluded, streams)
+	for tr := range t.readers() {
+		switch {
+		case c.excludes(tr.r.st):
+			tr.state = readerDone
+		case tr.state == readerReading && fromNow:
+			tr.standAtEdge(tr.saved)
+		case tr.state == readerReading:
+			start := c.startOf(tr.r.st)
+			start.hole = joinHoles(start.hole, tr.owed)
+			tr.standAtEdge(start)
+		}
+	}
+	return nil
+}
+
+// catchUpPage reads one page of behind, the instances not yet caught up, from c, and
+// sends it. It answers the cursor the next page reads from, with the exclusions the
+// page made, and those of behind still short of their edges. An instance is caught up
+// once its reader stopped at its edge or its log's end and the page holds every line
+// it read. It then owes every hole its reader passed, one past the page's cut too:
+// no later page walks it. streams is every instance of the tail, and rx hears each
+// commit on a row of catching up.
+//
+// A reader that stopped at the follow's live end is short of its edge, and the lines
+// the follow has yet to save may sort before another instance's. The page then sends
+// nothing, and is read again once that reader's row has a commit. kept holds, for that
+// next read, the result of each reader whose stop excludes its instance: a failure is
+// asked once (G27). A reader whose follow saves nothing for the edge wait is waited
+// for no more: it is caught up where the follow stands (tailReader.short), and the
+// page is sent once it waits for none. A wait runs from the last line the follow had
+// saved before the page's walks (followSaved), which another read's writes to the row
+// do not move, so a slow read of another instance does not lengthen it.
+//
+// The page's lines go before the notice of an instance the page excludes, whose lines
+// a caller drops from then on (G32).
+func (t *tail) catchUpPage(ctx context.Context, out chan<- TailFrame, c pageCursor, streams []stream, behind []*tailReader, rx *conflate.Receiver[int64, struct{}], kept map[*tailReader]readerResult) (pageCursor, []*tailReader, error) {
+	pq, err := t.catchUpQuery(c, streams, behind)
+	if err != nil { // coverage:ignore the registry closes between the listen and the handles only in a race
+		return pageCursor{}, nil, err
+	}
+	defer pq.release()
+	// Read before the walks, so a line a follow saves after its walk shows as progress.
+	began := time.Now()
+	saved := make([]*logstore.Pos, len(behind))
+	for i, tr := range behind {
+		saved[i] = t.followSaved(tr)
+	}
+	readers := pq.readers()
+	for i, tr := range behind {
+		if rr, ok := kept[tr]; ok {
+			readers[i] = sharingReader{limits: pq.streams[i].limits, lineReader: keptReader{rr}}
+		}
+	}
+	if pq.readerResults, err = pq.readAll(ctx, readers); err != nil {
+		return pageCursor{}, nil, err
+	}
+	waiting := map[int64]*tailReader{}
+	for i, rr := range pq.readerResults {
+		tr := behind[i]
+		if rr.stop.kind != stopLive {
+			tr.waitUntil = time.Time{}
+			continue
+		}
+		if tr.short {
+			continue
+		}
+		if tr.waitUntil.IsZero() || savedSince(tr.waitAt, saved[i]) {
+			tr.waitAt, tr.waitUntil = saved[i], began.Add(t.s.set.edgeWait)
+		}
+		waiting[tr.r.row] = tr
+	}
+	if len(waiting) > 0 {
+		if err := t.awaitCommit(ctx, rx, waiting); err != nil { // coverage:ignore only a cancel between the page's reads and the follow's next commit
+			return pageCursor{}, nil, err
+		}
+		stillWaiting := func(tr *tailReader) bool { return !tr.short }
+		if slices.ContainsFunc(slices.Collect(maps.Values(waiting)), stillWaiting) {
+			for i, rr := range pq.readerResults {
+				if _, ok := rr.exclusion(); ok {
+					kept[behind[i]] = rr
+				}
+			}
+			return c, behind, nil
+		}
+	}
+	// A page that is sent moves the cursor, which a kept result was read from.
+	clear(kept)
+	records, cutAt, notices := pq.cut()
+	excluded, err := pq.excludeStopped(records, nil)
+	if err != nil { // coverage:ignore with no view to check, excludeStopped does not fail
+		return pageCursor{}, nil, err
+	}
+	frames := make([]TailFrame, 0, len(notices)+len(records)+len(excluded))
+	notify := func(notices []Notice) {
+		for _, n := range notices {
+			frames = append(frames, TailFrame{Notice: &n})
+		}
+	}
+	notify(notices)
+	for i := range records {
+		frames = append(frames, TailFrame{Record: &records[i]})
+	}
+	// A caller drops an excluded instance's lines from its notice on (G32).
+	notify(excluded)
+	for _, f := range frames {
+		if !send(ctx, out, f) {
+			return pageCursor{}, nil, ctx.Err()
+		}
+	}
+	next := pq.cursor
+	// An instance the page did not read keeps its place.
+	next.positions = map[instanceKey]position{}
+	maps.Copy(next.positions, c.positions)
+	positions, _ := pq.cursor.positionsAhead(pq.readerResults, records, cutAt)
+	maps.Copy(next.positions, positions)
+	shown := countByInstance(records)
+	var still []*tailReader
+	for i, rr := range pq.readerResults {
+		tr, key := behind[i], keyOf(rr.st)
+		sentAll := shown[key] == len(rr.records)
+		switch {
+		case rr.stop.kind == stopReplaced:
+			panic("not implemented: step 15") // coverage:ignore step 15 builds the read of an instance that restarted
+		case next.excludes(rr.st), rr.stop.kind == stopLive && tr.short && sentAll:
+		case (rr.stop.kind == stopFar || rr.stop.kind == stopEnd) && sentAll:
+			tr.short = false
+			// A page that passed no line of the instance within its cut makes it no
+			// position to carry the hole.
+			if p, ok := next.positions[key]; ok {
+				p.hole = rr.hole
+				next.positions[key] = p
+			} else {
+				tr.owed = rr.hole
+			}
+		default:
+			still = append(still, tr)
+		}
+	}
+	return next, still, nil
+}
+
+// keptReader gives again the result of a reader whose page catching up did not send,
+// and reads nothing.
+type keptReader struct {
+	res readerResult
+}
+
+func (r keptReader) next(context.Context, int) (readerResult, error) {
+	return r.res, nil
+}
+
+// awaitCommit waits until the follow of a reader of waiting, those a page's follows
+// hold short of their edges, has saved a line, or the first of their waits has
+// passed. rx wakes it at each commit on a row. It marks short each reader whose wait
+// has passed with no line its follow saved since the wait began.
+func (t *tail) awaitCommit(ctx context.Context, rx *conflate.Receiver[int64, struct{}], waiting map[int64]*tailReader) error {
+	var first time.Time
+	for _, tr := range waiting {
+		if first.IsZero() || tr.waitUntil.Before(first) {
+			first = tr.waitUntil
+		}
+	}
+	wctx, cancel := context.WithDeadline(ctx, first)
+	defer cancel()
+	saved := func(tr *tailReader) bool { return savedSince(tr.waitAt, t.followSaved(tr)) }
+	for {
+		e, err := rx.RecvContext(wctx)
+		if err != nil && wctx.Err() == nil {
+			// The file closed, which ends the receiver, and the next read says so.
+			return nil
+		}
+		if tr := waiting[e.Key]; err != nil || tr != nil && saved(tr) {
+			break
+		}
+	}
+	if err := ctx.Err(); err != nil { // coverage:ignore only a cancel between the page's reads and the follow's next commit
+		return err
+	}
+	now := time.Now()
+	for _, tr := range waiting {
+		if !tr.waitUntil.After(now) && !saved(tr) {
+			tr.short = true
+		}
+	}
+	return nil
+}
+
+// followSaved is the last line tr's follow has saved, nil with none.
+func (t *tail) followSaved(tr *tailReader) *logstore.Pos {
+	var c coverer = tr.syncer
+	if t.s.covering != nil {
+		c = t.s.covering(tr.r.row, c)
+	}
+	return c.FollowSaved()
+}
+
+// savedSince is whether a follow whose last saved line was was, nil with none, has
+// saved a line since: now is its last saved line. A follow that started again has
+// saved none.
+func savedSince(was, now *logstore.Pos) bool {
+	return now != nil && (was == nil || *now != *was)
+}
+
+// catchUpQuery is a page of the tail from c that reads behind, in G11's order of
+// instances, each up to its edge, at a page's caps of lines and bytes. Its keep is
+// the grep alone, so in the padding too. Each instance's syncer is taken for the page,
+// under a page's tries and kubelet.FollowLimits, which read every second whole, so a
+// loud second is not skipped (G38). The caller owes its release.
+func (t *tail) catchUpQuery(c pageCursor, streams []stream, behind []*tailReader) (*pageQuery, error) {
+	budget := &walkBudget{}
+	budget.left.Store(t.s.set.walkBudget)
+	pq := &pageQuery{
+		req:       FetchRequest{PageSize: MaxPageSize, MaxMessageBytes: t.req.MaxMessageBytes, MaxPageBytes: MaxPageBytesCap, ForModel: t.req.ForModel},
+		cursor:    c,
+		grep:      t.grep,
+		resolved:  resolvedScope{streams: streams},
+		reg:       t.reg,
+		keep:      t.keep,
+		budget:    budget,
+		lookBytes: t.s.set.lookBytes,
+		covering:  t.s.covering,
+	}
+	for _, tr := range behind {
+		l := kubelet.FollowLimits(t.s.set.quota, len(behind))
+		h, err := t.reg.Syncer(tr.r.row, tr.r.st.syncerInstance(), logsync.Caller{Backend: t.backend, Limits: l, Tries: t.s.set.pageTries})
+		if err != nil { // coverage:ignore the registry closes between the listen and the handles only in a race
+			pq.release()
+			return nil, err
+		}
+		pq.streams = append(pq.streams, pageStream{stream: tr.r.st, row: tr.r.row, syncer: h, limits: l, far: &tr.edge.At})
+	}
+	return pq, nil
+}
+
+// readers is every reader of the tail.
+func (t *tail) readers() iter.Seq[*tailReader] {
+	return func(yield func(*tailReader) bool) {
+		for _, in := range t.containers {
+			for _, tr := range in.readers {
+				if !yield(tr) {
+					return
+				}
+			}
+		}
+	}
+}
+
+// probe finds tr's edge (logsync.Handle.ProbeEdge) over the tail's claim, and leaves
+// it nil for an empty log. A probe that failed after its tries excludes the instance:
+// denied where the cluster refused it, else read-failed. A fatal failure, or ctx's
+// end, is the error.
+func (t *tail) probe(ctx context.Context, tr *tailReader) error {
+	e, ok, err := tr.syncer.ProbeEdge(ctx, t.claim.Get)
+	if err == nil {
+		if ok {
+			tr.edge = &e
+		}
+		return nil
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if fatal := kubelet.FatalError(err); fatal != nil {
+		return fatal
+	}
+	// The words of a demand that ends the same way (logsync's tried).
+	reason, message := refusal.CodeReadFailed, "reading this log failed: "
+	if kubelet.FailureKind(err) == kubelet.FailDenied {
+		reason, message = refusal.CodeDenied, "the cluster refused to show this log: "
+	}
+	st := tr.r.st
+	t.excluded = mergeExclusions(t.excluded, []Exclusion{{Stream: st.lineKey(), Instance: st.gen.instance, Reason: reason, Message: message + err.Error()}})
+	tr.state = readerDone
+	return nil
+}
+
+// standAtEdge stands tr's reader where the live part reads on from: at its edge's
+// line, or, at an edge that is a moment, before the moment, owing its first live line
+// the hole the follow leaves there (G21). start is where catching up left the
+// instance, whose hole the reader still owes. With no edge, an empty log, or a start
+// past the edge, the reader stands at start: the file may hold lines before the window
+// or lines a resumed tail sent, and a line written later may be stamped before the
+// window, none of which the live part may send. A reader given up short of its edge
+// stands at start too, and reads on from there.
+func (tr *tailReader) standAtEdge(start readerStart) {
+	r, e := tr.r, tr.edge
+	r.from, r.hole, r.lookFrom = nil, start.hole, nil
+	switch {
+	case e == nil || tr.short || start.at.Compare(e.At) > 0:
+		r.at, r.from, r.lookFrom = start.at, start.from, start.lookFrom()
+	case e.Moment:
+		r.at = e.At
+	default:
+		r.at = e.At
+		r.from = new(logsync.PassedLineOf(logstore.Line{Pos: r.at, Message: e.Message}))
+	}
+	if e != nil && e.Moment {
+		// A start inside the moment has not passed all of it.
+		moment := e.At.Next().TS
+		if r.at.Compare(logstore.Pos{TS: moment, Ord: math.MaxInt}) < 0 {
+			r.hole = joinHoles(r.hole, holeOver(moment, moment))
+		}
+	}
 }
 
 // send walks tr on past the lines it has sent and sends them, each message capped as a
@@ -248,8 +677,15 @@ func (t *tail) end(ctx context.Context, out chan<- TailFrame) (*TailFrame, error
 	panic("not implemented: step 14")
 }
 
-// close releases what the tail holds: its follows, its syncers, its watches and the
-// claim.
+// close releases what the tail holds: its syncers, its watches and the claim.
 func (t *tail) close() {
+	for tr := range t.readers() {
+		if tr.syncer != nil {
+			tr.syncer.Release()
+		}
+	}
+	if t.view != nil {
+		t.view.stop()
+	}
 	t.claim.Close()
 }

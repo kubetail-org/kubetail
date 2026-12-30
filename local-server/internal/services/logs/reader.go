@@ -36,6 +36,7 @@ import (
 type coverer interface {
 	Cover(ctx context.Context, d logsync.Demand) (logsync.Outcome, error)
 	Walked()
+	FollowSaved() *logstore.Pos
 }
 
 // lineReader is what a page reads one stream's lines through: a reader, or a script in
