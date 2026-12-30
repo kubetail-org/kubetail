@@ -22,6 +22,44 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/refusal"
 )
 
+// outlook is what a resolve of a tail's view says can still come from one source.
+type outlook int
+
+const (
+	// outlookUnknown is a source the resolve could not judge: it could not apply the
+	// view's filters, for want of nodes, and showed no instance. It is a source's
+	// outlook before the first resolve too.
+	outlookUnknown outlook = iota
+	// outlookMore is a source that can get an instance no reader reads yet: a workload,
+	// which can get new pods, or a pod with a container that has no log yet.
+	outlookMore
+	// outlookRestarts is a pod that gets a new instance only when a container restarts,
+	// and only an instance that was read has its next one read.
+	outlookRestarts
+	// outlookFinished is a source that can give no new line: its readers send what is
+	// left.
+	outlookFinished
+	// outlookGone is a pod named by itself that is deleted: nothing more comes from it,
+	// whatever its readers hold.
+	outlookGone
+)
+
+// outlook is what resolved, a resolve of a tail's view, says can still come from src,
+// its source at index i.
+func (resolved resolvedScope) outlook(i int, src ScopeSource) outlook {
+	switch {
+	case resolved.deleted[i] && src.Kind == SourcePod:
+		return outlookGone
+	case resolved.noNodes != nil:
+		return outlookUnknown
+	case resolved.finished[i]:
+		return outlookFinished
+	case src.Kind != SourcePod || resolved.starting[i]:
+		return outlookMore
+	}
+	return outlookRestarts
+}
+
 // noteSources reads resolved, a resolve of the tail's view, for what became of each
 // source now. A pod named by itself is bound to its UID once the mirror shows it, so a
 // pod recreated under its name is another pod, which the view does not read. A source
@@ -39,7 +77,7 @@ func (t *tail) noteSources(resolved resolvedScope) {
 			src.UID = uid
 		}
 		t.deleted[i] = resolved.deleted[i]
-		t.gone[i] = resolved.deleted[i] && src.Kind == SourcePod
+		t.outlooks[i] = resolved.outlook(i, *src)
 	}
 }
 
@@ -47,7 +85,7 @@ func (t *tail) noteSources(resolved resolvedScope) {
 // once a source: the tail reads the pods it leaves and does not end.
 func (t *tail) sendDeleted(ctx context.Context, out chan<- TailFrame) error {
 	for i, src := range t.start.scope.Sources {
-		if !t.deleted[i] || t.gone[i] || t.told[i] {
+		if !t.deleted[i] || t.outlooks[i] == outlookGone || t.told[i] {
 			continue
 		}
 		t.told[i] = true
@@ -73,7 +111,7 @@ func (t *tail) podsHeld() []string {
 
 // allGone is whether every source of the tail's view is gone.
 func (t *tail) allGone() bool {
-	return len(t.gone) > 0 && !slices.Contains(t.gone, false)
+	return len(t.outlooks) > 0 && !slices.ContainsFunc(t.outlooks, func(o outlook) bool { return o != outlookGone })
 }
 
 // sourceName names src as kubectl names an object: "pods/web-1 in prod".
@@ -81,19 +119,109 @@ func sourceName(src ScopeSource) string {
 	return mirrorKinds[src.Kind].resource + "/" + src.Name + " in " + src.Namespace
 }
 
-// goneEnding is the ending of a view whose every source in sources is gone, naming
-// each once: "pods/web-1 in prod was deleted".
-func goneEnding(sources []ScopeSource) refusal.Refusal {
-	var names []string
-	for _, src := range sources {
-		name := sourceName(src)
-		if !slices.Contains(names, name) {
-			names = append(names, name)
+// viewEnding is the refusal that ends the tail once nothing more can come from its
+// view, nil while something can. Each source says what can still come from it (outlook),
+// and each reader what became of its instance (prospect), for every source that
+// leads to it. Nothing more comes from a source that is gone, or that no reader still
+// reads and that is finished, or a pod whose instances are all excluded, though one of
+// its containers could restart: no new pod joins a pod (G42). A previous instance read
+// to its end says nothing of whether its pod can give more, and a reader that left,
+// was skipped, or whose instance the view no longer shows says nothing at all. A view whose every source ends by its exclusions, a
+// finished pod only where none of its instances was read, ends as excludedEnding says,
+// any other as finishedEnding does.
+func (t *tail) viewEnding() error {
+	sources := t.start.scope.Sources
+	if len(sources) == 0 {
+		// A view with no source has none to end it.
+		return nil
+	}
+	// By source: whether a reader of it still reads, whether an instance of it is
+	// excluded, whether an instance of it was read to its end, and whether the next
+	// instance of one would be read.
+	n := len(sources)
+	reading, excluded, read, restarts := make([]bool, n), make([]bool, n), make([]bool, n), make([]bool, n)
+	// named is the exclusion of each excluded instance, once for each source of it.
+	var named []Exclusion
+	for tr := range t.readers() {
+		for _, i := range tr.r.st.sources {
+			switch tr.prospect() {
+			case prospectReading:
+				reading[i] = true
+			case prospectExcluded:
+				excluded[i] = true
+				named = append(named, tr.exclusion)
+			case prospectRestarts:
+				read[i], restarts[i] = true, true
+			case prospectRead:
+				read[i] = true
+			}
 		}
 	}
-	verb := " was deleted"
-	if len(names) > 1 {
-		verb = " were deleted"
+	byExclusions := true
+	for i, src := range sources {
+		switch t.outlooks[i] {
+		case outlookUnknown, outlookMore:
+			return nil
+		case outlookRestarts:
+			if reading[i] || !excluded[i] || restarts[i] {
+				return nil
+			}
+		case outlookFinished:
+			if reading[i] {
+				return nil
+			}
+			byExclusions = byExclusions && src.Kind == SourcePod && excluded[i] && !read[i]
+		case outlookGone:
+			byExclusions = false
+		}
 	}
-	return refusal.New(refusal.CodeFinished, strings.Join(names, ", ")+verb)
+	if byExclusions {
+		return excludedEnding(named)
+	}
+	return finishedEnding(sources, t.outlooks)
+}
+
+// finishedEnding is the ending of a view of sources from which nothing more can come,
+// outlooks saying which are finished and which gone, by index. It names each finished
+// source once, as kubectl names an object, then each gone one: "pods/web-1 in prod
+// finished; pods/web-2 in prod was deleted". A pod whose instances are all excluded is
+// neither: a stream-excluded notice named each.
+func finishedEnding(sources []ScopeSource, outlooks []outlook) refusal.Refusal {
+	var done, deleted []string
+	for i, src := range sources {
+		name := sourceName(src)
+		switch {
+		case outlooks[i] == outlookGone && !slices.Contains(deleted, name):
+			deleted = append(deleted, name)
+		case outlooks[i] == outlookFinished && !slices.Contains(done, name):
+			done = append(done, name)
+		}
+	}
+	var parts []string
+	if len(done) > 0 {
+		parts = append(parts, strings.Join(done, ", ")+" finished")
+	}
+	switch len(deleted) {
+	case 0:
+	case 1:
+		parts = append(parts, deleted[0]+" was deleted")
+	default:
+		parts = append(parts, strings.Join(deleted, ", ")+" were deleted")
+	}
+	return refusal.New(refusal.CodeFinished, strings.Join(parts, "; "))
+}
+
+// excludedEnding is the ending of a view whose every instance is excluded, by
+// excluded: unauthorized where the cluster denied each, else read-failed, naming each
+// container once, in G11's order, as a stream filter spells it.
+func excludedEnding(excluded []Exclusion) refusal.Refusal {
+	if !slices.ContainsFunc(excluded, func(e Exclusion) bool { return e.Reason != refusal.CodeDenied }) {
+		return refusal.New(refusal.CodeUnauthorized, "the cluster refused to show any log of this view")
+	}
+	slices.SortFunc(excluded, func(a, b Exclusion) int { return compareInstances(a.Key(), b.Key()) })
+	var names []string
+	for _, e := range excluded {
+		names = append(names, e.Stream.Namespace+"/"+e.Stream.PodName+"/"+e.Stream.ContainerName)
+	}
+	return refusal.New(refusal.CodeReadFailed, "no container of this view could be read: "+strings.Join(slices.Compact(names), ", "))
 }

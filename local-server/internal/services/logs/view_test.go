@@ -335,7 +335,7 @@ func TestATailEndingNamesTheHoleOfAReaderThatLeft(t *testing.T) {
 		frames = append(frames, frame)
 	}
 
-	assert.Equal(t, goneEnding(web1Web2.Sources), err)
+	assert.Equal(t, refusal.New(refusal.CodeFinished, "pods/web-1 in prod, pods/web-2 in prod were deleted"), err)
 	require.Len(t, frames, 1)
 	assert.Equal(t, new(holeNotice(tr.r.st.lineKey(), *hole)), frames[0].Notice)
 }
@@ -824,7 +824,7 @@ func TestAPodThatJoinsReadsNoPreviousLogFinishedBeforeTheStart(t *testing.T) {
 	require.Len(t, web3, 2)
 	for _, tr := range web3 {
 		if tr.r.st.ask() == askPrevious {
-			assert.Equal(t, readerDone, tr.state, "the previous instance")
+			assert.Equal(t, readerSkipped, tr.state, "the previous instance")
 			assert.Nil(t, tr.syncer)
 		} else {
 			assert.Equal(t, readerJoining, tr.state, "the instance that runs")
@@ -1013,7 +1013,7 @@ func TestATailGivesBackWhatADeletedPodsDoneReaderHolds(t *testing.T) {
 	h := tr.syncer
 	require.Eventually(t, func() bool { return s.FollowsOpened("prod/web-1/app") > 0 }, testutil.Timeout, time.Millisecond)
 	// As send leaves a reader at its instance's end.
-	tr.state = readerDone
+	tr.state = readerEnded
 	tl.sharing.Add(-1)
 	tr.unlisten()
 
@@ -1056,6 +1056,41 @@ func TestATailDropsTheReadersOfADeletedPod(t *testing.T) {
 	f.set(func() { f.queryErr = nil })
 	require.NoError(t, tl.reconcile(ctx, nil))
 	assert.Equal(t, []podContainer{web2App}, containers())
+}
+
+// web-1 is named twice under a zone filter, and its app is excluded. Once its node
+// leaves the zone, the excluded reader counts for no source, so the tail does not end
+// as one whose every instance is excluded: the pod reads on when its node is back
+// (G39, G42).
+func TestAnExcludedReaderOutOfTheViewDoesNotEndTheTail(t *testing.T) {
+	t.Parallel()
+	istio := podContainer{podUID: "uid-web-1", container: "istio-proxy"}
+	scope := Scope{Filters: zoneScope.Filters, Sources: []ScopeSource{
+		{Namespace: "prod", Kind: SourcePod, Name: "web-1", Containers: []string{"app"}},
+		{Namespace: "prod", Kind: SourcePod, Name: "web-1", Containers: []string{"app", "istio-proxy"}},
+	}}
+	f := webMirror(t)
+	tl, ctx := reconcilingTail(t, f, webServer(), TailRequest{Scope: scope, Since: timeAt(0)})
+	require.NoError(t, tl.reconcile(ctx, nil))
+	app := tl.containers[web1App].readers[0]
+	require.Equal(t, []int{0, 1}, app.r.st.sources)
+	tl.stop(app, readerEnded)
+	app.exclude(exclusionOf(app.r.st), nil)
+	require.NoError(t, tl.viewEnding())
+
+	f.store.Apply(t, node("node-a", "eu", "eu-1c", "linux", "amd64"))
+	require.NoError(t, tl.reconcile(ctx, nil))
+
+	assert.Equal(t, readerExcluded, app.state)
+	assert.Equal(t, readerLeft, tl.containers[istio].readers[0].state)
+	assert.NoError(t, tl.viewEnding())
+
+	f.store.Apply(t, node("node-a", "eu", "eu-1a", "linux", "amd64"))
+	require.NoError(t, tl.reconcile(ctx, nil))
+
+	assert.Equal(t, []int{0, 1}, app.r.st.sources)
+	assert.Equal(t, readerJoining, tl.containers[istio].readers[0].state)
+	assert.NoError(t, tl.viewEnding())
 }
 
 // A reconcile that fails while the tail is live ends the tail with its error: here

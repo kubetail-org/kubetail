@@ -131,11 +131,13 @@ type place struct {
 // FollowState is how a follow's read is going. Connected is a GET open now. A failure
 // sets FailingSince, the first failed try of the run of failures, and Failure, the
 // last; a try that has worked clears both. A try has worked when it handed the file a
-// line, or kept its connection open for Timing.Steady with no error. Ended is the
-// follow having ended: it reads no more, and its state changes no more.
+// line, or kept its connection open for Timing.Steady with no error. Fatal is a Failure
+// no try can get past, which ended the follow for every holder (kubelet.FatalError).
+// Ended is the follow having ended: it reads no more, and its state changes no more.
 type FollowState struct {
 	Connected    bool
 	Ended        bool
+	Fatal        bool
 	FailingSince time.Time
 	Failure      error
 }
@@ -331,13 +333,13 @@ func (f *follow) run(ctx context.Context, s *syncer, b kubelet.Backend) {
 			wait = backoff(s.reg.timing, f.stalls-1)
 		default:
 			if fatal := kubelet.FatalError(err); fatal != nil {
-				f.failed(fatal)
+				f.failed(fatal, true)
 				return
 			}
 			wait = backoff(s.reg.timing, f.failures)
 			f.failures++
 		}
-		f.failed(err)
+		f.failed(err, false)
 		if f.rest(ctx, s, wait) != nil {
 			return
 		}
@@ -405,7 +407,7 @@ func backoff(t Timing, failures int) time.Duration {
 func (f *follow) try(ctx context.Context, s *syncer, b kubelet.Backend) (tryEnd, error) {
 	log, err := s.locateServed(ctx)
 	switch {
-	case errors.Is(err, errMoved):
+	case errors.Is(err, ErrMoved):
 		return tryEnded, nil
 	case err != nil:
 		return tryFailed, err
@@ -449,7 +451,7 @@ func (f *follow) try(ctx context.Context, s *syncer, b kubelet.Backend) (tryEnd,
 	notHanded := func(err error) (tryEnd, error) {
 		f.drop()
 		switch {
-		case errors.Is(err, errMoved), ctx.Err() != nil:
+		case errors.Is(err, ErrMoved), ctx.Err() != nil:
 			return tryEnded, nil
 		case errors.Is(err, errBehind):
 			if f.readFromNow(s) != nil {
@@ -500,7 +502,7 @@ func (f *follow) try(ctx context.Context, s *syncer, b kubelet.Backend) (tryEnd,
 			case <-steady:
 				// A GET sent as the container restarted follows the next instance, and
 				// a quiet one hands no line that would say so.
-				if errors.Is(s.servesAsRead(ctx, log), errMoved) {
+				if errors.Is(s.servesAsRead(ctx, log), ErrMoved) {
 					return tryEnded, nil
 				}
 				steady = time.After(s.reg.timing.Steady)
@@ -655,12 +657,13 @@ func (f *follow) setConnected(on bool) {
 }
 
 // failed reports err as the follow's failure, begun now unless it follows another.
-func (f *follow) failed(err error) {
+// fatal is whether it ends the follow.
+func (f *follow) failed(err error, fatal bool) {
 	f.publish(func(v *followView) {
 		if v.state.Failure == nil {
 			v.state.FailingSince = time.Now()
 		}
-		v.state.Connected, v.state.Failure = false, err
+		v.state.Connected, v.state.Failure, v.state.Fatal = false, err, fatal
 	})
 }
 

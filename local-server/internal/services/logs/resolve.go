@@ -73,9 +73,10 @@ const (
 // came from, one stream per instance, in the order the sources were asked, and each
 // source's state and its object's UID, by the source's index, the UID empty for one
 // the mirror lacks. noNodes is a label filter the read could not apply for want of
-// nodes, which refuses a page and a tail's open. For a tail, starting is whether a
-// container the view reads has no log yet, which the tail waits for, and deleted
-// whether the mirror records the deletion of each source's bound UID under its name.
+// nodes, which refuses a page and a tail's open. For a tail, by the source's index,
+// starting is whether a container of the source has no log yet (reading.starting),
+// finished whether the source can give no new line (reading.finished), and deleted
+// whether the mirror records the deletion of the source's bound UID under its name.
 // deletedPods is each pod a running tail asked about whose deletion the mirror records.
 type resolvedScope struct {
 	cacheID     cluster.ClusterCacheID
@@ -83,7 +84,8 @@ type resolvedScope struct {
 	streams     []stream
 	states      []SourceState
 	sourceUIDs  []string
-	starting    bool
+	starting    []bool
+	finished    []bool
 	deleted     []bool
 	deletedPods map[string]bool
 	noNodes     error
@@ -99,13 +101,13 @@ func (resolved resolvedScope) instances() []InstanceKey {
 }
 
 // stream is one instance of a container a view reads: the log it names, the index of
-// the first source that leads to it, where its pod runs, and the generation of that log; and the snapshot its file row keeps, since the
+// each source that leads to it, in the order asked, where its pod runs, and the generation of that log; and the snapshot its file row keeps, since the
 // lines outlive the pod: the pod's labels as a JSON object, whether the container is
 // the pod's default, when the instance read started and finished in unix
 // nanoseconds, zero when unknown or while it runs.
 type stream struct {
 	key        logline.StreamKey
-	source     int
+	sources    []int
 	place      logline.Place
 	gen        generation
 	labels     string
@@ -254,10 +256,11 @@ func (st stream) instanceCursor() logline.Cursor {
 }
 
 // resolveScope reads scope over one reading of cluster id's active cache, and for a
-// tail whether a container of it is starting. A cache missing or withholding its
-// rows is refused as the LogsView tool refuses it, and so is a kind the cache does
-// not mirror and a view of more than MaxStreams containers. A resolve pinned to
-// serverUID ("" for any) reads no cache of another server: ErrIdentityMismatch.
+// tail which of its sources have a container starting and which are finished. A
+// cache missing or withholding its rows is refused as the LogsView tool refuses it,
+// and so is a kind the cache does not mirror and a view of more than MaxStreams
+// containers. A resolve pinned to serverUID ("" for any) reads no cache of another
+// server: ErrIdentityMismatch.
 func resolveScope(ctx context.Context, svc cluster.Service, id cluster.ClusterID, serverUID string, scope Scope, forTail bool) (resolvedScope, error) {
 	return resolveWith(ctx, svc, id, serverUID, scope, forTail, nil)
 }
@@ -280,9 +283,11 @@ func resolveWith(ctx context.Context, svc cluster.Service, id cluster.ClusterID,
 		if err := r.place(streams); err != nil {
 			return err
 		}
-		starting := false
-		var deleted []bool
+		var starting, finished, deleted []bool
 		if forTail {
+			if finished, err = r.finished(scope, uids); err != nil {
+				return err
+			}
 			if starting, err = r.starting(scope); err != nil {
 				return err
 			}
@@ -295,7 +300,7 @@ func resolveWith(ctx context.Context, svc cluster.Service, id cluster.ClusterID,
 			return err
 		}
 		// Set whole, never appended to: ReadActive may run this twice.
-		resolved = resolvedScope{cacheID: active.Cache.ID, serverUID: active.Cache.Spec.ServerUID, streams: streams, states: states, sourceUIDs: uids, starting: starting, deleted: deleted, deletedPods: deletedPods, noNodes: deferred}
+		resolved = resolvedScope{cacheID: active.Cache.ID, serverUID: active.Cache.Spec.ServerUID, streams: streams, states: states, sourceUIDs: uids, starting: starting, finished: finished, deleted: deleted, deletedPods: deletedPods, noNodes: deferred}
 		return nil
 	})
 	if err != nil {
@@ -343,7 +348,7 @@ func (r reading) rows(sql string, args ...any) ([][]any, error) {
 
 // streamsOf is every instance view's sources lead to, each once, in the order asked,
 // with the filters applied, and each source's state and UID. The stream of the first
-// source that leads to an instance stands.
+// source that leads to an instance stands, and names every source that does.
 func (r reading) streamsOf(scope Scope) ([]stream, []SourceState, []string, error) {
 	if err := checkFilters(scope.Filters); err != nil {
 		return nil, nil, nil, err
@@ -368,6 +373,7 @@ func (r reading) streamsOf(scope Scope) ([]stream, []SourceState, []string, erro
 		states, uids = append(states, state), append(uids, uid)
 		for _, s := range found {
 			if at, ok := seen[s.instanceCursor()]; ok {
+				streams[at].sources = append(streams[at].sources, i)
 				streams[at].fromCurrent = streams[at].fromCurrent || s.fromCurrent
 				streams[at].fromPrevious = streams[at].fromPrevious || s.fromPrevious
 				continue
@@ -509,7 +515,7 @@ func (r reading) streams(i int, src ScopeSource, filters []ScopeFilter) ([]strea
 		lastStarted, lastFinished := instanceTimes(cluster.CellText(row[9]), true)
 		current := stream{
 			key:          logline.StreamKey{Namespace: src.Namespace, PodName: cluster.CellText(row[0]), ContainerName: cluster.CellText(row[1])},
-			source:       i,
+			sources:      []int{i},
 			place:        logline.Place{NodeName: cluster.CellText(row[2])},
 			gen:          generation{uid: cluster.CellText(row[3]), instance: cluster.CellText(row[4]), state: cluster.CellText(row[6])},
 			labels:       cluster.CellText(row[7]),
@@ -696,26 +702,68 @@ WHERE EXISTS (SELECT 1 FROM deleted_objects d WHERE d.api_version = 'v1' AND d.k
 	return out, nil
 }
 
-// starting is whether a container view reads has no log yet: its pod not yet
-// started, or the container waiting for its first instance. A previous instance
-// never starts.
-func (r reading) starting(scope Scope) (bool, error) {
-	for _, src := range scope.Sources {
+// starting is whether each of scope's sources, by its index, leads to a container
+// with no log yet: its pod not yet started, or the container waiting for its first
+// instance. A previous instance never starts.
+func (r reading) starting(scope Scope) ([]bool, error) {
+	out := make([]bool, len(scope.Sources))
+	for i, src := range scope.Sources {
 		if src.Previous {
 			continue
 		}
 		kind, err := kindOf(src)
 		if err != nil { // coverage:ignore streamsOf refused an unknown kind before resolveScope asks
-			return false, err
+			return nil, err
 		}
 		sql, args := containersSelect("1", src, kind, scope.Filters)
 		rows, err := r.rows(sql+` WHERE coalesce(c.container_id, '') = '' AND coalesce(c.last_container_id, '') = '' LIMIT 1`, args...)
-		if err != nil || len(rows) > 0 {
-			return len(rows) > 0, err
+		if err != nil {
+			return nil, err
 		}
+		out[i] = len(rows) > 0
 	}
-	return false, nil
+	return out, nil
 }
+
+// finished is whether each of scope's sources, whose objects' UIDs are uids, can give
+// no new line. A pod is finished once its phase is Succeeded or Failed: a stopped
+// container in a pod that will restart it is not. A Job is finished once it is
+// Complete or Failed and none of the pods it walks to, whatever the filters keep, is
+// unfinished. No other workload ever is, since it can get new pods, nor is a source
+// the mirror does not hold.
+func (r reading) finished(scope Scope, uids []string) ([]bool, error) {
+	out := make([]bool, len(scope.Sources))
+	for i, src := range scope.Sources {
+		if uids[i] == "" {
+			continue
+		}
+		var sql string
+		args := []any{uids[i]}
+		switch src.Kind {
+		case SourcePod:
+			sql = `SELECT 1 FROM objects p WHERE p.uid = ? AND ` + podFinished
+		case SourceJob:
+			pods, podArgs := podsOf(src, mirrorKinds[SourceJob])
+			sql = `SELECT 1 FROM objects j WHERE j.uid = ?
+AND EXISTS (SELECT 1 FROM json_each(j.body, '$.status.conditions') c
+WHERE c.value ->> '$.type' IN ('Complete', 'Failed') AND c.value ->> '$.status' = 'True')
+AND NOT EXISTS (SELECT 1 FROM objects p WHERE p.api_version = 'v1' AND p.kind = 'Pod' AND ` + pods + ` AND NOT ` + podFinished + `)`
+			args = append(args, podArgs...)
+		default:
+			continue
+		}
+		rows, err := r.rows(sql, args...)
+		if err != nil {
+			return nil, err
+		}
+		out[i] = len(rows) > 0
+	}
+	return out, nil
+}
+
+// podFinished is the condition that the pod p is finished: in one of the two phases
+// no pod leaves.
+const podFinished = `coalesce(p.body ->> '$.status.phase', '') IN ('Succeeded', 'Failed')`
 
 // instanceTimes is when the instance a container's status names started and
 // finished, in unix nanoseconds, zero where the status does not say: the current

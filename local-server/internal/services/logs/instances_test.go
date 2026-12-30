@@ -115,6 +115,36 @@ func TestInstancesTurnPassesAStoppedReaderUntilAnotherGeneration(t *testing.T) {
 	assert.Same(t, a, in.turn())
 }
 
+// A reader read to its end says its container's next instance would be read only where
+// a plain request serves its instance: the current one, or the last one while the
+// container waits to restart (G42).
+func TestAReadersProspectGoesByTheRequestThatServesIt(t *testing.T) {
+	for _, tc := range []struct {
+		name              string
+		id, current, last string
+		state             readerState
+		want              prospect
+	}{
+		{"reading", "B", "B", "A", readerReading, prospectReading},
+		{"joining", "B", "B", "A", readerJoining, prospectReading},
+		{"excluded", "B", "B", "A", readerExcluded, prospectExcluded},
+		{"the current instance, read", "B", "B", "A", readerEnded, prospectRestarts},
+		{"the last instance of a waiting container, read", "A", "", "A", readerEnded, prospectRestarts},
+		{"the previous instance, read", "A", "B", "A", readerEnded, prospectRead},
+		{"an instance no request serves, read", "Z", "B", "A", readerEnded, prospectRead},
+		{"skipped", "A", "B", "A", readerSkipped, prospectUnknown},
+		{"stopped", "B", "B", "A", readerStopped, prospectUnknown},
+		{"left", "B", "B", "A", readerLeft, prospectUnknown},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tr := instanceReader(tc.id, tc.current, tc.last)
+			tr.state = tc.state
+
+			assert.Equal(t, tc.want, tr.prospect())
+		})
+	}
+}
+
 func TestInstancesTurnIsTheEarliestReadingOrJoining(t *testing.T) {
 	// want is the index of the reader with the turn, -1 with none.
 	cases := map[string]struct {
@@ -123,10 +153,10 @@ func TestInstancesTurnIsTheEarliestReadingOrJoining(t *testing.T) {
 	}{
 		"no readers":       {want: -1},
 		"all reading":      {readers: []tailReader{{}, {}}, want: 0},
-		"done passes":      {readers: []tailReader{{state: readerDone}, {}}, want: 1},
+		"done passes":      {readers: []tailReader{{state: readerEnded}, {}}, want: 1},
 		"stopped passes":   {readers: []tailReader{{state: readerStopped}, {}}, want: 1},
 		"left passes":      {readers: []tailReader{{state: readerLeft}, {}}, want: 1},
-		"none reading":     {readers: []tailReader{{state: readerDone}, {state: readerStopped}}, want: -1},
+		"none reading":     {readers: []tailReader{{state: readerEnded}, {state: readerStopped}}, want: -1},
 		"joining keeps it": {readers: []tailReader{{state: readerJoining}, {}}, want: 0},
 	}
 	for name, tc := range cases {
@@ -196,12 +226,12 @@ func TestTheTurnPassesToTheHeldReaderNext(t *testing.T) {
 	assert.True(t, b.held)
 
 	c.state, c.held = readerReading, true
-	a.state = readerDone
+	a.state = readerEnded
 	assert.Same(t, b, in.release())
 	assert.False(t, b.held)
 	assert.Nil(t, in.release(), "the turn is the released reader's")
 	assert.True(t, c.held)
 
-	b.state = readerDone
+	b.state = readerEnded
 	assert.Same(t, c, in.release())
 }

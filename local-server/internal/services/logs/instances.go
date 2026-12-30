@@ -36,9 +36,14 @@ type readerState int
 const (
 	// readerReading is a reader that has the turn, or waits for it.
 	readerReading readerState = iota
-	// readerDone is a reader whose instance was read to its end, or is not read. It
-	// stays done.
-	readerDone
+	// readerEnded is a reader that sent its instance's lines to their end.
+	readerEnded
+	// readerExcluded is a reader whose instance is excluded, by the start cursor or by a
+	// read that failed (tailReader.exclusion). It sends no more of its lines.
+	readerExcluded
+	// readerSkipped is a reader whose instance the tail is past (tail.past). It
+	// sent none of its lines.
+	readerSkipped
 	// readerStopped is a reader whose log is gone from the node. It keeps its place,
 	// and reads on when the view shows its instance at another generation. A reader a
 	// 403 ended is excluded, and is done.
@@ -61,6 +66,8 @@ type tailReader struct {
 	// edge is where catching up ends on the instance, nil for an empty log. With an
 	// edge that is a moment, the reader owes its first live line a hole (reader.hole).
 	edge *logsync.Edge
+	// exclusion is the exclusion of a readerExcluded reader's instance.
+	exclusion Exclusion
 	// short is whether catching up gave the reader up short of its edge: the follow it
 	// shares went quiet there. It stands where catching up left it, not at its edge.
 	short bool
@@ -135,6 +142,56 @@ func (tr *tailReader) ready() bool {
 // lines are still to send.
 func (tr *tailReader) active() bool {
 	return tr.state == readerReading || tr.state == readerJoining
+}
+
+// done is whether tr reads no more, for good: its instance was read to its end, is
+// excluded or is skipped. A done reader stays done.
+func (tr *tailReader) done() bool {
+	return tr.state == readerEnded || tr.state == readerExcluded || tr.state == readerSkipped
+}
+
+// exclude has tr read no more: e excludes its instance. It is the one way a reader is
+// excluded. The reader keeps hole, what it owes its instance, which none of its lines
+// will carry now: the tail names it as it ends (tail.end).
+func (tr *tailReader) exclude(e Exclusion, hole *logline.Gap) {
+	tr.state, tr.exclusion, tr.r.hole = readerExcluded, e, hole
+}
+
+// prospect is what a reader says of whether more can come from the sources that lead
+// to its instance, which is all a tail's ending reads of a reader (tail.viewEnding).
+type prospect int
+
+const (
+	// prospectUnknown is a reader that says nothing: it left, its log is gone from
+	// the node, or the tail does not read its instance.
+	prospectUnknown prospect = iota
+	// prospectReading is a reader with lines still to send: it reads or is joining.
+	prospectReading
+	// prospectExcluded is a reader whose instance is excluded.
+	prospectExcluded
+	// prospectRestarts is a reader that sent to its end the instance a plain request
+	// serves: its container's next instance would be read.
+	prospectRestarts
+	// prospectRead is a reader that sent an earlier instance to its end, which says
+	// nothing of whether its container can give more.
+	prospectRead
+)
+
+// prospect is tr's prospect, by its state and how the latest resolve serves its
+// instance (stream.ask), the same answer its reads go by.
+func (tr *tailReader) prospect() prospect {
+	switch tr.state {
+	case readerReading, readerJoining:
+		return prospectReading
+	case readerExcluded:
+		return prospectExcluded
+	case readerEnded:
+		if tr.r.st.ask() == askPlain {
+			return prospectRestarts
+		}
+		return prospectRead
+	}
+	return prospectUnknown
 }
 
 // unlisten closes tr's listen on its row's commits, if it has one.

@@ -1,0 +1,74 @@
+// Copyright 2024 The Kubetail Authors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package logs
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+
+	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/kubelet"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logsync"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/refusal"
+)
+
+// Every way a tail meets a failed read answers it by one classification: a fatal one
+// ends the tail, an unserved previous log and a gone pod are no failure, and any other
+// excludes the instance (G27, G42).
+func TestAFailedReadAsksOneThingOfItsTail(t *testing.T) {
+	t.Parallel()
+	status := func(code int) error { return &kubelet.StatusError{Code: code} }
+	for _, tc := range []struct {
+		name string
+		err  error
+		want readFailure
+	}{
+		{"a 401", status(http.StatusUnauthorized), failureFatal},
+		{"a revoked claim", fmt.Errorf("reading: %w", kubelet.ErrRevoked), failureFatal},
+		{"another server", cluster.ErrIdentityMismatch, failureFatal},
+		{"an unserved previous log", fmt.Errorf("%w: %w", refusal.New(refusal.CodeStreamSkipped, "the cluster no longer serves this previous log"), status(http.StatusBadRequest)), failureUnserved},
+		{"a gone pod", &kubelet.StatusError{Code: http.StatusNotFound, PodGone: true}, failureMoved},
+		{"an instance the mirror shows no more", fmt.Errorf("probing: %w", logsync.ErrMoved), failureMoved},
+		{"an unserved previous log of a gone pod", fmt.Errorf("%w: %w", refusal.New(refusal.CodeStreamSkipped, "the cluster no longer serves this previous log"), &kubelet.StatusError{Code: http.StatusNotFound, PodGone: true}), failureUnserved},
+		{"a 403", status(http.StatusForbidden), failureExcludes},
+		{"a 404 of another kind", status(http.StatusNotFound), failureExcludes},
+		{"a 400", status(http.StatusBadRequest), failureExcludes},
+		{"tries spent", errors.New("the connection broke"), failureExcludes},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tc.want, failureOf(tc.err))
+		})
+	}
+}
+
+// A read that excludes its instance names it as denied where the cluster refused it,
+// else as read-failed, with the failure's own words (G27).
+func TestAReadExclusionSaysWhy(t *testing.T) {
+	t.Parallel()
+	st := web1Stream()
+
+	denied := readExclusion(st, &kubelet.StatusError{Code: http.StatusForbidden, Message: "forbidden"})
+	failed := readExclusion(st, errors.New("the connection broke"))
+
+	assert.Equal(t, refusal.CodeDenied, denied.Reason)
+	assert.Contains(t, denied.Message, "the cluster refused to show this log: ")
+	assert.Equal(t, Exclusion{Stream: st.lineKey(), Instance: st.gen.instance, Reason: refusal.CodeReadFailed, Message: "reading this log failed: the connection broke"}, failed)
+}

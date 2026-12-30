@@ -218,5 +218,15 @@ func excludedNotice(e Exclusion) Notice {
 
 // excludes is whether c holds the exclusion of the instance st reads.
 func (c pageCursor) excludes(st stream) bool {
-	return slices.ContainsFunc(c.excluded, func(e Exclusion) bool { return e.excludes(st) })
+	_, ok := c.exclusionOf(st)
+	return ok
+}
+
+// exclusionOf is c's exclusion of the instance st reads, false with none.
+func (c pageCursor) exclusionOf(st stream) (Exclusion, bool) {
+	i := slices.IndexFunc(c.excluded, func(e Exclusion) bool { return e.excludes(st) })
+	if i < 0 {
+		return Exclusion{}, false
+	}
+	return c.excluded[i], true
 }

@@ -75,7 +75,7 @@ import (
 //     chunk it wrote, or with none, the chunk of the line the demand goes on from.
 func (s *syncer) backward(ctx context.Context, h *Handle, d Demand, e edges, l *kubelet.Limits) (Outcome, error) {
 	log, err := s.locateServed(ctx)
-	if errors.Is(err, errMoved) {
+	if errors.Is(err, ErrMoved) {
 		return replacedAt(nil), nil
 	}
 	if err != nil {
@@ -171,7 +171,7 @@ func (s *syncer) backward(ctx context.Context, h *Handle, d Demand, e edges, l *
 		return b.unjoined(ctx, rctx, nj)
 	case ctx.Err() != nil:
 		return Outcome{}, ctx.Err()
-	case errors.Is(r.Err, errMoved):
+	case errors.Is(r.Err, ErrMoved):
 		return b.replaced(), nil
 	case errors.Is(r.Err, errCheck):
 		return Outcome{}, r.Err

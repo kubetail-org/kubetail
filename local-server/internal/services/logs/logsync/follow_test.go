@@ -277,6 +277,7 @@ func TestAFollowWhoseConnectionBreaksGoesOnFromTheLastLineSaved(t *testing.T) {
 		assert.False(t, st.Connected)
 		assert.Equal(t, broke, st.FailingSince)
 		assert.ErrorIs(t, st.Failure, logstest.ErrBroken)
+		assert.False(t, st.Fatal)
 
 		time.Sleep(noGrace.Retry)
 		synctest.Wait()
@@ -353,6 +354,7 @@ func TestAFollowTheClusterRefusesEnds(t *testing.T) {
 		r, ok := refusal.As(hf.State().Failure)
 		require.True(t, ok)
 		assert.Equal(t, refusal.CodeUnauthorized, r.Code)
+		assert.True(t, hf.State().Fatal)
 		assert.Equal(t, int32(0), c.out.Load())
 		time.Sleep(time.Minute)
 		synctest.Wait()
@@ -1058,6 +1060,7 @@ func TestAFollowWhoseLocateFailsFatallyEnds(t *testing.T) {
 
 				require.True(t, ended(hf))
 				assert.ErrorIs(t, hf.State().Failure, cluster.ErrIdentityMismatch)
+				assert.True(t, hf.State().Fatal)
 				assert.Equal(t, int32(0), c.out.Load())
 				asked := len(b.Requests())
 				time.Sleep(time.Minute)

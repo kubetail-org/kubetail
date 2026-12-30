@@ -503,7 +503,7 @@ func TestAProbeOfAnUnservedInstanceFails(t *testing.T) {
 	_, ok, err := h.ProbeEdge(t.Context(), b.Get)
 
 	assert.False(t, ok)
-	require.ErrorIs(t, err, errMoved)
+	require.ErrorIs(t, err, ErrMoved)
 	assert.Empty(t, b.Requests())
 }
 

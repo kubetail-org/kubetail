@@ -621,6 +621,28 @@ func finished(body map[string]any) map[string]any {
 	return body
 }
 
+// inPhase is body, a pod, with every container terminated and its phase phase.
+func inPhase(body map[string]any, phase string) map[string]any {
+	body = finished(body)
+	body["status"].(map[string]any)["phase"] = phase
+	return body
+}
+
+// batchJob is the Job name in prod, controlled by owner when it is not nil, with a
+// condition of type cond that holds, none when cond is empty.
+func batchJob(name, uid string, owner map[string]any, cond string) map[string]any {
+	body := workload("batch/v1", "Job", name, uid, owner)
+	if cond != "" {
+		body["status"] = map[string]any{"conditions": []any{map[string]any{"type": cond, "status": "True"}}}
+	}
+	return body
+}
+
+// batchPod is the pod name of the Job job, whose UID is uid, on node-a, running app.
+func batchPod(name, job, uid string) map[string]any {
+	return pod(name, "uid-"+name, "node-a", controller("batch/v1", "Job", job, uid), container{name: "app"})
+}
+
 // waiting is body, a pod, with every container waiting to start: no instance
 // yet, so no log.
 func waiting(body map[string]any) map[string]any {

@@ -160,7 +160,45 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
      the notices under a budget of their own, formatted as it arrives. Past the budget it counts
      them and keeps no key. An `Ended` with no reason ends the watch with its code.
    - Acceptance cases 1 to 3.
-2. **The endings.** Section 4, and the `Ended` frame. Status: Planned.
+2. **The endings.** Section 4, and the `Ended` frame. Status: Done.
+
+   - `tail.ending` says when nothing more can come from the view: each source is gone, or no
+     reader of it still reads and it is finished or a pod whose instances are all excluded and
+     none starting (`reading.starting`, by source). It reads each reader by its `prospect`
+     alone. A previous instance that is done says nothing of whether its pod can give more,
+     and one read to its end that a plain request serves, a waiting container's last one too,
+     keeps the tail open for the restart. An instance the tail is past is skipped, whatever
+     excludes it, and counts toward no ending. A view whose every source ends by its
+     exclusions, a finished pod only where no instance of it was read, ends `read-failed`, or
+     `unauthorized` when each was denied (`excludedEnding`). Any other ends `finished`, naming
+     the sources that finished, then those gone (`finishedEnding`). `Ended` stays a
+     `Refusal`, so `read-failed` names its containers in the reason, as
+     `namespace/pod/container`.
+   - A tail's resolve says which sources are finished (`reading.finished`): a pod whose phase
+     is Succeeded or Failed, and a Job that is Complete or Failed with no unfinished pod,
+     whatever the filters keep. `noteSources` keeps the answer.
+   - `tail.end` asks once the tail has caught up, then after every turn, answer, reconcile and
+     given-up reader. A refusal ends the tail through it too: a 401 a demand answers, a
+     revoked claim, which the live loop watches (`Claim.Revoked`) and a follow's open can meet,
+     or a fatal failure that ended a follow (`FollowState.Fatal`), which the loop hears of
+     through `Following.Changed`. A follow the loop gives back leaves such a failure with the
+     tail (`tail.release`, the one way it does), and `tail.end` asks for it ahead of the
+     view's ending, so neither a reader's last turn nor a joiner that left can lose it. So every ending drains each
+     reader before `Ended`.
+   - A refusal while catching up leaves each reader at its place in the pages sent
+     (`tail.stand`), and the drain sends what the file holds past them.
+   - A live demand that ends `Ended` because its pod is gone waits for the view's next resolve
+     (`awaitView`, as a `Replaced` that saved nothing does), across what its read proved. So
+     does a probe that finds its pod gone, or its instance gone from the mirror
+     (`logsync.ErrMoved`) once its tries are spent: it excludes nothing. Every failed read a tail
+     meets, a probe's, a joiner's or a demand's, is classified by `failureOf`. The `denied`
+     and `Failed` answers are tasks 3 and 4's, and still panic.
+   - A reader is excluded one way (`tailReader.exclude`), and keeps the hole it owes its
+     instance, which the tail names as it ends: the cursor's, and one the catch-up page that
+     excluded it passed.
+   - Acceptance cases 16 to 24. Case 16's instances are excluded by their probes: the
+     exclusions task 3 makes live count the same way, through `tail.excluded`. Case 18 runs
+     over a hand-built live tail, and over a follow the cluster answers 401.
 3. **Exclusions in a tail.** Section 2. Status: Planned.
 4. **The outage.** `outage.go`, tested as a value under `testing/synctest`, then in the tail.
    Status: Planned.
@@ -211,7 +249,7 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 19. `web-1`'s quiet connection is closed with no error. The tail goes on, with no notice. (G42)
 20. `web-1` and `web-2` are pods named by themselves, and both reach Succeeded. The tail sends
     each one's last lines, then `Ended` with `finished`. (G42)
-21. The log file is closed under a tail. The tail ends with an error and no frame. (G42)
+21. The log file is closed under a tail. The tail ends `replaced`, and its caller opens it again. (G42)
 22. A tail that ends on its own closes its mirror watches.
 23. Every container of a Deployment's pods stops. The tail does not end, and reads the instances
     that restart. (G42)

@@ -178,11 +178,13 @@ owns the log store and is the cluster service's `CacheFileOwner`.
   demand runs on a goroutine of its own and answers the loop (`tail.answered`); until then it
   waits at the gap.
 - **Once a tail is live, only `tail.reconcile` (`view.go`) starts or stops a reader**, after
-  watch pings settle. A joiner reads from `startOf` under `reads`, taking its follow off the
+  watch pings settle. A joiner reads from `startOf` under `add`, taking its follow off the
   loop. A leaver gives back its follow and handle and keeps its place (`readerLeft`) until its
   pod is deleted, which drains it; its demand's late answer is dropped.
-- **An ending the user can read is an `Ended` frame, not an error** (any `Refusal`); any other
-  ending sets `Err`, and a cancel sets none. Its caller is the viewer's `logsTail`.
+- **An ending the user can read is an `Ended` frame, not an error** (any `Refusal`), sent
+  once `tail.end` drains; `viewEnding` ends a spent view. Others set `Err`, a cancel none.
+- **A tail reads every failed read through `failureOf`**, and excludes a reader only through
+  `tailReader.exclude`, which keeps its hole. `viewEnding` reads a reader by its `prospect`.
 
 ## Test fixtures (`logstest`)
 

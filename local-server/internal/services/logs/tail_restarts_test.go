@@ -24,7 +24,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/testutil"
-	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstest"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/refusal"
@@ -236,8 +235,8 @@ func runRestartScript(t *testing.T, seed uint64) problems {
 	if rng.IntN(3) == 0 {
 		c.steps = append(c.steps, "the pod is deleted")
 		f.store.Delete(t, web1At(len(c.wrote)-1))
+		// One frame: the resolve it brings ends the tail, which then takes no other.
 		tell(t, f.pods, bookmark)
-		tell(t, f.pods, podFrame(cluster.CollectionWatchFrameDeleted, "web-1"))
 		for {
 			select {
 			case fr, ok := <-c.frames:
