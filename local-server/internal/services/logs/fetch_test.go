@@ -2571,7 +2571,7 @@ func TestAnInstanceWithALineThePageLeftOutIsNotExcluded(t *testing.T) {
 			assert.Nil(t, pq.cursor.excluded)
 			next, ok, _ := pq.cursor.cursorAhead(pq.readerResults, records, at, false, false, closed)
 			require.True(t, ok)
-			assert.Equal(t, map[instanceKey]position{keyOf(web2Stream): positionAt(web2Stream, 1)}, next.positions)
+			assert.Equal(t, map[InstanceKey]position{keyOf(web2Stream): positionAt(web2Stream, 1)}, next.positions)
 		})
 	}
 }
@@ -2659,7 +2659,7 @@ func TestAnExclusionsMessageIsItsCauses(t *testing.T) {
 // and web-2 from past its first line (G24, G30).
 func TestAPageCutBeforeAnInstancesFirstLineIsShort(t *testing.T) {
 	t.Parallel()
-	c := olderFrom(map[instanceKey]position{keyOf(webStream): positionAt(webStream, 55), keyOf(web2Stream): positionAt(web2Stream, 59)})
+	c := olderFrom(map[InstanceKey]position{keyOf(webStream): positionAt(webStream, 55), keyOf(web2Stream): positionAt(web2Stream, 59)})
 	c.window.resolvedAt = closed
 	web2 := readerRead(web2Stream, stopFull, 50, 40, 20)
 	web2.first = new(passedAt(50))
@@ -2677,12 +2677,12 @@ func TestAPageCutBeforeAnInstancesFirstLineIsShort(t *testing.T) {
 	assert.Empty(t, pq.cursor.excluded)
 	edge := passedAt(30).Pos
 	require.NotNil(t, page.Prev)
-	assert.Equal(t, map[instanceKey]position{
+	assert.Equal(t, map[InstanceKey]position{
 		keyOf(webStream):  {Cursor: webStream.instanceCursor().At(edge), atCut: true},
 		keyOf(web2Stream): {Cursor: web2Stream.instanceCursor().At(edge), atCut: true},
 	}, cursorOf(t, *page.Prev).positions)
 	require.NotNil(t, page.Next)
-	assert.Equal(t, map[instanceKey]position{
+	assert.Equal(t, map[InstanceKey]position{
 		keyOf(webStream):  {Cursor: webStream.instanceCursor().At(edge), atCut: true},
 		keyOf(web2Stream): positionAt(web2Stream, 50),
 	}, cursorOf(t, *page.Next).positions)
@@ -2736,7 +2736,7 @@ func tooLoudNotice(st stream, s int) Notice {
 // the second (G23).
 func TestAPageCutAtALoudSecondNamesItsInstance(t *testing.T) {
 	t.Parallel()
-	c := olderFrom(map[instanceKey]position{keyOf(webStream): positionAt(webStream, 55), keyOf(web2Stream): positionAt(web2Stream, 59)})
+	c := olderFrom(map[InstanceKey]position{keyOf(webStream): positionAt(webStream, 55), keyOf(web2Stream): positionAt(web2Stream, 59)})
 	c.window.resolvedAt = closed
 	pq := webView()
 	pq.cursor = c
@@ -2776,7 +2776,7 @@ func TestAPageReadNewerIsCutAtALoudSecondsEndAndReadsOnPastIt(t *testing.T) {
 	assert.Equal(t, []int{10, 15, 25, 30}, secondsOf(records))
 	assert.Equal(t, []Notice{tooLoudNotice(webStream, 30)}, notices)
 	require.True(t, ok)
-	assert.Equal(t, map[instanceKey]position{
+	assert.Equal(t, map[InstanceKey]position{
 		keyOf(webStream):  {Cursor: webStream.instanceCursor().At(edge), atCut: true},
 		keyOf(web2Stream): positionAt(web2Stream, 25),
 	}, next.positions)
@@ -3022,7 +3022,7 @@ func TestAContinuationCutAtALoudSecondBeforeItsFirstLineReadsBothWaysFromTheSeco
 	t.Parallel()
 	file, row := readerFile(t)
 	s := &scriptedSyncer{cover: tooLoudOver(cutOlderAt(t, file, row, 30, 1, 0), 30)}
-	c := olderFrom(map[instanceKey]position{keyOf(web1Stream()): positionAt(web1Stream(), 40)})
+	c := olderFrom(map[InstanceKey]position{keyOf(web1Stream()): positionAt(web1Stream(), 40)})
 	c.window.resolvedAt = closed
 
 	resp := web1Page(t, c, 10, file, row, s)

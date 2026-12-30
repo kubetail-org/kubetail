@@ -225,7 +225,7 @@ func (t *tail) reconcile(ctx context.Context, out chan<- TailFrame) error {
 		return err
 	}
 	// left is each reader the resolve has not shown.
-	left := map[instanceKey]*tailReader{}
+	left := map[InstanceKey]*tailReader{}
 	for tr := range t.readers() {
 		left[keyOf(tr.r.st)] = tr
 	}
@@ -294,7 +294,7 @@ func (t *tail) stay(tr *tailReader, st stream) {
 // kept for its next line is a stream-skipped notice to out. A pod the mirror holds
 // keeps its readers, which read on when it joins again. A mirror that cannot say
 // keeps them until the next reconcile.
-func (t *tail) retire(ctx context.Context, out chan<- TailFrame, cacheID cluster.ClusterCacheID, left map[instanceKey]*tailReader) error {
+func (t *tail) retire(ctx context.Context, out chan<- TailFrame, cacheID cluster.ClusterCacheID, left map[InstanceKey]*tailReader) error {
 	if len(left) == 0 {
 		return nil
 	}

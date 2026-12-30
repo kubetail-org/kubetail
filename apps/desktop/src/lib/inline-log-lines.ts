@@ -17,7 +17,7 @@
 
 import { useEffect, useState, useSyncExternalStore } from 'react';
 
-import { compareTimestamps, resumeOf } from '@/lib/log-viewer';
+import { ExclusionSet, compareTimestamps, resumeOf } from '@/lib/log-viewer';
 import type { Client, Cursor, FetchQuery, TailFrame, LogLine, Page } from '@/lib/log-viewer';
 import { runsLive } from '@/lib/logs-view';
 import type { LogsViewAction } from '@/lib/logs-view';
@@ -77,6 +77,8 @@ export type InlineRead = {
   more: boolean;
   /** Where a follow goes on from: the first page's `resumeOf`. */
   after: Cursor | null;
+  /** Every page's exclusions, as the tokens a follow sends: `after` holds only the first page's. */
+  excluded: string[];
 };
 
 // The lines of the first page the plan keeps.
@@ -96,9 +98,15 @@ export async function readInline(client: Client, plan: InlinePlan): Promise<Inli
   const onward = ({ edges }: Page) => (tail ? edges.prev : edges.next);
   let lines = kept(page, plan.keep);
   let cursor = onward(page);
+  // Each page sends every exclusion the pages before it made.
+  const exclusions = new ExclusionSet();
+  exclusions.join(page.excluded);
   for (let i = 0; i < READ_ON_PAGES && lines.length < INLINE_LINES && cursor !== null; i += 1) {
+    const tokens = exclusions.tokens();
+    const excluded = tokens.length > 0 ? { excluded: tokens } : {};
     // oxlint-disable-next-line no-await-in-loop -- each page starts at the last one's edge
-    const next = await client.fetch({ kind: 'Continue', cursor, seen: null, limit: INLINE_LINES });
+    const next = await client.fetch({ kind: 'Continue', cursor, seen: null, limit: INLINE_LINES, ...excluded });
+    exclusions.join(next.excluded);
     // A page can repeat a line the last one sent; its cursor names it.
     const held = new Set(lines.map((line) => line.cursor));
     const fresh = next.lines.filter((line) => !held.has(line.cursor));
@@ -109,6 +117,7 @@ export async function readInline(client: Client, plan: InlinePlan): Promise<Inli
     lines: tail ? lines.slice(-INLINE_LINES) : lines.slice(0, INLINE_LINES),
     more: lines.length < INLINE_LINES && cursor !== null,
     after: resumeOf(page),
+    excluded: exclusions.tokens(),
   };
 }
 
@@ -173,10 +182,10 @@ export class InlineLines {
     this.starts += 1;
     const { starts } = this;
     readInline(this.client, plan).then(
-      ({ lines, more, after }) => {
+      ({ lines, more, after, excluded }) => {
         if (starts !== this.starts) return;
         this.set({ ...INLINE_LOADING, loading: false, lines, more });
-        if (plan.follow && after !== null) this.follow(after);
+        if (plan.follow && after !== null) this.follow(after, excluded);
       },
       () => {
         if (starts === this.starts) this.set({ ...INLINE_LOADING, loading: false, failed: true });
@@ -203,7 +212,7 @@ export class InlineLines {
     this.endFollow();
   }
 
-  private follow(after: Cursor): void {
+  private follow(after: Cursor, excluded: string[]): void {
     const onFrame = (frame: TailFrame) => {
       if (frame.kind === 'Line') {
         const lines = appendLine(this.state.lines, frame.line);
@@ -214,8 +223,15 @@ export class InlineLines {
       }
     };
     try {
-      // From the page's own cursor, which already holds where each stream stopped.
-      this.stopFollow = this.client.tail(after, [], onFrame, () => this.stop());
+      // From the first page's own cursor, which already holds where each stream stopped, less
+      // what the pages read on from it excluded.
+      this.stopFollow = this.client.tail(
+        after,
+        [],
+        () => excluded,
+        onFrame,
+        () => this.stop(),
+      );
     } catch {
       this.stop();
     }

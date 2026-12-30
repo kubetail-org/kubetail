@@ -195,7 +195,7 @@ func (pq *pageQuery) holesLeft(place Page) []Notice {
 		return h != nil && (start.IsZero() || !h.Before.Before(start.Timestamp))
 	}
 	var notices []Notice
-	read := map[instanceKey]bool{}
+	read := map[InstanceKey]bool{}
 	for _, rr := range pq.readerResults {
 		read[keyOf(rr.st)] = true
 		if left(rr.hole) && (ahead == nil || pq.cursor.excludes(rr.st)) {
@@ -212,7 +212,7 @@ func (pq *pageQuery) holesLeft(place Page) []Notice {
 
 // lineKeyOf is the key a line of the instance key carries as the page resolved it, with
 // previous where the view no longer holds it: a plain request serves another instance.
-func (pq *pageQuery) lineKeyOf(key instanceKey) logline.StreamKey {
+func (pq *pageQuery) lineKeyOf(key InstanceKey) logline.StreamKey {
 	for _, st := range pq.resolved.streams {
 		if keyOf(st) == key {
 			return st.lineKey()
@@ -223,7 +223,7 @@ func (pq *pageQuery) lineKeyOf(key instanceKey) logline.StreamKey {
 
 // lineKeyOfGone is the key a line of the instance key carries once the view no longer
 // holds it.
-func lineKeyOfGone(key instanceKey) logline.StreamKey {
+func lineKeyOfGone(key InstanceKey) logline.StreamKey {
 	return logline.StreamKey{Namespace: key.Namespace, PodName: key.PodName, ContainerName: key.ContainerName, Previous: true}
 }
 

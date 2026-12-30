@@ -90,8 +90,8 @@ type resolvedScope struct {
 }
 
 // instances is the instances resolved reads, in its order.
-func (resolved resolvedScope) instances() []instanceKey {
-	out := make([]instanceKey, len(resolved.streams))
+func (resolved resolvedScope) instances() []InstanceKey {
+	out := make([]InstanceKey, len(resolved.streams))
 	for i, st := range resolved.streams {
 		out[i] = keyOf(st)
 	}

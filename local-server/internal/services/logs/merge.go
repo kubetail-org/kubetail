@@ -80,8 +80,8 @@ func compareMergePlacesIn(dir logline.Direction, a, b mergePlace) int {
 }
 
 // ranksOf is each instance's rank in readerResults.
-func ranksOf(readerResults []readerResult) map[instanceKey]int {
-	out := make(map[instanceKey]int, len(readerResults))
+func ranksOf(readerResults []readerResult) map[InstanceKey]int {
+	out := make(map[InstanceKey]int, len(readerResults))
 	for i, rr := range readerResults {
 		out[keyOf(rr.st)] = i
 	}
@@ -89,7 +89,7 @@ func ranksOf(readerResults []readerResult) map[instanceKey]int {
 }
 
 // mergePlaceOf is where rec stands in the merge of the readers ranked by ranks.
-func mergePlaceOf(ranks map[instanceKey]int, rec logline.Record) mergePlace {
+func mergePlaceOf(ranks map[InstanceKey]int, rec logline.Record) mergePlace {
 	return mergePlace{rank: ranks[keyOfRecord(rec)], pos: logline.CursorOf(rec).Pos()}
 }
 

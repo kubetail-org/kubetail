@@ -25,6 +25,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/kubetail-org/kubetail/local-server/internal/lib/safe"
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/testutil"
 	"github.com/kubetail-org/kubetail/local-server/internal/llm"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster"
@@ -313,6 +314,111 @@ func TestTheTailsEndEndsIt(t *testing.T) {
 	assert.Equal(t, tools.WatchFailed, got.Status)
 	assert.Equal(t, "every container of this view has stopped", got.Result.EndedBecause)
 	assert.Contains(t, got.Result.Text, "the watch ended because every container of this view has stopped.")
+}
+
+// An Ended frame with no reason ends the watch with its code.
+func TestAnEndWithNoReasonEndsItWithItsCode(t *testing.T) {
+	t.Parallel()
+	bare := refusal.New(refusal.CodeUnauthorized, "")
+	f := tailOver(t, webappIn(3, logsinput.SampleBudget), nil, logs.TailFrame{Ended: &bare})
+	f.waited(t)
+
+	end := f.w.End("")
+	assert.Equal(t, tools.WatchFailed, end.Status)
+	assert.Equal(t, "unauthorized", end.Result.EndedBecause)
+	assert.Contains(t, end.Result.Text, "the watch ended because unauthorized.")
+}
+
+// excluded is the tail's stream-excluded notice for pod's app container, which
+// carries the exclusion.
+func excluded(pod string, reason refusal.Code, msg string) logs.TailFrame {
+	e := logs.Exclusion{
+		Stream:   refusal.Stream{Namespace: "payments", PodName: pod, ContainerName: "app"},
+		Instance: "containerd://" + pod, Reason: reason, Message: msg,
+	}
+	return logs.TailFrame{Notice: &logs.Notice{Code: refusal.CodeStreamExcluded, Message: "payments/" + pod + "/app: " + msg, Exclusion: &e}}
+}
+
+// restarted is f's exclusion once its container has restarted: the same instance,
+// now the previous one.
+func restarted(f logs.TailFrame) logs.TailFrame {
+	e := *f.Notice.Exclusion
+	e.Stream.Previous = true
+	n := *f.Notice
+	n.Exclusion = &e
+	return logs.TailFrame{Notice: &n}
+}
+
+// The result names each instance the tail excluded, once, though its container
+// restarted between two notices, ahead of the notices and whatever they spent of
+// their budget, and why the tail ended.
+func TestTheResultNamesWhatTheTailExcluded(t *testing.T) {
+	t.Parallel()
+	frames := []logs.TailFrame{line(record(time.Second, 0, "panic: a"))}
+	for i := range 100 {
+		frames = append(frames, notice(refusal.CodeStreamSkipped, fmt.Sprintf("payments/webapp-%d/app: the server refused to read its log", i)))
+	}
+	end := refusal.New(refusal.CodeReadFailed, "every container of this view was excluded")
+	frames = append(frames,
+		excluded("web-1", refusal.CodeReadFailed, "the node did not answer for two minutes"),
+		restarted(excluded("web-1", refusal.CodeReadFailed, "the node did not answer for two minutes")),
+		excluded("web-2", refusal.CodeDenied, "forbidden"),
+		logs.TailFrame{Ended: &end},
+	)
+	f := tailOver(t, webappIn(3, logsinput.SampleBudget), nil, frames...)
+	f.waited(t)
+
+	got := f.w.End("")
+	assert.Equal(t, tools.WatchMatched, got.Status)
+	assert.Equal(t, "every container of this view was excluded", got.Result.EndedBecause)
+	lines := strings.Split(got.Result.Text, "\n")
+	assert.True(t, strings.HasSuffix(lines[0], "ended because every container of this view was excluded."), lines[0])
+	assert.Equal(t, []string{
+		"excluded: payments/web-1/app: read-failed: the node did not answer for two minutes",
+		"excluded: payments/web-2/app: denied: forbidden",
+		"notice: stream-skipped: payments/webapp-0/app: the server refused to read its log",
+	}, lines[1:4])
+	assert.NotContains(t, got.Result.Text, "notice: stream-excluded")
+}
+
+// Past their budget the excluded instances are counted, and the watch keeps no
+// key of one.
+func TestExclusionsPastTheirBudgetAreCounted(t *testing.T) {
+	t.Parallel()
+	var frames []logs.TailFrame
+	for i := range 200 {
+		frames = append(frames, excluded(fmt.Sprintf("web-%d", i), refusal.CodeReadFailed, "the node did not answer for two minutes"))
+	}
+	end := refusal.New(refusal.CodeFinished, "every container of this view has stopped")
+	frames = append(frames, logs.TailFrame{Ended: &end})
+	f := tailOver(t, webappIn(3, logsinput.SampleBudget), nil, frames...)
+	f.waited(t)
+
+	// The keys are the lines printed and the one that spent the budget.
+	printed := len(f.w.excludedKeys) - 1
+	assert.Less(t, printed, 199)
+	lines := strings.Split(f.w.End("").Result.Text, "\n")
+	assert.Equal(t, "excluded: payments/web-0/app: read-failed: the node did not answer for two minutes", lines[1])
+	assert.Equal(t, fmt.Sprintf("excluded: %d more exclusions left out", 200-printed), lines[1+printed])
+}
+
+// An exclusion whose message alone fills the budget still names its container,
+// and those after it read as exclusions left out, not as notices.
+func TestAnOversizedExclusionStillNamesItsContainer(t *testing.T) {
+	t.Parallel()
+	long := strings.Repeat("n", safe.MaxLen)
+	frames := []logs.TailFrame{
+		excluded("web-1", refusal.CodeReadFailed, long),
+		excluded("web-2", refusal.CodeReadFailed, "the node did not answer"),
+	}
+	end := refusal.New(refusal.CodeFinished, "every container of this view has stopped")
+	frames = append(frames, logs.TailFrame{Ended: &end})
+	f := tailOver(t, webappIn(3, logsinput.SampleBudget), nil, frames...)
+	f.waited(t)
+
+	lines := strings.Split(f.w.End("").Result.Text, "\n")
+	assert.True(t, strings.HasPrefix(lines[1], "excluded: payments/web-1/app: read-failed: nnn"))
+	assert.Equal(t, "excluded: 1 more exclusions left out", lines[2])
 }
 
 // A tail that ends on an error ends the watch with none of its text: failed

@@ -225,6 +225,8 @@ type LogsTailInput struct {
 	Seen []string `json:"seen,omitempty"`
 	// A page's `next` or `follow`: each stream reads past where that page left it, and on past the page's window.
 	Cursor *string `json:"cursor,omitempty"`
+	// The view's exclusions, each a `LogExclusion`'s `token`, as a page takes them: an instance here or in the cursor is not read.
+	Excluded []string `json:"excluded,omitempty"`
 	// Cuts each message; 0 is the server's cap.
 	MaxMessageBytes *int `json:"maxMessageBytes,omitempty"`
 }

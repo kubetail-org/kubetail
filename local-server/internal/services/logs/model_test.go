@@ -87,8 +87,8 @@ func (l worldLine) storedAt(ordinal int) worldLine {
 }
 
 // key is the instance as the service names it: its container and its id.
-func (in instance) key() instanceKey {
-	return instanceKey{ContainerKey: in.ContainerKey, ContainerID: in.id}
+func (in instance) key() InstanceKey {
+	return InstanceKey{ContainerKey: in.ContainerKey, ContainerID: in.id}
 }
 
 // realizable is whether in's lines are a state a log can be in: the kubelet serves
@@ -155,8 +155,8 @@ type worldCursor struct {
 	dir        logline.Direction
 	resolvedAt time.Time
 	last       *lineKey
-	excluded   map[instanceKey]bool
-	positions  map[instanceKey]logstore.Pos
+	excluded   map[InstanceKey]bool
+	positions  map[InstanceKey]logstore.Pos
 }
 
 // firstWorldCursor is the cursor of req's first page at now. Each Excluded entry
@@ -164,13 +164,13 @@ type worldCursor struct {
 // range holds places its instance, the farther of two the way the pages go standing;
 // one outside the range places nothing. Seen goes with no padding (G29, G33).
 func firstWorldCursor(req FetchRequest, now time.Time) worldCursor {
-	cur := worldCursor{dir: logline.Newer, resolvedAt: now, excluded: map[instanceKey]bool{}, positions: map[instanceKey]logstore.Pos{}}
+	cur := worldCursor{dir: logline.Newer, resolvedAt: now, excluded: map[InstanceKey]bool{}, positions: map[InstanceKey]logstore.Pos{}}
 	if req.PageFrom == PageFromLast {
 		cur.dir = logline.Older
 	}
 	for _, s := range req.Excluded {
 		if e, err := decodeExclusion(s); err == nil {
-			cur.excluded[e.key()] = true
+			cur.excluded[e.Key()] = true
 		}
 	}
 	since, until := rangeStart(req.Window, now), rangeEnd(req.Window, now)
@@ -179,7 +179,7 @@ func firstWorldCursor(req FetchRequest, now time.Time) worldCursor {
 		if err != nil || since != nil && c.Timestamp.Before(*since) || until != nil && c.Timestamp.After(*until) {
 			continue
 		}
-		key := instanceKey{ContainerKey: c.ContainerKey, ContainerID: c.ContainerID}
+		key := InstanceKey{ContainerKey: c.ContainerKey, ContainerID: c.ContainerID}
 		if p, ok := cur.positions[key]; !ok || comparePosIn(cur.dir, c.Pos(), p) > 0 {
 			cur.positions[key] = c.Pos()
 		}
@@ -212,7 +212,7 @@ type worldPage struct {
 // instance of each container of a living pod, or the previous alone, but those
 // excluded. A container that waits to start again has no current instance: its last
 // is the one read, with or without previous.
-func (w world) read(excluded map[instanceKey]bool) []*instance {
+func (w world) read(excluded map[InstanceKey]bool) []*instance {
 	newest := map[logline.ContainerKey]*instance{}
 	for i := range w.instances {
 		in := &w.instances[i]

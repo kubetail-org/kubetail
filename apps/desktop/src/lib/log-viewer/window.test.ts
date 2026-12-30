@@ -54,8 +54,18 @@ function page(from: number, to: number, over: PageOver = {}): Page {
   };
 }
 
+// An exclusion of a container's one instance.
+const excluded = (container: string) => ({
+  stream: line(0, 0, container).stream,
+  reason: 'read-failed',
+  message: 'could not be read',
+  token: `x-${container}`,
+});
+
 // The live end: nothing newer to page to, a follow from here.
 const END = { next: null, follow: 'live-end' };
+// A view with no exclusion.
+const noExclusions = (): string[] => [];
 // Nothing older.
 const START = { prev: null };
 
@@ -68,6 +78,12 @@ function make(options: Partial<LogWindowOptions> = {}): LogWindow {
     loadMoreThreshold: 2,
     ...options,
   });
+}
+
+// The frames as the follow sends them, one at a time, then the flush the adapter makes once per frame.
+function followed(w: LogWindow, frames: readonly TailFrame[]): Effect {
+  frames.forEach((frame) => w.followReceived(frame));
+  return w.followFlushed();
 }
 
 function landed(anchor: Anchor, p: Page, options: Partial<LogWindowOptions> = {}): LogWindow {
@@ -492,7 +508,7 @@ describe('notices', () => {
 
   it('takes a follow’s notice as a page’s, held once', () => {
     const w = landed(TAIL, page(0, 10, { edges: END, notices: [notice('a')] }));
-    w.followed([
+    followed(w, [
       { kind: 'Notice', notice: notice('b') },
       { kind: 'Notice', notice: notice('a') },
     ]);
@@ -501,12 +517,6 @@ describe('notices', () => {
 });
 
 describe('exclusions', () => {
-  const excluded = (container: string) => ({
-    stream: line(0, 0, container).stream,
-    reason: 'read-failed',
-    message: 'could not be read',
-    token: `x-${container}`,
-  });
   const mixedPage = (from: number, to: number, over: PageOver = {}) => ({
     ...page(from, to, over),
     lines: Array.from({ length: to - from }, (_, k) => line(from + k, from + k, (from + k) % 2 === 0 ? 'a' : 'b')),
@@ -543,10 +553,45 @@ describe('exclusions', () => {
     expect(w.readOn('after')).toBe(true);
   });
 
+  it.each(['closes', 'scrolls up', 'pauses'])(
+    'keeps a line sent before the notice that excludes its instance when the follow %s before the flush (G32)',
+    (how) => {
+      const notice = { code: 'stream-excluded', message: 'ns/p/b: could not be read', exclusion: excluded('b') };
+      const b = (i: number): TailFrame => ({ kind: 'Line', line: line(i, i, 'b') });
+      const w = landed(TAIL, page(0, 10, { edges: END }));
+      w.followReceived(b(10));
+      w.followReceived({ kind: 'Notice', notice });
+      w.followReceived(b(11));
+      // The exclusion counts at once; the line waits for the flush.
+      expect(w.getSnapshot()).toMatchObject({ length: 10, excluded: [excluded('b')], notices: [notice] });
+      expect(w.excludedTokens()).toEqual(['x-b']);
+
+      if (how === 'scrolls up') w.scrolledUp();
+      if (how === 'pauses') w.setPaused(true);
+      w.followClosed();
+      expect(w.followFlushed()).toEqual({ kind: 'none' });
+      expect(w.getSnapshot()).toMatchObject({ length: 11, excluded: [excluded('b')] });
+      expect(cursors(w).at(-1)).toBe('c10');
+    },
+  );
+
   it('drops a follow’s line of an excluded instance (G32)', () => {
     const w = landed(TAIL, page(0, 10, { edges: END, excluded: [excluded('b')] }));
-    w.followed([lineFrame(10), { kind: 'Line', line: line(11, 11, 'b') }, lineFrame(12)]);
+    followed(w, [lineFrame(10), { kind: 'Line', line: line(11, 11, 'b') }, lineFrame(12)]);
     expect(cursors(w).slice(-3)).toEqual(['c9', 'c10', 'c12']);
+  });
+
+  it('joins a follow’s excluding notice to the set, keeping the lines the follow sent before it (G32)', () => {
+    const w = landed(TAIL, page(0, 10, { edges: END }));
+    const b = (i: number): TailFrame => ({ kind: 'Line', line: line(i, i, 'b') });
+    const notice = { code: 'stream-excluded', message: 'ns/p/b: could not be read', exclusion: excluded('b') };
+    followed(w, [b(10), { kind: 'Notice', notice }, b(11), lineFrame(12)]);
+    expect(cursors(w).slice(-2)).toEqual(['c10', 'c12']);
+    expect(w.getSnapshot()).toMatchObject({ excluded: [excluded('b')], notices: [notice] });
+    expect(w.excludedTokens()).toEqual(['x-b']);
+    expect(w.query('before')).toMatchObject({ excluded: ['x-b'] });
+    followed(w, [b(13), lineFrame(14)]);
+    expect(cursors(w).slice(-2)).toEqual(['c12', 'c14']);
   });
 
   it('keeps what a page let go by a pause excluded, but not its lines (G32)', () => {
@@ -626,16 +671,18 @@ describe('seen', () => {
     expect(w.query('after')).toMatchObject({ seen: ['c2', 'c3'] });
   });
 
-  it('keys a container’s current and previous runs as one', () => {
-    const previous = { ...line(1), stream: { ...line(1).stream, previous: true } };
-    const w = landed(HEAD, { ...page(0, 0), lines: [line(0), previous] }, { pinToEnd: false });
-    expect(w.query('after')).toMatchObject({ seen: ['c1'] });
+  it('keeps the newest line of each instance of a restarted container (G43)', () => {
+    const restarted = (i: number) => ({ ...line(i), stream: { ...line(i).stream, instance: 'p-app-2' } });
+    const w = landed(TAIL, page(0, 2, { edges: END }));
+    followed(w, [lineFrame(2), { kind: 'Line', line: restarted(3) }]);
+    w.setPaused(true);
+    expect(w.followFrom()).toEqual({ cursor: 'live-end', seen: ['c2', 'c3'] });
   });
 
   it('follows from the page’s cursor with the newest line of each container, and moves on each frame', () => {
     const w = landed(TAIL, page(0, 10, { edges: END }));
     expect(w.followFrom()).toEqual({ cursor: 'live-end', seen: ['c9'] });
-    w.followed([lineFrame(10), { kind: 'Line', line: line(11, 11, 'b') }]);
+    followed(w, [lineFrame(10), { kind: 'Line', line: line(11, 11, 'b') }]);
     expect(w.followFrom()).toEqual({ cursor: 'live-end', seen: ['c10', 'c11'] });
   });
 
@@ -656,10 +703,10 @@ describe('seen', () => {
 
     const frames: TailFrame[] = [];
     const { cursor, seen } = w.followFrom();
-    const cancel = fake.tail(cursor, seen, (frame) => frames.push(frame));
+    const cancel = fake.tail(cursor, seen, noExclusions, (frame) => frames.push(frame));
     await vi.runOnlyPendingTimersAsync();
     fake.append(5);
-    w.followed(frames);
+    followed(w, frames);
     cancel();
     w.scrolledUp();
     fake.append(5);
@@ -675,14 +722,14 @@ describe('seen', () => {
 describe('followed', () => {
   it('appends less the held and goes to the end', () => {
     const w = landed(TAIL, page(0, 10, { edges: END }));
-    expect(w.followed([lineFrame(8), lineFrame(9), lineFrame(10), lineFrame(11)])).toEqual({ kind: 'toEnd' });
+    expect(followed(w, [lineFrame(8), lineFrame(9), lineFrame(10), lineFrame(11)])).toEqual({ kind: 'toEnd' });
     expect(cursors(w).slice(-3)).toEqual(['c9', 'c10', 'c11']);
     expect(w.getSnapshot().length).toBe(12);
   });
 
   it('never moves resume on a frame', () => {
     const w = landed(TAIL, page(0, 10, { edges: END }));
-    w.followed([lineFrame(10), { kind: 'Notice', notice: { code: 'n', message: 'n' } }]);
+    followed(w, [lineFrame(10), { kind: 'Notice', notice: { code: 'n', message: 'n' } }]);
     expect(w.followFrom().cursor).toBe('live-end');
   });
 
@@ -690,35 +737,72 @@ describe('followed', () => {
     const w = landed(TAIL, page(0, 10, { edges: END, notices: [{ code: 'n', message: 'n' }] }));
     const listener = vi.fn();
     w.subscribe(listener);
-    w.followed([{ kind: 'Notice', notice: { code: 'n', message: 'n' } }, lineFrame(9)]);
+    followed(w, [{ kind: 'Notice', notice: { code: 'n', message: 'n' } }, lineFrame(9)]);
     expect(listener).not.toHaveBeenCalled();
-    w.followed([lineFrame(10)]);
+    followed(w, [lineFrame(10)]);
     expect(listener).toHaveBeenCalledOnce();
   });
 
-  it('changes nothing while not following: unpinned, paused, ended or not landed', () => {
+  it('changes nothing while not following: unpinned, paused once the follow closed, ended or not landed', () => {
     const unpinned = landed(TAIL, page(0, 10, { edges: END }), { pinToEnd: false });
     const paused = landed(TAIL, page(0, 10, { edges: END }));
     paused.setPaused(true);
+    paused.followClosed();
     const ended = landed(TAIL, page(0, 10, { edges: END }));
-    ended.followed([{ kind: 'Ended', reason: 'gone' }]);
+    followed(ended, [{ kind: 'Ended', code: 'finished', reason: 'gone' }]);
     const notLanded = make();
 
+    const exclusion = { stream: line(0, 0, 'b').stream, reason: 'read-failed', message: 'm', token: 'x-b' };
+    const notice = { code: 'stream-excluded', message: 'n', exclusion };
     [unpinned, paused, ended, notLanded].forEach((w) => {
       const before = w.getSnapshot();
-      expect(w.followed([lineFrame(10), { kind: 'Notice', notice: { code: 'n', message: 'n' } }])).toEqual({
-        kind: 'none',
-      });
+      expect(followed(w, [lineFrame(10), { kind: 'Notice', notice }])).toEqual({ kind: 'none' });
       expect(w.getSnapshot()).toBe(before);
+      expect(w.excludedTokens()).toEqual([]);
     });
     expect(unpinned.query('after')).toMatchObject({ cursor: 'live-end' });
+  });
+});
+
+describe('a follow after a rotation', () => {
+  it('takes the frames of one flush as one batch, so each line at a hole’s timestamp replaces the one held', () => {
+    const held = [...range(0, 8), line(8, 8), line(9, 8)];
+    const w = landed(TAIL, { ...page(0, 10, { edges: END }), lines: held });
+    const again = (i: number, message: string, gap: LogLine['gap'] = null): TailFrame => ({
+      kind: 'Line',
+      line: { ...line(i, 8), message, gap },
+    });
+    w.followReceived(again(8, 'new 8', { after: '2026-10-15T00:00:07Z', before: '2026-10-15T00:00:08Z' }));
+    w.followReceived(again(9, 'new 9'));
+    w.followFlushed();
+    expect([w.lineAt(8).message, w.lineAt(9).message]).toEqual(['new 8', 'new 9']);
+  });
+
+  it('keeps the batch’s hole when a page lands between its frames, and lets it go at the flush', () => {
+    const held = [...range(0, 8), line(8, 8), line(9, 8)];
+    const w = landed(TAIL, { ...page(0, 10, { edges: END }), lines: held });
+    const again = (i: number, message: string, gap: LogLine['gap'] = null): TailFrame => ({
+      kind: 'Line',
+      line: { ...line(i, 8), message, gap },
+    });
+    const ticket = w.startPage('before') as number;
+    w.followReceived(again(8, 'new 8', { after: '2026-10-15T00:00:07Z', before: '2026-10-15T00:00:08Z' }));
+    w.paged(ticket, page(0, 0, { edges: START }));
+    w.followReceived(again(9, 'new 9'));
+    w.followFlushed();
+    expect([w.lineAt(8).message, w.lineAt(9).message]).toEqual(['new 8', 'new 9']);
+
+    // The next frame's batch has no hole, so a repeat is only a repeat.
+    w.followReceived(again(9, 'newer 9'));
+    w.followFlushed();
+    expect(w.lineAt(9).message).toBe('new 9');
   });
 });
 
 describe('an Ended frame', () => {
   it('closes the follow, ignores what comes after it, and opens the after edge', () => {
     const w = landed(TAIL, page(0, 10, { edges: END }));
-    w.followed([lineFrame(10), { kind: 'Ended', reason: 'the pod went away' }, lineFrame(11)]);
+    followed(w, [lineFrame(10), { kind: 'Ended', code: 'finished', reason: 'the pod went away' }, lineFrame(11)]);
     expect(w.getSnapshot()).toMatchObject({
       ended: 'the pod went away',
       following: false,
@@ -729,6 +813,187 @@ describe('an Ended frame', () => {
 
     w.landed(page(0, 3, { edges: END }), TAIL);
     expect(w.getSnapshot()).toMatchObject({ ended: null, following: true });
+  });
+
+  it.each(['', '  '])('says why by its code when its reason is blank: "%s"', (reason) => {
+    const w = landed(TAIL, page(0, 10, { edges: END }));
+    followed(w, [{ kind: 'Ended', code: 'unauthorized', reason }]);
+    expect(w.getSnapshot()).toMatchObject({ ended: 'unauthorized', following: false });
+  });
+
+  it('keeps the end when the follow closes before the flush, so play follows no more', () => {
+    const w = landed(TAIL, page(0, 10, { edges: END }));
+    w.followReceived({ kind: 'Ended', code: 'read-failed', reason: 'every container was excluded' });
+    w.setPaused(true);
+    w.followClosed();
+    w.setPaused(false);
+    expect(w.getSnapshot()).toMatchObject({ ended: 'every container was excluded', following: false });
+  });
+
+  it.each(['scrolls up', 'pauses'])(
+    'lands what the follow sends once the window %s, as though followed, until it closes (G32)',
+    (how) => {
+      const notice = { code: 'stream-excluded', message: 'ns/p/b: could not be read', exclusion: excluded('b') };
+      const b = (i: number): TailFrame => ({ kind: 'Line', line: line(i, i, 'b') });
+      const w = landed(TAIL, page(0, 10, { edges: END }));
+      if (how === 'scrolls up') w.scrolledUp();
+      else w.setPaused(true);
+      w.followReceived(b(10));
+      w.followReceived({ kind: 'Notice', notice });
+      w.followReceived(b(11));
+      // The notice and its exclusion count at once.
+      expect(w.getSnapshot()).toMatchObject({ length: 10, excluded: [excluded('b')], notices: [notice] });
+      w.followReceived({ kind: 'Ended', code: 'read-failed', reason: 'every container was excluded' });
+      expect(w.followFlushed()).toEqual({ kind: 'none' });
+      expect(w.getSnapshot()).toMatchObject({
+        ended: 'every container was excluded',
+        excluded: [excluded('b')],
+        notices: [notice],
+        length: 11,
+      });
+      expect(cursors(w).at(-1)).toBe('c10');
+      expect(w.excludedTokens()).toEqual(['x-b']);
+    },
+  );
+
+  it.each(['closes', 'fails'])('takes nothing but an end once the follow that drained %s', (how) => {
+    const notice = { code: 'stream-excluded', message: 'ns/p/b: could not be read', exclusion: excluded('b') };
+    const w = landed(TAIL, page(0, 10, { edges: END }));
+    w.scrolledUp();
+    w.followReceived(lineFrame(10));
+    if (how === 'closes') w.followClosed();
+    else w.followFailed();
+    w.followReceived(lineFrame(11));
+    w.followReceived({ kind: 'Notice', notice });
+    w.followReceived({ kind: 'Ended', code: 'finished', reason: 'gone' });
+    w.followFlushed();
+    expect(w.getSnapshot()).toMatchObject({ ended: 'gone', excluded: [], notices: [], length: 11 });
+  });
+
+  it('keeps a draining follow’s line that a page’s exclusion of its instance comes after (G32)', () => {
+    const w = landed(TAIL, page(1, 11, { edges: { ...END, prev: 'before-1' } }));
+    const ticket = w.startPage('before') as number;
+    w.scrolledUp();
+    w.followReceived(lineFrame(11));
+    w.paged(ticket, page(0, 1, { edges: START, excluded: [excluded('app')] }));
+    w.followReceived({ kind: 'Ended', code: 'finished', reason: 'gone' });
+    w.followFlushed();
+    expect(cursors(w)).toEqual(range(0, 12).map((l) => l.cursor));
+  });
+
+  it('lands no more of a draining follow once a page after moves the end it went on from (G33)', () => {
+    const w = landed(TAIL, page(0, 10, { edges: END }));
+    w.scrolledUp();
+    w.followReceived(lineFrame(10));
+    w.paged(w.startPage('after') as number, page(10, 12, { edges: END }));
+    w.followReceived(lineFrame(10));
+    w.followReceived({ kind: 'Ended', code: 'finished', reason: 'gone' });
+    w.followFlushed();
+    w.followClosed();
+    expect(cursors(w).slice(-3)).toEqual(['c9', 'c10', 'c11']);
+    expect(w.query('after')).toMatchObject({ seen: ['c11'] });
+  });
+
+  it('takes an end that arrives while not following', () => {
+    const w = landed(TAIL, page(0, 10, { edges: END }));
+    w.scrolledUp();
+    w.followReceived({ kind: 'Ended', code: 'finished', reason: 'gone' });
+    expect(w.followFlushed()).toEqual({ kind: 'none' });
+    expect(w.getSnapshot()).toMatchObject({ ended: 'gone', following: false });
+  });
+});
+
+describe('a follow over the wire', () => {
+  const streams = ['web-1', 'web-2'].map((podName) => ({
+    stream: { namespace: 'ns', podName, containerName: 'app', previous: false, instance: `${podName}-app` },
+    place: { nodeName: '', region: '', zone: '', os: '', arch: '' },
+  }));
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  async function following(fake: FakeClient) {
+    const w = make({ firstPageSize: 10, pageSize: 10 });
+    const fetched = async (query: FetchQuery) => {
+      const pending = fake.fetch(query);
+      await vi.runOnlyPendingTimersAsync();
+      return pending;
+    };
+    w.landed(await fetched(w.landing(TAIL)), TAIL);
+    // Each frame goes to the window as it arrives, as the adapter hands it on.
+    const follow = () => {
+      const { cursor, seen } = w.followFrom();
+      w.followOpened();
+      const frames: TailFrame[] = [];
+      const close = fake.tail(
+        cursor,
+        seen,
+        () => w.excludedTokens(),
+        (frame) => {
+          frames.push(frame);
+          w.followReceived(frame);
+        },
+      );
+      return { frames, close };
+    };
+    const first = follow();
+    await vi.runOnlyPendingTimersAsync();
+    return { w, fetched, follow, close: first.close, flush: () => w.followFlushed() };
+  }
+
+  it('names an instance the tail excluded, and sends it with the next page and follow (G32)', async () => {
+    const fake = new FakeClient({ lines: 20, streams, repeat: 0 });
+    const { w, fetched, follow, close, flush } = await following(fake);
+    const exclusion = fake.exclude(streams[0].stream);
+    fake.append(4);
+    flush();
+    expect(w.getSnapshot().excluded).toEqual([exclusion]);
+    const { length } = w.getSnapshot();
+    expect(length).toBe(12);
+    expect([w.lineAt(length - 2), w.lineAt(length - 1)].map(({ stream }) => stream.podName)).toEqual([
+      'web-2',
+      'web-2',
+    ]);
+    expect(w.excludedTokens()).toEqual([exclusion.token]);
+
+    // The fake refuses a token it did not write, so the page that takes it is the wire's own.
+    const query = w.query('before') as FetchQuery;
+    expect(query.excluded).toEqual([exclusion.token]);
+    w.paged(w.startPage('before') as number, await fetched(query));
+    expect(w.getSnapshot().excluded).toEqual([exclusion]);
+
+    // The next follow is sent it, so it names the instance no more and reads none of its lines.
+    close();
+    w.followClosed();
+    const next = follow();
+    await vi.runOnlyPendingTimersAsync();
+    fake.append(4);
+    expect(next.frames.map((f) => (f.kind === 'Line' ? f.line.stream.podName : f.kind))).toEqual(['web-2', 'web-2']);
+  });
+
+  it('stops following on an Ended with read-failed, and keeps paging (G42)', async () => {
+    const fake = new FakeClient({ lines: 40, streams, repeat: 0 });
+    const { w, fetched, flush } = await following(fake);
+    const exclusion = fake.exclude(streams[0].stream);
+    fake.endFollows('read-failed', 'web-1 could not be read');
+    flush();
+    expect(w.getSnapshot()).toMatchObject({
+      following: false,
+      ended: 'web-1 could not be read',
+      excluded: [exclusion],
+    });
+
+    w.paged(w.startPage('before') as number, await fetched(w.query('before') as FetchQuery));
+    expect(w.getSnapshot().length).toBe(20);
+    const after = w.query('after') as FetchQuery;
+    expect(after).toMatchObject({ kind: 'Continue', excluded: [exclusion.token] });
+    w.paged(w.startPage('after') as number, await fetched(after));
+    expect(w.getSnapshot().following).toBe(false);
   });
 });
 
@@ -790,7 +1055,7 @@ describe('publishing', () => {
     w.subscribe(listener);
     w.paged(ticket, page(5, 10));
     expect(w.getSnapshot().length).toBe(15);
-    w.followed([lineFrame(20)]);
+    followed(w, [lineFrame(20)]);
     expect(w.getSnapshot().length).toBe(16);
     expect(listener).toHaveBeenCalledTimes(2);
   });
@@ -799,7 +1064,7 @@ describe('publishing', () => {
     const w = landed(TAIL, page(0, 10, { edges: END }));
     const listener = vi.fn();
     w.subscribe(listener)();
-    w.followed([lineFrame(10)]);
+    followed(w, [lineFrame(10)]);
     expect(listener).not.toHaveBeenCalled();
   });
 });
@@ -821,7 +1086,7 @@ describe('setVisibleRange', () => {
 
   it('spans the earliest and latest visible timestamps when a follow’s lines arrived out of order', () => {
     const w = landed(TAIL, page(0, 10, { edges: END }));
-    w.followed([
+    followed(w, [
       { kind: 'Line', line: line(10, 50) },
       { kind: 'Line', line: line(11, 12) },
       { kind: 'Line', line: line(12, 40) },
@@ -832,7 +1097,7 @@ describe('setVisibleRange', () => {
 
   it('names the first visible row’s timestamp, not the earliest, when a follow’s lines arrived out of order', () => {
     const w = landed(TAIL, page(0, 10, { edges: END }));
-    w.followed([
+    followed(w, [
       { kind: 'Line', line: line(10, 50) },
       { kind: 'Line', line: line(11, 12) },
     ]);
@@ -967,7 +1232,7 @@ async function walk(seed: number) {
   }
 
   function apply(effect: Effect, heldKey: number | null) {
-    if (effect.kind === 'hold' && heldKey !== null) top = w.indexOfKey(heldKey);
+    if ((effect.kind === 'hold' || effect.kind === 'shift') && heldKey !== null) top = w.indexOfKey(heldKey);
     if (effect.kind === 'toEnd') top = maxTop();
     if (effect.kind === 'toKey') top = w.indexOfKey(effect.key);
     top = Math.min(Math.max(top, 0), maxTop());
@@ -1001,8 +1266,14 @@ async function walk(seed: number) {
   }
 
   function closeFollow() {
-    cancel?.();
+    if (cancel === null) return;
+    cancel();
     cancel = null;
+    const heldKey = topKey();
+    apply(
+      tracking(() => w.followClosed()),
+      heldKey,
+    );
   }
 
   function land(next: Anchor, pinToEnd: boolean) {
@@ -1088,18 +1359,20 @@ async function walk(seed: number) {
     if (frames.length === 0) return;
     const batch = frames;
     frames = [];
-    const wasFollowing = w.following();
+    // A follow that stopped being followed and has not closed drains into the window.
+    const open = w.following() || cancel !== null;
     const heldCursors = heldNow();
+    const heldKey = topKey();
     const effect = tracking(
-      () => w.followed(batch),
+      () => followed(w, batch),
       // The window reads no frame past an `Ended`.
-      wasFollowing ? linesBefore(batch) : [],
+      open ? linesBefore(batch) : [],
     );
     const fresh = [...heldNow()].filter((c) => !heldCursors.has(c));
     fresh.forEach((c) => byFollow.add(c));
-    if (fresh.length > 0) expect(wasFollowing, `${context}: a closed follow added lines`).toBe(true);
+    if (fresh.length > 0) expect(open, `${context}: a closed follow added lines`).toBe(true);
     if (effect.kind !== 'none') moved = true;
-    apply(effect, null);
+    apply(effect, heldKey);
     if (w.getSnapshot().ended !== null) sawEnded = true;
     checkPin(false);
   }
@@ -1110,7 +1383,7 @@ async function walk(seed: number) {
       outstanding.after = null;
       try {
         const { cursor, seen } = w.followFrom();
-        cancel = fake.tail(cursor, seen, (frame) => frames.push(frame));
+        cancel = fake.tail(cursor, seen, noExclusions, (frame) => frames.push(frame));
       } catch {
         w.followFailed();
         expect(w.getSnapshot().pinnedToEnd, `${context}: a refused follow left it pinned`).toBe(false);
@@ -1325,7 +1598,7 @@ async function walk(seed: number) {
           fake.append(1);
           break;
         case 9:
-          fake.endFollows('ended by the walk');
+          fake.endFollows('finished', 'ended by the walk');
           break;
         case 10:
           if (rand.chance(0.25)) fake.failNext('follow');
@@ -1410,9 +1683,104 @@ const BOUND = { maxLines: 10, loadMoreThreshold: 2 };
 const frames = (from: number, to: number) => range(from, to).map((l): TailFrame => ({ kind: 'Line', line: l }));
 
 describe('a follow past maxLines', () => {
+  it.each(['pause', 'scroll up'])('keeps the rows on screen when a %s takes the batch', (how) => {
+    const w = landed(TAIL, page(0, 10, { edges: END }), BOUND);
+    w.setVisibleRange(6, 9);
+    frames(10, 20).forEach((frame) => w.followReceived(frame));
+    const effect = how === 'pause' ? w.setPaused(true) : w.scrolledUp();
+    // The rows on screen and the margin above them stay, over maxLines, and the scroller moves
+    // with them.
+    expect(effect).toEqual({ kind: 'shift' });
+    expect(cursors(w)).toEqual(range(3, 20).map((l) => l.cursor));
+    expect(w.getSnapshot().firstVisible).not.toBeNull();
+  });
+
+  it.each(['pause', 'scroll up'])('answers none when a %s takes a batch the bound drops nothing for', (how) => {
+    const w = landed(TAIL, page(0, 5, { edges: END }), BOUND);
+    w.setVisibleRange(1, 4);
+    frames(5, 8).forEach((frame) => w.followReceived(frame));
+    expect(how === 'pause' ? w.setPaused(true) : w.scrolledUp()).toEqual({ kind: 'none' });
+    expect(w.getSnapshot().length).toBe(8);
+  });
+
+  it('answers a shift when the follow fails with a batch waiting that the bound drops from', () => {
+    const w = landed(TAIL, page(0, 10, { edges: END }), BOUND);
+    w.setVisibleRange(6, 9);
+    frames(10, 13).forEach((frame) => w.followReceived(frame));
+    expect(w.followFailed()).toEqual({ kind: 'shift' });
+    expect(w.getSnapshot().length).toBe(10);
+  });
+
+  it('answers a shift when the follow closes with a batch waiting that the bound drops from', () => {
+    const w = landed(TAIL, page(0, 10, { edges: END }), BOUND);
+    w.setVisibleRange(6, 9);
+    frames(10, 13).forEach((frame) => w.followReceived(frame));
+    expect(w.followClosed()).toEqual({ kind: 'shift' });
+    expect(w.getSnapshot().length).toBe(10);
+  });
+
+  it('answers a shift when an end lets in lines that arrived once a scroll up stopped the following, and the bound drops for them', () => {
+    const w = landed(TAIL, page(0, 10, { edges: END }), BOUND);
+    w.setVisibleRange(6, 9);
+    w.scrolledUp();
+    frames(10, 13).forEach((frame) => w.followReceived(frame));
+    w.followReceived({ kind: 'Ended', code: 'finished', reason: 'gone' });
+    expect(w.followFlushed()).toEqual({ kind: 'shift' });
+    expect(w.getSnapshot()).toMatchObject({ length: 10, ended: 'gone' });
+  });
+
+  it('lands no more of a draining follow once a drop at the after edge moves the end it went on from (G33)', () => {
+    const w = landed(TAIL, page(1, 11, { edges: { ...END, prev: 'before-1' } }), BOUND);
+    const ticket = w.startPage('before') as number;
+    w.setVisibleRange(1, 3);
+    w.scrolledUp();
+    w.followReceived(lineFrame(11));
+    // The page before takes the follow's line first, then drops the newest lines.
+    w.paged(ticket, page(0, 1, { edges: START }));
+    w.followReceived(lineFrame(12));
+    w.followReceived({ kind: 'Ended', code: 'finished', reason: 'gone' });
+    w.followClosed();
+    expect(cursors(w)).toEqual(range(0, 10).map((l) => l.cursor));
+    expect(w.query('after')).toMatchObject({ kind: 'Since', at: line(10).timestamp, seen: ['c9'] });
+  });
+
+  it('answers a shift when a draining follow’s line, taken ahead of a page, drops the page’s ticket', () => {
+    const w = landed(TAIL, { ...page(10, 20, { edges: END }), edges: { prev: 'before-10', ...END } }, BOUND);
+    w.setVisibleRange(5, 7);
+    const ticket = w.startPage('before') as number;
+    w.scrolledUp();
+    w.followReceived(lineFrame(20));
+    w.followReceived({ kind: 'Ended', code: 'finished', reason: 'gone' });
+    expect(w.paged(ticket, page(0, 10, { edges: START }))).toEqual({ kind: 'shift' });
+    expect(cursors(w)).toEqual(range(11, 21).map((l) => l.cursor));
+  });
+
+  it('lets go a page before whose ticket the waiting batch’s drop cleared, as a flush before it would', () => {
+    const w = landed(TAIL, { ...page(10, 20, { edges: END }), edges: { prev: 'before-10', ...END } }, BOUND);
+    w.setVisibleRange(6, 9);
+    const ticket = w.startPage('before') as number;
+    frames(20, 22).forEach((frame) => w.followReceived(frame));
+    expect(w.paged(ticket, page(0, 10, { edges: START }))).toEqual({ kind: 'none' });
+    expect(cursors(w)).toEqual(range(12, 22).map((l) => l.cursor));
+    expect(w.query('before')).toMatchObject({ kind: 'Until', at: line(11).timestamp });
+  });
+
+  it('stays at maxLines though each batch is taken by a pause, not a flush', () => {
+    const w = landed(TAIL, page(0, 10, { edges: END }), BOUND);
+    [10, 110, 210].forEach((from) => {
+      frames(from, from + 100).forEach((frame) => w.followReceived(frame));
+      w.setPaused(true);
+      w.followClosed();
+      expect(w.getSnapshot().length).toBe(10);
+      w.setPaused(false);
+      w.followOpened();
+    });
+    expect(cursors(w).at(-1)).toBe('c309');
+  });
+
   it('drops at the before edge, keeping the kept keys and moving firstKey, and goes to the end', () => {
     const w = landed(TAIL, page(0, 10, { edges: END }), BOUND);
-    expect(w.followed(frames(10, 15))).toEqual({ kind: 'toEnd' });
+    expect(followed(w, frames(10, 15))).toEqual({ kind: 'toEnd' });
     expect(cursors(w)).toEqual(range(5, 15).map((l) => l.cursor));
     expect(keys(w)).toEqual(Array.from({ length: 10 }, (_, k) => k - 4));
     const snap = w.getSnapshot();
@@ -1424,7 +1792,7 @@ describe('a follow past maxLines', () => {
 
   it('drops nothing while at or under maxLines', () => {
     const w = landed(TAIL, page(0, 5, { edges: END }), BOUND);
-    w.followed(frames(5, 10));
+    followed(w, frames(5, 10));
     expect(w.getSnapshot()).toMatchObject({ length: 10, firstKey: -4, before: { more: true } });
     expect(w.query('before')).toEqual({ kind: 'Continue', cursor: 'before-0', seen: null, limit: 20 });
   });
@@ -1561,8 +1929,11 @@ describe('the seam', () => {
 
   it('keeps the farthest stamp of every drop at the before edge, though a later drop’s lies short of it', () => {
     const w = landed(TAIL, page(0, 2, { edges: END }), { ...BOUND, maxLines: 4 });
-    w.followed([line(2, 40), line(3, 3)].map((l): TailFrame => ({ kind: 'Line', line: l })));
-    [line(4, 41), line(5, 42), line(6, 43), line(7, 44)].forEach((l) => w.followed([{ kind: 'Line', line: l }]));
+    followed(
+      w,
+      [line(2, 40), line(3, 3)].map((l): TailFrame => ({ kind: 'Line', line: l })),
+    );
+    [line(4, 41), line(5, 42), line(6, 43), line(7, 44)].forEach((l) => followed(w, [{ kind: 'Line', line: l }]));
     // Dropped c0 at 0s, c1 at 1s, c2 at 40s and c3 at 3s.
     expect(cursors(w)).toEqual(['c4', 'c5', 'c6', 'c7']);
     expect(w.query('before')).toEqual({ kind: 'Until', at: at(40), seen: ['c4'], limit: 20 });
@@ -1599,7 +1970,7 @@ describe('a drop while following', () => {
   it('protects the end it goes to, not the range before the batch, so a batch larger than the room ends at maxLines', () => {
     const w = landed(TAIL, page(0, 10, { edges: END }), BOUND);
     w.setVisibleRange(5, 9);
-    w.followed(frames(10, 20));
+    followed(w, frames(10, 20));
     expect(w.getSnapshot()).toMatchObject({ length: 10, firstKey: 1 });
 
     w.setVisibleRange(5, 9);
@@ -1609,7 +1980,7 @@ describe('a drop while following', () => {
   it('keeps the margin above the end it goes to', () => {
     const w = landed(TAIL, page(0, 10, { edges: END }), { ...BOUND, maxLines: 4 });
     w.setVisibleRange(5, 9);
-    w.followed(frames(10, 12));
+    followed(w, frames(10, 12));
     // Five lines on screen at the end and three above them stay.
     expect(w.getSnapshot().length).toBe(8);
   });
@@ -1618,7 +1989,7 @@ describe('a drop while following', () => {
     const w = landed(TAIL, page(0, 10, { edges: END }), BOUND);
     w.setVisibleRange(5, 9);
     // A batch far larger than the window takes the lines the range named.
-    w.followed(frames(10, 40));
+    followed(w, frames(10, 40));
     expect(w.getSnapshot().length).toBe(10);
     w.scrolledUp();
 

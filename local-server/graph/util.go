@@ -487,7 +487,8 @@ func noticeOf(n logs.Notice) *tools.LogsNotice {
 // cursor passed through unread.
 func tailRequestOf(in model.LogsTailInput) logs.TailRequest {
 	return logs.TailRequest{
-		Scope: valueOf(in.Scope), Since: in.Since, Seen: in.Seen, Cursor: in.Cursor, MaxMessageBytes: valueOf(in.MaxMessageBytes),
+		Scope: valueOf(in.Scope), Since: in.Since, Seen: in.Seen, Cursor: in.Cursor, Excluded: in.Excluded,
+		MaxMessageBytes: valueOf(in.MaxMessageBytes),
 	}
 }
 

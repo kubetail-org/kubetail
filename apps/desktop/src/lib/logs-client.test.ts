@@ -149,6 +149,8 @@ const answerOf = (records: unknown[], over: Partial<Answer> = {}): Answer => ({
 let respond: (request: Request) => Answer | { errors: unknown[] } = () => answerOf([]);
 
 const failed = vi.fn();
+// A view with no exclusion.
+const noExclusions = (): string[] => [];
 
 const asked = (): Request[] =>
   invokeMock.mock.calls
@@ -367,12 +369,18 @@ describe('fetch At', () => {
 });
 
 describe('follow', () => {
-  it('sends the cursor and `seen` as they came, handing on lines, notices and the end', async () => {
+  it('sends the cursor, `seen` and the exclusions as they came, handing on lines, notices and the end with its code', async () => {
     const logs = client();
     const frames: TailFrame[] = [];
-    logs.tail('f1', ['c1'], (f) => frames.push(f), failed);
+    logs.tail(
+      'f1',
+      ['c1'],
+      () => ['x-db'],
+      (f) => frames.push(f),
+      failed,
+    );
     await flush();
-    expect(dialed()).toEqual([{ id: 'cluster-1', request: { cursor: 'f1', seen: ['c1'] } }]);
+    expect(dialed()).toEqual([{ id: 'cluster-1', request: { cursor: 'f1', seen: ['c1'], excluded: ['x-db'] } }]);
 
     push({ type: 'open' });
     frame({ __typename: 'LogsTailFrame', type: 'Line', record: record(3), notice: null, ended: null });
@@ -381,18 +389,62 @@ describe('follow', () => {
     expect(frames).toEqual([
       { kind: 'Line', line: line(3) },
       { kind: 'Notice', notice: { code: 'stream-skipped', message: 'db: gone' } },
-      { kind: 'Ended', reason: 'the pod was deleted' },
+      { kind: 'Ended', code: 'scope-gone', reason: 'the pod was deleted' },
     ]);
   });
 
-  it('reconnects a watch that died with the `seen` given, then the newest line it handed on of each container', async () => {
+  it('hands on the exclusion a notice carries, and reconnects with it beside the view’s as they stand (G32)', async () => {
     vi.useFakeTimers();
-    const stop = client().tail('f1', ['s-app', 's-db'], () => {}, failed);
+    const frames: TailFrame[] = [];
+    const view = ['x-db'];
+    const stop = client().tail(
+      'f1',
+      [],
+      () => view,
+      (f) => frames.push(f),
+      failed,
+    );
+    await flush();
+    push({ type: 'open' });
+    const message = 'prod/webapp-1/sidecar: the node answered 503';
+    frame({
+      type: 'Notice',
+      record: null,
+      notice: { code: 'stream-excluded', message, exclusion: exclusionRecord() },
+      ended: null,
+    });
+    expect(frames).toEqual([{ kind: 'Notice', notice: { code: 'stream-excluded', message, exclusion: exclusion() } }]);
+    // A page the view read meanwhile excluded another instance. The view has not taken the notice's.
+    view.push('x-cache');
+
+    push({
+      type: 'next',
+      payload: { errors: [{ message: 'tailer lost' }], extensions: { subscriptionFailed: 'stream' } },
+    });
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(dialed().at(-1)).toEqual({
+      id: 'cluster-1',
+      request: { cursor: 'f1', seen: [], excluded: ['x-db', 'x-cache', 'x-sidecar'] },
+    });
+    stop();
+  });
+
+  it('reconnects a watch that died with the `seen` given, then the newest line it handed on of each instance (G43)', async () => {
+    vi.useFakeTimers();
+    const stop = client().tail('f1', ['s-app', 's-db'], noExclusions, () => {}, failed);
     await flush();
     push({ type: 'open' });
     frame({ type: 'Line', record: record(4), notice: null, ended: null });
     frame({ type: 'Line', record: record(5, 'sidecar'), notice: null, ended: null });
     frame({ type: 'Line', record: record(6), notice: null, ended: null });
+    // The container restarted: its new instance keeps a line of its own beside the earlier one's.
+    const restarted = record(7);
+    frame({
+      type: 'Line',
+      record: { ...restarted, stream: { ...restarted.stream, instance: 'containerd://app-2' } },
+      notice: null,
+      ended: null,
+    });
 
     // A watch that dies once open is the exchange's to reconnect, not a failed follow.
     push({
@@ -402,7 +454,7 @@ describe('follow', () => {
     await vi.advanceTimersByTimeAsync(1_000);
     expect(dialed().at(-1)).toEqual({
       id: 'cluster-1',
-      request: { cursor: 'f1', seen: ['s-app', 's-db', 'c6', 'c5'] },
+      request: { cursor: 'f1', seen: ['s-app', 's-db', 'c6', 'c5', 'c7'], excluded: [] },
     });
     expect(failed).not.toHaveBeenCalled();
     stop();
@@ -410,7 +462,7 @@ describe('follow', () => {
 
   it('never follows again after `Ended`', async () => {
     vi.useFakeTimers();
-    client().tail('f1', [], () => {}, failed);
+    client().tail('f1', [], noExclusions, () => {}, failed);
     await flush();
     push({ type: 'open' });
     frame({ type: 'Ended', record: null, notice: null, ended: { code: 'scope-gone', message: 'gone' } });
@@ -423,7 +475,7 @@ describe('follow', () => {
   it('fails a follow the server could not open, in its words, and never follows again', async () => {
     vi.useFakeTimers();
     const frames: TailFrame[] = [];
-    client().tail('f1', [], (f) => frames.push(f), failed);
+    client().tail('f1', [], noExclusions, (f) => frames.push(f), failed);
     await flush();
     push({ type: 'open' });
     push({
@@ -448,7 +500,7 @@ describe('follow', () => {
   it('fails a follow whose reconnect could not open, without handing a line on twice', async () => {
     vi.useFakeTimers();
     const frames: TailFrame[] = [];
-    client().tail('f1', [], (f) => frames.push(f), failed);
+    client().tail('f1', [], noExclusions, (f) => frames.push(f), failed);
     await flush();
     push({ type: 'open' });
     frame({ type: 'Line', record: record(4), notice: null, ended: null });
@@ -482,8 +534,8 @@ describe('follow', () => {
     const other = vi.fn();
     // One client: urql shares an operation only within a client.
     const logs = client();
-    logs.tail('f1', [], () => {}, failed);
-    logs.tail('f1', [], () => {}, other);
+    logs.tail('f1', [], noExclusions, () => {}, failed);
+    logs.tail('f1', [], noExclusions, () => {}, other);
     await flush();
     expect(dialed()).toHaveLength(2);
 
@@ -503,7 +555,7 @@ describe('follow', () => {
   // A field error nulls the frame: no line to hand on, and no end of the follow.
   it('hands on nothing for a frame that carries no data', async () => {
     const frames: TailFrame[] = [];
-    client().tail('f1', [], (f) => frames.push(f), failed);
+    client().tail('f1', [], noExclusions, (f) => frames.push(f), failed);
     await flush();
     push({ type: 'open' });
     push({ type: 'next', payload: { data: null, errors: [{ message: 'place unavailable' }] } });
@@ -513,9 +565,21 @@ describe('follow', () => {
     expect(failed).not.toHaveBeenCalled();
   });
 
+  // A field error nulls a Notice's notice or an Ended's ended, and the frame still has its type.
+  it('hands on nothing for a Notice with no notice, and ends with no code or reason for an Ended with none', async () => {
+    const frames: TailFrame[] = [];
+    client().tail('f1', [], noExclusions, (f) => frames.push(f), failed);
+    await flush();
+    push({ type: 'open' });
+    frame({ type: 'Notice', record: null, notice: null, ended: null });
+    frame({ type: 'Ended', record: null, notice: null, ended: null });
+
+    expect(frames).toEqual([{ kind: 'Ended', code: '', reason: '' }]);
+  });
+
   it('stops the subscription when the follow is stopped', async () => {
     const frames: TailFrame[] = [];
-    const stop = client().tail('f1', [], (f) => frames.push(f), failed);
+    const stop = client().tail('f1', [], noExclusions, (f) => frames.push(f), failed);
     await flush();
     stop();
     expect(invokeMock).toHaveBeenCalledWith('graphql_unsubscribe', { id: 1 });

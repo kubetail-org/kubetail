@@ -86,7 +86,7 @@ func followCursor(t *testing.T) pageCursor {
 			resolvedAt: at(30 * time.Minute),
 		},
 		dir:       logline.Newer,
-		positions: map[instanceKey]position{keyOf(webStream): {Cursor: lineAt(webStream.key, 30*time.Second, 0)}},
+		positions: map[InstanceKey]position{keyOf(webStream): {Cursor: lineAt(webStream.key, 30*time.Second, 0)}},
 		follow:    true,
 	}
 	c.start = c.window.start()
@@ -268,25 +268,25 @@ func TestATailTakesSeenBesideAnyStart(t *testing.T) {
 		name string
 		req  TailRequest
 		seen []logline.Cursor
-		want map[instanceKey]logline.Cursor
+		want map[InstanceKey]logline.Cursor
 	}{
 		{
 			name: "an older line than the start",
 			req:  TailRequest{Scope: webScope, Since: timeAt(time.Minute)},
 			seen: []logline.Cursor{lineAt(webStream.key, 10*time.Second, 0)},
-			want: map[instanceKey]logline.Cursor{keyOf(webStream): lineAt(webStream.key, 10*time.Second, 0)},
+			want: map[InstanceKey]logline.Cursor{keyOf(webStream): lineAt(webStream.key, 10*time.Second, 0)},
 		},
 		{
 			name: "an older line than the cursor's position",
 			req:  TailRequest{Cursor: new(follow.encode())},
 			seen: []logline.Cursor{lineAt(webStream.key, 10*time.Second, 0), lineAt(web2Stream.key, 5*time.Second, 1)},
-			want: map[instanceKey]logline.Cursor{keyOf(webStream): lineAt(webStream.key, 30*time.Second, 0), keyOf(web2Stream): lineAt(web2Stream.key, 5*time.Second, 1)},
+			want: map[InstanceKey]logline.Cursor{keyOf(webStream): lineAt(webStream.key, 30*time.Second, 0), keyOf(web2Stream): lineAt(web2Stream.key, 5*time.Second, 1)},
 		},
 		{
 			name: "a newer line beside a counted after",
 			req:  TailRequest{Cursor: new(countedAfter.encode())},
 			seen: []logline.Cursor{lineAt(webStream.key, 30*time.Second, 1)},
-			want: map[instanceKey]logline.Cursor{keyOf(webStream): lineAt(webStream.key, 30*time.Second, 1)},
+			want: map[InstanceKey]logline.Cursor{keyOf(webStream): lineAt(webStream.key, 30*time.Second, 1)},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -298,7 +298,7 @@ func TestATailTakesSeenBesideAnyStart(t *testing.T) {
 			_, c, _, err := tailStartCursor(tc.req, at(time.Hour))
 			require.NoError(t, err)
 
-			got := map[instanceKey]logline.Cursor{}
+			got := map[InstanceKey]logline.Cursor{}
 			for key, p := range c.positions {
 				got[key] = p.Cursor
 			}
@@ -3347,9 +3347,9 @@ func TestATailThatCannotNameAHoleFailsToEnd(t *testing.T) {
 // fails the ending with the cancel (G21, G42).
 func TestATailEndingNamesAHoleItsCursorOwesAnInstanceItNeverRead(t *testing.T) {
 	t.Parallel()
-	key := instanceKey{Namespace: "prod", PodName: "web-1", ContainerName: "app", ContainerID: "c-web-1"}
+	key := InstanceKey{Namespace: "prod", PodName: "web-1", ContainerName: "app", ContainerID: "c-web-1"}
 	hole := holeOver(posAt(9*time.Second).TS, posAt(40*time.Second).TS)
-	start := pageCursor{scope: web1Scope, positions: map[instanceKey]position{key: {hole: hole}}}
+	start := pageCursor{scope: web1Scope, positions: map[InstanceKey]position{key: {hole: hole}}}
 	gone := func() *tail {
 		tl := newTail(nil, "7", nil, nil, start, nil, TailRequest{})
 		markGone(tl, web1Scope, true)

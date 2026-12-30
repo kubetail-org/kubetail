@@ -33,7 +33,8 @@ const AT: Anchor = { kind: 'At', at: '2026-10-15T00:01:00Z' };
 
 // --- The layout stub. jsdom lays nothing out, so the scroller is 200px tall, every row is
 // `rowHeight(key)` tall, `scrollHeight` is the sizer the render function draws, and
-// `scrollTop` clamps as a browser's and fires `scroll`. ---
+// `scrollTop` clamps as a browser's and fires `scroll`. A read clamps it to the sizer drawn now,
+// as the layout a read forces does, and fires nothing: a browser fires that scroll later. ---
 
 const VIEW = 200;
 let viewHeight = VIEW;
@@ -128,7 +129,9 @@ function stubLayout() {
   });
   stub('scrollTop', {
     get(this: HTMLElement) {
-      return tops.get(this) ?? 0;
+      const top = Math.min(tops.get(this) ?? 0, maxTop(this));
+      tops.set(this, top);
+      return top;
     },
     set(this: HTMLElement, value: number) {
       const next = Math.min(Math.max(0, Math.round(value)), maxTop(this));
@@ -197,6 +200,7 @@ type Fetch = { query: FetchQuery; resolve: (page: Page) => void; reject: (error:
 type Follow = {
   cursor: Cursor;
   seen: Cursor[];
+  excluded: () => string[];
   onFrame: (frame: TailFrame) => void;
   onFailed: (error: unknown) => void;
   closed: boolean;
@@ -211,12 +215,12 @@ function scripted() {
       new Promise<Page>((resolve, reject) => {
         fetches.push({ query, resolve, reject });
       }),
-    tail: (cursor, seen, onFrame, onFailed) => {
+    tail: (cursor, seen, excluded, onFrame, onFailed) => {
       if (state.refuseFollow) {
         state.refuseFollow = false;
         throw new Error('refused');
       }
-      const follow: Follow = { cursor, seen, onFrame, onFailed, closed: false };
+      const follow: Follow = { cursor, seen, excluded, onFrame, onFailed, closed: false };
       follows.push(follow);
       return () => {
         follow.closed = true;
@@ -691,6 +695,7 @@ describe('the follow', () => {
     expect(s.follows).toEqual([]);
     await landTail(s);
     expect(s.open().map((f) => f.cursor)).toEqual(['live-end']);
+    expect(s.open()[0].excluded()).toEqual([]);
     expect(m.state().following).toBe(true);
   });
 
@@ -749,21 +754,45 @@ describe('the follow', () => {
 });
 
 describe('the pause', () => {
-  it('closes the follow, drops the batch still waiting, and opens it again on play when pinned', async () => {
+  it('closes the follow, keeps the lines it sent without going to them, and opens it again on play when pinned', async () => {
     const s = scripted();
     const m = mount({ client: s.client });
     await landTail(s);
     const [follow] = s.open();
+    const { scrollTop } = m.scroller();
     await send(follow, [lineFrame(150)]);
     m.rerender({ paused: true });
     await flush();
     expect(follow.closed).toBe(true);
     await frame(2);
-    expect(m.view.queryByText('line 150')).toBeNull();
-    expect(m.state().following).toBe(false);
+    expect(m.state()).toMatchObject({ length: 151, following: false });
+    expect(m.scroller().scrollTop).toBe(scrollTop);
     m.rerender({ paused: false });
     await flush();
     expect(s.open().map((f) => f.cursor)).toEqual(['live-end']);
+  });
+
+  it('keeps the exclusion a follow sent before the pause, so the follow it opens on play leaves the instance out (G32)', async () => {
+    const s = scripted();
+    const m = mount({ client: s.client });
+    await landTail(s);
+    const [follow] = s.open();
+    const exclusion = {
+      stream: { ...line(0).stream, containerName: 'sidecar' },
+      reason: 'read-failed',
+      message: 'the node did not answer',
+      token: 'x-sidecar',
+    };
+    await send(follow, [
+      lineFrame(150),
+      { kind: 'Notice', notice: { code: 'stream-excluded', message: 'm', exclusion } },
+    ]);
+    m.rerender({ paused: true });
+    await flush();
+    expect(m.state()).toMatchObject({ length: 151, excluded: [exclusion] });
+    m.rerender({ paused: false });
+    await flush();
+    expect(s.open()[0].excluded()).toEqual(['x-sidecar']);
   });
 
   it('lands a jump paused, opening no follow and paging nothing after', async () => {
@@ -1227,6 +1256,18 @@ describe('measure', () => {
     return { s, m, el: m.scroller() };
   }
 
+  it('moves nothing on a landing with no line', async () => {
+    const s = scripted();
+    const m = mount({ client: s.client, anchor: AT });
+    await flush();
+    await answer(s.fetches[0], page(0, 0));
+    await frame(3);
+    act(() => m.ref.current?.measure());
+    await frame(2);
+    expect(m.scroller().scrollTop).toBe(0);
+    expect(m.keys()).toEqual([]);
+  });
+
   it('keeps the first visible row where it was when every row changes height', async () => {
     const { m, el } = await landAt();
     await scrollTo(el, 75 * 20 + 7);
@@ -1367,6 +1408,86 @@ describe('the bound', () => {
     expect(m.scroller().scrollTop).toBe(20 * 20 - VIEW);
     expect(s.fetches).toHaveLength(1);
   });
+
+  it('keeps the rows on screen when a pause drops taller rows than the batch adds, though the commit clamps the scroll', async () => {
+    // The fifty rows the bound drops are 60px; the hundred the batch adds, 20px. The content
+    // shrinks by 1000px, below where the scroll sat.
+    lineHeight = (cursor) => (Number(cursor.slice(1)) < 50 ? 60 : 20);
+    const s = scripted();
+    const m = mount({
+      client: s.client,
+      maxLines: 200,
+      loadMoreThreshold: 10,
+      estimateRowHeight: (l) => (lineHeight as (cursor: string) => number)(l.cursor),
+    });
+    await landTail(s);
+    await send(
+      s.open()[0],
+      lines(150, 250).map((l): TailFrame => ({ kind: 'Line', line: l })),
+    );
+    const el = m.scroller();
+    const top = el.scrollTop;
+    const { firstVisible } = m.state();
+    m.rerender({ paused: true });
+    await flush();
+    await frame(2);
+    expect(m.state()).toMatchObject({ length: 200, following: false, firstVisible });
+    expect(el.scrollTop).toBe(top - 50 * 60);
+  });
+
+  // Fifty of a waiting batch of a hundred go over a bound of 200, and fifty rows of 20px are
+  // dropped above the view.
+  it.each(['pause', 'wheel up'])(
+    'keeps the rows on screen when a %s takes a batch the bound drops from',
+    async (how) => {
+      const s = scripted();
+      const m = mount({ client: s.client, maxLines: 200, loadMoreThreshold: 10 });
+      await landTail(s);
+      await send(
+        s.open()[0],
+        lines(150, 250).map((l): TailFrame => ({ kind: 'Line', line: l })),
+      );
+      const el = m.scroller();
+      if (how === 'pause') {
+        m.rerender({ paused: true });
+        await flush();
+      } else {
+        await input(el, () => fireEvent.wheel(el, { deltaY: -100 }), BOTTOM - 100);
+      }
+      await frame(2);
+      expect(m.state()).toMatchObject({ length: 200, following: false });
+      // The wheel's own 100px still lands.
+      const top = how === 'pause' ? BOTTOM : BOTTOM - 100;
+      expect(el.scrollTop).toBe(top - 50 * 20);
+      expect(m.state().firstVisible).toBe(line(top / 20).timestamp);
+    },
+  );
+
+  it.each(['before', 'after'])(
+    'keeps the rows on screen and the wheel’s own move when a re-measure lands %s a wheel up that drops',
+    async (order) => {
+      const s = scripted();
+      const m = mount({ client: s.client, maxLines: 200, loadMoreThreshold: 10 });
+      await landTail(s);
+      await send(
+        s.open()[0],
+        lines(150, 250).map((l): TailFrame => ({ kind: 'Line', line: l })),
+      );
+      const el = m.scroller();
+      const wheel = () => {
+        fireEvent.wheel(el, { deltaY: -100 });
+        el.scrollTo({ top: BOTTOM - 100 });
+      };
+      await act(async () => {
+        if (order === 'before') m.ref.current!.measure();
+        wheel();
+        if (order === 'after') m.ref.current!.measure();
+      });
+      await frame(3);
+      expect(m.state()).toMatchObject({ length: 200, following: false });
+      expect(el.scrollTop).toBe(BOTTOM - 100 - 50 * 20);
+    },
+  );
 
   it('pages the dropped lines in again on a scroll up, the first visible row where it was, and pins again at the bottom', async () => {
     const s = scripted();

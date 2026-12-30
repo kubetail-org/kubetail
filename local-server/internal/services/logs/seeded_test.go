@@ -411,7 +411,7 @@ func (g gen) request(w world) FetchRequest {
 	if g.chance(0.3) {
 		req.Grep = []string{"^a", "[bc]", "^d1", "^zz"}[g.IntN(4)]
 	}
-	var excluded map[instanceKey]bool
+	var excluded map[InstanceKey]bool
 	if g.built.excluded && g.excluded.Float64() < 0.2 {
 		excluded = g.exclusions(w)
 	}
@@ -447,8 +447,8 @@ func (g gen) request(w world) FetchRequest {
 
 // exclusions is about a third of the instances w's view reads, never every one: a view
 // whose every instance is excluded is an error (G35).
-func (g gen) exclusions(w world) map[instanceKey]bool {
-	out := map[instanceKey]bool{}
+func (g gen) exclusions(w world) map[InstanceKey]bool {
+	out := map[InstanceKey]bool{}
 	read := w.read(nil)
 	for _, in := range read {
 		if g.excluded.Float64() < 0.3 {
@@ -501,7 +501,7 @@ func (g gen) padding(most int) Padding {
 
 // linesAfter is how many lines of every instance the view reads, but those excluded,
 // are stamped after t.
-func (w world) linesAfter(t time.Time, excluded map[instanceKey]bool) int {
+func (w world) linesAfter(t time.Time, excluded map[InstanceKey]bool) int {
 	n := 0
 	for _, in := range w.read(excluded) {
 		for _, l := range in.lines {

@@ -78,7 +78,11 @@ export type FetchQuery = (
   | { kind: 'Continue'; cursor: Cursor; seen: Cursor[] | null; limit: number }
 ) & { excluded?: string[] };
 
-export type Notice = { code: string; message: string };
+/**
+ * Something a page or a follow could not do. `exclusion` is set on a follow's `stream-excluded`
+ * notice alone, and is the instance it excluded. A page lists its own in `excluded`.
+ */
+export type Notice = { code: string; message: string; exclusion?: Exclusion };
 
 export type Page = {
   /** Oldest first, as the client sorted them, whatever the query. */
@@ -97,23 +101,29 @@ export type Page = {
   excluded: Exclusion[];
 };
 
-/** `Ended` is the last frame: the tail is over, and tailing again would end the same way. */
+/**
+ * `Ended` is the last frame: the tail is over, and tailing again would end the same way. `code` is
+ * the wire's (`read-failed`, `finished`, `unauthorized`…), `reason` is for people.
+ */
 export type TailFrame =
   | { kind: 'Line'; line: LogLine }
   | { kind: 'Notice'; notice: Notice }
-  | { kind: 'Ended'; reason: string };
+  | { kind: 'Ended'; code: string; reason: string };
 
 /** Where lines come from. Anything that implements it can feed the window. */
 export type Client = {
   fetch: (query: FetchQuery) => Promise<Page>;
   /**
    * Calls back per frame from a page's `next` or `follow`, past each line in `seen` for its
-   * container, until the function it answers is called. A tail that cannot open throws, or,
-   * when it learns so later, calls `onFailed` once and sends nothing after.
+   * container, until the function it answers is called. `excluded` answers the view's exclusions
+   * as they stand, each a token as a `FetchQuery` sends them: the tail calls it on open and on
+   * each reconnect, and reads no instance it names. A tail that cannot open throws, or, when it
+   * learns so later, calls `onFailed` once and sends nothing after.
    */
   tail: (
     cursor: Cursor,
     seen: Cursor[],
+    excluded: () => string[],
     onFrame: (frame: TailFrame) => void,
     onFailed: (error: unknown) => void,
   ) => () => void;

@@ -15,6 +15,7 @@
 package logswatch
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -58,40 +59,66 @@ type watch struct {
 	now    func() time.Time
 
 	// Set by Wait alone, read by End after it: the lines held, as the model reads
-	// them, and their size; the notices; full, why the watch filled, "" until it
-	// does; reason, the tail's own end, "" with none; failed, a tail that ended
-	// on an error; endedAt, when the tail let go.
-	recs    []logline.Record
-	size    int
-	notices logsinput.Notices
-	full    string
-	reason  string
-	failed  bool
-	endedAt time.Time
+	// them, and their size; the notices; excluded, one line per instance the tail
+	// excluded, under a budget of its own, so a day of notices crowds none out;
+	// excludedKeys, those instances; full, why the watch filled, "" until it does;
+	// reason, the tail's own end, "" with none; failed, a tail that ended on an
+	// error; endedAt, when the tail let go.
+	recs         []logline.Record
+	size         int
+	notices      logsinput.Notices
+	excluded     logsinput.Notices
+	excludedKeys map[logs.InstanceKey]struct{}
+	full         string
+	reason       string
+	failed       bool
+	endedAt      time.Time
 }
 
 // Wait reads the tail until it closes, holding each line until the watch is
-// full and each notice while the notices fit their budget. A cancelled tail
-// closes with no frame and no error, so a fill, a stop and the deadline all close
-// it the same way: End tells them apart. The tail orders lines per container
-// only, so the lines held are sorted once it is done.
+// full, each instance the tail excluded, and each notice while the notices fit
+// their budget. A cancelled tail closes with no frame and no error, so a fill, a
+// stop and the deadline all close it the same way: End tells them apart. The tail
+// orders lines per container only, so the lines held are sorted once it is done.
 func (w *watch) Wait() {
 	defer w.cancel()
 	for f := range w.stream.Frames {
 		switch {
 		case f.Record != nil && w.full == "":
 			w.hold(*f.Record)
+		case f.Notice != nil && f.Notice.Exclusion != nil:
+			w.exclude(*f.Notice.Exclusion)
 		case f.Notice != nil:
 			// A day-long tail raises a stream-skipped notice each time a stream
 			// restarts, and nothing but the notices' budget bounds them.
 			w.notices.Add(*f.Notice)
 		case f.Ended != nil:
-			w.reason = strings.TrimSpace(logline.ForModel(f.Ended.Reason))
+			// End reads an empty reason as no end, so one with no words is its code.
+			w.reason = cmp.Or(strings.TrimSpace(logline.ForModel(f.Ended.Reason)), string(f.Ended.Code))
 		}
 	}
 	w.failed = w.stream.Err() != nil
 	w.endedAt = w.now()
 	slices.SortStableFunc(w.recs, logline.CompareLines)
+}
+
+// exclude holds e unless its instance is held already: a restart turns Previous
+// on for the same instance. Past the budget an exclusion is only counted, a
+// repeat too, so a day of them keeps no key.
+func (w *watch) exclude(e logs.Exclusion) {
+	if w.excluded.Full() {
+		w.excluded.AddExcluded(e)
+		return
+	}
+	key := e.Key()
+	if _, ok := w.excludedKeys[key]; ok {
+		return
+	}
+	if w.excludedKeys == nil {
+		w.excludedKeys = map[logs.InstanceKey]struct{}{}
+	}
+	w.excludedKeys[key] = struct{}{}
+	w.excluded.AddExcluded(e)
 }
 
 // hold keeps rec as the service cut it, its message through logline.ForModel, and
@@ -163,9 +190,9 @@ func stopText(by string) string {
 }
 
 // text is the watch as the model reads it, a LogsRead sample: a header naming the
-// sources, the pattern, the window and why it ended, then its notices and the
-// count left out, then one line per match, oldest first. The header is cluster
-// text, redacted as a read's is.
+// sources, the pattern, the window and why it ended, then each instance the tail
+// excluded, then its notices and the count left out, then one line per match,
+// oldest first. The header is cluster text, redacted as a read's is.
 func (w *watch) text(status tools.WatchStatus, because string) string {
 	sources := logsinput.SourcesText(logsinput.SourcesOf(w.scope.Sources))
 	var head string
@@ -188,7 +215,8 @@ func (w *watch) text(status tools.WatchStatus, because string) string {
 		}
 		head += " " + w.windowText("from", "until") + ", ended because " + because
 	}
-	lines := append([]string{safe.Redact(head + ".")}, w.notices.Lines()...)
+	lines := append([]string{safe.Redact(head + ".")}, w.excluded.Lines()...)
+	lines = append(lines, w.notices.Lines()...)
 	for _, rec := range w.recs {
 		lines = append(lines, logsinput.LineText(rec, ""))
 	}

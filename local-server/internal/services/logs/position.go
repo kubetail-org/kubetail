@@ -28,16 +28,16 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/refusal"
 )
 
-// instanceKey names one container instance: its container and the runtime's id of the
+// InstanceKey names one container instance: its container and the runtime's id of the
 // instance. A cursor's position, a reader, a syncer and an exclusion each belong to one.
-type instanceKey struct {
+type InstanceKey struct {
 	logline.ContainerKey
 	ContainerID string
 }
 
 // keyOf is the instance st reads.
-func keyOf(st stream) instanceKey {
-	return instanceKey{
+func keyOf(st stream) InstanceKey {
+	return InstanceKey{
 		Namespace: st.key.Namespace, PodName: st.key.PodName, ContainerName: st.key.ContainerName,
 		ContainerID: st.gen.instance,
 	}
@@ -59,15 +59,15 @@ type position struct {
 }
 
 // keyOfRecord is the instance rec is a line of.
-func keyOfRecord(rec logline.Record) instanceKey {
-	return instanceKey{ContainerKey: logline.CursorOf(rec).ContainerKey, ContainerID: rec.ContainerID}
+func keyOfRecord(rec logline.Record) InstanceKey {
+	return InstanceKey{ContainerKey: logline.CursorOf(rec).ContainerKey, ContainerID: rec.ContainerID}
 }
 
 // countByInstance is how many of records each instance gave. A page holds a prefix of
 // each reader's records, so an instance's count is how many of its reader's the page
 // shows.
-func countByInstance(records []logline.Record) map[instanceKey]int {
-	out := map[instanceKey]int{}
+func countByInstance(records []logline.Record) map[InstanceKey]int {
+	out := map[InstanceKey]int{}
 	for _, rec := range records {
 		out[keyOfRecord(rec)]++
 	}
@@ -280,7 +280,7 @@ func (c pageCursor) cursorBack(readerResults []readerResult) pageCursor {
 	out := c
 	out.dir, out.moves = c.dir.Back(), 0
 	out.start = c.window.edgeBehind(out.dir)
-	out.positions = map[instanceKey]position{}
+	out.positions = map[InstanceKey]position{}
 	for _, rr := range readerResults {
 		if c.excludes(rr.st) {
 			continue
@@ -454,8 +454,8 @@ func (e paddingEdge) mergePlace(readerResults []readerResult) mergePlace {
 }
 
 // instance is the instance of e's line.
-func (e paddingEdge) instance() instanceKey {
-	return instanceKey{ContainerKey: e.line.ContainerKey, ContainerID: e.line.ContainerID}
+func (e paddingEdge) instance() InstanceKey {
+	return InstanceKey{ContainerKey: e.line.ContainerKey, ContainerID: e.line.ContainerID}
 }
 
 // compareStream orders st against the instance of e's line as G11 breaks a tie
@@ -537,7 +537,7 @@ func (c pageCursor) cutAtEdge(records []logline.Record, readerResults []readerRe
 	if e == nil || e.line == nil {
 		return records, false
 	}
-	streams := make(map[instanceKey]stream, len(readerResults))
+	streams := make(map[InstanceKey]stream, len(readerResults))
 	for _, rr := range readerResults {
 		streams[keyOf(rr.st)] = rr.st
 	}
@@ -576,9 +576,9 @@ func wholeMoment(p logstore.Pos, dir logline.Direction) logstore.Pos {
 
 // positionsAhead is where each instance the page read goes on from, the way it reads
 // (nextCursors), and whether any passed a line.
-func (c pageCursor) positionsAhead(readerResults []readerResult, records []logline.Record, cut *mergePlace) (map[instanceKey]position, bool) {
+func (c pageCursor) positionsAhead(readerResults []readerResult, records []logline.Record, cut *mergePlace) (map[InstanceKey]position, bool) {
 	shown := countByInstance(records)
-	out := map[instanceKey]position{}
+	out := map[InstanceKey]position{}
 	moved := false
 	for rank, rr := range readerResults {
 		if c.excludes(rr.st) {
@@ -729,7 +729,7 @@ func decodeSeen(seen []string) ([]logline.Cursor, error) {
 // (holdsSeen), so its instance reads from the window's edge, or goes on from c's own
 // position: a page cursor holds no position outside its window (decodeCursor).
 func (c pageCursor) withSeen(seen []logline.Cursor, resolved []stream) pageCursor {
-	c.positions = mergeSeen(c.positions, seen, c.dir, func(key instanceKey, line logline.Cursor) bool {
+	c.positions = mergeSeen(c.positions, seen, c.dir, func(key InstanceKey, line logline.Cursor) bool {
 		i := slices.IndexFunc(resolved, func(st stream) bool { return keyOf(st) == key })
 		return i >= 0 && c.holdsSeen(line, resolved[i], resolved)
 	})
@@ -739,14 +739,14 @@ func (c pageCursor) withSeen(seen []logline.Cursor, resolved []stream) pageCurso
 // mergeSeen is positions with seen merged in, the farther of two lines of one instance
 // going dir standing. An entry keep rejects is dropped; a nil keep drops none. An entry
 // that takes a position's place keeps the hole it owes (G21).
-func mergeSeen(positions map[instanceKey]position, seen []logline.Cursor, dir logline.Direction, keep func(instanceKey, logline.Cursor) bool) map[instanceKey]position {
+func mergeSeen(positions map[InstanceKey]position, seen []logline.Cursor, dir logline.Direction, keep func(InstanceKey, logline.Cursor) bool) map[InstanceKey]position {
 	if len(seen) == 0 {
 		return positions
 	}
-	merged := make(map[instanceKey]position, len(positions)+len(seen))
+	merged := make(map[InstanceKey]position, len(positions)+len(seen))
 	maps.Copy(merged, positions)
 	for _, line := range seen {
-		key := instanceKey{ContainerKey: line.ContainerKey, ContainerID: line.ContainerID}
+		key := InstanceKey{ContainerKey: line.ContainerKey, ContainerID: line.ContainerID}
 		if keep != nil && !keep(key, line) {
 			continue
 		}

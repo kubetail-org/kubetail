@@ -151,9 +151,9 @@ function watchClient(client: Client, record: (error: string | null) => void): Cl
           throw error;
         },
       ),
-    tail: (cursor, seen, onFrame, onFailed) => {
+    tail: (cursor, seen, excluded, onFrame, onFailed) => {
       try {
-        const stop = client.tail(cursor, seen, onFrame, (error) => {
+        const stop = client.tail(cursor, seen, excluded, onFrame, (error) => {
           record(errorText(error));
           onFailed(error);
         });

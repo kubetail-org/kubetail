@@ -170,6 +170,21 @@ describe('a line with a hole under a held cursor', () => {
     expect(lines.at(0).message).toBe('m-x');
   });
 
+  it('takes the place of a line earlier in its own batch under its cursor', () => {
+    const lines = new Lines();
+    lines.reset([line('a')], 0);
+    expect(lines.append([{ ...line('b'), message: 'original' }, holed('b', 'rotated')])).toBe(1);
+    expect(cursors(lines)).toEqual(['a', 'b']);
+    expect(lines.at(1)).toMatchObject({ message: 'rotated', gap: { after: '2026-10-14T23:59:59Z' } });
+  });
+
+  it('counts the holes of the batch’s earlier lines, given with them', () => {
+    const lines = new Lines();
+    lines.reset([line('c0'), line('c1')], 0);
+    expect(lines.append([{ ...line('c1'), message: 'z' }], [holed('c0', 'y')])).toBe(0);
+    expect(lines.at(1).message).toBe('z');
+  });
+
   it('leaves the held lines of its timestamp that a later batch repeats alone', () => {
     const lines = new Lines();
     lines.reset([line('c0'), line('c1')], 0);

@@ -51,7 +51,7 @@ type pageCursor struct {
 	// there. It is a moment, and its own field: a tail clears the window's end.
 	start logline.Bound
 	// positions is the last line each instance passed, which it goes on from.
-	positions map[instanceKey]position
+	positions map[InstanceKey]position
 	// passedBefore and passedAfter are how many lines of each counted padding with no
 	// edge lie between the range's bound and the cursor's place, 0 for a place outside
 	// the padding. Toward the padding the pages owe its count less these (owedIn, G3).
@@ -359,7 +359,7 @@ func (j cursorJSON) cursor() (pageCursor, error) {
 		return pageCursor{}, errBadCursor
 	}
 	if len(j.Positions) > 0 {
-		c.positions = make(map[instanceKey]position, len(j.Positions))
+		c.positions = make(map[InstanceKey]position, len(j.Positions))
 	}
 	for _, pj := range j.Positions {
 		if pj.Ordinal == nil || !inBounds(&pj.Time) || !rw.reaches(pj.Time) || pj.Hole != nil && !validHole(*pj.Hole) {
@@ -369,7 +369,7 @@ func (j cursorJSON) cursor() (pageCursor, error) {
 			Namespace: pj.Namespace, PodName: pj.Pod, ContainerName: pj.Container,
 			ContainerID: pj.ContainerID, Timestamp: pj.Time.UTC(), Ordinal: *pj.Ordinal,
 		}
-		key := instanceKey{ContainerKey: p.ContainerKey, ContainerID: p.ContainerID}
+		key := InstanceKey{ContainerKey: p.ContainerKey, ContainerID: p.ContainerID}
 		_, twice := c.positions[key]
 		named := p.IsLine() && !pj.AtCut || pj.AtCut && isCutPlace(p.Cursor)
 		// A cut names no line to sum.
@@ -536,7 +536,7 @@ func (j scopeJSON) scope() Scope {
 
 // compareInstances orders two instances by namespace, pod, container, then the
 // runtime's id.
-func compareInstances(a, b instanceKey) int {
+func compareInstances(a, b InstanceKey) int {
 	return cmp.Or(logline.CompareNames(a.ContainerKey, b.ContainerKey), cmp.Compare(a.ContainerID, b.ContainerID))
 }
 

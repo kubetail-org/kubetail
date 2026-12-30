@@ -26,6 +26,9 @@ function stream(pod: string, weight?: number): FakeStream {
   };
 }
 
+// A view with no exclusion.
+const noExclusions = (): string[] => [];
+
 const first = (limit = 10): FetchQuery => ({ kind: 'First', limit });
 const last = (limit = 10): FetchQuery => ({ kind: 'Last', limit });
 const at = (moment: string, limit = 10): FetchQuery => ({ kind: 'At', at: moment, limit });
@@ -302,8 +305,8 @@ describe('what the fake refuses', () => {
   it('throws from follow with a cursor that is not a `next` or `follow` it wrote', async () => {
     const fake = new FakeClient({ lines: 10 });
     const tail = await fetchNow(fake, last(3));
-    expect(() => fake.tail('elsewhere', [], () => {})).toThrow(Error);
-    expect(() => fake.tail(tail.edges.prev as Cursor, [], () => {})).toThrow(Error);
+    expect(() => fake.tail('elsewhere', [], noExclusions, () => {})).toThrow(Error);
+    expect(() => fake.tail(tail.edges.prev as Cursor, [], noExclusions, () => {})).toThrow(Error);
   });
 });
 
@@ -361,9 +364,14 @@ describe('time', () => {
   });
 });
 
-function record(fake: FakeClient, cursor: Cursor, seen: Cursor[] = []) {
+function record(fake: FakeClient, cursor: Cursor, seen: Cursor[] = [], excluded: string[] = []) {
   const frames: TailFrame[] = [];
-  const cancel = fake.tail(cursor, seen, (frame) => frames.push(frame));
+  const cancel = fake.tail(
+    cursor,
+    seen,
+    () => excluded,
+    (frame) => frames.push(frame),
+  );
   const lines = () =>
     indexes(
       fake,
@@ -462,8 +470,8 @@ describe('the knobs', () => {
     const fake = new FakeClient({ lines: 10 });
     const end = await liveEnd(fake);
     fake.failNext('follow');
-    expect(() => fake.tail(end, [], () => {})).toThrow(Error);
-    expect(() => fake.tail(end, [], () => {})).not.toThrow();
+    expect(() => fake.tail(end, [], noExclusions, () => {})).toThrow(Error);
+    expect(() => fake.tail(end, [], noExclusions, () => {})).not.toThrow();
   });
 
   it('keeps a skipped stream out of every page and follow, and names it in a notice, until unskipped', async () => {
@@ -509,8 +517,13 @@ describe('the knobs', () => {
     await vi.advanceTimersByTimeAsync(0);
     fake.append(2);
     expect(follow.lines()).toEqual([10]);
+    expect(follow.frames[0]).toEqual({
+      kind: 'Notice',
+      notice: { code: 'stream-excluded', message: 'default/b/app: the fake may not read it', exclusion: excluded },
+    });
 
-    // Working again, it is read by a query that does not send its exclusion, a follow too.
+    // Working again, it is read by a query that does not send its exclusion, and a follow opened
+    // without it. The follow that excluded it never reads it again (G29).
     fake.recover(b.stream);
     const sent = await fetchNow(fake, { ...first(12), excluded: [excluded.token] });
     expect(sent.lines.map((l) => l.stream.podName)).toEqual(['a', 'a', 'a', 'a', 'a', 'a']);
@@ -519,7 +532,82 @@ describe('the knobs', () => {
     expect(sent.notices).toEqual([]);
     expect((await fetchNow(fake, first(20))).lines).toHaveLength(12);
     fake.append(2);
-    expect(follow.lines()).toEqual([10, 12, 13]);
+    expect(follow.lines()).toEqual([10, 12]);
+    const fresh = record(fake, await liveEnd(fake));
+    await vi.advanceTimersByTimeAsync(0);
+    fake.append(2);
+    expect(fresh.lines()).toEqual([14, 15]);
+    expect(fresh.frames.every((f) => f.kind === 'Line')).toBe(true);
+  });
+
+  it('names an instance it excludes under a live follow once, in a notice that carries the exclusion', async () => {
+    const a = stream('a');
+    const b = stream('b');
+    const fake = new FakeClient({ lines: 4, streams: [a, b], repeat: 0 });
+    const follow = record(fake, await liveEnd(fake));
+    await vi.advanceTimersByTimeAsync(0);
+    fake.append(2);
+    const excluded = fake.exclude(b.stream);
+    fake.exclude(b.stream);
+    fake.append(2);
+    expect(follow.frames.map((f) => (f.kind === 'Line' ? indexes(fake, [f.line])[0] : f))).toEqual([
+      4,
+      5,
+      {
+        kind: 'Notice',
+        notice: { code: 'stream-excluded', message: 'default/b/app: the fake could not read it', exclusion: excluded },
+      },
+      6,
+    ]);
+  });
+
+  it('names an instance it excludes before a follow’s replay in a notice ahead of the replay', async () => {
+    const a = stream('a');
+    const b = stream('b');
+    const fake = new FakeClient({ lines: 4, streams: [a, b], repeat: 0 });
+    const head = await fetchNow(fake, first(1));
+    const follow = record(fake, head.edges.next as Cursor);
+    const excluded = fake.exclude(b.stream);
+    expect(follow.frames).toEqual([]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(follow.frames[0]).toEqual({
+      kind: 'Notice',
+      notice: { code: 'stream-excluded', message: 'default/b/app: the fake could not read it', exclusion: excluded },
+    });
+    // The replay is lines 1 to 3, less b's.
+    const replayed = follow.lines();
+    expect(replayed.length).toBeGreaterThan(0);
+    expect(replayed.every((i) => fake.lineAt(i).stream.podName === 'a')).toBe(true);
+    expect(follow.frames).toHaveLength(1 + replayed.length);
+  });
+
+  it.each(['failing still', 'working again'])(
+    'names no instance a follow was sent, and reads none of its lines, %s',
+    async (state) => {
+      const a = stream('a');
+      const b = stream('b');
+      const fake = new FakeClient({ lines: 4, streams: [a, b], repeat: 0 });
+      const excluded = fake.exclude(b.stream);
+      if (state === 'working again') fake.recover(b.stream);
+      const follow = record(fake, await liveEnd(fake), [], [excluded.token]);
+      await vi.advanceTimersByTimeAsync(0);
+      fake.append(2);
+      expect(follow.frames).toHaveLength(1);
+      expect(follow.lines()).toEqual([4]);
+    },
+  );
+
+  it('refuses a follow sent an exclusion it did not write', async () => {
+    const fake = new FakeClient({ lines: 4 });
+    const end = await liveEnd(fake);
+    expect(() =>
+      fake.tail(
+        end,
+        [],
+        () => ['elsewhere'],
+        () => {},
+      ),
+    ).toThrow('an exclusion it did not write');
   });
 
   it('excludes as read-failed by default, and names a previous instance as such', async () => {
@@ -625,9 +713,9 @@ describe('the knobs', () => {
     await vi.advanceTimersByTimeAsync(10);
     const waiting = record(fake, head.edges.next as Cursor);
 
-    fake.endFollows('the pod went away');
-    expect(live.frames).toEqual([{ kind: 'Ended', reason: 'the pod went away' }]);
-    expect(waiting.frames).toEqual([{ kind: 'Ended', reason: 'the pod went away' }]);
+    fake.endFollows('read-failed', 'every container was excluded');
+    expect(live.frames).toEqual([{ kind: 'Ended', code: 'read-failed', reason: 'every container was excluded' }]);
+    expect(waiting.frames).toEqual([{ kind: 'Ended', code: 'read-failed', reason: 'every container was excluded' }]);
 
     fake.append(3);
     await vi.advanceTimersByTimeAsync(10);
