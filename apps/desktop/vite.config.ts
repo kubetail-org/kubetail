@@ -67,7 +67,7 @@ const viteConfig = (coverage: boolean) =>
       port,
       strictPort: true,
       host: host || '0.0.0.0',
-      hmr: host ? { protocol: 'ws', host } : undefined,
+      ws: host ? { protocol: 'ws', host } : undefined,
       watch: {
         // 3. tell Vite to ignore watching `src-tauri`
         ignored: ['**/src-tauri/**'],
