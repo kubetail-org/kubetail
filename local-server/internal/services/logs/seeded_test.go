@@ -21,9 +21,9 @@ import (
 	"math/rand/v2"
 	"slices"
 	"strings"
-	"testing"
 	"time"
 
+	"github.com/kubetail-org/kubetail/local-server/internal/lib/testutil"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/refusal"
@@ -92,12 +92,17 @@ type features struct {
 // them, as Fetch does.
 var everything = features{several: true, backward: true, live: true, span: true, seen: true, excluded: true, restarts: true, rotations: true}
 
-// seeds is how many worlds a seeded test generates: fewer under -short.
+// seeds is how many worlds a seeded test generates: a tenth under -short, and more
+// under testutil.SeedFactorEnv.
 func seeds(full int) int {
-	if testing.Short() {
-		return full / 10
-	}
-	return full
+	return testutil.Seeds(full, full/10)
+}
+
+// generatorSeeds is how many worlds a test of the generator itself makes: all of them
+// under -short too, since it checks that they hold every case, and more under
+// testutil.SeedFactorEnv.
+func generatorSeeds(full int) int {
+	return testutil.Seeds(full, full)
 }
 
 // gen makes random worlds and requests from one seed, within what is built. Padding,

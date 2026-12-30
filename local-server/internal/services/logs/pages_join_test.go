@@ -227,12 +227,12 @@ func sameToken(a, b *string) bool { return a != nil && b != nil && *a == *b }
 func TestTheGeneratorMakesTheHardCases(t *testing.T) {
 	t.Parallel()
 	seen := map[string]bool{}
-	for seed := range 200 {
+	for seed := range generatorSeeds(200) {
 		seen[newGen(uint64(seed), everything).stableCase().name] = true
 	}
 	assert.Len(t, seen, 3, "random worlds and each hard case")
 
-	for seed := range 50 {
+	for seed := range generatorSeeds(50) {
 		c := newGen(uint64(seed), features{}).stableCase()
 		assert.Len(t, c.w.instances, 1, "seed %d: several containers with one built", seed)
 		assert.NotEqual(t, PageFromLast, c.req.PageFrom, "seed %d", seed)
@@ -253,7 +253,7 @@ func TestTheGeneratorMakesTheHardCases(t *testing.T) {
 func TestTheGeneratorMakesEveryHistoryOfInstances(t *testing.T) {
 	t.Parallel()
 	made := map[string]bool{}
-	for seed := range 200 {
+	for seed := range generatorSeeds(200) {
 		w := newGen(uint64(seed), everything).stableCase().w
 		living := map[string]bool{}
 		for _, in := range w.instances {

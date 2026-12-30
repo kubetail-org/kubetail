@@ -3,8 +3,12 @@
 #
 # Runs an area's tests under stress: -shuffle=on, COUNT repetitions and
 # GOMAXPROCS set to CPU, one value, which the report records, with the race
-# detector when RACE is true. KUBETAIL_REQUIRE_SANDBOX, when set, fails the
-# Local-Server's sandbox tests rather than skipping them. It writes
+# detector when RACE is true. PKG, when set, names the packages to run in
+# place of the area's: ./ patterns relative to the area's module, separated by
+# whitespace. KUBETAIL_REQUIRE_SANDBOX, when set, fails the Local-Server's sandbox
+# tests rather than skipping them. KUBETAIL_SEED_FACTOR, when set, multiplies
+# the seeds of the Local-Server's seeded tests (testutil.Seeds), at most 1000
+# times. It writes
 # go test's JSON to stress/stress.json, logs each package's result as it lands,
 # so a run that dies before its report still shows which package was running,
 # then has scripts/stress.go write the report report-stress.yml reads, named
@@ -33,8 +37,9 @@ esac
 : "${CPU:?}" "${COUNT:?}" "${RACE:?}" "${STRESS_ID:?}"
 # As scripts/stress.go reads them, so the report records the run go test
 # made: CPU and COUNT positive numbers with no leading zero, RACE true or
-# false. COUNT=0 would run nothing and pass.
-for v in CPU COUNT; do
+# false. COUNT=0 would run nothing and pass. A seed factor the tests reject
+# would fail every seeded test, and file an issue for each.
+for v in CPU COUNT ${KUBETAIL_SEED_FACTOR:+KUBETAIL_SEED_FACTOR}; do
   case "${!v}" in
     0* | *[!0-9]*)
       echo "stress.sh: $v must be a positive number with no leading zero, not ${!v}" >&2
@@ -49,10 +54,34 @@ case "$RACE" in
     exit 2
     ;;
 esac
+# A factor past 1000 would run for days, and past an int's reach the tests
+# refuse it.
+if [ -n "${KUBETAIL_SEED_FACTOR:-}" ] && { [ "${#KUBETAIL_SEED_FACTOR}" -gt 4 ] || [ "$KUBETAIL_SEED_FACTOR" -gt 1000 ]; }; then
+  echo "stress.sh: KUBETAIL_SEED_FACTOR must be at most 1000, not $KUBETAIL_SEED_FACTOR" >&2
+  exit 2
+fi
+# A pattern is a path, so none is read as one of go test's flags. Every line
+# is read, so the run is every package PKG names.
+if [ -n "${PKG:-}" ]; then
+  read -ra pkgs -d '' <<<"$PKG" || true
+  if [ "${#pkgs[@]}" -eq 0 ]; then
+    echo "stress.sh: PKG must name at least one package" >&2
+    exit 2
+  fi
+  for pkg in "${pkgs[@]}"; do
+    case "$pkg" in
+      ./*) ;;
+      *)
+        echo "stress.sh: PKG must name packages as ./ patterns, not $pkg" >&2
+        exit 2
+        ;;
+    esac
+  done
+fi
 
 # Each value is quoted, so none is read as code: a dispatch input sets some.
 vars=""
-for v in CPU COUNT RACE STRESS_ID KUBETAIL_REQUIRE_SANDBOX; do
+for v in CPU COUNT RACE STRESS_ID PKG KUBETAIL_REQUIRE_SANDBOX KUBETAIL_SEED_FACTOR; do
   if [ -n "${!v:-}" ]; then
     vars+="$v=$(printf %q "${!v}") "
   fi
@@ -60,9 +89,11 @@ done
 echo "${vars}bash scripts/stress.sh $1"
 # The report's commands set what the tests read, so a replay in a fresh
 # shell runs them as here.
-if [ -n "${KUBETAIL_REQUIRE_SANDBOX:-}" ]; then
-  test_env+="KUBETAIL_REQUIRE_SANDBOX=$(printf %q "$KUBETAIL_REQUIRE_SANDBOX") "
-fi
+for v in KUBETAIL_REQUIRE_SANDBOX KUBETAIL_SEED_FACTOR; do
+  if [ -n "${!v:-}" ]; then
+    test_env+="$v=$(printf %q "${!v}") "
+  fi
+done
 
 race_flag=""
 if [ "$RACE" = true ]; then

@@ -24,7 +24,7 @@ EOF
   PATH="$bin:$PATH"
   export CPU=4 COUNT=3 RACE=true STRESS_ID=cli-ubuntu-24.04-race-cpu4
   export SSH_AUTH_SOCK=/agent.sock
-  unset KUBETAIL_REQUIRE_SANDBOX
+  unset KUBETAIL_REQUIRE_SANDBOX KUBETAIL_SEED_FACTOR PKG
 }
 
 @test "an unknown area fails" {
@@ -90,6 +90,20 @@ EOF
   grep -qF -- '-env SSH_AUTH_SOCK= KUBETAIL_REQUIRE_SANDBOX=1\ x stress/stress.json' "$GO_LOG"
 }
 
+@test "PKG names the packages to run in the area's module, and the replay carries it" {
+  PKG='./internal/services/logs ./internal/services/logs/logsync' run bash "$tree/scripts/stress.sh" local-server
+  [ "$status" -eq 0 ]
+  grep -q -- "go -C local-server test -race .* -json ./internal/services/logs ./internal/services/logs/logsync (in " "$GO_LOG"
+  [ "${lines[0]}" = 'CPU=4 COUNT=3 RACE=true STRESS_ID=cli-ubuntu-24.04-race-cpu4 PKG=./internal/services/logs\ ./internal/services/logs/logsync bash scripts/stress.sh local-server' ]
+}
+
+@test "the replay and the report's commands carry KUBETAIL_SEED_FACTOR when set" {
+  KUBETAIL_SEED_FACTOR=10 run bash "$tree/scripts/stress.sh" local-server
+  [ "$status" -eq 0 ]
+  [ "${lines[0]}" = "CPU=4 COUNT=3 RACE=true STRESS_ID=cli-ubuntu-24.04-race-cpu4 KUBETAIL_SEED_FACTOR=10 bash scripts/stress.sh local-server" ]
+  grep -qF -- '-env SSH_AUTH_SOCK= KUBETAIL_SEED_FACTOR=10 stress/stress.json' "$GO_LOG"
+}
+
 @test "a CPU that is not a positive number with no leading zero fails before any test runs" {
   for cpu in 1,4 08 010 0; do
     CPU=$cpu run bash "$tree/scripts/stress.sh" cli
@@ -104,6 +118,53 @@ EOF
     COUNT=$count run bash "$tree/scripts/stress.sh" cli
     [ "$status" -eq 2 ]
     [[ "$output" == *"COUNT must be a positive number with no leading zero, not $count"* ]]
+    [ ! -e "$GO_LOG" ]
+  done
+}
+
+@test "a KUBETAIL_SEED_FACTOR that is not a positive number fails before any test runs" {
+  for factor in 0 010 1.5 x; do
+    KUBETAIL_SEED_FACTOR=$factor run bash "$tree/scripts/stress.sh" local-server
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"KUBETAIL_SEED_FACTOR must be a positive number with no leading zero, not $factor"* ]]
+    [ ! -e "$GO_LOG" ]
+  done
+}
+
+@test "a KUBETAIL_SEED_FACTOR past 1000 fails before any test runs" {
+  for factor in 1001 99999 9223372036854775808; do
+    KUBETAIL_SEED_FACTOR=$factor run bash "$tree/scripts/stress.sh" local-server
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"KUBETAIL_SEED_FACTOR must be at most 1000, not $factor"* ]]
+    [ ! -e "$GO_LOG" ]
+  done
+}
+
+@test "PKG on several lines runs every package it names" {
+  PKG=$'./internal/services/logs\n./internal/services/logs/logsync' run bash "$tree/scripts/stress.sh" local-server
+  [ "$status" -eq 0 ]
+  grep -q -- "go -C local-server test -race .* -json ./internal/services/logs ./internal/services/logs/logsync (in " "$GO_LOG"
+}
+
+@test "a PKG of whitespace alone fails before any test runs" {
+  PKG=$' \n\t' run bash "$tree/scripts/stress.sh" local-server
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"PKG must name at least one package"* ]]
+  [ ! -e "$GO_LOG" ]
+}
+
+@test "a PKG pattern on a later line that is not a ./ path fails before any test runs" {
+  PKG=$'./internal/a\n-exec=/bin/sh' run bash "$tree/scripts/stress.sh" local-server
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"PKG must name packages as ./ patterns, not -exec=/bin/sh"* ]]
+  [ ! -e "$GO_LOG" ]
+}
+
+@test "a PKG pattern that is not a ./ path fails before any test runs" {
+  for pkg in -exec=/bin/sh './internal/a -run=X' example.com/a; do
+    PKG=$pkg run bash "$tree/scripts/stress.sh" local-server
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"PKG must name packages as ./ patterns, not "* ]]
     [ ! -e "$GO_LOG" ]
   done
 }
