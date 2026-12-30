@@ -35,7 +35,7 @@ What our jobs run, what a build installs and what a release signs are each pinne
 | SUPPLY-26 | `publish` writes a draft's notes only on a yes read from the terminal, never standard input, so an agent's shell cannot answer it. | **Enforced** for `publish`'s write | — |
 | SUPPLY-27 | Pull request text reaches the agent writing a release's notes as data. | **Held by review** for the agent | The agent runs with the releaser's shell while it reads the text, so a steered agent can still run commands in that session or write a false claim the releaser must catch. |
 | SUPPLY-28 | The agent writes to GitHub only a draft's notes, only when the user asks. | **Held by review** for the agent's own write | — |
-| SUPPLY-29 | The twenty-one advisories Tauri's Linux stack, `urlpattern`, the Tauri plugins' zbus 5 and `tauri-utils`' `serde_with` pin are left unresolved. | **By decision** | — |
+| SUPPLY-29 | The twenty-one advisories Tauri's Linux stack, `urlpattern`, the Tauri plugins' zbus 5 and `tauri-utils`' `serde_with` pin, and eventsource-stream's unfixed panic, are left unresolved. | **By decision** | — |
 | SUPPLY-30 | picomatch's ReDoS advisory, unpatched upstream, is left unresolved in build and test tooling. | **By decision** | — |
 | SUPPLY-31 | The app tells the user a newer release exists only from a manifest both keys of one of its pairs signed, a final newer than the app, and an install a package manager owns asks `updates.kubetail.com` nothing. | **Built**, not yet checked end to end | As SUPPLY-32. A package manager's install learns of a release only from its package manager. A channel that drops the marker makes its users' apps check. |
 | SUPPLY-32 | Signed in-app updates on macOS and Windows: the app installs only a bundle whose size and SHA-512 a manifest names that both keys of one pair in its list signed, an ML-DSA-87 and an ECDSA P-384 key. | **Built**, not yet checked end to end | The source's status is "Built, not yet checked end to end". The manual check waits on the real keys. A signed manifest carries no expiry, so whoever answers for `updates.kubetail.com` can replay a withdrawn release's to an app older than it. Linux installs no update; a direct install opens the release page. |
@@ -245,7 +245,7 @@ What our jobs run, what a build installs and what a release signs are each pinne
 - Note: `glib`'s unsoundness is unreachable and the patched line belongs to gtk4.
 - Note: none of the twenty unmaintained notices has an upgrade we can take.
 - Note: chrono is locked but never compiled.
-- Note: zbus 5's dropped-connection advisory reaches only the plugins' session-bus connections; our own system-bus zbus is patched.
+- Note: eventsource-stream's panic needs a byte order mark Local-Server never writes.
 - Note: each is ignored with a reason, and the deny flags of SUPPLY-3 fail a new one.
 
 ### SUPPLY-30

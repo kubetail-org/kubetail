@@ -43,13 +43,11 @@ the Linux wake sources in `wake/linux.rs`; moving it to 6 alone would put two zb
 Linux build and clear nothing, so it moves with the plugins.
 
 **zbus 5.19.0, [RUSTSEC-2026-0724](https://rustsec.org/advisories/RUSTSEC-2026-0724)** (added
-2026-12-27) — a message with an unknown header field stops the connection reading, so one message
-can cut a program off from its bus. Only zbus 6.9.0 is patched, and there is no zbus 5 fix. Our own
-zbus, on the system bus in `wake/linux.rs`, requires 6.9. zbus 5 stays for
-`tauri-plugin-notification` 2.8.1, `tauri-plugin-opener` 2.7.3 and `tauri-plugin-single-instance`
-2.5.5, and each connects only to the session bus. The session bus admits only the user's own
-processes, which can already stop the app. `ignore` is per ID, so the entry also hides the notice
-against zbus 6; the `6.9` floor in `Cargo.toml` keeps our own copy patched.
+2026-12-27, dropped 2026-12-30) — a message with an unknown header field stops the connection
+reading. It was accepted while only zbus 6.9.0 was patched, because the plugins' zbus 5 connects
+only to the session bus. zbus 5.19.2 backported the fix, with the one for
+[RUSTSEC-2026-0740](https://rustsec.org/advisories/RUSTSEC-2026-0740), so the lockfile moved to it
+and the entry went.
 
 **chrono 0.4, [RUSTSEC-2026-0543](https://rustsec.org/advisories/RUSTSEC-2026-0543)** (added
 2026-11-17) — unmaintained; no defect is claimed. Nothing in any build compiles it
@@ -60,13 +58,21 @@ reads the lockfile, so the notice fires anyway. The host's own uses of chrono �
 dependency and `file-rotate`, which needed it for timestamp suffixes the host never used — were
 removed rather than accepted; size rotation is `log_rotate.rs`.
 
+**eventsource-stream 0.2.3, [RUSTSEC-2026-0733](https://rustsec.org/advisories/RUSTSEC-2026-0733)**
+(added 2026-12-30) — the parser panics on a stream that starts with a UTF-8 byte order mark. Unlike
+the rest of this list, it is our own direct dependency, not one Tauri pins. No release has the fix.
+It parses only the SSE body of a GraphQL subscription (`graphql/subscribe.rs`), which Local-Server
+writes over the host's own socket, and gqlgen never starts one with a byte order mark. Each
+subscription reads in a task of its own and panics unwind, so a panic would end that subscription,
+not the app.
+
 We pin none of the first three groups. `tao`, `wry`, `tauri`, `muda` and `libappindicator` bring in the GTK 3 line,
 and `tauri-utils` brings in `urlpattern`. Every glib consumer in the lock is part of that Linux
 GTK/WebKitGTK stack, so the first two groups do not compile into the macOS or Windows builds.
 
 ## Decision
 
-Accept all seventeen, and the zbus notices and the chrono notice with them, and make the acceptance a thing CI enforces rather than a thing a reviewer
+Accept all seventeen, and the zbus 5 notices, the chrono notice and the eventsource-stream notice with them, and make the acceptance a thing CI enforces rather than a thing a reviewer
 remembers. `src-tauri/.cargo/audit.toml` lists them with a reason each, and CI runs
 `cargo audit --deny unsound --deny unmaintained`, so a *new* advisory fails the build while these
 stay recorded and visible.
@@ -117,8 +123,9 @@ this narrows what they miss rather than adding a protection.
 `tauri-utils` publishes past 2.9.3 with `urlpattern >= 0.4`, which retires the five unic entries
 for the cost of a `cargo update`; check on each Tauri bump. Or `serde_with` stops naming chrono, or
 Cargo stops locking an optional dependency only a weak feature names, which retires the chrono
-entry. Or `tauri-plugin-opener` and `tauri-plugin-single-instance` both
-publish on zbus 6, which retires the three zbus entries and RUSTSEC-2026-0724: bump them, move our own `zbus` to 6 and
+entry. Or eventsource-stream releases a fix, which retires its entry, or the host starts parsing an SSE
+body from any server but Local-Server, which voids it. Or `tauri-plugin-opener` and `tauri-plugin-single-instance` both
+publish on zbus 6, which retires the three zbus entries: bump them, move our own `zbus` to 6 and
 port `wake/linux.rs` in the same change. Or Tauri's Linux backend moves off
 GTK 3, which retires the other eleven — not close: `wry` and `tao` still pin `gtk = "0.18"` and
 `webkit2gtk = "=2.0.2"` on their `dev` branches. Also when `soup3` becomes inspectable, which closes the one gap in the glib call-graph
