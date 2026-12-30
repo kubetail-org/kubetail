@@ -237,7 +237,7 @@ func TestACancelledDemandLeavesWhatItReadSaved(t *testing.T) {
 func TestADemandCancelledWhileItsReadWaitsLeavesWhatItReadSaved(t *testing.T) {
 	t.Parallel()
 	reg, row := testRegistry(t, noJanitor, servesWeb1)
-	h, err := reg.Syncer(row, web1, Caller{Backend: kubelet.New(stallAfter(web1Backend().Get, 5))})
+	h, err := reg.Handle(row, web1, Caller{Backend: kubelet.New(stallAfter(web1Backend().Get, 5))})
 	require.NoError(t, err)
 	t.Cleanup(h.Release)
 	ctx, cancel := context.WithCancel(t.Context())
@@ -269,7 +269,7 @@ func TestARegistryThatClosesWritesWhatItsReadReceived(t *testing.T) {
 	files := testFiles(t, noJanitor)
 	file, row := web1File(t, files)
 	reg := NewRegistry(file, servesWeb1, nil, DefaultTiming)
-	h, err := reg.Syncer(row, web1, Caller{Backend: kubelet.New(stallAfter(web1Backend().Get, 5))})
+	h, err := reg.Handle(row, web1, Caller{Backend: kubelet.New(stallAfter(web1Backend().Get, 5))})
 	require.NoError(t, err)
 	t.Cleanup(h.Release)
 	received := make(chan struct{})
@@ -535,7 +535,7 @@ func TestAClosedRegistryStartsNoSyncer(t *testing.T) {
 	reg, row := testRegistry(t, noJanitor, servesWeb1)
 	require.NoError(t, reg.Close())
 
-	_, err := reg.Syncer(row, web1, Caller{})
+	_, err := reg.Handle(row, web1, Caller{})
 
 	assert.ErrorIs(t, err, logstore.ErrClosed)
 }
@@ -592,7 +592,7 @@ func TestARetryReadsThoughItsCallerHasSentItsGETs(t *testing.T) {
 			Limits:  limitsOf(kubelet.Quota{Gets: 1, Query: 1 << 20}),
 			Tries:   Tries{Waits: []time.Duration{time.Millisecond}},
 		}
-		h, err := reg.Syncer(row, web1, caller)
+		h, err := reg.Handle(row, web1, caller)
 		require.NoError(t, err)
 		t.Cleanup(h.Release)
 		o, err := h.Cover(t.Context(), d)
@@ -638,7 +638,7 @@ func TestACutStandsAtACutPlace(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			assert.Equal(t, tc.want, cutPlace(tc.at, tc.dir))
+			assert.Equal(t, tc.want, nearestCutPlace(tc.at, tc.dir))
 		})
 	}
 }
@@ -688,7 +688,7 @@ func TestALineOfTheNextInstanceFiledUnderTheLastIsReadOnceUnderItsOwn(t *testing
 	started.ContainerID, started.FinishedAt, started.StartedAt = next.ContainerID, 0, at(10*time.Second).UnixNano()
 	ids, err := reg.PutStreams(t.Context(), []logstore.Stream{done, started})
 	require.NoError(t, err)
-	h, err := reg.Syncer(ids[1], next, Caller{Backend: kubelet.New(b.Get)})
+	h, err := reg.Handle(ids[1], next, Caller{Backend: kubelet.New(b.Get)})
 	require.NoError(t, err)
 	t.Cleanup(h.Release)
 	_, err = h.Cover(t.Context(), d)

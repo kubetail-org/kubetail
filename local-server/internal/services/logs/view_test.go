@@ -199,7 +199,7 @@ func heldWeb1(t *testing.T, scope Scope, seconds ...int) (*tail, *fakeService) {
 	svc, _ := movingService(t, f, s)
 	tl := catchingUp(t, svc, scope, 0)
 	caughtUp(t, tl)
-	require.NoError(t, tl.follow(t.Context()))
+	require.NoError(t, tl.startFollows(t.Context()))
 	for _, second := range seconds {
 		writeWeb(s, "web-1", second)
 		awaitSaved(t, tailReaderOf(t, tl, "web-1").r, second)
@@ -1262,7 +1262,7 @@ func TestAMirrorThatCannotBeReadIsAskedAgainOrEndsTheTail(t *testing.T) {
 			t.Parallel()
 			tl := &tail{s: &Service{set: settings{retry: time.Hour}}}
 
-			err := tl.unresolved(tc.err)
+			err := tl.retryResolve(tc.err)
 
 			assert.Equal(t, tc.want, err)
 			assert.Equal(t, tc.retry, tl.retry != nil)

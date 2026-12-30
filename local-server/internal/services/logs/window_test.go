@@ -216,7 +216,7 @@ func TestALineStandsOnOneSideOfTheWindow(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := resolvedWindow{Window: tc.w, resolvedAt: at(10 * time.Second)}
-			assert.Equal(t, tc.want, w.side(at(tc.ts).UnixNano()))
+			assert.Equal(t, tc.want, w.sideOf(at(tc.ts).UnixNano()))
 		})
 	}
 }
@@ -264,8 +264,8 @@ func TestASincePastTheClockMovesToIt(t *testing.T) {
 		assert.Equal(t, now, *w.Since, since)
 		assert.False(t, sincePastClock(w.Window, now), "a cursor of the window decodes (G2)")
 		assert.Equal(t, logline.Bound{At: logline.MomentAt(at(9 * time.Second)), Inclusive: true}, w.start(), since)
-		assert.Equal(t, sideBefore, w.side(now.UnixNano()-1), since)
-		assert.Equal(t, sideAfter, w.side(now.UnixNano()), since)
+		assert.Equal(t, sideBefore, w.sideOf(now.UnixNano()-1), since)
+		assert.Equal(t, sideAfter, w.sideOf(now.UnixNano()), since)
 	}
 
 	for _, w := range []Window{

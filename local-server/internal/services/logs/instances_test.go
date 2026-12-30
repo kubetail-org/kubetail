@@ -160,14 +160,14 @@ func TestStartedAfterGoesByThePodsStatusAlone(t *testing.T) {
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			assert.Equal(t, tc.want, startedAfter(instanceStream(tc.id, "C", "B"), tc.other))
+			assert.Equal(t, tc.want, startedAfter(tc.other, instanceStream(tc.id, "C", "B")))
 		})
 	}
 
 	// A waiting container has no current instance, and a reader with no instance is
 	// not it.
-	assert.False(t, startedAfter(instanceStream("A", "", "B"), ""))
-	assert.True(t, startedAfter(instanceStream("A", "", "B"), "B"))
+	assert.False(t, startedAfter("", instanceStream("A", "", "B")))
+	assert.True(t, startedAfter("B", instanceStream("A", "", "B")))
 }
 
 // A joining reader keeps its container's turn while its follow is asked for, so a

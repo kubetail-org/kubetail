@@ -248,9 +248,9 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 3. **The live part.** Status: Done.
 
    - `tail.live` runs it over the readers that open and catching up leave in
-     `tail.containers`. `run` is `catchUp`, then `tail.follow`, then `live`.
+     `tail.containers`. `run` is `catchUp`, then `tail.startFollows`, then `live`.
    - The handover: `standAtEdge` leaves each reader ready to walk, with no far bound, so the
-     edge ends catching up and not the reader. `tail.follow` then holds each reading
+     edge ends catching up and not the reader. `tail.startFollows` then holds each reading
      instance's follow from its edge (`Handle.Follow`), or from the log's beginning with
      none, so a tail's own follow never runs while it catches up. `live` listens on every
      reading reader, whether it has a walk to make at once or not.

@@ -76,7 +76,7 @@ import (
 func (s *syncer) backward(ctx context.Context, h *Handle, d Demand, e edges, l *kubelet.Limits) (Outcome, error) {
 	log, err := s.locateServed(ctx)
 	if errors.Is(err, errMoved) {
-		return Outcome{Ending: Replaced}, nil
+		return replacedAt(nil), nil
 	}
 	if err != nil {
 		return Outcome{}, err
@@ -193,8 +193,7 @@ func (s *syncer) backward(ctx context.Context, h *Handle, d Demand, e edges, l *
 			b.out.prove(start, b.top)
 			f.edge, f.from, f.up = &start, nil, b.up
 		}
-		slices.Reverse(b.out.Proved)
-		f.proved = b.out.Proved
+		f.proved = b.finish(Outcome{}).Proved
 		return Outcome{}, f
 	}
 
@@ -217,7 +216,7 @@ func (s *syncer) backward(ctx context.Context, h *Handle, d Demand, e edges, l *
 		atBeginning, bottom = true, new(logstore.Oldest)
 	}
 	if atBeginning && b.up == nil && e.past != nil {
-		return s.firstAbove(ctx, h, d, b.out, e, l)
+		return s.firstAbove(ctx, h, d, b.finish(Outcome{Ending: Covered}), e, l)
 	}
 	if atBeginning {
 		if err := b.write(rctx, logstore.Fill{Stream: s.row, Next: b.up, AtBeginning: true}); err != nil {
@@ -232,9 +231,7 @@ func (s *syncer) backward(ctx context.Context, h *Handle, d Demand, e edges, l *
 	if bottom != nil {
 		b.out.prove(*bottom, b.top)
 	}
-	slices.Reverse(b.out.Proved)
-	b.out.Ending = Covered
-	return b.out, nil
+	return b.finish(Outcome{Ending: Covered}), nil
 }
 
 // firstAbove is the outcome of d, a whole backward read that wrote no line, went on
@@ -243,7 +240,7 @@ func (s *syncer) backward(ctx context.Context, h *Handle, d Demand, e edges, l *
 // first line there, and with past's line rotated away, marks its chunk at-beginning, so
 // the range between is a lost gap the reader crosses with a hole. Finding none, it
 // proves the range lost. It reads nothing past d's start, which a closed window's
-// bound can be. out is what the backward read proved.
+// bound can be. out is what the backward read proved, oldest first.
 func (s *syncer) firstAbove(ctx context.Context, h *Handle, d Demand, out Outcome, e edges, l *kubelet.Limits) (Outcome, error) {
 	from := &PassedLine{Pos: e.past.Pos}
 	fd := Demand{At: e.past.Pos, Dir: logline.Newer, From: from, Far: new(d.At.Prev()), Keep: func(int64, string) bool { return true }}
@@ -252,13 +249,11 @@ func (s *syncer) firstAbove(ctx context.Context, h *Handle, d Demand, out Outcom
 		return Outcome{}, err
 	}
 	if o.Ending == Replaced {
-		return Outcome{Ending: Replaced}, nil
+		return replacedAt(nil), nil
 	}
 	// The read newer's proof goes first: a walk crosses a range by the first proof
 	// that holds it, and only that one says the range is lost.
-	slices.Reverse(out.Proved)
 	out.Proved = append(o.Proved, out.Proved...)
-	out.Ending = Covered
 	return out, nil
 }
 
@@ -291,13 +286,18 @@ type backwardRead struct {
 	out Outcome
 }
 
+// finish is out with what the read proved, oldest first: the windows prove newest
+// first. Every exit of a read goes through it once.
+func (b *backwardRead) finish(out Outcome) Outcome {
+	out.Proved = b.out.Proved
+	slices.Reverse(out.Proved)
+	return out
+}
+
 // replaced is the outcome of a read whose instance's log moved: Replaced at the
 // oldest line written, with what the windows written proved.
 func (b *backwardRead) replaced() Outcome {
-	out := b.out
-	out.Ending, out.Edge = Replaced, b.oldest
-	slices.Reverse(out.Proved)
-	return out
+	return b.finish(replacedAt(b.oldest))
 }
 
 // writeFailed is the outcome of a read whose last write failed with err: Replaced
@@ -321,8 +321,7 @@ type notJoined struct {
 // that is gone marks its chunk at-beginning, where the file holds it, and the range
 // below it is a lost gap. Otherwise nj's timestamp is replaced.
 func (b *backwardRead) unjoined(ctx, rctx context.Context, nj *notJoined) (Outcome, error) {
-	out := b.out
-	slices.Reverse(out.Proved)
+	out := b.finish(Outcome{Ending: Covered})
 	if !nj.gone {
 		return b.s.replace(ctx, rctx, b.h, b.log, nj.ts, out.Proved)
 	}
@@ -331,7 +330,6 @@ func (b *backwardRead) unjoined(ctx, rctx context.Context, nj *notJoined) (Outco
 			return b.writeFailed(err)
 		}
 	}
-	out.Ending = Covered
 	return out, ctx.Err()
 }
 
@@ -348,21 +346,20 @@ func (b *backwardRead) unjoined(ctx, rctx context.Context, nj *notJoined) (Outco
 // A read cut with no window complete has no edge: the tailLines window off the log's
 // end held no whole line.
 func (b *backwardRead) cut(r *kubelet.Read) Outcome {
-	out := b.out
-	out.Ending, out.Cause = Cut, errSpent
+	cause := errSpent
 	if r.Err != nil {
-		out.Cause = r.Err
+		cause = r.Err
 	}
 	switch {
 	case r.Stop.IsZero():
+		// The one Cut with no edge, which fails the page (errCutWithNoEdge).
+		return b.finish(Outcome{Ending: Cut, Cause: cause})
 	case r.Stop.IsMoment():
-		out.Edge = &logstore.Pos{TS: r.Stop.Timestamp.UnixNano()}
-		out.prove(*out.Edge, b.top)
-	default:
-		out.Edge = new(r.Stop.Pos())
+		edge := logstore.Pos{TS: r.Stop.Timestamp.UnixNano()}
+		b.out.prove(edge, b.top)
+		return b.finish(cutAt(edge, cause))
 	}
-	slices.Reverse(out.Proved)
-	return out
+	return b.finish(cutAt(r.Stop.Pos(), cause))
 }
 
 // window writes a completed window's lines, linked up, and counts its kept lines. A

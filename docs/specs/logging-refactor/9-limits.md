@@ -178,7 +178,7 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
      that holds only its bound's line ends at its start.
    - A demand whose caller has spent its stream's bytes or GETs reads no further gap
      (`Limits.UsedUp`) and ends Cut at a cut place: its line, or the place before or after it
-     that is no line (`cutPlace`). A try after a failure reads all the same, and its limits
+     that is no line (`nearestCutPlace`). A try after a failure reads all the same, and its limits
      cut it past its reserve: cut where it stood, a page could hand back the place it was
      given.
    - The acceptance cases are tested at each layer: 9 to 14 in `logsync`, 1 to 7 in

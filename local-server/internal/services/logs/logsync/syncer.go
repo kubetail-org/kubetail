@@ -112,6 +112,10 @@ type syncer struct {
 // last.
 var errTailed = errors.New("logsync: the demand stands in a follow's stretch")
 
+// errFollowReplaced is a demand at the follow whose follow left the stretch while it
+// looked.
+var errFollowReplaced = errors.New("logsync: the follow left the stretch")
+
 // errSpent is the cause of a demand cut because its caller's limits are spent.
 var errSpent = errors.New("logsync: the caller's limits are spent")
 
@@ -194,7 +198,7 @@ func (s *syncer) serve(ctx context.Context, req request) (a answer) {
 // l, the demand's limits. Limits that have sent their GETs or spent their stream's
 // bytes (kubelet.Limits.UsedUp) read no gap: the demand ends Cut where it stands, at
 // d.At, or where d.At is no line it read, the nearest cut place back from it
-// (cutPlace).
+// (nearestCutPlace).
 //
 // retry is whether a try of d has failed. A retry reads its gap all the same, and its
 // limits cut the read past the line or the window they leave every read (G24). A
@@ -256,9 +260,9 @@ func (s *syncer) cover(ctx context.Context, h *Handle, d Demand, l *kubelet.Limi
 		case inGap && !retry && l.UsedUp():
 			edge := d.At
 			if e.from == nil {
-				edge = cutPlace(d.At, d.Dir)
+				edge = nearestCutPlace(d.At, d.Dir)
 			}
-			return Outcome{Ending: Cut, Edge: &edge, Cause: errSpent}, nil
+			return cutAt(edge, errSpent), nil
 		case inGap && d.Dir == logline.Older:
 			return s.backward(ctx, h, d, e, l)
 		case inGap:
@@ -282,21 +286,21 @@ func (s *syncer) cover(ctx context.Context, h *Handle, d Demand, l *kubelet.Limi
 	}
 }
 
-// cutPlace is the nearest place to p, back the way dir reads, that a cut which is no
-// line can stand at: ordinal 0 or math.MaxInt of a timestamp, which a page cursor
+// nearestCutPlace is the nearest place to p, back the way dir reads, that a cut which is no
+// line can stand at: the place before or past every line of a timestamp, which a page cursor
 // takes (position.atCut). A reader that stands at p has read every line up to it, so
 // the lines between the two lie past the cut, and the next page gives them. Before the
-// first moment a line can be stamped at, p is itself a cut place (beforeMoment).
-func cutPlace(p logstore.Pos, dir logline.Direction) logstore.Pos {
+// first moment a line can be stamped at, p is itself a cut place (logstore.StartOf).
+func nearestCutPlace(p logstore.Pos, dir logline.Direction) logstore.Pos {
 	switch {
-	case p.Ord == 0, p.Ord == math.MaxInt, p.TS == math.MinInt64 && p.Ord < 0:
+	case p.Ord == 0, p == logstore.EndOf(p.TS), p.TS == math.MinInt64 && p.Ord < 0:
 		return p
 	case dir == logline.Older && p.Ord < 0:
 		return logstore.Pos{TS: p.TS}
 	case dir == logline.Older:
-		return logstore.Pos{TS: p.TS, Ord: math.MaxInt}
+		return logstore.EndOf(p.TS)
 	case p.Ord < 0:
-		return logstore.Pos{TS: p.TS - 1, Ord: math.MaxInt}
+		return logstore.StartOf(p.TS)
 	}
 	return logstore.Pos{TS: p.TS}
 }
@@ -363,33 +367,20 @@ func (h *Handle) holdFollow(f *follow, n int) {
 // as it commits (hold), a write before a failure included.
 //
 // A demand that stands in the follow's stretch, past what the follow has committed,
-// sends no request and waits in no queue:
-//
-//   - The follow saves past the demand's place meanwhile: the queue serves it, as it
-//     serves a demand below the follow's stretch. One the queue meets in the stretch,
-//     a follow having started since Cover looked, is answered here in turn.
-//   - The follow holds lines it has not saved that the demand reads toward: going
-//     newer, past the demand's place. The demand waits once, until the follow has saved
-//     what it had received when the demand came, then looks again as below. A line held
-//     for two Timing.Flush intervals ends it Failed.
-//   - Going older, the demand waits for the last line the follow held when it first
-//     looked, whatever that line's place, then answers. A line received during the wait
-//     is not waited for, one below the demand's place included.
-//   - The follow is connected, and holds none the demand waits for: it ends Live at
-//     once. Going older there is no live end, and it ends Covered instead, with the
-//     stretch between the follow's last commit and the demand proved.
-//   - The follow is not connected, and holds none the demand waits for: it proves
-//     nothing past its last commit. The demand waits for it as long as the caller's
-//     tries wait together, then ends Failed. A handle that holds that follow (Follow)
-//     and goes newer ends Live at once instead: its tail judges the outage itself
-//     (Following.State).
-//
-// A demand that waits looks again whenever the follow changes or commits. One whose
-// follow reads from a new place waits afresh, on what that read holds; one whose
-// follow has ended is answered at the next, or by the queue.
+// sends no request and waits in no queue (atFollow, demandLook.step). It waits for the
+// follow to save what it held when the demand came, at most two Timing.Flush
+// intervals, and for a follow that is not connected as long as the caller's tries wait
+// together. A connected follow ends it Live, or going older, where there is no live
+// end, Covered. A handle that holds the follow and goes newer ends Live at once though
+// the follow is not connected: its tail judges the outage itself (Following.State).
 func (h *Handle) Cover(ctx context.Context, d Demand) (Outcome, error) {
 	for {
-		if o, ok, err := h.atFollow(ctx, d); ok {
+		o, ok, err := h.atFollow(ctx, d)
+		if errors.Is(err, errFollowReplaced) {
+			// The follow that took the stretch answers before the queue does.
+			continue
+		}
+		if ok {
 			return o, err
 		}
 		answers := make(chan answer, 1)

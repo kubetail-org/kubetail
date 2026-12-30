@@ -388,7 +388,7 @@ func TestAFailedProbeIsTriedThenFails(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				b := newWeb1(web1Text(0), web1Text(1))
 				reg, row := testRegistry(t, noJanitor, servesWeb1)
-				h, err := reg.Syncer(row, web1, Caller{Backend: kubelet.New(b.Get), Tries: PageTries})
+				h, err := reg.Handle(row, web1, Caller{Backend: kubelet.New(b.Get), Tries: PageTries})
 				require.NoError(t, err)
 				defer h.Release()
 				var n atomic.Int32
@@ -420,7 +420,7 @@ func TestAProbeWhoseContextEndsWhileWaitingToTryAgainFails(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		b := newWeb1(web1Text(0))
 		reg, row := testRegistry(t, noJanitor, servesWeb1)
-		h, err := reg.Syncer(row, web1, Caller{Backend: kubelet.New(b.Get), Tries: PageTries})
+		h, err := reg.Handle(row, web1, Caller{Backend: kubelet.New(b.Get), Tries: PageTries})
 		require.NoError(t, err)
 		defer h.Release()
 		var n atomic.Int32
@@ -446,7 +446,7 @@ func TestARefusedProbeIsNotTriedAgain(t *testing.T) {
 	t.Parallel()
 	b := newWeb1(web1Text(0))
 	reg, row := testRegistry(t, noJanitor, servesWeb1)
-	h, err := reg.Syncer(row, web1, Caller{Backend: kubelet.New(b.Get), Tries: PageTries})
+	h, err := reg.Handle(row, web1, Caller{Backend: kubelet.New(b.Get), Tries: PageTries})
 	require.NoError(t, err)
 	defer h.Release()
 	var n atomic.Int32

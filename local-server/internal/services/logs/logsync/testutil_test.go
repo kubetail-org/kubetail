@@ -136,7 +136,7 @@ func testRegistry(t *testing.T, ret logstore.Retention, locate Locate) (*Registr
 // it when it ends.
 func handleOn(t *testing.T, reg *Registry, row int64, b *logstest.Backend) *Handle {
 	t.Helper()
-	h, err := reg.Syncer(row, web1, Caller{Backend: kubelet.New(b.Get)})
+	h, err := reg.Handle(row, web1, Caller{Backend: kubelet.New(b.Get)})
 	require.NoError(t, err)
 	t.Cleanup(h.Release)
 	return h
@@ -145,7 +145,7 @@ func handleOn(t *testing.T, reg *Registry, row int64, b *logstest.Backend) *Hand
 // limitedHandleOn is handleOn under limits l.
 func limitedHandleOn(t *testing.T, reg *Registry, row int64, b *logstest.Backend, l *kubelet.Limits) *Handle {
 	t.Helper()
-	h, err := reg.Syncer(row, web1, Caller{Backend: kubelet.New(b.Get), Limits: l})
+	h, err := reg.Handle(row, web1, Caller{Backend: kubelet.New(b.Get), Limits: l})
 	require.NoError(t, err)
 	t.Cleanup(h.Release)
 	return h
@@ -157,7 +157,7 @@ func tailHandleOn(t *testing.T, reg *Registry, row int64, b *logstest.Backend, q
 	t.Helper()
 	q = quotaOf(q)
 	q.Query = cmp.Or(q.Query, 1<<20)
-	h, err := reg.Syncer(row, web1, Caller{Backend: kubelet.New(b.Get), DemandLimits: func() *kubelet.Limits { return kubelet.FollowLimits(q, 1) }})
+	h, err := reg.Handle(row, web1, Caller{Backend: kubelet.New(b.Get), DemandLimits: func() *kubelet.Limits { return kubelet.FollowLimits(q, 1) }})
 	require.NoError(t, err)
 	t.Cleanup(h.Release)
 	return h

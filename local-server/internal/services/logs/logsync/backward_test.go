@@ -363,7 +363,7 @@ func TestADemandOlderCancelledInsideAWindowStopsWhenTheWindowEnds(t *testing.T) 
 	reg, row := testRegistry(t, noJanitor, servesWeb1)
 	b := web1Backend()
 	// Inside the tailLines window: the probe for the first line is done.
-	h, err := reg.Syncer(row, web1, Caller{Backend: kubelet.New(cancelAfter(b.Get, 2, cancel))})
+	h, err := reg.Handle(row, web1, Caller{Backend: kubelet.New(cancelAfter(b.Get, 2, cancel))})
 	require.NoError(t, err)
 	defer h.Release()
 
@@ -402,7 +402,7 @@ func TestADemandOlderCancelledInsideACutWindowSendsNoGETAfter(t *testing.T) {
 	reg, row := savedRegistry(t, noJanitor, servesWeb1, logstore.Fill{Lines: web1Lines(50, 59)})
 	b := backendOf(secondsFrom(0, 59), map[int]int{36: 100})
 	// Inside the window from 10:00:35, which a hundred lines at 10:00:36 cut.
-	h, err := reg.Syncer(row, web1, Caller{Backend: kubelet.New(cancelAfter(b.Get, 2, cancel))})
+	h, err := reg.Handle(row, web1, Caller{Backend: kubelet.New(cancelAfter(b.Get, 2, cancel))})
 	require.NoError(t, err)
 	defer h.Release()
 	d := older(posAt(50), 10)

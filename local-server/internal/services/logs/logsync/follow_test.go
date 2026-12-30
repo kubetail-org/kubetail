@@ -727,7 +727,7 @@ func TestTheLastReleaseEndsTheFollow(t *testing.T) {
 		file, row := testFile(t, noJanitor)
 		reg, c := followRegistry(t, file, b, servesWeb1, noGrace)
 		saveUpTo(t, reg, row, 30)
-		h, err := reg.Syncer(row, web1, Caller{Backend: kubelet.New(b.Get)})
+		h, err := reg.Handle(row, web1, Caller{Backend: kubelet.New(b.Get)})
 		require.NoError(t, err)
 		first, err := h.Follow(t.Context(), nil)
 		require.NoError(t, err)
@@ -857,7 +857,7 @@ func TestAClosedRegistryStartsNoFollow(t *testing.T) {
 		}
 		reg = NewRegistry(file, servesWeb1, open, noGrace)
 		t.Cleanup(func() { _ = reg.Close() })
-		h, err := reg.Syncer(row, web1, Caller{Backend: kubelet.New(b.Get)})
+		h, err := reg.Handle(row, web1, Caller{Backend: kubelet.New(b.Get)})
 		require.NoError(t, err)
 		defer h.Release()
 
@@ -1108,7 +1108,7 @@ func TestAFollowGivesItsClaimBackBeforeItIsDone(t *testing.T) {
 		}
 		reg := NewRegistry(file, servesWeb1, open, noGrace)
 		t.Cleanup(func() { _ = reg.Close() })
-		h, err := reg.Syncer(row, web1, Caller{Backend: kubelet.New(b.Get)})
+		h, err := reg.Handle(row, web1, Caller{Backend: kubelet.New(b.Get)})
 		require.NoError(t, err)
 		defer h.Release()
 		hf, err = h.Follow(t.Context(), nil)

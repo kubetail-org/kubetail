@@ -53,7 +53,27 @@ func (p Pos) Prev() Pos {
 	case p.TS == math.MinInt64:
 		return Oldest
 	}
-	return Pos{p.TS - 1, math.MaxInt}
+	return EndOf(p.TS - 1)
+}
+
+// EndOf is the place past every line stamped ts.
+func EndOf(ts int64) Pos {
+	return Pos{ts, math.MaxInt}
+}
+
+// StartOf is the place before every line stamped ts: past every line of the
+// nanosecond before, or at the first moment a line can be stamped at, which has none
+// before it, the place before its ordinal 0.
+func StartOf(ts int64) Pos {
+	if ts == math.MinInt64 {
+		return Pos{ts, -1}
+	}
+	return EndOf(ts - 1)
+}
+
+// IsLine is whether a line can sit at p.
+func (p Pos) IsLine() bool {
+	return p.Ord >= 0 && p.Ord < math.MaxInt
 }
 
 // Chunk is one chunks row: every line the kubelet served for the stream from From to

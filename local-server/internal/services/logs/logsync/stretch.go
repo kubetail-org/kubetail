@@ -64,28 +64,41 @@ func (r *followRead) places() (since logstore.Pos, held *logstore.Pos) {
 	return since, held
 }
 
-// look is everything a demand's look at the follow needs, of one view: the read it
-// writes now, changed, which closes when the follow publishes its next view, the
-// state's connected, since, held, the last line received and not saved, nil when the
-// file holds every line received, and the state's failure, which is no error of the
-// look. A read whose writer has failed is nil, not connected and holds nothing.
-func (f *follow) look() (read *followRead, changed <-chan struct{}, connected bool, since logstore.Pos, held *logstore.Pos, failure error) {
+// followLook is everything a demand's look at the follow needs, of one view. A read
+// whose writer has failed is nil, not connected and holds nothing.
+type followLook struct {
+	// read is the read the follow writes now.
+	read *followRead
+	// changed closes when the follow publishes its next view.
+	changed <-chan struct{}
+	// connected, since and failure are the state's. failure is no error of the look.
+	connected bool
+	since     logstore.Pos
+	failure   error
+	// held is the last line received and not saved, nil when the file holds every
+	// line received.
+	held *logstore.Pos
+}
+
+// look is one look at the follow, of its latest view.
+func (f *follow) look() followLook {
 	for {
 		v := f.view.Load()
-		since, held = v.read.places()
+		since, held := v.read.places()
 		// A view published since is looked at instead: no answer joins a connection to
 		// a commit that came after it ended.
 		if f.view.Load() != v { // coverage:ignore a view published between two loads, which no test can order
 			continue
 		}
+		l := followLook{read: v.read, changed: v.changed, connected: v.state.Connected, since: since, failure: v.state.Failure, held: held}
 		select {
 		case <-v.read.tail.Failed():
 			// The writer saves none of what the read holds, and the follow reads from a
 			// new place once it has seen so. Until then it is no read a demand waits on.
-			return nil, v.changed, false, since, nil, v.state.Failure
+			l.read, l.connected, l.held = nil, false, nil
 		default:
-			return v.read, v.changed, v.state.Connected, since, held, v.state.Failure
 		}
+		return l
 	}
 }
 
@@ -133,10 +146,11 @@ const (
 	stepAwaitFollow
 )
 
-// view is one look at the follow by a demand that stood in its stretch when it came.
+// demandLook is one look at the follow by a demand that stood in its stretch when it
+// came.
 // What the demand does next is a function of it alone (step), so no wait decides
 // inside a select.
-type view struct {
+type demandLook struct {
 	dir logline.Direction
 	// next is the first place past the demand's At, its way.
 	next logstore.Pos
@@ -164,7 +178,7 @@ type view struct {
 // step is what the demand does. A timer that has fired fails the demand only where
 // the look finds nothing else: a close, a commit or a connection that came with the
 // timer is the answer.
-func (v view) step() (step, Outcome, error) {
+func (v demandLook) step() (step, Outcome, error) {
 	older := v.dir == logline.Older
 	awaiting := v.awaited != nil && v.since.Compare(*v.awaited) < 0
 	switch {
@@ -209,7 +223,7 @@ func (v view) step() (step, Outcome, error) {
 
 // decide is step, and notes the line a commit wait begins for: the one the follow
 // holds at this look, whatever it receives before the wait starts.
-func (v *view) decide() (step, Outcome, error) {
+func (v *demandLook) decide() (step, Outcome, error) {
 	st, o, err := v.step()
 	if st == stepAwaitCommit && v.awaited == nil {
 		v.awaited = v.held
@@ -218,9 +232,11 @@ func (v *view) decide() (step, Outcome, error) {
 }
 
 // atFollow answers d where it stands in the follow's stretch, past the follow's since.
-// It is false where d does not, and the queue serves it. It sends no request.
+// It is false where d does not, and the queue serves it, and errFollowReplaced where
+// another follow, or none, took the stretch while d looked: Cover looks again. It
+// sends no request.
 //
-// It looks at the follow, does what the look says (view.decide), and looks again after
+// It looks at the follow, does what the look says (demandLook.decide), and looks again after
 // each wait. A wait for a commit is bounded by two flush intervals: the file's writer
 // saves what the follow holds within one. A wait for a follow that is not connected is
 // one timer as long as the caller's tries together, however often the follow's state
@@ -230,7 +246,7 @@ func (h *Handle) atFollow(ctx context.Context, d Demand) (Outcome, bool, error) 
 	if f == nil {
 		return Outcome{}, false, nil
 	}
-	v := view{dir: d.Dir, next: d.At.Next(), follows: h.holds(f)}
+	v := demandLook{dir: d.Dir, next: d.At.Next(), follows: h.holds(f)}
 	if d.Dir == logline.Older {
 		v.next = d.At.Prev()
 	}
@@ -253,18 +269,17 @@ func (h *Handle) atFollow(ctx context.Context, d Demand) (Outcome, bool, error) 
 			return Outcome{}, true, err
 		}
 		v.ended = h.ended(file)
-		var changes <-chan struct{}
-		var looked *followRead
-		looked, changes, v.connected, v.since, v.held, v.failure = f.look()
+		l := f.look()
+		v.connected, v.since, v.held, v.failure = l.connected, l.since, l.held, l.failure
 		// Checked after the look: a follow takes itself from its syncer before it
 		// publishes its last view, so no answer is of an ended follow.
 		if h.s.follow.Load() != f {
 			// Another follow, or none, has the stretch now.
-			return h.atFollow(ctx, d)
+			return Outcome{}, false, errFollowReplaced
 		}
-		if looked != read {
+		if l.read != read {
 			// The read before dropped the line the demand awaited: it waits afresh.
-			read, unsaved = looked, nil
+			read, unsaved = l.read, nil
 			v.awaited, v.unsaved = nil, false
 		}
 		st, o, err := v.decide()
@@ -296,7 +311,7 @@ func (h *Handle) atFollow(ctx context.Context, d Demand) (Outcome, bool, error) 
 		}
 		// Each arm wakes the demand to look again, and none decides.
 		select {
-		case <-changes:
+		case <-l.changed:
 		case _, open := <-commits.Chan():
 			if !open {
 				// A closed bus stays readable. The file's context ends a moment after

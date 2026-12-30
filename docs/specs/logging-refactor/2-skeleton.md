@@ -94,7 +94,7 @@ func (r *reader) next(ctx context.Context, n int) (readerResult, error)
 package logsync
 
 // Syncer is caller's handle on the syncer of inst, filed at row. The caller owes Release.
-func (r *Registry) Syncer(row int64, inst Instance, caller Caller) (*Handle, error)
+func (r *Registry) Handle(row int64, inst Instance, caller Caller) (*Handle, error)
 
 // Cover reads what d asks for and answers how it ended. Only a failure of the file, a
 // fatal answer or ctx's end is an error.

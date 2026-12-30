@@ -1138,7 +1138,7 @@ func openFollow(t testing.TB, svc *Service, f *fakeService, row logstore.Stream)
 	ids, err := reg.PutStreams(t.Context(), []logstore.Stream{row})
 	require.NoError(t, err)
 	inst := logsync.Instance{Namespace: row.Namespace, PodName: row.PodName, PodUID: row.PodUID, ContainerName: row.ContainerName, ContainerID: row.ContainerID}
-	h, err := reg.Syncer(ids[0], inst, logsync.Caller{Tries: logsync.PageTries})
+	h, err := reg.Handle(ids[0], inst, logsync.Caller{Tries: logsync.PageTries})
 	require.NoError(t, err)
 	defer h.Release()
 	hf, err := h.Follow(t.Context(), nil)

@@ -53,7 +53,8 @@ const (
 )
 
 // tailReader is one instance a tail reads: its reader, its edge, what it holds of the
-// instance's syncer, and where it stands.
+// instance's syncer, and where it stands. What only catching up reads is its
+// catchUpState, and what only the live part reads its liveState.
 type tailReader struct {
 	r     *reader
 	state readerState
@@ -63,6 +64,22 @@ type tailReader struct {
 	// short is whether catching up gave the reader up short of its edge: the follow it
 	// shares went quiet there. It stands where catching up left it, not at its edge.
 	short bool
+	// stopJoin cancels the ask for a joining reader's follow, nil otherwise.
+	stopJoin context.CancelFunc
+	// pageLimits is what the instance's demands of one catch-up page spend together,
+	// nil for a reader the live part reads. Its demands read it on their own goroutines.
+	pageLimits atomic.Pointer[kubelet.Limits]
+	// named is whether the tail has named the instance's previous log, which the cluster
+	// no longer serves (reader.unserved), in a notice.
+	named bool
+	// asked is the request that served the reader's instance when its demand was sent.
+	asked ask
+	catchUpState
+	liveState
+}
+
+// catchUpState is what catching up keeps of a reader, dead once the tail is live.
+type catchUpState struct {
 	// waitUntil is when catching up gives the reader up short of its edge, unless its
 	// follow saves a line first. Zero while it waits for no follow. waitAt is the last
 	// line the follow had saved when the wait began, nil with none.
@@ -74,18 +91,15 @@ type tailReader struct {
 	// saved is, on a tail from now, where catching up leaves the reader: past the
 	// newest line the file held of the instance before its probe.
 	saved readerStart
+}
+
+// liveState is what the live part keeps of a reader it reads. A reader that stops
+// gives back what it holds, then drops all of it (tail.stop).
+type liveState struct {
 	// following holds the instance's follow open while the tail reads it live.
 	following *logsync.Following
 	// syncer is the tail's handle on the instance's syncer, which it owes back.
 	syncer *logsync.Handle
-	// stopJoin cancels the ask for a joining reader's follow, nil otherwise.
-	stopJoin context.CancelFunc
-	// pageLimits is what the instance's demands of one catch-up page spend together,
-	// nil for a reader the live part reads. Its demands read it on their own goroutines.
-	pageLimits atomic.Pointer[kubelet.Limits]
-	// named is whether the tail has named the instance's previous log, which the cluster
-	// no longer serves (reader.unserved), in a notice.
-	named bool
 	// changes pings on each commit to the instance's row, from before the reader's
 	// first live walk.
 	changes *conflate.Receiver[int64, struct{}]
@@ -101,10 +115,8 @@ type tailReader struct {
 	// held is a reader with a walk to make that waits for an earlier instance of its
 	// container to pass the turn on.
 	held bool
-	// asked is the request that served the reader's instance when its demand was sent.
 	// replaced is a reader whose demand ended Replaced under the request that serves it
-	// still: it walks again at the view's next resolve (stay).
-	asked    ask
+	// still (tailReader.asked): it walks again at the view's next resolve (stay).
 	replaced bool
 	// covered is where the reader's last demand stood when it ended Covered or Cut,
 	// nil otherwise, and resent whether the demand after it stood there too: a third
@@ -145,7 +157,7 @@ type instances struct {
 // it joins may hold theirs from an earlier resolve.
 func (in *instances) join(tr *tailReader) {
 	at := slices.IndexFunc(in.readers, func(other *tailReader) bool {
-		return startedAfter(tr.r.st, other.r.st.gen.instance)
+		return startedAfter(other.r.st.gen.instance, tr.r.st)
 	})
 	if at < 0 {
 		at = len(in.readers)
@@ -156,7 +168,7 @@ func (in *instances) join(tr *tailReader) {
 // startedAfter is whether id names an instance of st's container that started after
 // the one st reads. The pod's status names only the container's current and last
 // instances, so one it does not name is older than both.
-func startedAfter(st stream, id string) bool {
+func startedAfter(id string, st stream) bool {
 	if id == "" || id == st.gen.instance {
 		return false
 	}
@@ -172,7 +184,7 @@ func startedAfter(st stream, id string) bool {
 // turn is the reader whose lines go out now, nil with none: the earliest one reading
 // or joining. A joining reader keeps the turn while its follow is asked for: its
 // lines go before a later instance's. A reader done, stopped or left passes the turn
-// on. A refusal of a later instance is kept for its turn.
+// on.
 func (in *instances) turn() *tailReader {
 	for _, tr := range in.readers {
 		if tr.active() {
