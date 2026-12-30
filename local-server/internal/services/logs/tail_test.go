@@ -1564,9 +1564,10 @@ func liveReader(file logsync.File, row int64, st stream, c coverer, at logstore.
 }
 
 // liveTailOf is a tail of one container per reader, as catching up leaves it, whose
-// lines it sends whole.
+// lines it sends whole. Its view has no watch.
 func liveTailOf(readers ...*reader) *tail {
 	tl := newTail(nil, "7", nil, nil, pageCursor{}, nil, TailRequest{MaxMessageBytes: MaxMessageBytesCap})
+	tl.view = &view{}
 	for _, r := range readers {
 		key := podContainer{podUID: r.st.gen.uid, container: r.st.key.ContainerName}
 		tl.containers[key] = &instances{readers: []*tailReader{{r: r}}}
@@ -2023,6 +2024,57 @@ func TestALiveTailEndsOnceItsLogFileCloses(t *testing.T) {
 	require.NoError(t, file.Close())
 
 	assert.ErrorIs(t, testutil.Recv(t, done, "the tail's end"), logstore.ErrClosed)
+}
+
+// Under a filter on eu-1a, node-a leaves the zone and comes back before the close of
+// the listen web-1 left behind reaches the loop. That listen is no longer web-1's, so
+// its close ends no tail, and web-1 goes on.
+func TestAListenClosedBeforeItsReaderRejoinedEndsNoTail(t *testing.T) {
+	t.Parallel()
+	s := webServer()
+	f := webMirror(t)
+	svc, resolves := movingService(t, f, s)
+	tl, err := openTail(t.Context(), t, svc, TailRequest{Scope: zoneScope, Since: timeAt(0)})
+	require.NoError(t, err)
+	held := testutil.NewSignal()
+	release := make(chan struct{})
+	var holdOnce, releaseOnce sync.Once
+	free := func() { releaseOnce.Do(func() { close(release) }) }
+	tl.holdClose = func() {
+		holdOnce.Do(func() {
+			held.Fire()
+			<-release
+		})
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	out := make(chan TailFrame)
+	done := make(chan error, 1)
+	go func() {
+		var err error
+		defer func() { done <- err }()
+		// As TailFromCursor runs it: the cancel at the end can end a watch first.
+		defer recoverUnbuilt(&err)
+		err = tl.run(ctx, out)
+	}()
+	t.Cleanup(func() {
+		free()
+		cancel()
+		<-done
+	})
+	require.Equal(t, []int{0, 5}, secondsOf(takeRecords(t, out, 2)))
+	resolves.Drain()
+
+	moveNode(t, f, node("node-a", "eu", "eu-1c", "linux", "amd64"))
+	held.Wait(t, "the close of the listen web-1 left")
+	moveNode(t, f, node("node-a", "eu", "eu-1a", "linux", "amd64"))
+	writeWeb(s, "web-1", 21)
+	back := takeRecords(t, out, 1)
+	free()
+	writeWeb(s, "web-1", 22)
+	more := takeRecords(t, out, 1)
+
+	assert.Equal(t, []int{21}, secondsOf(back))
+	assert.Equal(t, []int{22}, secondsOf(more))
 }
 
 // followService is the service over the mirror's web pods and the kubelet s. A demand
@@ -2574,4 +2626,20 @@ func TestCatchingUpSharesAQueryAmongTheInstancesBehind(t *testing.T) {
 			assert.Len(t, s.RequestsOf("prod/web-1/app"), probes+tc.want)
 		})
 	}
+}
+
+// A tail whose log file closes while it opens, between one instance's handle and the
+// next's, fails to open with the file's error.
+func TestATailWhoseHandleCannotBeTakenFailsToOpen(t *testing.T) {
+	t.Parallel()
+	svc, _ := serviceOver(t, sharedMirror(t), twoWebs())
+	var once sync.Once
+	svc.covering = func(_ int64, c coverer) coverer {
+		once.Do(func() { require.NoError(t, svc.Close()) })
+		return c
+	}
+
+	_, err := openTail(t.Context(), t, svc, TailRequest{Scope: webScope, Since: timeAt(0)})
+
+	assert.ErrorIs(t, err, logstore.ErrClosed)
 }

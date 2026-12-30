@@ -176,7 +176,7 @@ const (
 func (fc fakeCaches) Get(_ context.Context, id cluster.ClusterCacheID) (*cluster.ClusterCache, error) {
 	switch id {
 	case goneCache:
-		return nil, cluster.ErrNotFound
+		return nil, nil
 	case unreadableCache:
 		return nil, errors.New("db closed")
 	}

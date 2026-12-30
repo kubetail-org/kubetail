@@ -18,13 +18,19 @@ package logs
 
 import (
 	"context"
+	"maps"
 	"slices"
 
 	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logsync"
 )
 
 // objectWatch is one watch of the mirror's objects of one kind.
 type objectWatch = *cluster.Stream[cluster.ClusterCachedDataObjectCollectionWatchFrame]
+
+// objectFrame is one frame of an objectWatch.
+type objectFrame = cluster.ClusterCachedDataObjectCollectionWatchFrame
 
 // view is a tail's watch on the mirror: what can change which instances the tail reads.
 type view struct {
@@ -36,15 +42,16 @@ type view struct {
 	// nodes watches the nodes when a filter names a label: a node that leaves the
 	// zone a view filters on ends its pod's stream, with no pod frame.
 	nodes objectWatch
+	// ended carries each watch that ended. It has room for them all, so none waits for
+	// the loop to take it.
+	ended chan objectWatch
 	// stop ends every watch.
 	stop context.CancelFunc
 }
 
 // watch opens the view's watches on the cache cacheID, which last until the tail
-// closes. Their frames wait for step 14, which makes each an event of the tail's loop.
-// Frames settle: the first of a burst arms one wait of settings.settle, the frames
-// after it share it, and one reconcile follows. A watch that ends clean, as a cache's
-// clear ends it, is opened again; one that fails ends the tail.
+// closes. Each pings the tail's moved for a frame that can move the view
+// (view.forward), and goes to the view's ended once it ends.
 func (t *tail) watch(ctx context.Context, cacheID cluster.ClusterCacheID) error {
 	ctx, stop := context.WithCancel(ctx)
 	v := &view{stop: stop}
@@ -69,17 +76,275 @@ func (t *tail) watch(ctx context.Context, cacheID cluster.ClusterCacheID) error 
 			return err
 		}
 	}
+	v.ended = make(chan objectWatch, 2+len(v.workloads))
+	anyFrame := func(objectFrame) bool { return true }
+	go v.forward(v.pods, t.moved, anyFrame)
+	for _, w := range v.workloads {
+		go v.forward(w, t.moved, anyFrame)
+	}
+	if v.nodes != nil {
+		go v.forward(v.nodes, t.moved, nodeMoves())
+	}
 	return nil
 }
 
-// reconcile turns the view into readers. It resolves the scope again, starts a reader
-// for each instance that joined, from the tail's start or its position, and stops the
-// reader of each that left. It runs after a mirror event, a node change, a reader's
-// end and a retry. Once the tail is open, it alone starts or stops a reader.
+// forward pings moved for the bookmark that closes w's opening snapshot, and for each
+// frame past it that moves says can move the view. The bookmark pings because the view
+// was resolved before w opened: an object that came in between is in the snapshot,
+// which no later frame names. moves is asked of every frame, the snapshot's too. A
+// ping waiting on moved stands for those after it. Once w ends, it goes to ended.
+func (v *view) forward(w objectWatch, moved chan<- struct{}, moves func(objectFrame) bool) {
+	synced := false
+	for frame := range w.Frames {
+		ping := moves(frame) && synced
+		if frame.Type == cluster.CollectionWatchFrameBookmark {
+			synced, ping = true, true
+		}
+		if ping {
+			select {
+			case moved <- struct{}{}:
+			default:
+			}
+		}
+	}
+	v.ended <- w
+}
+
+// nodeMoves answers, of each frame of a nodes watch in turn, whether it can move the
+// view: a node that came, went, or moved a label a line carries, which a filter may
+// name. A node's other changes are its status, which a tail does not read, and which
+// changes often.
+func nodeMoves() func(objectFrame) bool {
+	places := map[string]logline.Place{}
+	return func(frame objectFrame) bool {
+		obj := frame.Object
+		if obj == nil {
+			return false
+		}
+		if frame.Type == cluster.CollectionWatchFrameDeleted {
+			delete(places, obj.Name)
+			return true
+		}
+		// A body that does not parse has no place, as resolve reads it.
+		place, _ := placeOf(obj.Name, string(obj.RawJSON))
+		was, known := places[obj.Name]
+		places[obj.Name] = place
+		return !known || was != place
+	}
+}
+
+// watchEnded takes the end of the watch w. A watch ends with the tail's ctx, which
+// ends the tail with no error.
+func (t *tail) watchEnded(ctx context.Context, w objectWatch) error {
+	if ctx.Err() != nil { // coverage:ignore a cancel ends the watches and the loop together, and the loop takes either
+		return ctx.Err()
+	}
+	panic("not implemented: step 14") // coverage:ignore step 14's third task builds a watch that ends
+}
+
+// reconcile turns the view into readers. It resolves the scope again, on the tail's
+// server, starts a reader for each instance that joined, and stops the reader of each
+// that left. It runs once the watches' pings have settled. Once the tail is live, it
+// alone starts or stops a reader.
 //
-// A source leaves the view once gone by UID: a pod of its name with another UID is
-// another pod. A mirror still syncing is asked again after settings.retry, and until
-// the view resolves again nothing is read.
+// A reader of an instance that joined starts from the tail's start (startOf): its
+// place in the start cursor, Seen's included, or else the window's Since, the
+// instance's first line when that is open, and the moment the tail resolved at for a
+// tail from now. An instance the tail does not read (reads) is done, as at its open. A
+// reader that left keeps its place, and reads on past the last line it sent when its
+// instance joins again, unless its pod is gone from the mirror (retire). A reader that
+// stays takes the instance as the resolve shows it now, so its next line carries its
+// node's labels as they stand.
 func (t *tail) reconcile(ctx context.Context) error {
-	panic("not implemented: step 14")
+	resolved, err := resolveScope(ctx, t.s.clusters, t.id, t.serverUID, t.start.scope, true)
+	switch {
+	case ctx.Err() != nil: // coverage:ignore only a cancel while the resolve reads
+		return ctx.Err()
+	case err != nil, resolved.noNodes != nil:
+		panic("not implemented: step 14") // coverage:ignore step 14's third task builds a mirror that cannot be read
+	}
+	ids, err := t.fileRows(ctx, resolved.streams)
+	if err != nil {
+		return err
+	}
+	// gone is each reader the resolve has not shown.
+	gone := map[instanceKey]*tailReader{}
+	for tr := range t.readers() {
+		gone[keyOf(tr.r.st)] = tr
+	}
+	// joined is each reader that reads anew or again, and fresh each container new to
+	// the tail.
+	var joined []*tailReader
+	fresh := map[podContainer]bool{}
+	for i, st := range resolved.streams {
+		tr := gone[keyOf(st)]
+		delete(gone, keyOf(st))
+		switch {
+		case tr == nil:
+			tr = t.newReader(st, ids[i])
+			t.add(tr, fresh)
+			if !t.reads(st, resolved.streams) {
+				tr.state = readerDone
+				continue
+			}
+			tr.standAtEdge(t.start.startOf(st))
+			joined = append(joined, tr)
+		case tr.state == readerLeft:
+			tr.r.st = st
+			joined = append(joined, tr)
+		default:
+			tr.r.st = st
+		}
+	}
+	for _, tr := range gone {
+		if tr.state == readerReading || tr.state == readerJoining {
+			t.leave(tr)
+		}
+	}
+	t.retire(ctx, resolved.cacheID, gone)
+	for _, tr := range joined {
+		if err := t.readLive(ctx, tr); err != nil { // coverage:ignore the registry closes between the rows and the handles only in a race
+			return err
+		}
+	}
+	return nil
+}
+
+// retire drops each reader of gone, those the resolve has not shown and none of which
+// reads, whose pod the mirror no longer holds, and gives back what it holds: a done
+// reader can still hold its handle and its follow. A deleted pod never joins again,
+// and a tail of pods that come and go would keep every reader. A pod the mirror holds
+// keeps its readers, which read on when it joins again. A mirror that cannot say
+// keeps them until the next reconcile.
+func (t *tail) retire(ctx context.Context, cacheID cluster.ClusterCacheID, gone map[instanceKey]*tailReader) {
+	if len(gone) == 0 {
+		return
+	}
+	uids := map[string]bool{}
+	for _, tr := range gone {
+		uids[tr.r.st.gen.uid] = true
+	}
+	deleted, err := t.s.podsGone(ctx, int64(cacheID), slices.Sorted(maps.Keys(uids)))
+	if err != nil {
+		return
+	}
+	for _, tr := range gone {
+		if !slices.Contains(deleted, tr.r.st.gen.uid) {
+			continue
+		}
+		pc := podContainer{podUID: tr.r.st.gen.uid, container: tr.r.st.key.ContainerName}
+		in := t.containers[pc]
+		in.readers = slices.DeleteFunc(in.readers, func(r *tailReader) bool { return r == tr })
+		if len(in.readers) == 0 {
+			delete(t.containers, pc)
+		}
+		t.release(tr.following, tr.syncer)
+		tr.following, tr.syncer, tr.r.syncer = nil, nil, nil
+	}
+}
+
+// add files tr, a reader new to the tail, among its container's. A container new to
+// the tail, which fresh marks, takes its instances in the resolve's order, as open
+// does; one the tail read before takes a new instance in restart order.
+func (t *tail) add(tr *tailReader, fresh map[podContainer]bool) {
+	st := tr.r.st
+	pc := podContainer{podUID: st.gen.uid, container: st.key.ContainerName}
+	in := t.containers[pc]
+	if in == nil {
+		in = &instances{}
+		t.containers[pc] = in
+		fresh[pc] = true
+	}
+	if !fresh[pc] {
+		// coverage:ignore-start step 15 builds a new instance of a container the tail reads
+		in.join(tr)
+		return
+		// coverage:ignore-stop
+	}
+	in.readers = append(in.readers, tr)
+}
+
+// readLive has tr, which joined the view, read live, one of the instances whose
+// demands share a query (tail.sharing). It takes the instance's handle and asks for
+// its follow, from the reader's edge, or with none from the log's beginning or the
+// newest line the file holds of it: a joiner probes no edge. The follow is asked for
+// on a goroutine of its own, whose answer comes back to the loop (followed): it can
+// wait behind another caller's demand of the instance, and holds up no other reader.
+// Until the loop takes the answer, the goroutine owns the follow; once the tail ends
+// it gives back the follow and the handle.
+func (t *tail) readLive(ctx context.Context, tr *tailReader) error {
+	if err := t.take(tr); err != nil {
+		return err
+	}
+	joinCtx, stop := context.WithCancel(ctx)
+	tr.state, tr.stopJoin = readerJoining, stop
+	h, edge := tr.syncer, tr.edge
+	t.running.Go(func() {
+		defer stop()
+		f, err := h.Follow(joinCtx, edge)
+		a := followAnswer{reader: tr, syncer: h, following: f, err: err}
+		select {
+		case t.follows <- a:
+		case <-ctx.Done():
+			t.releaseNow(f, h)
+		}
+	})
+	return nil
+}
+
+// followAnswer is how the follow a joiner asked for over syncer, its handle, was
+// taken: following, or err with none.
+type followAnswer struct {
+	reader    *tailReader
+	syncer    *logsync.Handle
+	following *logsync.Following
+	err       error
+}
+
+// followed takes a, how a joiner's follow was taken. The reader holds the follow,
+// listens to the instance's row and takes its turn. A follow that was not taken fails
+// the tail. A reader that left meanwhile holds another handle or none, and the answer
+// owns its follow and handle, which it gives back.
+func (t *tail) followed(ctx context.Context, a followAnswer) error {
+	tr := a.reader
+	if a.syncer != tr.syncer {
+		t.release(a.following, a.syncer)
+		return nil
+	}
+	tr.stopJoin = nil
+	if a.err != nil {
+		return a.err
+	}
+	tr.following, tr.state = a.following, readerReading
+	t.sharing.Add(1)
+	if err := t.listen(ctx, tr); err != nil { // coverage:ignore the file closes between filing the rows and the listen only in a race
+		return err
+	}
+	t.ready = append(t.ready, tr)
+	return nil
+}
+
+// leave stops tr, whose instance left the view. It cancels the reader's demand, whose
+// answer is dropped, gives up its turn, stops listening, and gives back its follow and
+// its handle. The reader keeps its place, and waits for nothing: a commit's ping
+// still on its way wakes it to no walk. A joining reader cancels the ask for its
+// follow, whose answer then owns the handle.
+func (t *tail) leave(tr *tailReader) {
+	if tr.state == readerJoining {
+		tr.stopJoin()
+		tr.state, tr.stopJoin = readerLeft, nil
+		tr.syncer, tr.r.syncer = nil, nil
+		return
+	}
+	if tr.stopDemand != nil {
+		tr.stopDemand()
+	}
+	t.ready = slices.DeleteFunc(t.ready, func(r *tailReader) bool { return r == tr })
+	tr.unlisten()
+	t.release(tr.following, tr.syncer)
+	tr.state = readerLeft
+	t.sharing.Add(-1)
+	tr.following, tr.syncer, tr.r.syncer = nil, nil, nil
+	tr.demand, tr.stopDemand, tr.idle, tr.woken = nil, nil, false, false
+	tr.covered, tr.resent = nil, false
 }

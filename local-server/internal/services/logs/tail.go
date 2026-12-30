@@ -180,6 +180,8 @@ type tail struct {
 	grep    *regexp.Regexp
 	req     TailRequest
 	view    *view
+	// serverUID is the server every resolve of the view reads.
+	serverUID string
 	// containers are each container's readers, in restart order.
 	containers map[podContainer]*instances
 	// outages are the clocks of the instances whose follow fails.
@@ -192,24 +194,43 @@ type tail struct {
 	// up no other, whatever its grep.
 	batch      int
 	batchBytes int64
-	// answers carries each demand's answer back to the loop, moved each mirror frame,
-	// woke each reader with a reason to walk again, and closed each reader whose
-	// listen has closed.
+	// ready is the live readers with a walk to make, in the order of their turns.
+	ready []*tailReader
+	// answers carries each demand's answer back to the loop, woke each reader with a
+	// reason to walk again, and closed each listen that has closed. follows carries
+	// the follow each joiner asked for. moved holds one ping for every mirror frame
+	// that can move the view since the loop last took it.
 	answers chan demandAnswer
+	follows chan followAnswer
 	moved   chan struct{}
 	woke    chan *tailReader
-	closed  chan *tailReader
-	// running is the goroutines the loop started: its demands and the pings of its
-	// readers' rows.
+	closed  chan closedListen
+	// running is the goroutines the loop started: its demands, its joiners' asks for
+	// their follows and the pings of its readers' rows.
 	running sync.WaitGroup
 	// sharing is the instances the live part still reads, whose demands share one
 	// query's bytes. A demand's limits read it on the demand's goroutine.
 	sharing atomic.Int64
+	// holdClose, nil outside tests, runs before a closed listen's close goes to the
+	// loop, so a test can hold the close back.
+	holdClose func()
+	// releaseHandle gives back a handle the tail took: Handle.Release, which a test
+	// wraps to see each handle given back.
+	releaseHandle func(*logsync.Handle)
+}
+
+// closedListen is a reader's listen whose receiver, changes, has closed.
+type closedListen struct {
+	reader  *tailReader
+	changes *conflate.Receiver[int64, struct{}]
 }
 
 // demandAnswer is how one demand of a tail's reader ended.
 type demandAnswer struct {
-	reader  *tailReader
+	reader *tailReader
+	// demand is the demand answered, which the reader no longer waits on once it has
+	// left the view.
+	demand  *logsync.Demand
 	outcome logsync.Outcome
 	err     error
 }
@@ -231,9 +252,12 @@ func newTail(s *Service, id cluster.ClusterID, claim *kubelet.Claim, reg *logsyn
 		batch:      liveBatch,
 		batchBytes: liveBatchBytes,
 		answers:    make(chan demandAnswer),
-		moved:      make(chan struct{}),
+		follows:    make(chan followAnswer),
+		moved:      make(chan struct{}, 1),
 		woke:       make(chan *tailReader),
-		closed:     make(chan *tailReader),
+		closed:     make(chan closedListen),
+
+		releaseHandle: (*logsync.Handle).Release,
 	}
 }
 
@@ -243,19 +267,16 @@ func newTail(s *Service, id cluster.ClusterID, claim *kubelet.Claim, reg *logsyn
 // not probed. A failed probe is a failed read: tried, then the instance is excluded.
 // What open took, close gives back, though open fails.
 func (t *tail) open(ctx context.Context, resolved resolvedScope) error {
+	t.serverUID = resolved.serverUID
 	if err := t.watch(ctx, resolved.cacheID); err != nil {
 		return err
 	}
-	rows := make([]logstore.Stream, len(resolved.streams))
-	for i, st := range resolved.streams {
-		rows[i] = st.fileRow()
-	}
-	ids, err := t.reg.PutStreams(ctx, rows)
+	ids, err := t.fileRows(ctx, resolved.streams)
 	if err != nil {
 		return err
 	}
 	for i, st := range resolved.streams {
-		tr := &tailReader{r: &reader{file: t.reg.File(), st: st, row: ids[i], dir: logline.Newer, keep: t.keep, lookBytes: t.s.set.lookBytes}}
+		tr := t.newReader(st, ids[i])
 		pc := podContainer{podUID: st.gen.uid, container: st.key.ContainerName}
 		if t.containers[pc] == nil {
 			t.containers[pc] = &instances{}
@@ -265,13 +286,8 @@ func (t *tail) open(ctx context.Context, resolved resolvedScope) error {
 			tr.state = readerDone
 			continue
 		}
-		h, err := t.reg.Syncer(ids[i], st.syncerInstance(), logsync.Caller{Backend: t.backend, DemandLimits: func() *kubelet.Limits { return t.demandLimits(tr) }, Tries: t.s.set.pageTries})
-		if err != nil { // coverage:ignore the registry closes between the rows and the handles only in a race
+		if err := t.take(tr); err != nil {
 			return err
-		}
-		tr.syncer, tr.r.syncer = h, h
-		if t.s.covering != nil {
-			tr.r.syncer = t.s.covering(ids[i], h)
 		}
 		if t.fromNow() {
 			// Read before the probe, so a line saved after it is live.
@@ -301,6 +317,35 @@ func (t *tail) demandLimits(tr *tailReader) *kubelet.Limits {
 		return l
 	}
 	return kubelet.FollowLimits(t.s.set.quota, int(t.sharing.Load()))
+}
+
+// fileRows files the row of each of streams, writing only what moved, and answers the
+// rows' ids in their order.
+func (t *tail) fileRows(ctx context.Context, streams []stream) ([]int64, error) {
+	rows := make([]logstore.Stream, len(streams))
+	for i, st := range streams {
+		rows[i] = st.fileRow()
+	}
+	return t.reg.PutStreams(ctx, rows)
+}
+
+// newReader is a reader of st's instance, filed at row, going newer.
+func (t *tail) newReader(st stream, row int64) *tailReader {
+	return &tailReader{r: &reader{file: t.reg.File(), st: st, row: row, dir: logline.Newer, keep: t.keep, lookBytes: t.s.set.lookBytes}}
+}
+
+// take takes tr's handle on its instance's syncer, whose demands read under the
+// tail's limits (demandLimits).
+func (t *tail) take(tr *tailReader) error {
+	h, err := t.reg.Syncer(tr.r.row, tr.r.st.syncerInstance(), logsync.Caller{Backend: t.backend, DemandLimits: func() *kubelet.Limits { return t.demandLimits(tr) }, Tries: t.s.set.pageTries})
+	if err != nil { // coverage:ignore the registry closes between the rows and the handles only in a race
+		return err
+	}
+	tr.syncer, tr.r.syncer = h, h
+	if t.s.covering != nil {
+		tr.r.syncer = t.s.covering(tr.r.row, h)
+	}
+	return nil
 }
 
 // fromNow is whether the tail starts from now: from no cursor and no Since.
@@ -770,11 +815,13 @@ func sendTailFrame(ctx context.Context, out chan<- TailFrame, f TailFrame) error
 
 // live is the tail's live part. Every reading reader listens to its row's commits,
 // then the loop takes one thing at a time: a reader's wake, a demand's answer, a
-// listen's close, or the turn of the first reader with a walk to make. A reader at the
-// live end waits for its wake, and one at a gap for its demand's answer. A listen the
-// log file closed fails the tail: nothing would wake its reader. It ends with ctx or
-// with the error that stops the tail, once the goroutines it started have ended and
-// its listens are closed.
+// listen's close, a joiner's follow, a ping of the view's watches, the end of a
+// settle, or the turn of the first reader with a walk to make. A reader at the live end waits for its wake,
+// and one at a gap for its demand's answer. A listen the log file closed fails the
+// tail: nothing would wake its reader. The watches' pings settle: the first of a burst
+// arms one wait of settings.settle, those after it share it, and one reconcile
+// follows. It ends with ctx or with the error that stops the tail, once the goroutines
+// it started have ended and its listens are closed.
 func (t *tail) live(ctx context.Context, out chan<- TailFrame) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer t.running.Wait()
@@ -784,11 +831,9 @@ func (t *tail) live(ctx context.Context, out chan<- TailFrame) error {
 			tr.unlisten()
 		}
 	}()
-	// ready is the readers with a walk to make, in the order of their turns. Lines of
-	// different containers are not sorted against each other, so they start in any
-	// order. Every reading reader listens, whether it walks now or not, so none is left
-	// with nothing to wake it.
-	var ready []*tailReader
+	// Lines of different containers are not sorted against each other, so the readers
+	// start in any order. Every reading reader listens, whether it walks now or not, so
+	// none is left with nothing to wake it.
 	reading := int64(0)
 	for tr := range t.readers() {
 		if tr.state != readerReading {
@@ -800,17 +845,19 @@ func (t *tail) live(ctx context.Context, out chan<- TailFrame) error {
 		tr.pageLimits.Store(nil)
 		reading++
 		if tr.ready() {
-			ready = append(ready, tr)
+			t.ready = append(t.ready, tr)
 		}
 	}
 	t.sharing.Store(reading)
+	// settled is the settle in wait, nil with none.
+	var settled <-chan time.Time
 	// turn is always ready, and taken only while a reader has a walk to make, so
 	// turns and events share one select and neither starves the other.
 	turn := make(chan struct{})
 	close(turn)
 	for {
 		var turns <-chan struct{}
-		if len(ready) > 0 {
+		if len(t.ready) > 0 {
 			turns = turn
 		}
 		select {
@@ -822,11 +869,13 @@ func (t *tail) live(ctx context.Context, out chan<- TailFrame) error {
 				tr.woken = true
 			case tr.idle:
 				tr.idle = false
-				ready = append(ready, tr)
+				t.ready = append(t.ready, tr)
 			}
-		case tr := <-t.closed:
-			// The tail's own unlisten closes a listen too, and leaves the reader none.
-			if tr.changes != nil {
+		case c := <-t.closed:
+			// The tail's own unlisten closes a listen too. Its close can come once the
+			// reader has rejoined and listens again, so only the reader's current
+			// listen counts.
+			if c.reader.changes == c.changes {
 				return errListenClosed
 			}
 		case a := <-t.answers:
@@ -839,17 +888,32 @@ func (t *tail) live(ctx context.Context, out chan<- TailFrame) error {
 				return err
 			}
 			if walk {
-				ready = append(ready, a.reader)
+				t.ready = append(t.ready, a.reader)
 			}
+		case a := <-t.follows:
+			if err := t.followed(ctx, a); err != nil {
+				return err
+			}
+		case <-t.moved:
+			if settled == nil {
+				settled = time.After(t.s.set.settle)
+			}
+		case <-settled:
+			settled = nil
+			if err := t.reconcile(ctx); err != nil {
+				return err
+			}
+		case w := <-t.view.ended:
+			return t.watchEnded(ctx, w) // coverage:ignore a cancel ends the watches and the loop together, and the loop takes either
 		case <-turns:
-			tr := ready[0]
-			ready = ready[1:]
+			tr := t.ready[0]
+			t.ready = t.ready[1:]
 			if err := t.send(ctx, out, tr); err != nil {
 				return err
 			}
 			// A reader with more to send goes to the back of the queue.
 			if tr.ready() {
-				ready = append(ready, tr)
+				t.ready = append(t.ready, tr)
 			}
 		}
 	}
@@ -877,11 +941,17 @@ func (t *tail) listen(ctx context.Context, tr *tailReader) error {
 	next := replaced()
 	t.running.Go(func() {
 		for {
-			to := t.woke
 			select {
 			case _, ok := <-rx.Chan():
 				if !ok {
-					to = t.closed
+					if t.holdClose != nil {
+						t.holdClose()
+					}
+					select {
+					case t.closed <- closedListen{reader: tr, changes: rx}:
+					case <-ctx.Done():
+					}
+					return
 				}
 			case <-next:
 				// Taken before the wake, so a swap after the wake's walk is not missed.
@@ -890,11 +960,8 @@ func (t *tail) listen(ctx context.Context, tr *tailReader) error {
 				return
 			}
 			select {
-			case to <- tr:
+			case t.woke <- tr:
 			case <-ctx.Done():
-				return
-			}
-			if to == t.closed {
 				return
 			}
 		}
@@ -905,18 +972,21 @@ func (t *tail) listen(ctx context.Context, tr *tailReader) error {
 // demand sends d, tr's demand, on a goroutine of its own, whose answer comes back to
 // the loop. A demand at the place where the one before it ended Covered or Cut is sent
 // once more, as a page's is, and a third fails the tail: the reader would never leave
-// the gap. Each demand reads under limits of its own (demandLimits).
+// the gap. Each demand reads under limits of its own (demandLimits). A reader that
+// leaves the view cancels it (tailReader.stopDemand).
 func (t *tail) demand(ctx context.Context, tr *tailReader, d logsync.Demand) error {
 	repeat := tr.covered != nil && *tr.covered == d.At
 	if repeat && tr.resent {
 		return errNoProgress
 	}
-	tr.resent, tr.demand = repeat, &d
+	demandCtx, stop := context.WithCancel(ctx)
+	tr.resent, tr.demand, tr.stopDemand = repeat, &d, stop
 	syncer := tr.r.syncer
 	t.running.Go(func() {
-		o, err := syncer.Cover(ctx, d)
+		defer stop()
+		o, err := syncer.Cover(demandCtx, d)
 		select {
-		case t.answers <- demandAnswer{reader: tr, outcome: o, err: err}:
+		case t.answers <- demandAnswer{reader: tr, demand: &d, outcome: o, err: err}:
 		case <-ctx.Done():
 		}
 	})
@@ -925,11 +995,15 @@ func (t *tail) demand(ctx context.Context, tr *tailReader, d logsync.Demand) err
 
 // answered takes a, how a reader's demand ended, and answers whether the reader walks
 // again now. Covered and Cut walk again, across what the read proved. Live waits for
-// the reader's next wake, unless one came while the demand ran.
+// the reader's next wake, unless one came while the demand ran. An answer to a demand
+// the reader no longer waits on, since it left the view, is dropped.
 func (t *tail) answered(a demandAnswer) (walk bool, err error) {
 	tr, o := a.reader, a.outcome
+	if a.demand != tr.demand {
+		return false, nil
+	}
 	at, woken := tr.demand.At, tr.woken
-	tr.demand, tr.woken = nil, false
+	tr.demand, tr.woken, tr.stopDemand = nil, false, nil
 	if a.err != nil {
 		return false, a.err
 	}
@@ -957,16 +1031,30 @@ func (t *tail) end(ctx context.Context, out chan<- TailFrame) (*TailFrame, error
 	panic("not implemented: step 14")
 }
 
+// release gives back a reader's follow, then its handle, either nil, on a goroutine
+// of the tail's: a follow's last release waits for its close, and for any start of
+// the instance's follow, which can wait behind another caller's demand.
+func (t *tail) release(following *logsync.Following, syncer *logsync.Handle) {
+	if following != nil || syncer != nil {
+		t.running.Go(func() { t.releaseNow(following, syncer) })
+	}
+}
+
+// releaseNow is release on the caller's goroutine.
+func (t *tail) releaseNow(following *logsync.Following, syncer *logsync.Handle) {
+	if following != nil {
+		following.Release()
+	}
+	if syncer != nil {
+		t.releaseHandle(syncer)
+	}
+}
+
 // close releases what the tail holds: its follows, its syncers, its watches and the
 // claim.
 func (t *tail) close() {
 	for tr := range t.readers() {
-		if tr.following != nil {
-			tr.following.Release()
-		}
-		if tr.syncer != nil {
-			tr.syncer.Release()
-		}
+		t.releaseNow(tr.following, tr.syncer)
 	}
 	if t.view != nil {
 		t.view.stop()

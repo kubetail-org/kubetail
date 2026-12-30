@@ -17,6 +17,7 @@ package logs
 //lint:file-ignore U1000 the engine's skeleton: a body not built yet is what calls this
 
 import (
+	"context"
 	"sync/atomic"
 	"time"
 
@@ -41,6 +42,13 @@ const (
 	// and reads on when the view shows its instance at another generation. A reader a
 	// 403 ended is excluded, and is done.
 	readerStopped
+	// readerLeft is a reader whose instance left the view. It holds no handle and no
+	// follow, keeps its place, and reads on past the last line it sent when the view
+	// shows its instance again.
+	readerLeft
+	// readerJoining is a reader whose instance joined the view, and whose follow is
+	// being asked for. It holds its handle, and reads once the follow is taken.
+	readerJoining
 )
 
 // tailReader is one instance a tail reads: its reader, its edge, what it holds of the
@@ -69,6 +77,8 @@ type tailReader struct {
 	following *logsync.Following
 	// syncer is the tail's handle on the instance's syncer, which it owes back.
 	syncer *logsync.Handle
+	// stopJoin cancels the ask for a joining reader's follow, nil otherwise.
+	stopJoin context.CancelFunc
 	// pageLimits is what the instance's demands of one catch-up page spend together,
 	// nil for a reader the live part reads. Its demands read it on their own goroutines.
 	pageLimits atomic.Pointer[kubelet.Limits]
@@ -77,9 +87,11 @@ type tailReader struct {
 	// changes pings on each commit to the instance's row, from before the reader's
 	// first live walk.
 	changes *conflate.Receiver[int64, struct{}]
-	// demand is the reader's demand in flight, nil with none. Until its answer comes
-	// back, the reader does not walk, and its place waits at the gap.
-	demand *logsync.Demand
+	// demand is the reader's demand in flight, nil with none, and stopDemand cancels
+	// it. Until its answer comes back, the reader does not walk, and its place waits at
+	// the gap.
+	demand     *logsync.Demand
+	stopDemand context.CancelFunc
 	// idle is a reader at the live end, which walks again on its next wake: a commit
 	// to its row, or its follow reading from a new place. woken is a wake that came
 	// while its demand was in flight.

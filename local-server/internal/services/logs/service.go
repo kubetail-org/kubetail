@@ -240,10 +240,7 @@ var _ cluster.CacheFileOwner = (*Service)(nil)
 // removes is gone for good, so a pod is gone only when the mirror is sure.
 func (s *Service) podsGone(ctx context.Context, cacheID int64, uids []string) ([]string, error) {
 	cache, err := s.clusters.Caches().Get(ctx, cluster.ClusterCacheID(cacheID))
-	if errors.Is(err, cluster.ErrNotFound) {
-		return nil, nil
-	}
-	if err != nil {
+	if err != nil || cache == nil {
 		return nil, err
 	}
 	arg, _ := json.Marshal(uids) // a list of strings always marshals

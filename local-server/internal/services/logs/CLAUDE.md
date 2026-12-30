@@ -175,10 +175,10 @@ owns the log store and is the cluster service's `CacheFileOwner`.
 - **A live reader listens to its row before it walks**, a batch a turn (`reader.walkOn`). Its
   demand runs on a goroutine of its own and answers the loop (`tail.answered`); until then it
   waits at the gap.
-- **A tail's readers are one reconcile** (`cursorTail.reconcile`), run after every mirror event
-  (settled by `tailSettle`), node change, reader's end or retry. A dropped reader is held for a
-  backoff up to `tailRetryCap`. A source leaves the view once gone by UID (`sourcesGone`); until the
-  view resolves after, nothing is read (`dropReaders`).
+- **Once a tail is live, only `tail.reconcile` (`view.go`) starts or stops a reader**, after
+  watch pings settle. A joiner reads from `startOf` under `reads`, taking its follow off the
+  loop. A leaver gives back its follow and handle and keeps its place (`readerLeft`) until its
+  pod is deleted; its demand's late answer is dropped.
 - **An ending the user can read is an `Ended` frame, not an error** (any `Refusal`); any other
   ending sets `Err`, and a cancel sets none. Its caller is the viewer's `logsTail`.
 
