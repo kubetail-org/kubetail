@@ -43,27 +43,29 @@ type pageCursor struct {
 	scope  Scope
 	window resolvedWindow
 	dir    logline.Direction
-	// fromLast is whether the page that read the counted padding behind it both ways
-	// (readsBothWays) went older: a first page from PageFromLast, or a later page that
-	// held no position. It says which padding's edge the cursor holds (edgeFits).
+	// fromLast is whether the first page went older (PageFromLast). It says which
+	// counted padding that page read behind it (readBothWays), and so which padding's
+	// edge the cursor holds (edgeFits).
 	fromLast bool
 	// start is where the first page started from: an instance with no position starts
 	// there. It is a moment, and its own field: a tail clears the window's end.
 	start logline.Bound
 	// positions is the last line each instance passed, which it goes on from.
 	positions map[instanceKey]position
-	// padLeft is the counted padding still owed as the pages move away from the
-	// range's bound, the way the cursor reads; padPassed is what a cursor back the way
-	// it came owes of the counted padding behind it. Each cursor back swaps the two
-	// (G3). Neither counts a padding whose edge the cursor holds (countedIn).
-	padLeft, padPassed int
+	// passedBefore and passedAfter are how many lines of each counted padding with no
+	// edge lie between the range's bound and the cursor's place, 0 for a place outside
+	// the padding. Toward the padding the pages owe its count less these (owedIn, G3).
+	passedBefore, passedAfter int
 	// padEdge is where the counted padding the first page read behind it ends, nil
-	// until a first page reads one. No page reads past it.
+	// where it read none, or a counted After that still owes lines. No page reads past
+	// it, and no later page finds it again.
 	padEdge *paddingEdge
 	// moves counts the pages in a row that passed no line, so each hands on a cursor
 	// of its own.
 	moves int
-	// follow is a Follow cursor: a poll of a live window's end.
+	// follow is whether the pages have reached a live window's end: a Follow, or a
+	// cursor handed on from one. Its reads of a counted After go past the first
+	// page's clock, where the count fills by polls (farIn).
 	follow bool
 	// excluded is the view's exclusions, in the order of instances
 	// (mergeExclusions), nil for none.
@@ -90,7 +92,6 @@ func firstCursor(req FetchRequest, now time.Time) (pageCursor, error) {
 		c.dir, c.fromLast = logline.Older, true
 	}
 	c.start = c.window.edgeBehind(c.dir)
-	c.padLeft = c.window.counted(c.dir)
 	return c, nil
 }
 
@@ -155,8 +156,8 @@ type cursorJSON struct {
 	FromLast      bool              `json:"fromLast,omitempty"`
 	Start         *startJSON        `json:"start,omitempty"`
 	Positions     []positionJSON    `json:"positions,omitempty"`
-	PaddingLeft   int               `json:"paddingLeft,omitempty"`
-	PaddingPassed int               `json:"paddingPassed,omitempty"`
+	PassedBefore  int               `json:"passedBefore,omitempty"`
+	PassedAfter   int               `json:"passedAfter,omitempty"`
 	PaddingEdge   *edgeJSON         `json:"paddingEdge,omitempty"`
 	Moves         int               `json:"moves,omitempty"`
 	Follow        bool              `json:"follow,omitempty"`
@@ -343,18 +344,18 @@ func (j cursorJSON) cursor() (pageCursor, error) {
 		return pageCursor{}, errBadCursor
 	}
 	c := pageCursor{
-		scope:     scope,
-		window:    rw,
-		dir:       j.Direction,
-		fromLast:  j.FromLast,
-		padLeft:   j.PaddingLeft,
-		padPassed: j.PaddingPassed,
-		padEdge:   edge,
-		moves:     j.Moves,
-		follow:    j.Follow,
-		start:     start,
+		scope:        scope,
+		window:       rw,
+		dir:          j.Direction,
+		fromLast:     j.FromLast,
+		passedBefore: j.PassedBefore,
+		passedAfter:  j.PassedAfter,
+		padEdge:      edge,
+		moves:        j.Moves,
+		follow:       j.Follow,
+		start:        start,
 	}
-	if !c.edgeFits() || c.padLeft < 0 || c.padLeft > c.countedIn(c.dir) || c.padPassed < 0 || c.padPassed > c.countedIn(c.dir.Back()) {
+	if !c.edgeFits() || c.passedBefore < 0 || c.passedBefore > rw.counted(logline.Older) || c.passedAfter < 0 || c.passedAfter > rw.counted(logline.Newer) {
 		return pageCursor{}, errBadCursor
 	}
 	if len(j.Positions) > 0 {
@@ -432,11 +433,10 @@ func (j *edgeJSON) edge(w resolvedWindow) (*paddingEdge, error) {
 	return e, nil
 }
 
-// edgeFits is whether c holds the padding edge a page that read both ways hands on
-// (fromLast): that of the counted padding it read behind it, and none where it read
-// none. A Before always finds its edge; an After still filling on a live
-// window has none yet (G5). Held, the edge bounds its padding in place of the
-// counters (countedIn), so a cursor that dropped it could move a line between them.
+// edgeFits is whether c holds the padding edge the first page hands on (fromLast):
+// that of the counted padding it read behind it, and none where it read none. A
+// Before always finds its edge; an After still filling on a live window has none yet
+// (G5). Held, the edge bounds its padding in place of the count (countedIn).
 func (c pageCursor) edgeFits() bool {
 	behind := logline.Older
 	if c.fromLast {
@@ -474,7 +474,7 @@ func (c pageCursor) json() []byte {
 			Before: paddingJSON(w.Before), After: paddingJSON(w.After),
 			ResolvedAt: w.resolvedAt.UTC(),
 		},
-		PaddingLeft: c.padLeft, PaddingPassed: c.padPassed, Moves: c.moves, Follow: c.follow,
+		PassedBefore: c.passedBefore, PassedAfter: c.passedAfter, Moves: c.moves, Follow: c.follow,
 	}
 	if !c.start.At.IsZero() {
 		j.Start = &startJSON{At: c.start.At.Timestamp.UTC(), Inclusive: c.start.Inclusive}
@@ -579,17 +579,17 @@ func startFits(start logline.Bound, w resolvedWindow, dir logline.Direction) boo
 }
 
 // live is whether lines may still arrive inside the window at now: its end is open or
-// in the future, or its counted After still owes afterOwed lines, which the window
+// in the future, or its counted After still owes lines (owedIn), which the window
 // alone cannot tell (G5).
-func (c pageCursor) live(now time.Time, afterOwed int) bool {
+func (c pageCursor) live(now time.Time) bool {
 	w := c.window
 	if w.After.Lines == 0 {
 		if end := w.end(); !end.At.IsZero() && !end.At.Timestamp.After(now) {
 			return false
 		}
-	} else if afterOwed == 0 && (w.Until == nil || !w.Until.After(now)) {
+	} else if c.owedIn(logline.Newer) == 0 && (w.Until == nil || !w.Until.After(now)) {
 		// With an open Until the range ends before resolvedAt, which is never after now.
 		return false
 	}
-	panic("not implemented: step 12")
+	return true
 }

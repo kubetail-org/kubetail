@@ -119,14 +119,15 @@ func (c pageCursor) startOf(st stream) readerStart {
 // far is every reader's far bound: the window's edge the pages go toward, nil when it
 // is open (farIn).
 func (c pageCursor) far() *logstore.Pos {
-	return c.farIn(c.dir, c.padLeft)
+	return c.farIn(c.dir, c.owedIn(c.dir))
 }
 
 // farIn is the far bound of a read going dir that owes left lines of the counted
 // padding it moves into: the window's edge that way, nil when it is open. Toward a
 // counted padding that owes lines, the lines end each reader in its place (reader.pad):
 // going older the bound is open, and going newer it is the first page's clock, or Until
-// past it, after which a counted After fills by polls. Once the padding owes none it is
+// past it. Past that a counted After fills by polls, so the bound is open once the
+// pages have reached the window's live end (follow). Once the padding owes none it is
 // the range's bound. Toward a padding whose edge a first page found, it is the moment
 // of the edge's line, which the page cuts at the line itself (cutAtEdge), or the
 // range's bound where the padding holds no line.
@@ -141,7 +142,7 @@ func (c pageCursor) farIn(dir logline.Direction, left int) *logstore.Pos {
 		edge = momentBound(found.line.Timestamp)
 	case found != nil, w.counted(dir) == 0 || left == 0:
 		// The range's bound.
-	case dir == logline.Older:
+	case dir == logline.Older, c.follow:
 		return nil
 	default:
 		edge = momentBound(w.countedAfterEnd())
@@ -197,43 +198,80 @@ func (c pageCursor) farIn(dir logline.Direction, left int) *logstore.Pos {
 // the cut. A hole past the cut is the next page's to find. A position of an instance
 // the view no longer reads is dropped. So is the position of an instance c excludes: it
 // is read no more, and has nothing more to give (G29). Both cursors carry handedOn, the
-// exclusions of the instances still in the view (G31). pad is what a first page found
-// of its counted padding behind.
+// exclusions of the instances still in the view (G31).
 //
 // first is the page being a first page, which no cursor named. Read older, it is the
-// window's newest page, whatever Seen positions it holds (G5).
-func (c pageCursor) nextCursors(readerResults []readerResult, records []logline.Record, cut *mergePlace, pad pagePadding, first, viewMoved bool, handedOn []Exclusion, now time.Time) Page {
+// window's newest page, whatever Seen positions it holds (G5). c then holds what the
+// page found of its counted padding behind (joinPadding).
+func (c pageCursor) nextCursors(readerResults []readerResult, records []logline.Record, cut *mergePlace, first, viewMoved bool, handedOn []Exclusion, now time.Time) Page {
 	// A page with no position reads every instance from the window's edge: nothing lies
 	// behind it. A position is a line the pages before passed, kept or not, or one the
 	// caller holds (Seen), which lies behind it all the same. One whose instance has
 	// nothing left behind it, excluded or gone from the view, still hands on a cursor
-	// back, which leads to a page with no lines (G19).
+	// back, which leads to a page with no lines (G19). A later page with no position
+	// began at the range's bound, so a counted padding behind it is unread: it hands on
+	// a cursor back too.
 	fromEdge := len(c.positions) == 0
-	// Read older, such a page, or a first page, is the window's newest, which polls a
-	// live window.
-	if (fromEdge || first) && c.dir == logline.Older && c.live(now, pad.afterOwed) {
-		panic("not implemented: step 12") // coverage:ignore step 12 builds the follow
-	}
 	var back, ahead *string
-	if !fromEdge {
-		before := c.cursorBack(readerResults, pad)
+	polls := false
+	// A counted After's edge the cursor holds a line of lies newer than any later page.
+	e := c.edgeToward(c.dir.Back())
+	newest := first || fromEdge && (e == nil || e.line == nil)
+	switch {
+	// Read older, a first page, or a later one from the window's edge, is the window's
+	// newest, which polls a live window.
+	case newest && c.dir == logline.Older && c.live(now):
+		poll := c.pollBack(readerResults)
+		poll.excluded = handedOn
+		back, polls = new(poll.encode()), true
+	case !fromEdge, !first && c.holdsPaddingBehind():
+		before := c.cursorBack(readerResults)
 		before.excluded = handedOn
 		back = new(before.encode())
 	}
-	if after, ok := c.cursorAhead(readerResults, records, cut, pad, viewMoved, now); ok {
+	if after, ok, follow := c.cursorAhead(readerResults, records, cut, first, viewMoved, now); ok {
 		after.excluded = handedOn
 		ahead = new(after.encode())
+		polls = polls || follow
 	}
-	return c.pageOf(back, ahead)
+	return c.pageOf(back, ahead, polls)
 }
 
 // pageOf is the place of a page that reads c's way, back and ahead its cursors back
-// the way it came and on the way it reads.
-func (c pageCursor) pageOf(back, ahead *string) Page {
+// the way it came and on the way it reads. With polls, the one going newer is a Follow,
+// set in place of Next (G5).
+func (c pageCursor) pageOf(back, ahead *string, polls bool) Page {
+	older, newer := back, ahead
 	if c.dir == logline.Older {
-		return Page{Prev: ahead, Next: back}
+		older, newer = ahead, back
 	}
-	return Page{Prev: back, Next: ahead}
+	if polls {
+		return Page{Prev: older, Follow: newer}
+	}
+	return Page{Prev: older, Next: newer}
+}
+
+// pollBack is the Follow of a live window's newest page read older (nextCursors): the
+// cursor back, which reads each instance on past the newest line the page read of it.
+// An instance the caller holds a line of (Seen) goes on past that line instead: the
+// page read older from it, and cannot tell which newer lines the caller holds, so a
+// poll gives them again rather than skip one (G33).
+//
+// An instance whose newest line lies in a counted Before reads on from Since: what it
+// writes there now is late, beyond the count, or older than the count's lines (G3).
+func (c pageCursor) pollBack(readerResults []readerResult) pageCursor {
+	out := c.cursorBack(readerResults)
+	for _, rr := range readerResults {
+		key := keyOf(rr.st)
+		if p, ok := out.positions[key]; ok && c.inPaddingBehind(logline.Newer, p) {
+			delete(out.positions, key)
+		}
+		if p, ok := c.positions[key]; ok && !c.excludes(rr.st) {
+			out.positions[key] = p
+		}
+	}
+	out.follow = true
+	return out
 }
 
 // cursorBack is the cursor a page hands on back the way it came: its Prev read newer,
@@ -244,21 +282,14 @@ func (c pageCursor) pageOf(back, ahead *string) Page {
 // line has none ahead inside the window, so it reads from the window's edge. One cut
 // with no line reads back from its stop's edge (position.atCut).
 //
-// The cursor owes what c carries for the way back (padPassed), and carries what c
-// owes (G3). Its edge behind a counted padding is the range's bound (edgeBehind),
+// The cursor stands where the page began, so it has passed of each counted padding
+// what c has (G3). Its edge behind a counted padding is the range's bound (edgeBehind),
 // short of the padding lines an instance passed: an instance with no line ahead reads
 // back from its own position instead, every line of its timestamp included.
-//
-// A page that read its counted padding behind and holds a position, one that Seen
-// placed, hands on where the padding ends (padEdge), as cursorAhead does.
-func (c pageCursor) cursorBack(readerResults []readerResult, pad pagePadding) pageCursor {
+func (c pageCursor) cursorBack(readerResults []readerResult) pageCursor {
 	out := c
-	if pad.edge != nil {
-		out.padEdge = pad.edge
-	}
 	out.dir, out.moves = c.dir.Back(), 0
 	out.start = c.window.edgeBehind(out.dir)
-	out.padLeft, out.padPassed = c.padPassed, c.padLeft
 	out.positions = map[instanceKey]position{}
 	for _, rr := range readerResults {
 		if c.excludes(rr.st) {
@@ -282,66 +313,138 @@ func (c pageCursor) cursorBack(readerResults []readerResult, pad pagePadding) pa
 }
 
 // cursorAhead is the cursor a page hands on the way it reads, its Next read newer and
-// its Prev read older, and whether it hands one on (nextCursors).
+// its Prev read older, ok for whether it hands one on, and polls for whether that
+// cursor is a Follow (nextCursors). A page going newer that reaches a live window's
+// end (reachesEnd) polls: each instance reads on from its own last line, so a late
+// line is on the next poll (G5, G12).
 //
-// It owes the counted padding ahead less the lines of it the page shows, and carries
-// for the way back those the page shows of the counted padding behind, never more than
-// its count: a line written late behind the pages is beyond it (G12). A page that shows
-// the last line the padding ahead owes, or reaches the edge a first page found of it, is
-// at the window's end (G3).
+// It has passed of the counted padding ahead the lines of it the page shows more, never
+// more than its count, and of the one behind the lines of it the page shows less. A
+// page that shows the last line the padding ahead owes, or reaches the edge the first
+// page found of it, is at the window's end (G3).
 //
-// A page that read its counted padding behind, a first page or one with no position
-// (asFirstPage), hands on where it ends (padEdge). It places each
-// instance it shows no line of at the edge's line (edgePlace). Where the padding holds
-// no line, the window's edge is the range's bound.
-func (c pageCursor) cursorAhead(readerResults []readerResult, records []logline.Record, cut *mergePlace, pad pagePadding, viewMoved bool, now time.Time) (pageCursor, bool) {
-	readToEnd := !slices.ContainsFunc(readerResults, func(rr readerResult) bool {
-		return rr.stop.kind != stopFar && rr.stop.kind != stopEnd && !c.excludes(rr.st)
-	})
-	out := c
-	if pad.edge != nil {
-		out.padEdge = pad.edge
-	}
-	ahead, behind := out.paddingIn(records)
-	out.padLeft = c.padLeft - ahead
-	out.padPassed = min(c.padPassed+behind, out.countedIn(c.dir.Back()))
-	// Toward a padding's edge, a page nothing cut has reached it: cut drops the lines
-	// past the edge, and with them the place it would end at.
-	atEnd := c.padLeft > 0 && out.padLeft == 0 || c.edgeToward(c.dir) != nil
-	afterOwed := 0
-	if c.dir == logline.Newer {
-		afterOwed = out.padLeft
-	}
+// An instance leaves a counted padding behind whose edge the cursor holds once the page
+// shows every line its reader found there (leftPadding). Its position inside the
+// padding is then dropped, so it reads on from the range's bound: a line it writes in
+// the padding now is late, beyond the count (G3, G12). A padding with no edge is an
+// After still filling, which a late line is one of.
+//
+// first is the page being a first page. One that read its counted padding behind
+// places each instance it leaves a padding line of, and shows none of, at the edge's
+// line (edgePlace).
+func (c pageCursor) cursorAhead(readerResults []readerResult, records []logline.Record, cut *mergePlace, first, viewMoved bool, now time.Time) (out pageCursor, ok, polls bool) {
+	back := c.dir.Back()
+	ahead, behind := c.paddingIn(records)
+	out = c.withPassed(c.dir, min(c.passedIn(c.dir)+ahead, c.window.counted(c.dir)))
+	out = out.withPassed(back, max(c.passedIn(back)-behind, 0))
 	// Only a window's newer end is live.
-	if (readToEnd || atEnd) && cut == nil && !viewMoved && !(c.dir == logline.Newer && out.live(now, afterOwed)) {
-		return pageCursor{}, false
+	end := c.reachesEnd(readerResults, records, cut, viewMoved)
+	if end && !(c.dir == logline.Newer && out.live(now)) {
+		return pageCursor{}, false, false
 	}
 	positions, moved := c.positionsAhead(readerResults, records, cut)
-	if pad.edge != nil && pad.edge.line != nil {
-		edge := pad.edge.mergePlace(readerResults)
-		for rank, rr := range readerResults {
-			if _, ok := positions[keyOf(rr.st)]; !ok && !c.excludes(rr.st) {
-				positions[keyOf(rr.st)] = position{Cursor: rr.st.instanceCursor().At(edgePlace(c.dir, rank, edge)), atCut: true}
+	shown := countByInstance(records)
+	e := c.edgeToward(back)
+	for rank, rr := range readerResults {
+		key := keyOf(rr.st)
+		p, placed := positions[key]
+		switch {
+		case c.excludes(rr.st):
+		case e != nil && c.leftPadding(rr, shown[key]):
+			if placed && c.inPaddingBehind(c.dir, p) {
+				delete(positions, key)
+				moved = true
 			}
+		case !placed && first && e != nil && e.line != nil:
+			positions[key] = position{Cursor: rr.st.instanceCursor().At(edgePlace(c.dir, rank, e.mergePlace(readerResults))), atCut: true}
 		}
 	}
 	out.positions, out.moves = positions, 0
-	if !moved {
+	switch {
+	case end:
+		// A Follow that passed no line may be the cursor the page was given (G19).
+		out.follow = true
+	case !moved:
 		out.moves = (c.moves + 1) % maxMoves
 	}
-	return out, true
+	return out, true, end
 }
 
-// pagePadding is what a first page found of its counted padding behind
-// (pageQuery.joinPadding).
-type pagePadding struct {
-	// edge is where that padding ends, nil for a page that read none, and for a counted
-	// After that still owes lines.
-	edge *paddingEdge
-	// afterOwed is what a counted After behind the page still owes.
-	afterOwed int
-	// notices say why the padding is short of its count.
-	notices []Notice
+// leftPadding is whether rr's instance, the first shown of whose records a page shows,
+// has no line left in the counted padding behind c: the page shows each one its reader
+// found there, and the reader read past the padding, or to the end of its lines or its
+// far bound.
+func (c pageCursor) leftPadding(rr readerResult, shown int) bool {
+	behind := sideIn(c.dir.Back())
+	if shown < len(rr.records) {
+		return c.window.side(rr.records[shown].Timestamp.UnixNano()) != behind
+	}
+	return rr.stop.kind == stopEnd || rr.stop.kind == stopFar
+}
+
+// inPaddingBehind is whether p lies in the counted padding behind a read going dir.
+func (c pageCursor) inPaddingBehind(dir logline.Direction, p position) bool {
+	back := dir.Back()
+	return c.window.counted(back) != 0 && c.window.side(p.Timestamp.UnixNano()) == sideIn(back)
+}
+
+// holdsPaddingBehind is whether the counted padding behind c may hold a line: it has a
+// count, and the first page did not find it empty.
+func (c pageCursor) holdsPaddingBehind() bool {
+	back := c.dir.Back()
+	e := c.edgeToward(back)
+	return c.window.counted(back) != 0 && (e == nil || e.line != nil)
+}
+
+// passedIn is how many lines of the counted padding a read going dir moves into lie
+// between the range's bound and c's place.
+func (c pageCursor) passedIn(dir logline.Direction) int {
+	if dir == logline.Older {
+		return c.passedBefore
+	}
+	return c.passedAfter
+}
+
+// withPassed is c having passed n lines of the counted padding a read going dir moves
+// into.
+func (c pageCursor) withPassed(dir logline.Direction, n int) pageCursor {
+	if dir == logline.Older {
+		c.passedBefore = n
+	} else {
+		c.passedAfter = n
+	}
+	return c
+}
+
+// owedIn is the lines the counted padding a read going dir moves into still owes past
+// c's place: its count less those passed, and 0 for a padding the pages do not count
+// (countedIn).
+func (c pageCursor) owedIn(dir logline.Direction) int {
+	return max(c.countedIn(dir)-c.passedIn(dir), 0)
+}
+
+// reachesEnd is whether a page, its readers' results, records and cut as cursorAhead
+// takes them, reaches the window's end the way c reads: every reader read to its far
+// bound or its instance's lines, or the page shows the last line the counted padding
+// ahead owes, or reaches the edge a first page found of it, and nothing cut the page
+// or moved the view (G3, G19). Going newer, a live window's end is where the pages
+// poll (G5).
+func (c pageCursor) reachesEnd(readerResults []readerResult, records []logline.Record, cut *mergePlace, viewMoved bool) bool {
+	readToEnd := !slices.ContainsFunc(readerResults, func(rr readerResult) bool {
+		return rr.stop.kind != stopFar && rr.stop.kind != stopEnd && !c.excludes(rr.st)
+	})
+	// Toward a padding's edge, a page nothing cut has reached it: cut drops the lines
+	// past the edge, and with them the place it would end at.
+	atEnd := c.showsCountEnd(records) || c.edgeToward(c.dir) != nil
+	return (readToEnd || atEnd) && cut == nil && !viewMoved
+}
+
+// showsCountEnd is whether records, a page's lines, hold the last line the counted
+// padding ahead owes: the window's end (G3).
+func (c pageCursor) showsCountEnd(records []logline.Record) bool {
+	ahead, _ := c.paddingIn(records)
+	owed := c.owedIn(c.dir)
+	return owed > 0 && ahead == owed
 }
 
 // paddingEdge is where the counted padding a first page read behind it ends: the
@@ -396,22 +499,11 @@ func (e paddingEdge) compareIn(dir logline.Direction, pos logstore.Pos, st strea
 	return order
 }
 
-// readsBothWays is whether c is of a first page with a counted padding behind it,
-// which the page reads both ways from the range's bound (readBothWays). A cursor that
-// holds the padding's edge is of a later page.
+// readsBothWays is whether c, a first page's cursor, has a counted padding behind it,
+// which the page reads both ways from the range's bound (readBothWays). No later page
+// reads it again: the padding ends where the first page found (G3).
 func (c pageCursor) readsBothWays() bool {
-	return len(c.positions) == 0 && c.countedIn(c.dir.Back()) != 0
-}
-
-// asFirstPage is c for a page that reads both ways (readsBothWays): one with no
-// position reads as a first page does, so it owes the counted padding ahead by its
-// count, and its way names the padding it reads behind it (fromLast). An edge c holds
-// of the padding ahead was found in a view that may have changed since, and the edge
-// the page finds behind it takes its place (G3).
-func (c pageCursor) asFirstPage() pageCursor {
-	c.padEdge, c.fromLast = nil, c.dir == logline.Older
-	c.padLeft, c.padPassed = c.window.counted(c.dir), 0
-	return c
+	return c.window.counted(c.dir.Back()) != 0
 }
 
 // edgeToward is the edge a first page found of the counted padding a read going dir
@@ -424,8 +516,8 @@ func (c pageCursor) edgeToward(dir logline.Direction) *paddingEdge {
 }
 
 // countedIn is the counted padding a read going dir moves into that the pages count
-// their way through (padLeft, padPassed): the window's (resolvedWindow.counted), and 0
-// once a first page found the padding's edge, which bounds it in place of a count.
+// their way through (owedIn): the window's (resolvedWindow.counted), and 0 once the
+// first page found the padding's edge, which bounds it in place of a count.
 func (c pageCursor) countedIn(dir logline.Direction) int {
 	if c.edgeToward(dir) != nil {
 		return 0
@@ -655,9 +747,8 @@ func decodeSeen(seen []string) ([]logline.Cursor, error) {
 // a Follow. An entry positions a stream and adds none: one for an instance resolved,
 // the view's streams, does not hold is dropped. So is one outside the window
 // (holdsSeen), so its instance reads from the window's edge, or goes on from c's own
-// position: a page cursor holds no position outside its window (decodeCursor). A page
-// that finds its padding's edge merges the entries again (joinPadding). An entry that
-// takes a position's place keeps the hole it owes (G21).
+// position: a page cursor holds no position outside its window (decodeCursor). An
+// entry that takes a position's place keeps the hole it owes (G21).
 func (c pageCursor) withSeen(seen []logline.Cursor, resolved []stream) pageCursor {
 	if len(seen) == 0 {
 		return c
@@ -698,7 +789,8 @@ func (c pageCursor) holdsSeen(line logline.Cursor, st stream, resolved []stream)
 // cutAtCount is records, merged the way c reads, cut after the last line the counted
 // padding ahead still owes: the window's end (G3).
 func (c pageCursor) cutAtCount(records []logline.Record) []logline.Record {
-	if c.countedIn(c.dir) == 0 || c.padLeft == 0 {
+	owed := c.owedIn(c.dir)
+	if owed == 0 {
 		return records
 	}
 	n := 0
@@ -706,7 +798,7 @@ func (c pageCursor) cutAtCount(records []logline.Record) []logline.Record {
 		if c.window.side(rec.Timestamp.UnixNano()) != sideIn(c.dir) {
 			continue
 		}
-		if n++; n == c.padLeft {
+		if n++; n == owed {
 			return records[:i+1]
 		}
 	}

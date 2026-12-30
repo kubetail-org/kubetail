@@ -17,6 +17,7 @@ package logs
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"testing"
 	"time"
@@ -104,13 +105,18 @@ func (p *modelPager) cursorsOf(view FetchRequest, cur worldCursor, page worldPag
 		return &token
 	}
 	// A first page from the end is the window's newest page whatever Seen holds, so on a
-	// live window its way back is a Follow from the window's newest lines (G5).
+	// live window its way back is a Follow: from the newest line of each instance, or
+	// from the caller's line of it, since the page cannot tell which newer lines the
+	// caller holds (G5, G33).
 	newest := first && cur.dir == logline.Older && page.live
 	from := cur
 	if newest {
 		from.positions = nil
 	}
 	back := worldCursor{dir: cur.dir.Back(), resolvedAt: cur.resolvedAt, excluded: cur.excluded, positions: p.firstDue(view, from)}
+	if newest {
+		maps.Copy(back.positions, cur.positions)
+	}
 	ahead := p.w.page(view, back, p.now)
 	switch {
 	case page.more && cur.dir == logline.Newer:
@@ -233,6 +239,23 @@ func TestTheModelsPagerReadsBackPastAnInstancesSeenLine(t *testing.T) {
 	back, err := p.Fetch(t.Context(), "", FetchRequest{Cursor: first.Page.Prev})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"3s c", "12s d"}, stamps(back.Records))
+}
+
+// A live window's first page from the end hands on a Follow that reads an instance on
+// from the caller's line of it, and any other from its newest line (G5, G33).
+func TestTheModelsPagerFollowsOnFromAnInstancesSeenLine(t *testing.T) {
+	t.Parallel()
+	w := webWorld()
+	// web-2's 10:00:03, its oldest line.
+	seen := []string{logline.Encode(lineRef{&w.instances[1], 0}.cursor())}
+	p := newModelPager(w, at(time.Minute))
+	first, err := p.Fetch(t.Context(), "", FetchRequest{PageFrom: PageFromLast, Seen: seen})
+	require.NoError(t, err)
+	require.Equal(t, []string{"0s a", "5s b"}, stamps(first.Records))
+	require.NotNil(t, first.Page.Follow)
+	polled, err := p.Fetch(t.Context(), "", FetchRequest{Cursor: first.Page.Follow})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"12s d"}, stamps(polled.Records))
 }
 
 // The model's pager keeps a first line alone over the byte cap, and says so (G9).

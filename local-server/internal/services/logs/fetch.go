@@ -129,12 +129,9 @@ func (s *Service) acquirePageQuery(ctx context.Context, id cluster.ClusterID, sp
 	budget.left.Store(s.set.walkBudget)
 	// The page answers and hands on only the exclusions still in effect (G31).
 	spec.cursor.excluded = exclusionsIn(spec.cursor.excluded, resolved.streams)
-	// Decided on the cursor before Seen gives it positions: an instance Seen does not
-	// name reads as the cursor alone would read it (G33).
-	bothWays := spec.cursor.readsBothWays()
-	if bothWays {
-		spec.cursor = spec.cursor.asFirstPage()
-	}
+	// Only a first page reads its counted padding behind: where it ends is the window's
+	// edge from then on (G3).
+	bothWays := spec.req.Cursor == nil && spec.cursor.readsBothWays()
 	// The streams order a Seen line at a padding edge's moment.
 	spec.cursor = spec.cursor.withSeen(spec.seen, resolved.streams)
 	pq = &pageQuery{pageSpec: spec, resolved: resolved, reg: reg, keep: spec.keepLine, budget: budget, lookBytes: s.set.lookBytes, bothWays: bothWays}
@@ -300,12 +297,12 @@ type pageQuery struct {
 	// padResults is how each stream's read of a first page's counted padding behind it
 	// went, in the streams' order, nil for any other page (readBothWays).
 	padResults []readerResult
-	// bothWays is whether the page reads both ways (pageCursor.readsBothWays), decided
-	// on its cursor before Seen gave it positions.
+	// bothWays is whether the page reads both ways: a first page with a counted padding
+	// behind it (pageCursor.readsBothWays).
 	bothWays bool
-	// padding is what the page found of that padding, once joinPadding has put its
-	// lines in front of readerResults'.
-	padding pagePadding
+	// padNotices say why that padding is short of its count, once joinPadding has put
+	// its lines in front of readerResults'.
+	padNotices []Notice
 }
 
 // pageStream is one instance a page reads: resolveScope's stream, its row in the file,
@@ -429,8 +426,7 @@ func (pq *pageQuery) readers() []lineReader {
 // it stops at the stream's far bound, or takes the counted padding ahead (padCount).
 // Going the other way it reads a first page's counted padding behind (readBothWays),
 // from the range's bound, over the padding's own handle and walk budget, which the
-// range's reads cannot spend. An instance Seen placed reads it from there too: its
-// lines there count toward the padding the instances share (G3). A reader going newer looks back
+// range's reads cannot spend. A reader going newer looks back
 // for the hole before its first line, from a position too (readerStart.lookFrom): a
 // page turned back gives again a line whose hole its own walk may not have crossed.
 func (pq *pageQuery) reader(ps pageStream, dir logline.Direction) *reader {
@@ -459,8 +455,8 @@ func (pq *pageQuery) reader(ps pageStream, dir logline.Direction) *reader {
 		r.syncer, r.far, r.budget = ps.padSyncer, pq.cursor.farIn(dir, w.counted(dir)), pq.padBudget
 	} else {
 		r.far = ps.far
-		if pq.cursor.countedIn(dir) != 0 && pq.cursor.padLeft > 0 {
-			r.pad = &padCount{beyond: func(ts int64) bool { return w.side(ts) == sideIn(dir) }, left: pq.cursor.padLeft}
+		if owed := pq.cursor.owedIn(dir); owed > 0 {
+			r.pad = &padCount{beyond: func(ts int64) bool { return w.side(ts) == sideIn(dir) }, left: owed}
 		}
 	}
 	r.past = pq.past(r)
@@ -527,10 +523,8 @@ func (pq *pageQuery) collectLines(ctx context.Context) error {
 // same streams. Each has limits of its own (takeSyncers), which its readers share as
 // they end. The reads going newer run first, so each read going older sizes its windows
 // from the lines they saved, and links up to the first line the one going newer found
-// of its instance (reader.up): the file then holds one span across the bound. One
-// Seen placed links to nothing: its read going newer began at the caller's line, and
-// what lies between the bound and that line is unread. An instance whose first read
-// excludes it is read no more. It keeps the range's reads as
+// of its instance (reader.up): the file then holds one span across the bound. An
+// instance whose first read excludes it is read no more. It keeps the range's reads as
 // readerResults, with the padding's lines in front (joinPadding).
 func (pq *pageQuery) readBothWays(ctx context.Context) error {
 	dir := pq.cursor.dir
@@ -547,9 +541,7 @@ func (pq *pageQuery) readBothWays(ctx context.Context) error {
 				lr, limits = countReader{lineReader: r, n: count}, ps.padLimits
 			}
 			if before != nil {
-				// An instance Seen placed read the range from the caller's line, not the
-				// bound: the file need not hold the stretch between them.
-				if _, placed := pq.cursor.positions[keyOf(r.st)]; before[i].first != nil && !placed {
+				if before[i].first != nil {
 					r.up = &before[i].first.Pos
 				}
 				if _, excluded := before[i].exclusion(); excluded {
@@ -687,14 +679,14 @@ func (pq *pageQuery) cut() (records []logline.Record, at *mergePlace, notices []
 	if len(kept) < len(records) {
 		at = new(mergePlaceOf(ranks, kept[len(kept)-1]))
 	}
-	padNotices := pq.padding.notices
-	owed := pq.cursor.padLeft
+	padNotices := pq.padNotices
+	owed := pq.cursor.owedIn(dir)
 	ahead, _ := pq.cursor.paddingIn(kept)
 	endsWindow := pastEdge && len(kept) == len(records) || owed > 0 && ahead == owed
 	if endsWindow {
 		// What a reader read past the window's end is past it.
 		at = nil
-	} else if owed > 0 && pq.cursor.countedIn(dir) != 0 && at == nil && dir == logline.Older && pq.readToEnd() {
+	} else if owed > 0 && at == nil && dir == logline.Older && pq.readToEnd() {
 		padNotices = append(slices.Clone(padNotices), paddingShort())
 	}
 	return kept, at, slices.Concat(padNotices, pq.tooLoud(at), pq.unserved(kept), notices)
@@ -746,13 +738,11 @@ func paddingShort() Notice {
 }
 
 // joinPadding puts a first page's counted padding behind in front of each stream's
-// range (readBothWays), and keeps what it found of it (pagePadding). The padding is
-// the count's lines nearest the bound across the streams (G3). Its farthest line is the
-// window's edge that way, or the range's bound where it holds none. A Seen entry
-// inside it is held once the edge is found, and places its instance (holdsSeen). An
-// instance Seen placed counts toward the padding and shows only its lines past the
-// caller's. A Before that comes up short of its count with no cut says padding-short
-// (G4); an After owes the rest, and has no edge yet.
+// range (readBothWays), and gives the cursor what it found of it. The padding is the
+// count's lines nearest the bound across the streams (G3). Its farthest line is the
+// window's edge that way, or the range's bound where it holds none. A Before that comes
+// up short of its count with no cut says padding-short (G4); an After owes the rest,
+// has no edge yet, and the page stands behind the lines it found (passedIn, G5).
 //
 // A read that stopped short of the count, for any reason but its log's end, ends the
 // padding there, and no page reads past it (paddingStop). The padding ends at the stop
@@ -773,47 +763,32 @@ func (pq *pageQuery) joinPadding() {
 		pads[i].stop = pq.paddingStop(pr, pq.readerResults[i])
 	}
 	padding, cut := cutAtStops(mergeLines(runs, back, count), pads, back)
-	pad := pagePadding{}
+	owes := false
 	switch {
 	// A cut past the count's last line leaves out none of the padding.
 	case len(padding) == count:
 	case cut != nil:
-		pad.notices = []Notice{paddingCut(pq.padResults[cut.rank])}
+		pq.padNotices = []Notice{paddingCut(pq.padResults[cut.rank])}
 	case back == logline.Older:
-		pad.notices = []Notice{paddingShort()}
+		pq.padNotices = []Notice{paddingShort()}
 	default:
-		pad.afterOwed = count - len(padding)
+		owes = true
 	}
-	if pad.afterOwed == 0 {
-		pad.edge = &paddingEdge{after: back == logline.Newer}
+	if owes {
+		pq.cursor = pq.cursor.withPassed(back, len(padding))
+	} else {
+		pq.cursor.padEdge = &paddingEdge{after: back == logline.Newer}
 		if len(padding) > 0 {
-			pad.edge.line = new(logline.CursorOf(padding[len(padding)-1]))
+			pq.cursor.padEdge.line = new(logline.CursorOf(padding[len(padding)-1]))
 		}
-		// The window now holds a Seen entry inside the padding (holdsSeen), which places
-		// its instance from here on. Its range read began at the bound all the same.
-		found := pq.cursor
-		found.padEdge = pad.edge
-		pq.cursor.positions = found.withSeen(pq.seen, pq.resolved.streams).positions
 	}
 	taken := countByInstance(padding)
 	for i, pr := range pq.padResults {
 		if pr.unserved != nil && !pr.past {
-			pad.notices = append(pad.notices, unservedNotice(pr))
+			pq.padNotices = append(pq.padNotices, unservedNotice(pr))
 		}
-		take := taken[keyOf(pr.st)]
-		// An instance Seen placed shows only its padding lines past the caller's: the
-		// caller holds the rest. They lie nearest the bound, in front of pr's records.
-		if p, placed := pq.cursor.positions[keyOf(pr.st)]; placed {
-			held := slices.IndexFunc(pr.records[:take], func(rec logline.Record) bool {
-				return comparePosIn(pq.cursor.dir, logline.CursorOf(rec).Pos(), p.Pos()) <= 0
-			})
-			if held >= 0 {
-				take = held
-			}
-		}
-		pq.readerResults[i] = joinedResult(pr, pq.readerResults[i], take, back)
+		pq.readerResults[i] = joinedResult(pr, pq.readerResults[i], taken[keyOf(pr.st)], back)
 	}
-	pq.padding = pad
 }
 
 // paddingStop is how pr, one stream's read of a first page's counted padding behind,
@@ -1013,7 +988,7 @@ func (pq *pageQuery) stamp(ctx context.Context, records []logline.Record) {
 // nextCursors is the page's place after its readers' results and records, the lines
 // the page shows, its cursors carrying handedOn (pageCursor.nextCursors).
 func (pq *pageQuery) nextCursors(records []logline.Record, cut *mergePlace, viewMoved bool, handedOn []Exclusion, now time.Time) Page {
-	return pq.cursor.nextCursors(pq.readerResults, records, cut, pq.padding, pq.req.Cursor == nil, viewMoved, handedOn, now)
+	return pq.cursor.nextCursors(pq.readerResults, records, cut, pq.req.Cursor == nil, viewMoved, handedOn, now)
 }
 
 // answer is the response: the request as it ran, the first page's clock, the page's

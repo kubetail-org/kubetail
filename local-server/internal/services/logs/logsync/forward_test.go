@@ -216,6 +216,34 @@ func TestADemandOverNoLineProvesItsRange(t *testing.T) {
 	assert.Len(t, b.Requests(), 1)
 }
 
+// A demand with no far bound reads a running log to its live end, a poll's read of the
+// newest gap, and proves the range past its last line, whether the read saved lines
+// or none: the next demand reads on from the last line (G5).
+func TestADemandAtTheLiveEndProvesTheRangePastItsLastLine(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		saved  int
+		proved []Proved
+	}{
+		"with new lines": {49, []Proved{between(49, 50), {From: posAt(59).Next(), To: logstore.Newest}}},
+		"with none":      {59, []Proved{{From: posAt(59).Next(), To: logstore.Newest}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			reg, row := savedRegistry(t, noJanitor, servesWeb1, logstore.Fill{Lines: web1Lines(40, c.saved)})
+
+			o, err := handleOn(t, reg, row, web1Backend()).Cover(t.Context(), Demand{At: posAt(c.saved), From: passed(web1Line(c.saved)), Want: 100, Keep: keepAll})
+			require.NoError(t, err)
+
+			assert.Equal(t, Outcome{Ending: Covered, Proved: c.proved}, o)
+			chunks, lines := saved(t, reg, row)
+			assert.Equal(t, web1Lines(40, 59), lines)
+			require.Len(t, chunks, 1)
+			assert.False(t, chunks[0].AtEnd, "a running log has no end")
+		})
+	}
+}
+
 // A demand from the log's beginning sends no sinceTime, and marks its chunk
 // at-beginning, and proves the range before its first line. A finished instance read to
 // its last line marks its chunk at-end.
@@ -664,7 +692,7 @@ func TestIdenticalLinesAtOneTimeJoinAcrossDemands(t *testing.T) {
 	o, err := h.Cover(t.Context(), Demand{At: x.Pos, From: passed(x), Want: 100, Keep: keepAll})
 	require.NoError(t, err)
 
-	assert.Equal(t, Outcome{Ending: Covered}, o)
+	assert.Equal(t, Outcome{Ending: Covered, Proved: []Proved{{From: logstore.Pos{TS: x.TS, Ord: 2}.Next(), To: logstore.Newest}}}, o, "the read reached the live end")
 	_, lines := saved(t, reg, row)
 	assert.Equal(t, []logstore.Line{x, {TS: x.TS, Ord: 1, Message: "x"}, {TS: x.TS, Ord: 2, Message: "x"}}, lines)
 	assert.Equal(t, []logstore.Span{{From: x.Pos, To: logstore.Pos{TS: x.TS, Ord: 2}}}, spansOf(t, reg, row))
@@ -925,7 +953,7 @@ func TestADemandPastARotationLeavesALostGap(t *testing.T) {
 	o, err := handleOn(t, reg, row, b).Cover(t.Context(), Demand{At: posAt(9), From: passed(web1Line(9)), Want: 100, Keep: keepAll})
 	require.NoError(t, err)
 
-	assert.Equal(t, Outcome{Ending: Covered}, o)
+	assert.Equal(t, Outcome{Ending: Covered, Proved: []Proved{{From: posAt(59).Next(), To: logstore.Newest}}}, o)
 	chunks, lines := saved(t, reg, row)
 	assert.Equal(t, slices.Concat(web1Lines(0, 9), web1Lines(40, 59)), lines)
 	cov := logstore.CoverageOf(chunks, true, nil)
@@ -945,7 +973,7 @@ func TestADemandPastARotationInsideItsLinesSecondLeavesALostGap(t *testing.T) {
 	o, err := handleOn(t, reg, row, b).Cover(t.Context(), Demand{At: posAt(9), From: passed(web1Line(9)), Want: 100, Keep: keepAll})
 	require.NoError(t, err)
 
-	assert.Equal(t, Outcome{Ending: Covered}, o)
+	assert.Equal(t, Outcome{Ending: Covered, Proved: []Proved{{From: posAt(10).Next(), To: logstore.Newest}}}, o)
 	chunks, _ := saved(t, reg, row)
 	cov := logstore.CoverageOf(chunks, true, nil)
 	halfPast := logstore.Pos{TS: posAt(9).TS + int64(500*time.Millisecond)}
@@ -958,7 +986,8 @@ func TestADemandPastARotationInsideItsLinesSecondLeavesALostGap(t *testing.T) {
 // A log emptied under a saved line holds nothing from its second on: the chunk past the
 // gap is marked at-beginning, and the gap is lost. With no chunk past it, the demand
 // proves its range lost: the log holds no line of it, and the walk crosses it with a
-// hole.
+// hole. With no far bound either, at a running log's live end, the range is proved and
+// not lost: the read of the next line written finds the rotation.
 func TestADemandOverALogEmptiedUnderItsLine(t *testing.T) {
 	t.Parallel()
 	t.Run("a chunk past the gap", func(t *testing.T) {
@@ -996,6 +1025,17 @@ func TestADemandOverALogEmptiedUnderItsLine(t *testing.T) {
 		require.NoError(t, err)
 
 		assert.Equal(t, Outcome{Ending: Covered, Proved: []Proved{{From: posAt(9).Next(), To: *upTo(20), Lost: true}}}, o)
+	})
+	t.Run("the live end", func(t *testing.T) {
+		t.Parallel()
+		reg, row := savedRegistry(t, noJanitor, servesWeb1, logstore.Fill{Lines: web1Lines(0, 9)})
+		b := web1Backend()
+		b.Clear()
+
+		o, err := handleOn(t, reg, row, b).Cover(t.Context(), Demand{At: posAt(9), From: passed(web1Line(9)), Want: 100, Keep: keepAll})
+		require.NoError(t, err)
+
+		assert.Equal(t, Outcome{Ending: Covered, Proved: []Proved{{From: posAt(9).Next(), To: logstore.Newest}}}, o)
 	})
 }
 

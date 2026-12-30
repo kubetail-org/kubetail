@@ -198,25 +198,22 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
    edge stamped past that is one no page writes, and is `cursor-invalid`; one at that moment
    decodes. Read on from such an edge, a page would show padding lines past the count (G3).
 
-   The edge and the counters agree, too. A cursor carries the way the page that read both ways
-   went (`fromLast`, a new cursor field). That page is the first page, or a later page with no
-   position, which reads as a first page does (`asFirstPage`): it owes the padding ahead by its
-   count, drops any edge it held of it, and takes its own way. The way names the counted padding
-   the page read behind it. A cursor carries that padding's edge and owes and has passed none of
-   it (`countedIn`), or carries no edge where the page read no counted padding behind
+   The edge and the counts agree, too. A cursor carries the way its first page went
+   (`fromLast`), which names the counted padding that page read behind it. Only a first page
+   reads that padding: where it ends is the window's edge from then on (G3), and a later page
+   with no position reads from the range's bound and hands on a cursor back to it. A cursor
+   carries that padding's edge, or no edge where the first page read no counted padding behind
    (`edgeFits`). A counted `After` still filling on a live window has no edge yet (step 12), and
    such a cursor still decodes.
 
-   Without the check, a cursor could drop the edge and move a line between the counters. Under
-   `Since` 10:00:03 with `Before` 1 line and `After` 2, the first page hands on `paddingLeft` 2
-   and the `Before` edge. The same cursor with no edge, `paddingLeft` 1 and `paddingPassed` 1,
-   would lose `After`'s second line; it is now refused. Without `asFirstPage`, a view that
-   emptied and filled again between pages would cut the padding ahead at a stale edge, or at the
-   range's bound once the new edge took its place.
+   A cursor counts each counted padding by its side: how many of its
+   lines lie between the range's bound and the cursor's place (`passedBefore`, `passedAfter`).
+   Toward a padding with no edge the pages owe its count less those (`owedIn`). An instance
+   leaves a padding behind whose edge the cursor holds once a page shows every line its reader
+   found there (`leftPadding`). It then reads on from the range's bound: a line it writes in
+   the padding now is late, beyond the count.
 
-   Decode cases pin each, and the case "padding owed and passed at its window's counts", which no
-   page writes, becomes "padding owed and passed of an after still filling", which one does. The
-   two golden cursors this changes were written again.
+   Decode cases pin each, and the golden cursors this changes were written again.
 
 ## Acceptance cases
 

@@ -65,6 +65,10 @@ import (
 //   - A finished instance read to its last line marks its newest chunk at-end, or
 //     with no line written, the chunk of the line it went on from, and proves the
 //     range past that line.
+//   - A running instance read to its live end, with no far bound and no chunk past
+//     the gap, proves the range past its last line too: the log held no line there
+//     when the GET ended. The file records none of it, so the next demand reads on
+//     from that line.
 //   - A demand whose ctx ends stops the read at the line it is on. What the read
 //     received is written, and the rest of the gap stays a live gap.
 //   - A read that fails writes what it received, linked to nothing above, and answers
@@ -279,11 +283,11 @@ func (s *syncer) forward(ctx context.Context, h *Handle, d Demand, e edges) (Out
 		if gone {
 			out.Proved[len(out.Proved)-1].Lost = true
 		}
-	case atEnd:
-		// A finished instance gives no line past its last.
+	default:
+		// A finished instance gives no line past its last. A running one gave none past
+		// it when the GET ended: the read reached the live end, and the walk crosses to
+		// the end this once. The next demand reads on from the read's last line.
 		out.prove(past, logstore.Newest)
-	case b.last == nil:
-		panic("not implemented: step 12") // coverage:ignore step 12 builds a read at the live end
 	}
 	return out, nil
 }

@@ -196,9 +196,9 @@
         "at": "2026-10-08T09:59:30Z",
         "inclusive": true
       },
-      "paddingLeft": 4
+      "passedAfter": 6
     },
-    "cursor": "ZJA_TwQhEMW_y6u5BO7UeNPZWxoLzRUczCpxdyDA3sZs-O6G9U9xEqp5M7_3ZlYU986TfeZcQhSQUSguJgatKHHOjgvodYXYiUuyjkFIOXoofATxIHhOY_ycWCrU1gbCwmcouCjVBuHcEbAp4dROTWEJ4uOyOQTZiHu9v9sZvdP3T0aT7v8FCrPUMP6XzY985iHm76TJCuig_15TsEPl3MUxSF_C9GLmEscL-4d6hTW_rk3Bh8yubueA8MIZCqXaXDvNXk3qI90e6bAFCuLGuYQLg2qeuSkk632Qt0ceKuimfQ0A"
+    "cursor": "ZJDBTgMxDET_Zc6plG1FRXPrPyAOoB7SxBURWyeys12hVf4dZQscSpSTx34z9gINH3T1rySaMsMNBhpyIbgFmicJpHDvC9hfSYsPBIciOcLgM3GEQ6Qy5q8rcYVZ2-Aw0xkGIXP1iUk6Ar4UnNqpGcyJY55Xh8QrcWu3-81gN_b5ZbDO9v8Gg4lrGv_Lw498pkuWe9LiGW5n_14z8JdK0sUxcV9i6EUhzeON4rE-YIdf12YQk1Co6znANJPAQKuX2mn-YdIe3NPB7dZAicM4aboRXJWJmkHxqhSP9yj79j0A"
   },
   {
     "name": "with Seen",
@@ -1642,10 +1642,10 @@
           "sum": 5
         }
       ],
-      "paddingLeft": 1,
-      "paddingPassed": 3
+      "passedBefore": 3,
+      "passedAfter": 1
     },
-    "cursor": "dJJBS_NAEIb_y3ue0KQf_ZC9CV6EHjyIB6WHbXaig8nusrNpkJL_LtlWLGohl5nJPPPysEdo-8aDfeKkEjxMQ9A2RIY5QsOYWlaYlyO8HVijbRkGMQUHwrt4BwPHsQ8fA_sMKr_BYOI9CG3w2YrntCBgY8Ru3s2ESbwLU7kgvhDX9fp_1dRVffPY1KZevmcQRp-l_z1uzuM9dyGVpL34Jee_mWC7zOmit54JiTX0B3a3-Qes-bo1E5wkbnORAM8TJxC6FIat1QyT08gEzTblBW7z9dTi235UOfBpaybEoLKQr6qMwZ2sVc2lN5hi7aJzfwfzXTmzWo3iqrJY2RirGoQsw99ON0u6kJx428PUBB0HmM28I0TrnPjXLXe5vIFz_WBV2S1iPwcA"
+    "cursor": "dJBBS8NAEIX_yztPaNJSkb1VvAgexYPSwzY7xcFkd9nZNEjZ_y5JWyxqIZe82fnm8R2h7Qf39pWTSvAwDUHbEBnmCA1Dallh3o_wtmeNtmUYxBQcCJ_iHQwcxy589ewzaH4Gg5F3ILTBZyue04SAjRHbsi2EUbwL43xB_Exc1su7qqmr-v6lqU09fW8gDD5L93fcnMc73oc0N-3ETz1XhWD3mdNVtiyExBq6A7tN_gVrLrcKwUniNs8S4HnkBMI-hf7ZaobJaWCCZpvyBLf5dmvxbTeoHPi0VQgxqEzkmypjcCdrVXPtDWa2dpU8PcL8_DmzWAziqnmxsjFWNQhZ-v-drqd2ITnxtoOpCTr0MOuyJUSryu7hLHR1CTYnmU35HgA"
   },
   {
     "name": "with a counted padding's edge",
@@ -1690,7 +1690,6 @@
           "sum": 5
         }
       ],
-      "paddingLeft": 2,
       "paddingEdge": {
         "line": {
           "namespace": "prod",
@@ -1702,7 +1701,7 @@
         }
       }
     },
-    "cursor": "nJBPi9swEMW_yzvLRHaaUuZWaA-FHksPKTko1iQd1paEJMcsQd99sRay2T8hsMeZkd778Tsj9f95NH85JvEO1Cqk3gcGnZH8FHtOoH9nODNyCqZnEEL0FgoP4iwIlsPgH0d2Gao-A2HmPRR677IRx3GJgAkBu7IrCrM46-faIK4mdrr72rS60d_-tJq0Jv1lC4XJZRnen1vSejnv-eBjJR3ELZzromAOmePVrisKkZMfTmy_5zdhbe3SWxQFK5H7XCXA8cwRCimbmJcwk29TiuuHKcmJQTlOXBSCT7Ik3VQXvH221LTXnkDV0tXm1w_Qy2RptZrENvVjY0JoNBSyjB873Cx0PlpxZgBphTSNoE3ZKQRjrbjjbz5kUHeZf9rjxSfoDnr3WfTuPvr6NXop5WkA"
+    "cursor": "nJBPa-MwEEe_y-8sE9nZLMvcFnYPe196SMlBsSbpUFsSkhxTgr57sQpt-icEevSM9ebxzkj9A4_mjmMS70CtQup9YNAZyU-x5wS6P8OZkVMwPYMQordQeBRnQbAcBv80sstQ9TcQZt5DofcuG3EcFwRMCNiVXVGYxVk_1wviKrHT3c-m1Y3-9b_VpDXpH1soTC7L8HndktbLes8HH6vpIG7xXBcFc8gcL2ZdUYic_HBi-zt_gLX1lt6iKFiJ3OcaAY5njlBI2cS8wEy-bimuH6YkJwblOHFRCD7JQrqaLnj7UqlpLzuBaqWLyb8_oLcvS6vVJLapDxsTQqOhkGX8uuFmsfPRijMDSCukaQRtyk4hGGvFHf_a42s_0A3V7ruq3W3V9XvVUsrzAA"
   },
   {
     "name": "with the edge of a counted padding that holds no line",

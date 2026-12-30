@@ -264,6 +264,16 @@ func paddingEnd(window Window, resolvedAt time.Time) *time.Time {
 	return nil
 }
 
+// countedAfterEnd is the farthest moment the pages read a counted After to before they
+// poll: the first page's clock, or Until where that is later. Past it the count fills
+// by polls as its lines arrive (G5).
+func countedAfterEnd(window Window, resolvedAt time.Time) time.Time {
+	if window.Until != nil && window.Until.After(resolvedAt) {
+		return *window.Until
+	}
+	return resolvedAt
+}
+
 // rangeStart is the range's older bound, nil when open: Since, or resolvedAt where an
 // open Until and After set leave the range empty, which Before counts back from (G2).
 func rangeStart(window Window, resolvedAt time.Time) *time.Time {
@@ -284,8 +294,9 @@ func rangeEnd(window Window, resolvedAt time.Time) *time.Time {
 }
 
 // sides is the view's readable lines by where they stand against the window (G1 to
-// G6): a span cuts its side by time, a count to the lines nearest the range. The grep
-// reads a message without its colors.
+// G6): a span cuts its side by time, a count to the lines nearest the range. A counted
+// After counts no line past countedAfterEnd. The grep reads a message without its
+// colors.
 func (w world) sides(window Window, grep string, cur worldCursor) windowLines {
 	var all []lineRef
 	for _, in := range w.read(cur.excluded) {
@@ -311,6 +322,10 @@ func (w world) sides(window Window, grep string, cur worldCursor) windowLines {
 				s.before = append(s.before, l)
 			}
 		case until != nil && ts.After(*until):
+			if window.After.Lines > 0 && ts.After(countedAfterEnd(window, cur.resolvedAt)) {
+				// Past it the count fills by polls (G5), which the model leaves out.
+				continue
+			}
 			s.afterFound++
 			if window.After.Lines > 0 || !ts.After(*paddingEnd(window, cur.resolvedAt)) {
 				s.after = append(s.after, l)
@@ -723,6 +738,8 @@ func TestTheModelAppliesTheWindow(t *testing.T) {
 	w := webWorld()
 	colored := world{instances: []instance{webInstance("web-1", 0, served(0, "\x1b[31merror\x1b[0m"))}}
 	atSpanEnd := world{instances: []instance{webInstance("web-1", 0, served(5*time.Second, "a"), served(11*time.Second, "b"))}}
+	// A counted After counts no line past the first page's clock, 10:00:10 (G5).
+	atClock := world{instances: []instance{webInstance("web-1", 0, served(0, "a"), served(10*time.Second, "d"), served(12*time.Second, "e"))}}
 	for _, tc := range []struct {
 		name string
 		w    world
@@ -732,8 +749,11 @@ func TestTheModelAppliesTheWindow(t *testing.T) {
 		{"inclusive bounds", w, FetchRequest{Since: timeAt(3 * time.Second), Until: timeAt(5 * time.Second)},
 			[][]string{{"3s c", "5s b"}}},
 		{"counted After, page by page", w,
-			FetchRequest{Until: timeAt(4 * time.Second), After: Padding{Lines: 2}, PageSize: 1},
-			[][]string{{"0s a"}, {"3s c"}, {"5s b"}, {"12s d"}}},
+			FetchRequest{Until: timeAt(4 * time.Second), After: Padding{Lines: 1}, PageSize: 1},
+			[][]string{{"0s a"}, {"3s c"}, {"5s b"}}},
+		{"counted After, up to the clock", w,
+			FetchRequest{Until: timeAt(4 * time.Second), After: Padding{Lines: 2}},
+			[][]string{{"0s a", "3s c", "5s b"}}},
 		{"counted After, from the end", w,
 			FetchRequest{Until: timeAt(4 * time.Second), After: Padding{Lines: 1}, PageFrom: PageFromLast},
 			[][]string{{"0s a", "3s c", "5s b"}}},
@@ -741,26 +761,27 @@ func TestTheModelAppliesTheWindow(t *testing.T) {
 			FetchRequest{Since: timeAt(4 * time.Second), Before: Padding{Lines: 1}, PageFrom: PageFromLast, PageSize: 1},
 			[][]string{{"12s d"}, {"5s b"}, {"3s c"}}},
 		{"padding around a grep", w,
-			FetchRequest{Grep: "^b$",
-				Since: timeAt(4 * time.Second), Until: timeAt(6 * time.Second),
+			FetchRequest{Grep: "^c$",
+				Since: timeAt(time.Second), Until: timeAt(4 * time.Second),
 				Before: Padding{Lines: 1}, After: Padding{Lines: 1}},
-			[][]string{{"3s c", "5s b", "12s d"}}},
+			[][]string{{"0s a", "3s c", "5s b"}}},
 		{"padding by span", w,
 			FetchRequest{Since: timeAt(4 * time.Second), Until: timeAt(5 * time.Second), Before: Padding{Span: time.Second}, After: Padding{Span: 7 * time.Second}},
 			[][]string{{"3s c", "5s b", "12s d"}}},
 		{"no padding before an open Since", w,
 			FetchRequest{Until: timeAt(4 * time.Second), Before: Padding{Lines: 3}},
 			[][]string{{"0s a", "3s c"}}},
-		{"an open Until with After ends before ResolvedAt", w,
+		{"an open Until with After ends before ResolvedAt", atClock,
 			FetchRequest{Grep: "^a$", Since: timeAt(0), After: Padding{Lines: 5}},
-			[][]string{{"0s a", "12s d"}}},
+			[][]string{{"0s a", "10s d"}}},
 		{"an open Until with a span of After takes the line at its end", atSpanEnd,
 			FetchRequest{Since: timeAt(0), After: Padding{Span: time.Second}},
 			[][]string{{"5s a", "11s b"}}},
 		{"a Since past ResolvedAt leaves the range empty", world{instances: []instance{webInstance("web-1", 0,
 			served(9*time.Second, "w"), served(11*time.Second, "x"), served(13*time.Second, "y"),
 		)}}, FetchRequest{Since: timeAt(12 * time.Second), Before: Padding{Lines: 1}, After: Padding{Lines: 1}},
-			[][]string{{"9s w", "11s x"}}},
+			// 10:00:11 lies past the clock: a poll fills the After with it (G5).
+			[][]string{{"9s w"}}},
 		{"a grep reads a message without its colors", colored, FetchRequest{Grep: "^error$"},
 			[][]string{{"0s \x1b[31merror\x1b[0m"}}},
 	} {
@@ -789,7 +810,9 @@ func TestTheModelSaysWhetherAWindowIsLive(t *testing.T) {
 		{"a count not filled", Window{Until: timeAt(4 * time.Second), After: Padding{Lines: 3}}, time.Minute, time.Minute, true},
 		{"a count filled", Window{Until: timeAt(4 * time.Second), After: Padding{Lines: 2}}, time.Minute, time.Minute, false},
 		{"an open Until with a count not filled", Window{After: Padding{Lines: 2}}, 10 * time.Second, 10 * time.Second, true},
-		{"an open Until with a count filled", Window{After: Padding{Lines: 1}}, 10 * time.Second, 10 * time.Second, false},
+		{"an open Until with a count filled", Window{After: Padding{Lines: 1}}, 12 * time.Second, 12 * time.Second, false},
+		{"an open Until with a count past the clock", Window{After: Padding{Lines: 1}}, 10 * time.Second, time.Minute, true},
+		{"a count whose lines lie past the clock", Window{Until: timeAt(4 * time.Second), After: Padding{Lines: 1}}, 4 * time.Second, time.Minute, true},
 		{"an open Until with a span not passed", Window{After: Padding{Span: time.Second}}, 10 * time.Second, 10 * time.Second, true},
 		{"an open Until with a span passed", Window{After: Padding{Span: time.Second}}, 10 * time.Second, 20 * time.Second, false},
 		{"an open Until with a span ending past now", Window{After: Padding{Span: time.Second}}, 10 * time.Second, 11*time.Second - time.Nanosecond, true},
@@ -1092,7 +1115,7 @@ func TestTheModelRefusesAWorldNoLogCanBeIn(t *testing.T) {
 func TestTheModelMovesALateSinceToResolvedAt(t *testing.T) {
 	t.Parallel()
 	w := world{instances: []instance{webInstance("web-1", 0,
-		saved(8*time.Second, "a"), lost(8500*time.Millisecond, "x"), saved(9*time.Second, "b"), lost(10*time.Second, "x"), served(11*time.Second, "c"),
+		saved(8*time.Second, "a"), lost(8500*time.Millisecond, "x"), saved(9*time.Second, "b"), lost(9500*time.Millisecond, "x"), served(10*time.Second, "c"),
 	)}}
 	since := timeAt(12 * time.Second)
 	for _, tc := range []struct {
@@ -1102,9 +1125,9 @@ func TestTheModelMovesALateSinceToResolvedAt(t *testing.T) {
 		holes  []*logline.Gap
 	}{
 		{"a span of Before", Window{Since: since, Before: Padding{Span: time.Second}, After: Padding{Lines: 1}},
-			[]string{"9s b", "11s c"}, []*logline.Gap{gapOf(8*time.Second, 9*time.Second), gapOf(9*time.Second, 11*time.Second)}},
+			[]string{"9s b", "10s c"}, []*logline.Gap{gapOf(8*time.Second, 9*time.Second), gapOf(9*time.Second, 10*time.Second)}},
 		{"no Before", Window{Since: since, After: Padding{Lines: 1}},
-			[]string{"11s c"}, []*logline.Gap{gapOf(9*time.Second, 11*time.Second)}},
+			[]string{"10s c"}, []*logline.Gap{gapOf(9*time.Second, 10*time.Second)}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := w.firstPage(FetchRequest{Window: tc.window}, at(10*time.Second))

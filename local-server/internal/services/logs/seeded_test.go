@@ -91,7 +91,7 @@ type features struct {
 var everything = features{several: true, backward: true, live: true, span: true, count: true, seen: true, excluded: true, restarts: true, rotations: true}
 
 // built is what the Service builds so far, which the seeded runs against it generate.
-var built = features{several: true, backward: true, span: true, count: true, seen: true, excluded: true, restarts: true, rotations: true}
+var built = features{several: true, backward: true, live: true, span: true, count: true, seen: true, excluded: true, restarts: true, rotations: true}
 
 // seeds is how many worlds a seeded test generates: fewer under -short.
 func seeds(full int) int {
