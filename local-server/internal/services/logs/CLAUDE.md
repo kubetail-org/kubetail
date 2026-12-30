@@ -164,7 +164,7 @@ owns the log store and is the cluster service's `CacheFileOwner`.
   line is dropped to keep it.
 - **A done reader stays done; a stopped one keeps its watermark** and reads on at another
   generation.
-- **A later instance waits until each earlier one stops (`tail.stop`).**
+- **A later instance, excluded or not, waits until each earlier stops.**
 - A reader ended by an error sends one `stream-skipped` notice a generation, unless
   waiting to start or gone. An unserved previous log is named when found
   (`nameUnserved`); the file's lines are still sent.
@@ -184,7 +184,8 @@ owns the log store and is the cluster service's `CacheFileOwner`.
 - **An ending the user can read is an `Ended` frame, not an error** (any `Refusal`), sent
   once `tail.end` drains; `viewEnding` ends a spent view. Others set `Err`, a cancel none.
 - **A tail reads every failed read through `failureOf`**, and excludes a reader only through
-  `tailReader.exclude`, which keeps its hole. `viewEnding` reads a reader by its `prospect`.
+  `tailReader.exclude`, live through `tail.exclude`. Both keep its hole. `viewEnding` reads
+  a reader by its `prospect`.
 
 ## Test fixtures (`logstest`)
 

@@ -251,7 +251,9 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
      lines the kubelet had not sent yet, a limit the contract names.
    - A GET that ends clean ends the follow where the mirror shows the instance finished or
      moved; one of a running container is a failure, tried again. A fatal failure ends it,
-     reported, whether the GET's or a locate's (`kubelet.FatalError`).
+     reported, whether the GET's or a locate's (`kubelet.FatalError`). So does a status no try
+     mends: a 403, or another under 500 that answers for the instance (`failedGet`), a
+     previous log's as `stream-skipped`. `FollowState.EndedBy` keeps the failure.
    - The last holder's release ends the follow at once and waits for its chunk's close and
      its claim's release with no grace; a grace panics until step 17.
    - Syncer tests cover acceptance cases 13 and 15 to 18. With the four tasks stacked, service

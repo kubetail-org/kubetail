@@ -117,6 +117,10 @@ func NewRegistry(file *logstore.Store, locate Locate, open OpenBackend, timing T
 // File is the file for reading.
 func (r *Registry) File() File { return r.file }
 
+// Settle answers once every line a follow handed the file's writer before the call is
+// saved, or its write failed (logstore.Store.Settle).
+func (r *Registry) Settle(ctx context.Context) error { return r.file.Settle(ctx) }
+
 // PutStreams files each row's instance (Store.PutStreams) and answers each row's id,
 // in order.
 func (r *Registry) PutStreams(ctx context.Context, rows []logstore.Stream) ([]int64, error) {

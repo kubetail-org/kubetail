@@ -420,3 +420,27 @@ func (t *Tail) Close(ctx context.Context, lines []Line) error {
 		return ctx.Err()
 	}
 }
+
+// Settle answers once every batch a tail handed the writer before the call has landed
+// or failed: it sends the writer a tail's last batch with no line, which the writer
+// takes in the order it arrived and writes at once. ctx bounds the hand-over and the
+// wait.
+func (s *Store) Settle(ctx context.Context) error {
+	t, err := s.OpenTail(0, nil, false)
+	if err != nil {
+		return fmt.Errorf("settle: %w", err)
+	}
+	defer t.tx.Close()
+	last := make(chan error, 1)
+	if err := t.send(ctx, batch{tail: t, last: last}); err != nil {
+		return fmt.Errorf("settle: %w", err) // coverage:ignore only a full queue as ctx ends, or the file's close under the call
+	}
+	select {
+	case <-last:
+		return nil
+	case <-t.file.Done(): // coverage:ignore only the file's close under the call
+		return fmt.Errorf("settle: %w", ErrClosed) // coverage:ignore only the file's close under the call
+	case <-ctx.Done(): // coverage:ignore only a cancel under the writer's flush
+		return ctx.Err() // coverage:ignore only a cancel under the writer's flush
+	}
+}

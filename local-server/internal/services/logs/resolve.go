@@ -175,6 +175,11 @@ func (st stream) ask() ask {
 	return askNone
 }
 
+// waiting is whether st reads the instance a plain request serves while its container
+// waits to start again: the node may answer that it is waiting to start, and its lines
+// come when it starts.
+func (st stream) waiting() bool { return st.gen.state == stateWaiting && st.ask() == askPlain }
+
 // compareStreams orders two streams as G11 breaks a tie: by namespace, pod and
 // container, then an earlier instance of a container before a later one. The mirror
 // names a container's current and last instances, so one no request serves is older
@@ -219,7 +224,7 @@ func (st stream) finished() bool {
 
 // log is st's log as a backend reads it.
 func (st stream) log() kubelet.Log {
-	return kubelet.Log{Key: st.lineKey(), Previous: st.ask() == askPrevious, Place: st.place, Instance: st.gen.instance, Finished: st.finished()}
+	return kubelet.Log{Key: st.lineKey(), Previous: st.ask() == askPrevious, Place: st.place, Instance: st.gen.instance, Finished: st.finished(), Waiting: st.waiting()}
 }
 
 // fileRow is st's row in the log file.

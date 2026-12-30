@@ -164,11 +164,15 @@ func (s *syncer) backward(ctx context.Context, h *Handle, d Demand, e edges, l *
 	// dropped: the read stops between windows on its own, so only the write grace
 	// running out or a failure ends one, and neither leaves a write to make.
 	drain(r)
+	fatal := kubelet.FatalError(r.Err)
 	switch {
 	case werr != nil:
 		return b.writeFailed(werr)
 	case nj != nil:
 		return b.unjoined(ctx, rctx, nj)
+	case fatal != nil:
+		// Ahead of a cancel: a fatal failure the read met first is still the answer.
+		return Outcome{}, fatal
 	case ctx.Err() != nil:
 		return Outcome{}, ctx.Err()
 	case errors.Is(r.Err, ErrMoved):
@@ -176,16 +180,13 @@ func (s *syncer) backward(ctx context.Context, h *Handle, d Demand, e edges, l *
 	case errors.Is(r.Err, errCheck):
 		return Outcome{}, r.Err
 	}
-	if err := kubelet.FatalError(r.Err); err != nil {
-		return Outcome{}, err
-	}
 	switch {
 	case kubelet.FailureKind(r.Err) == kubelet.FailLimit, r.Err == nil && r.Short:
 		return b.cut(r), nil
 	case r.Err != nil:
 		// The completed windows are written. The window the read failed inside is
 		// dropped, so the next try reads it again whole.
-		f := &failedTry{error: r.Err, edge: b.oldest, from: passedAt(b.oldest), kept: b.kept, previous: log.Previous}
+		f := &failedTry{error: r.Err, edge: b.oldest, from: passedAt(b.oldest), kept: b.kept, log: log}
 		if !r.Stop.IsZero() && r.Stop.IsMoment() {
 			// Empty windows completed below every line written, from the moment the
 			// read stopped at. A read cut before any window completed has no stop.

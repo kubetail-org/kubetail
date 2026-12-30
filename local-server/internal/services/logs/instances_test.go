@@ -127,6 +127,7 @@ func TestAReadersProspectGoesByTheRequestThatServesIt(t *testing.T) {
 	}{
 		{"reading", "B", "B", "A", readerReading, prospectReading},
 		{"joining", "B", "B", "A", readerJoining, prospectReading},
+		{"excluded, its notice to send", "B", "B", "A", readerExcluding, prospectReading},
 		{"excluded", "B", "B", "A", readerExcluded, prospectExcluded},
 		{"the current instance, read", "B", "B", "A", readerEnded, prospectRestarts},
 		{"the last instance of a waiting container, read", "A", "", "A", readerEnded, prospectRestarts},
@@ -145,19 +146,20 @@ func TestAReadersProspectGoesByTheRequestThatServesIt(t *testing.T) {
 	}
 }
 
-func TestInstancesTurnIsTheEarliestReadingOrJoining(t *testing.T) {
+func TestInstancesTurnIsTheEarliestWithLinesToSend(t *testing.T) {
 	// want is the index of the reader with the turn, -1 with none.
 	cases := map[string]struct {
 		readers []tailReader
 		want    int
 	}{
-		"no readers":       {want: -1},
-		"all reading":      {readers: []tailReader{{}, {}}, want: 0},
-		"done passes":      {readers: []tailReader{{state: readerEnded}, {}}, want: 1},
-		"stopped passes":   {readers: []tailReader{{state: readerStopped}, {}}, want: 1},
-		"left passes":      {readers: []tailReader{{state: readerLeft}, {}}, want: 1},
-		"none reading":     {readers: []tailReader{{state: readerEnded}, {state: readerStopped}}, want: -1},
-		"joining keeps it": {readers: []tailReader{{state: readerJoining}, {}}, want: 0},
+		"no readers":         {want: -1},
+		"all reading":        {readers: []tailReader{{}, {}}, want: 0},
+		"done passes":        {readers: []tailReader{{state: readerEnded}, {}}, want: 1},
+		"stopped passes":     {readers: []tailReader{{state: readerStopped}, {}}, want: 1},
+		"left passes":        {readers: []tailReader{{state: readerLeft}, {}}, want: 1},
+		"none reading":       {readers: []tailReader{{state: readerEnded}, {state: readerStopped}}, want: -1},
+		"joining keeps it":   {readers: []tailReader{{state: readerJoining}, {}}, want: 0},
+		"excluding keeps it": {readers: []tailReader{{state: readerExcluding}, {}}, want: 0},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {

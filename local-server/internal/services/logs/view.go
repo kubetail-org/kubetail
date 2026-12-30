@@ -194,6 +194,8 @@ func (t *tail) retryResolve(err error) error {
 // (sendDeleted). A reader whose pod's deletion the mirror records sends to out what the
 // file holds of it (drain) before it leaves, whatever source led to it. A pod that
 // left another way, as by its node leaving a filter, may come back: its reader stops.
+// An excluded reader still to take its turn sends its notice as it leaves, after its
+// lines where its pod is deleted (sendExcluded).
 // A reader the resolve does not show, done or not, counts for no source meanwhile
 // (viewEnding). A resolve the mirror could not answer leaves the readers as they are
 // (retryResolve).
@@ -262,15 +264,28 @@ func (t *tail) reconcile(ctx context.Context, out chan<- TailFrame) error {
 	}
 	// In restart order: a later instance's held lines follow an earlier one's.
 	for tr := range t.readers() {
-		if left[keyOf(tr.r.st)] != tr || !tr.active() {
+		if left[keyOf(tr.r.st)] != tr {
 			continue
 		}
-		if t.deletedPods[tr.r.st.gen.uid] {
-			if err := t.drain(ctx, out, []*tailReader{tr}); err != nil {
+		// The follow's end is acted on before the reader lets the follow go.
+		if _, err := t.followEnded(ctx, out, tr); err != nil {
+			return err
+		}
+		deleted := t.deletedPods[tr.r.st.gen.uid]
+		switch {
+		case tr.state == readerExcluding:
+			// A pod that only left the view sends no more lines (G39).
+			if err := t.sendExcluded(ctx, out, tr, deleted); err != nil {
 				return err
 			}
+		case tr.active():
+			if deleted {
+				if err := t.drain(ctx, out, []*tailReader{tr}); err != nil {
+					return err
+				}
+			}
+			t.leave(tr)
 		}
-		t.leave(tr)
 	}
 	if err := t.retire(ctx, out, resolved.cacheID, left); err != nil { // coverage:ignore only a cancel between the resolve and the notice
 		return err
@@ -285,10 +300,12 @@ func (t *tail) reconcile(ctx context.Context, out chan<- TailFrame) error {
 
 // stay has tr, which stays in the view, take its instance as st, the resolve's. A
 // reader whose demand ended Replaced walks again: the resolve shows how its instance
-// is served now, its follow may have ended, and no commit would then wake it.
+// is served now, its follow may have ended, and no commit would then wake it. One
+// whose container still waits to start again waits on: the node answers the same until
+// it starts, which a resolve shows.
 func (t *tail) stay(tr *tailReader, st stream) {
 	tr.r.st = st
-	if tr.replaced {
+	if tr.replaced && !st.waiting() {
 		tr.replaced = false
 		t.wake(tr)
 	}
@@ -364,21 +381,21 @@ func (t *tail) add(tr *tailReader, streams []stream) {
 // Until the loop takes the answer, the goroutine owns the follow; once the tail ends
 // it gives back the follow and the handle.
 //
-// A joiner that reads a previous log probes it first, on that goroutine: a follow
-// does not say that the cluster no longer serves a log, and would hold up the
-// container's next instance for good. A previous log found so has none to follow, and
-// reads at once. A fatal failure of the probe fails the tail, and any other answer is
-// left to the follow.
+// A joiner that reads a previous log probes it first, on that goroutine: one the
+// cluster no longer serves has nothing to follow, and reads at once. A fatal failure of
+// the probe fails the tail, and any other answer is left to the follow.
 func (t *tail) readLive(ctx context.Context, tr *tailReader) error {
 	if err := t.take(tr); err != nil {
 		return err
 	}
 	if tr.r.unserved != nil {
-		return t.followed(ctx, followAnswer{reader: tr, syncer: tr.syncer})
+		// The reader's own handle: no answer of a reader that left.
+		return t.followed(ctx, nil, followAnswer{reader: tr, syncer: tr.syncer})
 	}
 	joinCtx, stop := context.WithCancel(ctx)
 	tr.state, tr.stopJoin = readerJoining, stop
 	h, edge, previous := tr.syncer, tr.edge, tr.r.st.ask() == askPrevious
+	t.joins++
 	t.running.Go(func() {
 		defer stop()
 		a := followAnswer{reader: tr, syncer: h}
@@ -416,15 +433,30 @@ type followAnswer struct {
 	err       error
 }
 
+// takeFollow takes a, how a joiner's follow was taken (followed), and names a previous
+// log the joiner found the cluster no longer serves (nameUnserved).
+func (t *tail) takeFollow(ctx context.Context, out chan<- TailFrame, a followAnswer) error {
+	if err := t.followed(ctx, out, a); err != nil {
+		return err
+	}
+	return t.nameUnserved(ctx, out, a.reader)
+}
+
 // followed takes a, how a joiner's follow was taken. The reader holds the follow,
 // listens to the instance's row and takes its turn. A follow that was not taken fails
 // the tail. A reader that left meanwhile holds another handle or none, and the answer
-// owns its follow and handle, which it gives back.
-func (t *tail) followed(ctx context.Context, a followAnswer) error {
+// owns its follow and handle, which it gives back, once the follow's end has excluded
+// the reader's instance (excludeLeft).
+func (t *tail) followed(ctx context.Context, out chan<- TailFrame, a followAnswer) error {
 	tr := a.reader
 	if a.syncer != tr.syncer {
+		err := t.excludeLeft(ctx, out, tr, a.following)
 		t.release(a.following, a.syncer)
-		return nil
+		// A fatal failure is the whole tail's, whoever asked.
+		if fatal := fatalOf(a.err); fatal != nil {
+			return fatal
+		}
+		return err
 	}
 	tr.stopJoin = nil
 	if a.err != nil {
@@ -445,6 +477,27 @@ func (t *tail) followed(ctx context.Context, a followAnswer) error {
 	}
 	t.ready = append(t.ready, tr)
 	return nil
+}
+
+// excludeLeft excludes the instance of tr, which left the view before the loop took
+// following, its follow, where a refusal ended the follow as it would exclude a reader
+// that reads (followEnded): the view would otherwise read the instance again when it
+// comes back. An instance out of the view sends no more lines (G39), so its
+// stream-excluded notice goes alone.
+func (t *tail) excludeLeft(ctx context.Context, out chan<- TailFrame, tr *tailReader, following *logsync.Following) error {
+	if tr.state != readerLeft || following == nil {
+		return nil
+	}
+	cause := following.State().EndedBy
+	if cause == nil {
+		return nil
+	}
+	switch failureOf(cause) {
+	case failureFatal, failureUnserved:
+		return nil
+	}
+	tr.state, tr.exclusion = readerExcluded, readExclusion(tr.r.st, cause)
+	return sendTailFrame(ctx, out, TailFrame{Notice: new(excludedNotice(tr.exclusion))})
 }
 
 // leave stops tr, whose instance left the view (stop). The reader keeps its place.

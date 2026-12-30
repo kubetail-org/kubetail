@@ -462,6 +462,30 @@ func TestARefusedProbeIsNotTriedAgain(t *testing.T) {
 	assert.Equal(t, int32(1), n.Load())
 }
 
+// A probe that a status under 500 fails is stale where the status does not answer for
+// the instance: its container waits to start again.
+func TestAProbeOfAWaitingContainerIsStale(t *testing.T) {
+	t.Parallel()
+	b := newWeb1(web1Text(0))
+	reg, row := testRegistry(t, noJanitor, func(context.Context, Instance) (kubelet.Log, bool, error) {
+		log := web1Log
+		log.Waiting = true
+		return log, true, nil
+	})
+	h, err := reg.Handle(row, web1, Caller{Backend: kubelet.New(b.Get), Tries: PageTries})
+	require.NoError(t, err)
+	defer h.Release()
+	get := func(context.Context, string, url.Values) (io.ReadCloser, error) {
+		return nil, &kubelet.StatusError{Code: http.StatusBadRequest}
+	}
+
+	_, ok, err := h.ProbeEdge(t.Context(), get)
+
+	assert.False(t, ok)
+	require.ErrorIs(t, err, ErrStale)
+	assert.Equal(t, kubelet.FailEnded, kubelet.FailureKind(err))
+}
+
 // A probe of a previous log the node removed fails as stream-skipped, by the request
 // that failed: the same answer on the current log is a failed read (G22).
 func TestAProbeOfAPreviousLogTheNodeRemovedFailsAsSkipped(t *testing.T) {

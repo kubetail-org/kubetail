@@ -46,6 +46,7 @@ func TestAFailedReadAsksOneThingOfItsTail(t *testing.T) {
 		{"a gone pod", &kubelet.StatusError{Code: http.StatusNotFound, PodGone: true}, failureMoved},
 		{"an instance the mirror shows no more", fmt.Errorf("probing: %w", logsync.ErrMoved), failureMoved},
 		{"an unserved previous log of a gone pod", fmt.Errorf("%w: %w", refusal.New(refusal.CodeStreamSkipped, "the cluster no longer serves this previous log"), &kubelet.StatusError{Code: http.StatusNotFound, PodGone: true}), failureUnserved},
+		{"a status that is not the instance's", fmt.Errorf("%w: %w", logsync.ErrStale, status(http.StatusBadRequest)), failureStale},
 		{"a 403", status(http.StatusForbidden), failureExcludes},
 		{"a 404 of another kind", status(http.StatusNotFound), failureExcludes},
 		{"a 400", status(http.StatusBadRequest), failureExcludes},
@@ -70,5 +71,8 @@ func TestAReadExclusionSaysWhy(t *testing.T) {
 
 	assert.Equal(t, refusal.CodeDenied, denied.Reason)
 	assert.Contains(t, denied.Message, "the cluster refused to show this log: ")
+	// A demand's cause wraps the status in these words already.
+	words := refusal.New(refusal.CodeDenied, "the cluster refused to show this log")
+	assert.Equal(t, denied, readExclusion(st, fmt.Errorf("%w: %w", words, &kubelet.StatusError{Code: http.StatusForbidden, Message: "forbidden"})))
 	assert.Equal(t, Exclusion{Stream: st.lineKey(), Instance: st.gen.instance, Reason: refusal.CodeReadFailed, Message: "reading this log failed: the connection broke"}, failed)
 }

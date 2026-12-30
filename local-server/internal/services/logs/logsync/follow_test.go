@@ -277,7 +277,7 @@ func TestAFollowWhoseConnectionBreaksGoesOnFromTheLastLineSaved(t *testing.T) {
 		assert.False(t, st.Connected)
 		assert.Equal(t, broke, st.FailingSince)
 		assert.ErrorIs(t, st.Failure, logstest.ErrBroken)
-		assert.False(t, st.Fatal)
+		assert.NoError(t, st.EndedBy)
 
 		time.Sleep(noGrace.Retry)
 		synctest.Wait()
@@ -354,11 +354,158 @@ func TestAFollowTheClusterRefusesEnds(t *testing.T) {
 		r, ok := refusal.As(hf.State().Failure)
 		require.True(t, ok)
 		assert.Equal(t, refusal.CodeUnauthorized, r.Code)
-		assert.True(t, hf.State().Fatal)
+		assert.Equal(t, kubelet.FailFatal, kubelet.FailureKind(hf.State().EndedBy))
 		assert.Equal(t, int32(0), c.out.Load())
 		time.Sleep(time.Minute)
 		synctest.Wait()
 		assert.Len(t, b.Requests(), 1)
+	})
+}
+
+// A status under 500 is a failure no try mends: the follow ends by it, as the request
+// that failed tells it, a 403 as denied, a previous log's other status as a log the
+// cluster no longer serves, and asks no more. The failure stays for whoever looks
+// later.
+func TestAFollowEndsByAStatusNoTryMends(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		status   int
+		previous bool
+		kind     kubelet.Failure
+		code     refusal.Code
+	}{
+		"denied":                {http.StatusForbidden, false, kubelet.FailDenied, ""},
+		"unexplained":           {http.StatusConflict, false, kubelet.FailEnded, ""},
+		"a previous log denied": {http.StatusForbidden, true, kubelet.FailDenied, ""},
+		"a previous log gone":   {http.StatusBadRequest, true, kubelet.FailEnded, refusal.CodeStreamSkipped},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				locate := func(context.Context, Instance) (kubelet.Log, bool, error) {
+					log := web1Log
+					log.Previous = tc.previous
+					return log, true, nil
+				}
+				b := backendUpTo(30)
+				b.Script(logstest.Answer{Deny: &logstest.Denial{Code: tc.status, Message: "no"}})
+				file, row := testFile(t, noJanitor)
+				reg, c := followRegistry(t, file, b, locate, noGrace)
+
+				hf := followOn(t, handleOn(t, reg, row, b), nil)
+				synctest.Wait()
+
+				require.True(t, ended(hf))
+				st := hf.State()
+				assert.True(t, st.Ended)
+				assert.Equal(t, tc.kind, kubelet.FailureKind(st.EndedBy))
+				r, _ := refusal.As(st.EndedBy)
+				assert.Equal(t, tc.code, r.Code)
+				assert.Equal(t, int32(0), c.out.Load())
+				time.Sleep(time.Minute)
+				synctest.Wait()
+				assert.Len(t, b.Requests(), 1)
+				assert.Equal(t, st, hf.State())
+			})
+		})
+	}
+}
+
+// A status under 500 that does not answer for the instance ends no follow: its
+// container waits to start again, or the mirror cannot say how it is served. The
+// follow tries again.
+func TestAFollowTriesAgainAStatusThatIsNotItsInstances(t *testing.T) {
+	t.Parallel()
+	for name, locate := range map[string]func(n int32) (kubelet.Log, error){
+		"waiting": func(int32) (kubelet.Log, error) {
+			log := web1Log
+			log.Waiting = true
+			return log, nil
+		},
+		"no mirror": func(n int32) (kubelet.Log, error) {
+			if n == 2 {
+				return kubelet.Log{}, errors.New("syncing")
+			}
+			return web1Log, nil
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				var located atomic.Int32
+				b := backendUpTo(30)
+				b.Script(logstest.Answer{Deny: &logstest.Denial{Code: http.StatusBadRequest, Message: "no"}})
+				file, row := testFile(t, noJanitor)
+				reg, _ := followRegistry(t, file, b, func(context.Context, Instance) (kubelet.Log, bool, error) {
+					log, err := locate(located.Add(1))
+					return log, err == nil, err
+				}, noGrace)
+
+				hf := followOn(t, handleOn(t, reg, row, b), nil)
+				synctest.Wait()
+
+				require.False(t, ended(hf))
+				assert.NoError(t, hf.State().EndedBy)
+				time.Sleep(noGrace.Retry)
+				synctest.Wait()
+				assert.Len(t, b.Requests(), 2)
+			})
+		})
+	}
+}
+
+// A 403 ends the follow as denied though the mirror cannot say how the instance is
+// served: a try that then worked would otherwise clear the denial.
+func TestAFollowDeniedEndsThoughTheMirrorCannotSay(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		var located atomic.Int32
+		locate := func(context.Context, Instance) (kubelet.Log, bool, error) {
+			if located.Add(1) > 1 {
+				return kubelet.Log{}, false, errors.New("syncing")
+			}
+			return web1Log, true, nil
+		}
+		b := backendUpTo(30)
+		b.Script(logstest.Answer{Deny: &logstest.Denial{Code: http.StatusForbidden, Message: "no"}})
+		file, row := testFile(t, noJanitor)
+		reg, _ := followRegistry(t, file, b, locate, noGrace)
+
+		hf := followOn(t, handleOn(t, reg, row, b), nil)
+		synctest.Wait()
+
+		require.True(t, ended(hf))
+		assert.Equal(t, kubelet.FailDenied, kubelet.FailureKind(hf.State().EndedBy))
+		assert.Len(t, b.Requests(), 1)
+	})
+}
+
+// A restart moves the instance to its previous log under a GET the node refuses: the
+// refusal is not the instance's, and the next try asks as the mirror shows.
+func TestAFollowRefusedAsItsInstanceMovesTriesAgain(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		var located atomic.Int32
+		locate := func(context.Context, Instance) (kubelet.Log, bool, error) {
+			log := web1Log
+			log.Previous = located.Add(1) > 1
+			return log, true, nil
+		}
+		b := backendUpTo(30)
+		b.Script(logstest.Answer{Deny: &logstest.Denial{Code: http.StatusBadRequest, Message: "no"}})
+		file, row := testFile(t, noJanitor)
+		reg, _ := followRegistry(t, file, b, locate, noGrace)
+
+		hf := followOn(t, handleOn(t, reg, row, b), nil)
+		synctest.Wait()
+
+		require.False(t, ended(hf))
+		assert.NoError(t, hf.State().EndedBy)
+		assert.Error(t, hf.State().Failure)
+		time.Sleep(noGrace.Retry)
+		synctest.Wait()
+		require.Len(t, b.Requests(), 2)
+		assert.Equal(t, "true", b.Requests()[1].Get("previous"))
 	})
 }
 
@@ -1060,7 +1207,7 @@ func TestAFollowWhoseLocateFailsFatallyEnds(t *testing.T) {
 
 				require.True(t, ended(hf))
 				assert.ErrorIs(t, hf.State().Failure, cluster.ErrIdentityMismatch)
-				assert.True(t, hf.State().Fatal)
+				assert.Equal(t, kubelet.FailFatal, kubelet.FailureKind(hf.State().EndedBy))
 				assert.Equal(t, int32(0), c.out.Load())
 				asked := len(b.Requests())
 				time.Sleep(time.Minute)

@@ -279,6 +279,31 @@ func TestAFatalAnswerFailsADemand(t *testing.T) {
 	assert.Contains(t, err.Error(), "Unauthorized")
 }
 
+// A demand cancelled once its GET is answered 401 still fails with the 401, newer and
+// older: a cancel erases no fatal failure the read met first.
+func TestADemandCancelledAfterAFatalAnswerFailsWithIt(t *testing.T) {
+	t.Parallel()
+	for name, d := range map[string]Demand{"newer": {At: from(10), Want: 10, Keep: keepAll}, "older": older(logstore.Newest, 10)} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			reg, row := testRegistry(t, noJanitor, servesWeb1)
+			b := web1Backend()
+			b.Script(logstest.Answer{Deny: &logstest.Denial{Code: 401, Message: "Unauthorized"}})
+			h, err := reg.Handle(row, web1, Caller{Backend: kubelet.New(cancelAfter(b.Get, 1, cancel))})
+			require.NoError(t, err)
+			defer h.Release()
+
+			_, err = h.Cover(ctx, d)
+
+			require.Error(t, err)
+			assert.NotErrorIs(t, err, context.Canceled)
+			assert.Contains(t, err.Error(), "Unauthorized")
+		})
+	}
+}
+
 // A mirror that cannot be read, before the GET or before a write, fails the demand.
 func TestADemandFailsWhenItCannotLocateItsInstance(t *testing.T) {
 	t.Parallel()
@@ -1143,6 +1168,21 @@ func TestAReplacementThatCannotReadOrWriteFails(t *testing.T) {
 		_, err = h.Cover(ctx, d)
 
 		require.ErrorIs(t, err, context.Canceled)
+	})
+	t.Run("refused, then cancelled", func(t *testing.T) {
+		t.Parallel()
+		reg, row := savedRegistry(t, noJanitor, servesWeb1, logstore.Fill{Lines: []logstore.Line{x, y}})
+		ctx, cancel := context.WithCancel(t.Context())
+		b := logstest.NewBackend(stamped(time.Second, "y"))
+		b.Script(logstest.Answer{}, logstest.Answer{Deny: &logstest.Denial{Code: 401, Message: "Unauthorized"}})
+		b.Refused = web1Backend().Refused
+		h, err := reg.Handle(row, web1, Caller{Backend: kubelet.New(cancelAfter(b.Get, 2, cancel))})
+		require.NoError(t, err)
+		t.Cleanup(h.Release)
+
+		_, err = h.Cover(ctx, d)
+
+		require.ErrorContains(t, err, "Unauthorized")
 	})
 	t.Run("the file fails", func(t *testing.T) {
 		t.Parallel()
