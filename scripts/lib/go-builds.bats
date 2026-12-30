@@ -37,14 +37,15 @@ gofile() {
   run go_builds local-server
   [ "$status" -eq 0 ]
   [ "$output" = "$(printf '%s\n' 'linux amd64 - ./...' 'darwin arm64 - example.com/darwin example.com/c' \
-    'windows amd64 - example.com/windows example.com/c' 'linux - livecache,liveswitch ./internal/agent/catalog')" ]
+    'windows amd64 - example.com/windows example.com/c' 'linux - livecache,liveswitch ./internal/agent/catalog' \
+    'linux - measure ./internal/services/logs')" ]
 }
 
 @test "go_builds with GO_BUILDS=host keeps each set of the server's tags" {
   tagged_packages() { printf '%s\n' example.com/a example.com/b; }
   platform_packages() { echo example.com/c; }
   GO_BUILDS=host run go_builds local-server
-  [ "$output" = "$(printf 'darwin - %s\n' '- ./...' 'debug example.com/a example.com/b' 'livecache,liveswitch ./internal/agent/catalog')" ]
+  [ "$output" = "$(printf 'darwin - %s\n' '- ./...' 'debug example.com/a example.com/b' 'livecache,liveswitch ./internal/agent/catalog' 'measure ./internal/services/logs')" ]
 }
 
 @test "go_builds fails when the server's packages cannot be listed" {

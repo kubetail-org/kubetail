@@ -368,9 +368,9 @@ root; the host shows it on the start screen. Tests use `sqlitemigrate/sqlitemigr
 - A test outside `services/cluster` that needs a real cache store uses `cluster/clustertest`; its
   `Connection` is one a test can `Retire`.
 - **CI vets every build `scripts/lib/go-builds.sh` lists**: each GOOS, linux/arm64, `debug` over
-  the packages whose files it changes (derived with `go list`) on Linux and, with cgo, on macOS,
-  and `livecache,liveswitch` together over `internal/agent/catalog`. Each platform is a leg running
-  `make vet-local-server FULL=1` under its `GOOS` and `GOARCH`, which runs go vet and the
+  the packages it changes on Linux and, with cgo, on macOS, `livecache,liveswitch`
+  over `internal/agent/catalog`, and `measure` over `internal/services/logs`. Each platform is a
+  leg running `make vet-local-server FULL=1` under its `GOOS` and `GOARCH`, which runs go vet and the
   `go fix` check under each tag, and the deps check on the untagged build. `make staticcheck-local-server` runs staticcheck
   over every build at once. CI vets darwin on a macOS runner, with cgo, and runs staticcheck there
   over darwin's builds alone. A new split or tag joins that list and `ci-local-server.yml`'s vet matrix.

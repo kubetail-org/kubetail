@@ -54,7 +54,7 @@ Compare with the old engine on `main`, on one machine:
 | --- | --- |
 | The `logs` package's test time | `go test` wall time, three runs each |
 | A first page of 100 containers on an empty file | The time to the answer, and the GETs sent |
-| The same page again | The GETs sent, which must be none |
+| The same page again | The GETs sent, which must be no more than the old engine's: a running instance's newest second up to `Until` is read again, since the file cannot record that it is empty |
 | A tail of 100 containers, each writing 10 lines a second | The delay from a line's write to its frame |
 
 A result that is worse than the old engine's by more than a quarter is looked into before the
@@ -94,9 +94,17 @@ the simplified engine, and each records that run, not the first.
    - Check each row the first run added to *What is not promised* against the rows #3051
      added. None may contradict another.
 3. **Stress and measure.** Status: Planned.
-   - The first run's tools stand: the stress run's seed factor and package inputs, and the
-     measurements behind `-tags measure`.
-   - Its results do not. Stress and measure again on the simplified engine.
+   - A dispatch of `stress-local-server.yml` takes a `packages` input and a `seed-factor`
+     input, which `scripts/stress.sh` reads as `PKG` and `KUBETAIL_SEED_FACTOR`. Every seeded
+     test counts its seeds through `testutil.Seeds`, which multiplies them by the factor. The
+     first bullet of §3 is a dispatch with `seed-factor` 10, `count` 1 and `cpu` `[1,4,8]`. The
+     second is one with `packages` set to the two packages and `count` 100.
+   - The measurements of §4 run against the fake kubelet, behind `-tags measure`
+     (`fetch_measure_test.go`, `tail_measure_test.go`). CI's vet keeps them compiling. `main`
+     is measured by the same tests copied onto its API.
+   - The first run's results are of the engine before #3051. Stress and measure again on the
+     simplified engine. The table of results goes in the landing pull request.
+   - The working day on a real cluster, and the by-hand cases of step 16, remain open.
 4. **Check each write against the mirror in one statement.** Status: Planned.
    - The first measurement found a first page of 100 containers 21% to 36% slower than
      `main`'s, and a tail using 1.8 times its CPU. The cause was not the serialized reads of
