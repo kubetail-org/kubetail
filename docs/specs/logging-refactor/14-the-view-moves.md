@@ -83,7 +83,38 @@ Until the view resolves again, nothing is read.
 
 Built in this order. Each is one PR into `wip/logging-refactor`.
 
-1. **The watches and `reconcile`.** Status: Planned.
+1. **The watches and `reconcile`.** Status: Done.
+
+   - `tail.watch` starts one goroutine a watch (`view.forward`). It pings `tail.moved`, a
+     channel of one, for the bookmark that closes the snapshot and for each frame past it:
+     every pod and workload frame, and a node that came, went or moved a label a line
+     carries. A node's status alone pings nothing. A watch's end goes to `view.ended`.
+   - `tail.live` takes the pings: the first arms a wait of `settings.settle`, the others
+     share it, and `reconcile` follows. Its readers in turn are a field, `tail.ready`, so
+     `reconcile` can give a reader a turn or take it away.
+   - `reconcile` resolves pinned to the tail's server, inside one `ReadActive`, and files
+     every row again (`PutStreams`, which writes only what moved). A reader that stays takes
+     the new stream, so its next line carries its node's new labels. A new instance gets a
+     reader standing at `startOf` of the tail's start cursor, its handle, a follow from its
+     log's beginning or its newest saved line, and a listen. One that the start excludes is
+     done. A new container's instances join in the resolve's order, as `open`'s do; a new
+     instance of a container the tail reads calls `instances.join`, which panics until
+     step 15.
+   - A reader whose instance left (`readerLeft`) cancels its demand, gives up its turn, stops
+     listening, and gives back its follow and its handle, keeping its place. Each demand has
+     a context of its own for that, and an answer names its demand, so a late one is
+     dropped. When the instance comes back, it takes a new handle and follow, and reads on
+     past the last line it sent.
+   - Left for task 3, as `panic("not implemented: step 14")`: a resolve that fails or finds
+     no node for a label filter, and a watch that ends (`tail.watchEnded`). Task 2 builds
+     `end`. A reader's demand that fails or ends panics until step 16.
+   - A joiner probes no edge: its follow reads from its log's beginning, or from the newest
+     line the file holds of it. A new pod's log is short. A long-running pod that joins, as
+     under a zone filter, has its whole log read.
+   - Cases 1 to 6 and 10 are tested in `view_test.go` through `TailFromCursor`; case 4
+     counts a tail's resolves by the statement only a tail's resolve asks, under a settle
+     long beside its burst. Which frames ping is tested on `view.forward` itself. Cases 7
+     to 9 are task 2's, 11 to 14 task 3's.
 2. **A source that is gone.** Status: Planned.
 3. **A mirror that cannot be read.** Status: Planned.
 
