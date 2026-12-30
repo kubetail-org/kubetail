@@ -40,7 +40,8 @@ type Edge struct {
 // again whole under the caller's Tries; any other, or the tries spent, is the error,
 // which kubelet.FailureKind classifies. A previous log the cluster no longer serves
 // fails it as a stream-skipped refusal, as it ends a demand (tried). It locates the instance as a read does, before
-// its GETs and after them: one no request serves fails it as moved. It sends its GETs through get, since it needs the
+// its GETs and after them: one no request serves fails it as ErrMoved, tried again as a
+// transient failure is, since the mirror can lose an instance for a moment. It sends its GETs through get, since it needs the
 // raw body: a backend's reads drop an unfinished message and choose their own windows.
 func (h *Handle) ProbeEdge(ctx context.Context, get kubelet.Getter) (Edge, bool, error) {
 	o := kubelet.Options{AnswerWait: h.caller.Tries.AnswerWait, StallWait: h.caller.Tries.StallWait}
@@ -77,7 +78,7 @@ func (s *syncer) probe(ctx context.Context, get kubelet.Getter, o kubelet.Option
 			return Edge{}, false, err
 		}
 		switch err := s.servesAsRead(ctx, log); {
-		case errors.Is(err, errMoved):
+		case errors.Is(err, ErrMoved):
 			continue
 		case err != nil:
 			return Edge{}, false, err

@@ -194,12 +194,14 @@ func (t *tail) retryResolve(err error) error {
 // (sendDeleted). A reader whose pod's deletion the mirror records sends to out what the
 // file holds of it (drain) before it leaves, whatever source led to it. A pod that
 // left another way, as by its node leaving a filter, may come back: its reader stops.
-// A resolve the mirror could not answer leaves the readers as they are (retryResolve).
+// A reader the resolve does not show, done or not, counts for no source meanwhile
+// (viewEnding). A resolve the mirror could not answer leaves the readers as they are
+// (retryResolve).
 //
 // A reader of an instance that joined starts from the tail's start (startOf): its
 // place in the start cursor, Seen's included, or else the window's Since, the
 // instance's first line when that is open, and the moment the tail resolved at for a
-// tail from now. An instance the tail does not read (reads) is done, as at its open. A
+// tail from now. An instance the tail does not read (add) is done, as at its open. A
 // reader that left keeps its place, and reads on past the last line it sent when its
 // instance joins again. Its pod gone from the mirror, it is dropped (retire). A reader that stays
 // takes the instance as the resolve shows it now, so its next line carries its node's
@@ -238,7 +240,7 @@ func (t *tail) reconcile(ctx context.Context, out chan<- TailFrame) error {
 		case tr == nil:
 			tr = t.newReader(st, ids[i])
 			t.add(tr, resolved.streams)
-			if tr.state == readerDone {
+			if tr.done() {
 				continue
 			}
 			// Joining from here: a reader that stops before the ask for its follow must not
@@ -252,6 +254,11 @@ func (t *tail) reconcile(ctx context.Context, out chan<- TailFrame) error {
 		default:
 			t.stay(tr, st)
 		}
+	}
+	// An instance the view does not show is no source's, whatever its reader's state,
+	// until a resolve shows it again (stay).
+	for _, tr := range left {
+		tr.r.st.sources = nil
 	}
 	// In restart order: a later instance's held lines follow an earlier one's.
 	for tr := range t.readers() {
@@ -327,7 +334,10 @@ func (t *tail) retire(ctx context.Context, out chan<- TailFrame, cacheID cluster
 
 // add files tr, a reader new to the tail, among its container's in restart order
 // (instances.join). It is done when the tail does not read its instance of streams,
-// the view (reads).
+// the view: skipped where the tail is past it (past), else excluded where the start
+// excludes it. An instance the tail is past is skipped whatever excludes it, so it
+// counts toward no ending (viewEnding). Either way the reader keeps the hole the start
+// owes its instance, which the tail names as it ends.
 func (t *tail) add(tr *tailReader, streams []stream) {
 	st := tr.r.st
 	pc := podContainer{podUID: st.gen.uid, container: st.key.ContainerName}
@@ -335,8 +345,13 @@ func (t *tail) add(tr *tailReader, streams []stream) {
 		t.containers[pc] = &instances{}
 	}
 	t.containers[pc].join(tr)
-	if !t.reads(st, streams) {
-		tr.state = readerDone
+	hole := t.start.startOf(st).hole
+	e, excluded := t.start.exclusionOf(st)
+	switch {
+	case t.past(st, streams):
+		tr.state, tr.r.hole = readerSkipped, hole
+	case excluded:
+		tr.exclude(e, hole)
 	}
 }
 
@@ -368,11 +383,14 @@ func (t *tail) readLive(ctx context.Context, tr *tailReader) error {
 		defer stop()
 		a := followAnswer{reader: tr, syncer: h}
 		if previous {
-			_, _, err := h.ProbeEdge(joinCtx, t.claim.Get)
-			if rf, _ := refusal.As(err); rf.Code == refusal.CodeStreamSkipped {
-				a.unserved = err
+			if _, _, err := h.ProbeEdge(joinCtx, t.claim.Get); err != nil {
+				switch failureOf(err) {
+				case failureFatal:
+					a.err = kubelet.FatalError(err)
+				case failureUnserved:
+					a.unserved = err
+				}
 			}
-			a.err = kubelet.FatalError(err)
 		}
 		if a.unserved == nil && a.err == nil {
 			a.following, a.err = h.Follow(joinCtx, edge)

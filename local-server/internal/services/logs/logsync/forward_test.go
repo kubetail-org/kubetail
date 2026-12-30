@@ -779,7 +779,7 @@ func TestALogThatMovedNoLongerServesAsRead(t *testing.T) {
 
 			err := newSyncer(reg, row, web1).servesAsRead(t.Context(), web1Log)
 
-			assert.ErrorIs(t, err, errMoved)
+			assert.ErrorIs(t, err, ErrMoved)
 		})
 	}
 	reg, row := testRegistry(t, noJanitor, servesWeb1)

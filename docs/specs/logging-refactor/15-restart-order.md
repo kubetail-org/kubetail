@@ -136,7 +136,7 @@ Built in this order. Each is one PR into `wip/logging-refactor`.
      node no longer serves, are task 3's, and the script makes neither.
 3. **Previous logs.** Status: Done.
 
-   - `tail.reads` is `pageQuery.past`'s rule going newer (`pageCursor.pastNewer`): it leaves
+   - `tail.past` is `pageQuery.past`'s rule going newer (`pageCursor.pastNewer`): it leaves
      out a previous instance that finished before its own place in the start, or a later
      instance's. `tail.add` leaves its reader done, so `open` and `reconcile` take no handle
      and probe nothing.

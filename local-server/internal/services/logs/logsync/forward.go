@@ -51,7 +51,7 @@ import (
 func (s *syncer) forward(ctx context.Context, h *Handle, d Demand, e edges, limits *kubelet.Limits) (Outcome, error) {
 	f := &forwardRead{s: s, h: h, d: d, e: e}
 	switch err := f.open(ctx, limits); {
-	case errors.Is(err, errMoved):
+	case errors.Is(err, ErrMoved):
 		return replacedAt(nil), nil
 	case err != nil:
 		return Outcome{}, err
@@ -145,7 +145,7 @@ func endOf(loop forwardEnd, r *kubelet.Read) forwardEnd {
 }
 
 // open locates the instance, starts the GET and readies the batcher. It answers
-// errMoved where no request serves the instance.
+// ErrMoved where no request serves the instance.
 func (f *forwardRead) open(ctx context.Context, limits *kubelet.Limits) error {
 	log, err := f.s.locateServed(ctx)
 	if err != nil {
@@ -564,7 +564,7 @@ func outlive(ctx context.Context, grace time.Duration) (out context.Context, sto
 	}
 }
 
-// locateServed is how the kubelet serves the syncer's instance now, errMoved when no
+// locateServed is how the kubelet serves the syncer's instance now, ErrMoved when no
 // request serves it: it restarted twice, or its pod is gone or created again under its
 // name. The read then sends no GET, and its demand ends Replaced with no edge.
 func (s *syncer) locateServed(ctx context.Context) (kubelet.Log, error) {
@@ -573,36 +573,36 @@ func (s *syncer) locateServed(ctx context.Context) (kubelet.Log, error) {
 	case err != nil:
 		return kubelet.Log{}, err
 	case !ok:
-		return kubelet.Log{}, errMoved
+		return kubelet.Log{}, ErrMoved
 	}
 	return log, nil
 }
 
-// errMoved is a read whose instance the mirror no longer shows where the read asked
-// for it.
-var errMoved = errors.New("logsync: the instance's log moved")
+// ErrMoved is a read whose instance the mirror no longer shows where the read asked
+// for it. A demand ends Replaced by it, and a probe fails with it.
+var ErrMoved = errors.New("logsync: the instance's log moved")
 
 // logMoved is whether err is a write refused because the instance's log moved: by the
 // mirror before it, or by the file, which holds the restart (logstore.ErrRestarted).
 func logMoved(err error) bool {
-	return errors.Is(err, errMoved) || errors.Is(err, logstore.ErrRestarted)
+	return errors.Is(err, ErrMoved) || errors.Is(err, logstore.ErrRestarted)
 }
 
 // servesAsRead is nil while the mirror shows the syncer's instance where read asked
-// for it, errMoved once it does not.
+// for it, ErrMoved once it does not.
 func (s *syncer) servesAsRead(ctx context.Context, read kubelet.Log) error {
 	log, ok, err := s.reg.locate(ctx, s.inst)
 	switch {
 	case err != nil:
 		return err
 	case !ok || log.Key != read.Key || log.Previous != read.Previous:
-		return errMoved
+		return ErrMoved
 	}
 	return nil
 }
 
 // write files f, held for h, once the mirror shows the instance's log where the read
-// asked for it, and errMoved once it does not: the write is not made. The file
+// asked for it, and ErrMoved once it does not: the write is not made. The file
 // checks again, for a restart it holds, a read of the current log (Fill.Current). A
 // write ctx ended for outliving its demand fails with errWriteGraceSpent.
 func (s *syncer) write(ctx context.Context, h *Handle, read kubelet.Log, f logstore.Fill) (err error) {

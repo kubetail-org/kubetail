@@ -460,7 +460,8 @@ func TestAContainerWaitingToStartIsNotRead(t *testing.T) {
 	assert.Equal(t, []logline.StreamKey{{Namespace: "prod", PodName: "crashing", ContainerName: "app"}}, keysOf(got))
 }
 
-// A container named twice across sources is read once.
+// A container named twice across sources is read once, and its instance names each
+// source that leads to it.
 func TestAContainerIsReadOnce(t *testing.T) {
 	t.Parallel()
 	got, err := resolveOf(t, sharedMirror(t), Scope{Sources: []ScopeSource{
@@ -470,6 +471,11 @@ func TestAContainerIsReadOnce(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Len(t, keysOf(got), 2)
+	sources := map[string][]int{}
+	for _, st := range got.streams {
+		sources[st.key.PodName] = st.sources
+	}
+	assert.Equal(t, map[string][]int{"web-1": {0, 1}, "web-2": {0}}, sources)
 }
 
 // A view follows each source as its object and pods come and go, so none is
@@ -646,6 +652,9 @@ func TestAFailedReadIsTheFailure(t *testing.T) {
 		"the pods' deletions": {set: func(f *fakeService) {
 			f.queryErr, f.queryErrOn = errors.New("db closed"), "json_group_array"
 		}, view: webScope, follow: true, pods: []string{"uid-web-1"}},
+		"the finished query": {set: func(f *fakeService) {
+			f.queryErr, f.queryErrOn = errors.New("db closed"), "IN ('Succeeded', 'Failed')"
+		}, view: web1Scope, follow: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -1008,4 +1017,71 @@ func TestStreamsOrderAsG11BreaksATie(t *testing.T) {
 	slices.Reverse(got)
 	slices.SortFunc(got, compareStreams)
 	assert.Equal(t, want, got)
+}
+
+// A tail's resolve says which sources can give no new line: a pod once its phase is
+// Succeeded or Failed, and a Job once it is Complete or Failed with its pods finished.
+// A stopped container in a running pod is not, nor a CronJob or a Deployment, which
+// can get new pods, nor a source the mirror does not hold (G42).
+func TestATailsResolveSaysWhichSourcesAreFinished(t *testing.T) {
+	t.Parallel()
+	pod1 := func(body map[string]any) []map[string]any { return []map[string]any{body} }
+	web1 := webPod("web-1", "node-a", container{name: "app"})
+	jobScope := Scope{Sources: []ScopeSource{{Namespace: "prod", Kind: SourceJob, Name: "batch"}}}
+	cron := workload("batch/v1", "CronJob", "nightly", "cron-nightly", nil)
+	for _, tc := range []struct {
+		name    string
+		objects []map[string]any
+		scope   Scope
+		want    bool
+	}{
+		{"a running pod", pod1(web1), web1Scope, false},
+		{"a pod that succeeded", pod1(inPhase(webPod("web-1", "node-a", container{name: "app"}), "Succeeded")), web1Scope, true},
+		{"a pod that failed", pod1(inPhase(webPod("web-1", "node-a", container{name: "app"}), "Failed")), web1Scope, true},
+		{"a stopped container in a running pod", pod1(finished(webPod("web-1", "node-a", container{name: "app"}))), web1Scope, false},
+		// Another pod, so the mirror holds pods.
+		{"a pod the mirror does not hold", pod1(webObjects()[4]), web1Scope, false},
+		{"a complete Job whose pods finished", []map[string]any{batchJob("batch", "job-batch", nil, "Complete"), inPhase(batchPod("batch-1", "batch", "job-batch"), "Succeeded")}, jobScope, true},
+		{"a failed Job whose pods finished", []map[string]any{batchJob("batch", "job-batch", nil, "Failed"), inPhase(batchPod("batch-1", "batch", "job-batch"), "Failed")}, jobScope, true},
+		{"a complete Job with no pod left", []map[string]any{batchJob("batch", "job-batch", nil, "Complete"), webObjects()[4]}, jobScope, true},
+		{"a complete Job with a pod running", []map[string]any{batchJob("batch", "job-batch", nil, "Complete"), batchPod("batch-1", "batch", "job-batch")}, jobScope, false},
+		{"a Job not complete", []map[string]any{batchJob("batch", "job-batch", nil, ""), inPhase(batchPod("batch-1", "batch", "job-batch"), "Succeeded")}, jobScope, false},
+		{"a CronJob whose Job completed", []map[string]any{cron, batchJob("nightly-1", "job-nightly-1", controller("batch/v1", "CronJob", "nightly", "cron-nightly"), "Complete"), inPhase(batchPod("nightly-1-a", "nightly-1", "job-nightly-1"), "Succeeded")}, Scope{Sources: []ScopeSource{{Namespace: "prod", Kind: SourceCronJob, Name: "nightly"}}}, false},
+		{"a Deployment whose pods succeeded", append(webObjects()[:2], inPhase(webPod("web-1", "node-a", container{name: "app"}), "Succeeded")), webScope, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newMirror(t, tc.objects...)
+
+			resolved, err := resolveScope(t.Context(), f, "7", "", tc.scope, true)
+
+			require.NoError(t, err)
+			assert.Equal(t, []bool{tc.want}, resolved.finished)
+		})
+	}
+}
+
+// A page's resolve does not ask which sources are finished.
+func TestAPagesResolveDoesNotAskWhichSourcesAreFinished(t *testing.T) {
+	t.Parallel()
+	resolved, err := resolveOf(t, sharedMirror(t), web1Scope)
+
+	require.NoError(t, err)
+	assert.Nil(t, resolved.finished)
+}
+
+// A tail's resolve says, by source, which leads to a container with no log yet: a
+// previous instance never starts (G42).
+func TestATailsResolveSaysWhichSourcesHaveAContainerStarting(t *testing.T) {
+	t.Parallel()
+	f := newMirror(t, webPod("web-1", "node-a", container{name: "app"}), waiting(pod("creating", "uid-creating", "node-a", nil, container{name: "app"})))
+	creating := ScopeSource{Namespace: "prod", Kind: SourcePod, Name: "creating"}
+	previous := creating
+	previous.Previous = true
+	scope := Scope{Sources: []ScopeSource{web1Scope.Sources[0], creating, previous}}
+
+	resolved, err := resolveScope(t.Context(), f, "7", "", scope, true)
+
+	require.NoError(t, err)
+	assert.Equal(t, []bool{false, true, false}, resolved.starting)
 }

@@ -28,7 +28,6 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstore"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logsync"
-	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/refusal"
 )
 
 // coverer is the reader's side of its instance's syncer: a *logsync.Handle, or a
@@ -121,9 +120,9 @@ type unservedLog struct {
 }
 
 // unservedBy is the previous log o, an Ended demand's outcome from at, found the
-// cluster no longer serves, nil where it ended for another reason.
+// cluster no longer serves (failureUnserved), nil where it ended for another reason.
 func unservedBy(o logsync.Outcome, at logstore.Pos) *unservedLog {
-	if rf, _ := refusal.As(o.Cause); rf.Code != refusal.CodeStreamSkipped {
+	if failureOf(o.Cause) != failureUnserved {
 		return nil
 	}
 	if o.Edge != nil {

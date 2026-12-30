@@ -204,7 +204,7 @@ func scopeStreams(t resolvedScope) []ScopeStream {
 	var out []ScopeStream
 	seen := map[string]bool{}
 	for _, st := range t.streams {
-		s := ScopeStream{Namespace: st.key.Namespace, PodName: st.key.PodName, ContainerName: st.key.ContainerName, Source: st.source, Place: st.place}
+		s := ScopeStream{Namespace: st.key.Namespace, PodName: st.key.PodName, ContainerName: st.key.ContainerName, Source: st.sources[0], Place: st.place}
 		if !seen[s.id()] {
 			seen[s.id()] = true
 			out = append(out, s)

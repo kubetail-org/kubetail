@@ -652,9 +652,10 @@ func TestAnInstanceThatFailsWhileCatchingUpIsExcluded(t *testing.T) {
 	assert.Equal(t, []string{"3s c", "12s d"}, lines)
 	assert.Equal(t, []refusal.Code{refusal.CodeStreamExcluded}, notices)
 	assert.Equal(t, "web-1", frames[len(frames)-1].Notice.Stream.PodName)
-	assert.Equal(t, readerDone, tailReaderOf(t, tl, "web-1").state)
+	assert.Equal(t, readerExcluded, tailReaderOf(t, tl, "web-1").state)
 	require.Len(t, tl.excluded, 1)
 	assert.Equal(t, refusal.CodeReadFailed, tl.excluded[0].Reason)
+	assert.Equal(t, tl.excluded[0], tailReaderOf(t, tl, "web-1").exclusion)
 }
 
 // A probe the cluster refuses excludes its instance before catching up, which names it
@@ -678,7 +679,7 @@ func TestAnInstanceWhoseProbeIsRefusedIsExcluded(t *testing.T) {
 	assert.Equal(t, []string{"3s c", "12s d"}, lines)
 	assert.Equal(t, []refusal.Code{refusal.CodeStreamExcluded}, notices)
 	assert.Equal(t, refusal.CodeDenied, frames[0].Notice.Exclusion.Reason)
-	assert.Equal(t, readerDone, tailReaderOf(t, tl, "web-1").state)
+	assert.Equal(t, readerExcluded, tailReaderOf(t, tl, "web-1").state)
 }
 
 // A probe that meets a fatal answer, or whose tail is cancelled, fails the open: it
@@ -1143,7 +1144,7 @@ func TestAFailureIsKeptWhileCatchingUpWaitsForAFollow(t *testing.T) {
 	assert.Equal(t, []refusal.Code{refusal.CodeStreamExcluded}, notices)
 	assert.Equal(t, "web-2", frames[len(frames)-1].Notice.Stream.PodName)
 	assert.Equal(t, int32(1), web2Demands.Load())
-	assert.Equal(t, readerDone, tailReaderOf(t, tl, "web-2").state)
+	assert.Equal(t, readerExcluded, tailReaderOf(t, tl, "web-2").state)
 }
 
 // A kept reader demands nothing, so it takes no share of a query's bytes: on the page
@@ -1291,7 +1292,7 @@ func TestATailProbesNoPreviousInstanceFinishedBeforeItsStart(t *testing.T) {
 	assert.Zero(t, previous.Load())
 	for tr := range tl.readers() {
 		if tr.r.st.ask() == askPrevious {
-			assert.Equal(t, readerDone, tr.state)
+			assert.Equal(t, readerSkipped, tr.state)
 			assert.Nil(t, tr.syncer)
 		}
 	}
@@ -1567,10 +1568,10 @@ func liveReader(file logsync.File, row int64, st stream, c coverer, at logstore.
 }
 
 // liveTailOf is a tail of one container per reader, as catching up leaves it, whose
-// lines it sends whole. Its view has no watch, and its registry is over the first
-// reader's file, a *logstore.Store, nil with no reader.
+// lines it sends whole. Its view has no watch, its claim is never revoked, and its
+// registry is over the first reader's file, a *logstore.Store, nil with no reader.
 func liveTailOf(readers ...*reader) *tail {
-	tl := newTail(nil, "7", nil, nil, pageCursor{}, nil, TailRequest{MaxMessageBytes: MaxMessageBytesCap})
+	tl := newTail(nil, "7", &kubelet.Claim{}, nil, pageCursor{}, nil, TailRequest{MaxMessageBytes: MaxMessageBytesCap})
 	tl.view = &view{}
 	for _, r := range readers {
 		key := podContainer{podUID: r.st.gen.uid, container: r.st.key.ContainerName}
@@ -1760,7 +1761,7 @@ func TestALiveTailReadsNoDoneReader(t *testing.T) {
 	tl := liveTailOf(
 		liveReader(file, web1, web1Stream(), liveEnd, fromStart),
 		liveReader(file, web2, web2Running(), liveEnd, posAt(3*time.Second).Prev()))
-	tl.containers[web1App].readers[0].state = readerDone
+	tl.containers[web1App].readers[0].state = readerEnded
 	frames := runLive(t, tl)
 
 	assert.Equal(t, []int{3}, secondsOf(takeRecords(t, frames, 1)))
@@ -2122,7 +2123,7 @@ func TestALaterInstanceTakesItsTurnOnceTheEarlierIsDone(t *testing.T) {
 	assert.True(t, rb.held)
 	assert.Empty(t, out)
 
-	tl.stop(ra, readerDone)
+	tl.stop(ra, readerEnded)
 	assert.False(t, rb.held)
 	assert.Equal(t, []*tailReader{rb}, tl.ready)
 }
@@ -3177,7 +3178,7 @@ func TestCatchingUpSharesAQueryAmongTheInstancesBehind(t *testing.T) {
 
 // markGone gives tl scope, its pod sources each gone or not, as a resolve leaves it.
 func markGone(tl *tail, scope Scope, gone ...bool) {
-	tl.start.scope, tl.gone, tl.deleted = scope, gone, slices.Clone(gone)
+	tl.start.scope, tl.outlooks, tl.deleted = scope, outlooksOf(scope, gone, nil), slices.Clone(gone)
 }
 
 // A tail whose every source is gone, or that a refusal ends, as a view grown past
@@ -3194,7 +3195,7 @@ func TestATailThatEndsSendsWhatItHoldsFirst(t *testing.T) {
 		// err is what the reconcile answered, and want what ends the tail.
 		err, want error
 	}{
-		{"every source gone", true, nil, goneEnding(web1Web2.Sources)},
+		{"every source gone", true, nil, refusal.New(refusal.CodeFinished, "pods/web-1 in prod, pods/web-2 in prod were deleted")},
 		{"too many", false, ErrTooMany, ErrTooMany},
 		{"a wrapped refusal", false, wrapped, wrapped},
 	} {
@@ -3359,7 +3360,7 @@ func TestATailEndingNamesAHoleItsCursorOwesAnInstanceItNeverRead(t *testing.T) {
 	out := make(chan TailFrame, 10)
 	err := gone().end(t.Context(), out, nil)
 	close(out)
-	assert.Equal(t, goneEnding(web1Scope.Sources), err)
+	assert.Equal(t, refusal.New(refusal.CodeFinished, "pods/web-1 in prod was deleted"), err)
 	assert.Equal(t, new(holeNotice(lineKeyOfGone(key), *hole)), (<-out).Notice)
 	assert.Empty(t, out)
 
@@ -3376,7 +3377,7 @@ func TestARevokedTailWhoseDrainItsLogFilesCloseCutsShortEndsRevoked(t *testing.T
 	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 5)}, false)
 	require.NoError(t, err)
 	tl := liveTailOf(liveReader(file, row, web1Stream(), liveEnd, fromStart))
-	tl.start.scope, tl.gone = web1Scope, []bool{false}
+	tl.start.scope, tl.outlooks = web1Scope, []outlook{outlookRestarts}
 	tl.reg = logsync.NewRegistry(file, nil, nil, logsync.Timing{})
 	require.NoError(t, tl.reg.CloseWith(errCacheCleared))
 
@@ -3545,7 +3546,7 @@ func TestAViewOfTwoPodsEndsOnceBothAreDeleted(t *testing.T) {
 	f.betweenReadings(func() { f.store.Delete(t, webObjects()[3]) })
 	tell(t, f.pods, uidFrame(cluster.CollectionWatchFrameDeleted, "web-2", "uid-web-2"))
 
-	assert.Equal(t, new(goneEnding(web1Web2.Sources)), endedFrame(t, resp.Frames))
+	assert.Equal(t, new(refusal.New(refusal.CodeFinished, "pods/web-1 in prod, pods/web-2 in prod were deleted")), endedFrame(t, resp.Frames))
 }
 
 // tailing marks a tail's context, so a hold on the mirror's readings holds only the
@@ -3880,7 +3881,7 @@ func TestATailAsksForNoPreviousLogThatFinishedBeforeItsStart(t *testing.T) {
 			assert.Equal(t, tc.seconds, secondsOf(records))
 			if len(tc.seconds) == 0 {
 				assert.Empty(t, s.RequestsOf(key+"/previous"))
-				assert.Equal(t, readerDone, web1ReaderOf(t, tl, 0).state)
+				assert.Equal(t, readerSkipped, web1ReaderOf(t, tl, 0).state)
 				assert.Equal(t, readerReading, web1ReaderOf(t, tl, 1).state)
 				return
 			}
@@ -4190,7 +4191,7 @@ func TestATailCancelledAsAReaderEndsNamesNothing(t *testing.T) {
 	cancel()
 
 	assert.ErrorIs(t, tl.walkAndSend(ctx, make(chan TailFrame), tr), context.Canceled)
-	assert.Equal(t, readerDone, tr.state)
+	assert.Equal(t, readerEnded, tr.state)
 }
 
 // readsPastCancel is a file whose reads run though their context has ended, so a
@@ -4370,4 +4371,682 @@ func previousOf(records []logline.Record) []bool {
 		out[i] = rec.Stream.Previous
 	}
 	return out
+}
+
+// refusingWebs is s answering every request of web-1's and web-2's app with code.
+func refusingWebs(s *logstest.Server, code int) *logstest.Server {
+	for _, key := range []string{"prod/web-1/app", "prod/web-2/app"} {
+		s.SetRefusal(key, &logstest.Denial{Code: code, Message: "no"})
+	}
+	return s
+}
+
+// A tail of two pods named by themselves, both excluded, names each, then ends: with
+// read-failed listing both, or unauthorized where the cluster denied both. A tail that
+// ends on its own closes its mirror watches (step 16, cases 16 and 22, G42).
+func TestATailOfPodsWhoseEveryInstanceIsExcludedEnds(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		code int
+		want refusal.Refusal
+	}{
+		{"read-failed", http.StatusBadRequest, refusal.New(refusal.CodeReadFailed, "no container of this view could be read: prod/web-1/app, prod/web-2/app")},
+		{"denied", http.StatusForbidden, refusal.New(refusal.CodeUnauthorized, "the cluster refused to show any log of this view")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			svc, f := serviceOver(t, sharedMirror(t), refusingWebs(twoWebs(), tc.code))
+			f.podsDone = make(chan struct{})
+			resp, _ := tailOf(t, svc, TailRequest{Scope: web1Web2, Since: timeAt(0)})
+
+			var excluded []string
+			for range 2 {
+				n := takeFrame(t, resp.Frames.Frames).Notice
+				require.NotNil(t, n)
+				assert.Equal(t, refusal.CodeStreamExcluded, n.Code)
+				excluded = append(excluded, n.Stream.PodName)
+			}
+
+			assert.ElementsMatch(t, []string{"web-1", "web-2"}, excluded)
+			assert.Equal(t, &tc.want, endedFrame(t, resp.Frames))
+			testutil.Wait(t, f.podsDone, "the pods watch's end")
+			for range resp.Frames.Frames {
+			}
+			assert.NoError(t, resp.Frames.Err())
+		})
+	}
+}
+
+// A tail of a Deployment whose every pod is excluded does not end: it reads a pod the
+// Deployment adds (step 16, case 17, G42).
+func TestATailOfAWorkloadWhoseEveryInstanceIsExcludedWaitsForNewPods(t *testing.T) {
+	t.Parallel()
+	f := webMirror(t)
+	svc, resolves := movingService(t, f, refusingWebs(web3Server(), http.StatusBadRequest))
+	resp, _ := tailOf(t, svc, TailRequest{Scope: webScope, Since: timeAt(time.Second)})
+	for range 2 {
+		assert.Equal(t, refusal.CodeStreamExcluded, takeFrame(t, resp.Frames.Frames).Notice.Code)
+	}
+	resolves.Drain()
+	tell(t, f.pods, bookmark)
+	resolves.Await(t, "a resolve of the view")
+	noFrame(t, resp.Frames.Frames)
+
+	joinWeb3(t, f)
+
+	joined := takeRecords(t, resp.Frames.Frames, 2)
+	assert.Equal(t, []int{2, 8}, secondsOf(joined))
+	assert.Equal(t, []string{"web-3", "web-3"}, podsOfRecords(joined))
+}
+
+// A live demand the cluster answers 401 ends the tail as unauthorized, once the tail
+// has sent what the file holds of each instance it reads (step 16, case 18, G42).
+func TestALiveTailThatMeetsA401SendsWhatItHoldsThenEnds(t *testing.T) {
+	t.Parallel()
+	file, web1, web2 := liveFile(t, t.TempDir())
+	_, err := file.Write(t.Context(), []logstore.Fill{web2Fill(web2, 3, 3)}, false)
+	require.NoError(t, err)
+	unauthorized := refusal.New(refusal.CodeUnauthorized, "the cluster refused to show this log: Unauthorized")
+	refused := liveCoverer{cover: func(context.Context, logsync.Demand) (logsync.Outcome, error) {
+		return logsync.Outcome{}, unauthorized
+	}}
+	tl := liveTailOf(
+		liveReader(file, web1, web1Stream(), refused, logstore.Oldest),
+		liveReader(file, web2, web2Running(), liveEnd, posAt(3*time.Second).Prev()))
+	// web-2's reader waits for a commit, so only the ending sends its line.
+	tl.containers[podContainer{podUID: "uid-web-2", container: "app"}].readers[0].idle = true
+	out := make(chan TailFrame, 10)
+
+	err = tl.live(t.Context(), out)
+	close(out)
+
+	assert.Equal(t, unauthorized, err)
+	var frames []TailFrame
+	for f := range out {
+		frames = append(frames, f)
+	}
+	assert.Equal(t, []logline.Record{line("web-2", "app", 3*time.Second, "web-2 3")}, recordsOfFrames(frames))
+}
+
+// A tail that meets a 401, a revoked claim, or a cluster that answers as another
+// server, while it catches up sends what the file holds of each instance past the
+// pages it sent, then ends as the refusal says (G42).
+func TestATailRefusedWhileCatchingUpSendsWhatItHoldsThenEnds(t *testing.T) {
+	t.Parallel()
+	unauthorized := refusal.New(refusal.CodeUnauthorized, "the cluster refused to show this log: Unauthorized")
+	for name, tc := range map[string]struct {
+		refused error
+		want    refusal.Refusal
+	}{
+		"a 401":           {unauthorized, unauthorized},
+		"a revoked claim": {kubelet.ErrRevoked, kubelet.ErrRevoked},
+		"another server":  {fmt.Errorf("reading: %w", cluster.ErrIdentityMismatch), errIdentityMoved},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			svc, _ := serviceOver(t, sharedMirror(t), twoWebs())
+			tl := catchingUp(t, svc, webScope, 0)
+			web1 := tailReaderOf(t, tl, "web-1").r.row
+			// web-1's demand saves its lines and then meets the refusal, once web-2's has
+			// saved its own, so the page fails with both instances' lines in the file.
+			web2Saved := make(chan struct{})
+			var once sync.Once
+			svc.covering = func(r int64, c coverer) coverer {
+				h := c.(*logsync.Handle)
+				return coverFunc{h: h, cover: func(ctx context.Context, d logsync.Demand) (logsync.Outcome, error) {
+					o, err := h.Cover(ctx, d)
+					if r != web1 {
+						once.Do(func() { close(web2Saved) })
+						return o, err
+					}
+					select {
+					case <-web2Saved:
+					case <-ctx.Done(): // coverage:ignore the failsafe arm: web-2's demand always ends
+						return logsync.Outcome{}, ctx.Err()
+					}
+					return logsync.Outcome{}, tc.refused
+				}}
+			}
+			out := make(chan TailFrame, 100)
+
+			err := tl.run(t.Context(), out)
+			close(out)
+
+			assert.Equal(t, tc.want, err)
+			byPod := map[string][]string{}
+			for f := range out {
+				require.NotNil(t, f.Record, "a frame other than a line")
+				byPod[f.Record.Stream.PodName] = append(byPod[f.Record.Stream.PodName], f.Record.Message)
+			}
+			assert.Equal(t, map[string][]string{"web-1": {"a", "b"}, "web-2": {"c", "d"}}, byPod)
+		})
+	}
+}
+
+// A reader that a catch-up page left owing a hole, with no position to carry it, owes
+// it still where a later page's failure ends catching up, so the tail's drain attaches
+// or names it (G21, G42).
+func TestAReaderKeepsTheHoleItOwesWhenCatchingUpFails(t *testing.T) {
+	t.Parallel()
+	owed := &logline.Gap{After: at(time.Second), Before: at(2 * time.Second)}
+	for name, caughtUp := range map[string]bool{"caught up": true, "a page failed": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			st := web1Stream()
+			tl := liveTailOf(&reader{st: st})
+			tl.req.Since = timeAt(0)
+			tr := tl.containers[web1App].readers[0]
+			tr.owed = owed
+
+			tl.stand(pageCursor{dir: logline.Newer}, []stream{st}, caughtUp)
+
+			assert.Equal(t, owed, tr.r.hole)
+		})
+	}
+}
+
+// A reader that catching up leaves excluded keeps the hole it owes, from the cursor
+// and from a page that left it no position: none of its lines will carry it, so the
+// tail names it as it ends (G21, G42).
+func TestAnExcludedReaderKeepsTheHoleItOwes(t *testing.T) {
+	t.Parallel()
+	st := web1Stream()
+	held := &logline.Gap{After: at(time.Second), Before: at(2 * time.Second)}
+	owed := &logline.Gap{After: at(3 * time.Second), Before: at(4 * time.Second)}
+	tl := liveTailOf(&reader{st: st})
+	tl.req.Since = timeAt(0)
+	tr := tl.containers[web1App].readers[0]
+	tr.owed = owed
+	c := pageCursor{dir: logline.Newer, positions: map[InstanceKey]position{keyOf(st): {hole: held}}, excluded: []Exclusion{exclusionOf(st)}}
+
+	tl.stand(c, []stream{st}, true)
+
+	require.Equal(t, readerExcluded, tr.state)
+	assert.Equal(t, joinHoles(held, owed), tr.r.hole)
+}
+
+// A pod deleted between the tail's resolve and its probe is not excluded: the cluster
+// says it is gone, and the mirror says when it is deleted. Its reader reads on with no
+// edge, and the other pod's lines are caught up (G27, G42).
+func TestAnInstanceWhosePodIsGoneAtItsProbeIsNotExcluded(t *testing.T) {
+	t.Parallel()
+	s := twoWebs()
+	s.SetRefusal("prod/web-1/app", &logstest.Denial{Code: http.StatusNotFound, Message: `pods "web-1" not found`, PodGone: true})
+	svc, _ := serviceOver(t, sharedMirror(t), s)
+	tl := catchingUp(t, svc, webScope, 0)
+
+	lines, notices := linesOf(caughtUp(t, tl))
+
+	assert.Equal(t, []string{"3s c", "12s d"}, lines)
+	assert.Empty(t, notices)
+	assert.Empty(t, tl.excluded)
+	web1 := tailReaderOf(t, tl, "web-1")
+	assert.Equal(t, readerReading, web1.state)
+	assert.Nil(t, web1.edge)
+}
+
+// A pod the mirror drops while its probe reads is not excluded either: the probe fails
+// as moved, and the view's next resolve says what became of the pod (G27, G42).
+func TestAnInstanceTheMirrorDropsAtItsProbeIsNotExcluded(t *testing.T) {
+	t.Parallel()
+	s := twoWebs()
+	f := webMirror(t)
+	var once sync.Once
+	deleting := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "/web-1/") {
+			once.Do(func() { f.store.Delete(t, webObjects()[2]) })
+		}
+		s.ServeHTTP(w, r)
+	})
+	svc, _ := serviceOver(t, f, deleting)
+	tl := catchingUp(t, svc, webScope, 0)
+
+	lines, notices := linesOf(caughtUp(t, tl))
+
+	assert.Equal(t, []string{"3s c", "12s d"}, lines)
+	assert.Empty(t, notices)
+	assert.Empty(t, tl.excluded)
+	web1 := tailReaderOf(t, tl, "web-1")
+	assert.Equal(t, readerReading, web1.state)
+	assert.Nil(t, web1.edge)
+}
+
+// A follow's fatal failure ends the tail ahead of a view with nothing more to give: a
+// reader's last turn can give its follow back before the loop hears of the failure,
+// and the tail must not end as finished (step 16, case 18, G42).
+func TestAFollowsFatalFailureEndsTheTailAheadOfASpentView(t *testing.T) {
+	t.Parallel()
+	unauthorized := refusal.New(refusal.CodeUnauthorized, "the cluster refused to show this log: Unauthorized")
+	tl := endingTail(web1Scope, nil, []bool{true}, []endingReader{{sourced(web1Stream(), 0), readerEnded, ""}})
+	require.Equal(t, refusal.New(refusal.CodeFinished, "pods/web-1 in prod finished"), tl.viewEnding())
+	tl.fatal = unauthorized
+
+	err := tl.end(t.Context(), make(chan TailFrame), nil)
+
+	assert.Equal(t, unauthorized, err)
+}
+
+// A follow the cluster answers 401, once the tail is live, ends the tail as
+// unauthorized, after the lines it holds: the follow reports the failure in its state
+// alone, and no later read that works hides it (step 16, case 18, G42).
+func TestATailWhoseFollowMeetsA401EndsAsUnauthorized(t *testing.T) {
+	t.Parallel()
+	s := twoWebs()
+	unauthorized := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("follow") == "true" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		s.ServeHTTP(w, r)
+	})
+	svc, _ := serviceOver(t, sharedMirror(t), unauthorized)
+	resp, _ := tailOf(t, svc, TailRequest{Scope: web1Scope, Since: timeAt(0)})
+
+	records := takeRecords(t, resp.Frames.Frames, 2)
+
+	assert.Equal(t, []int{0, 5}, secondsOf(records))
+	assert.Equal(t, refusal.CodeUnauthorized, endedFrame(t, resp.Frames).Code)
+}
+
+// A tail whose cluster is disabled ends as revoked (G42).
+func TestATailWhoseClusterIsDisabledEndsAsRevoked(t *testing.T) {
+	t.Parallel()
+	svc, f := serviceOver(t, sharedMirror(t), twoWebs())
+	records := make(chan cluster.ClusterCollectionWatchFrame)
+	f.set(func() { f.frames = records })
+	resp, _ := tailOf(t, svc, TailRequest{Scope: web1Scope, Since: timeAt(0)})
+	takeRecords(t, resp.Frames.Frames, 2)
+	disabled := enabledCluster()
+	disabled.Spec.Enabled = false
+
+	select {
+	case records <- cluster.ClusterCollectionWatchFrame{Type: cluster.CollectionWatchFrameModified, Cluster: disabled}:
+	case <-time.After(testutil.Timeout): // coverage:ignore the failsafe arm: reaching it waits out Timeout
+		t.Fatal("no watch took the record")
+	}
+
+	assert.Equal(t, &kubelet.ErrRevoked, endOf(t, resp.Frames.Frames))
+	assert.NoError(t, resp.Frames.Err())
+}
+
+// A quiet connection the cluster closes with no error is opened again: the tail goes
+// on, with no notice (step 16, case 19, G42).
+func TestATailGoesOnPastAQuietConnectionClosedWithNoError(t *testing.T) {
+	t.Parallel()
+	const key = "prod/web-1/app"
+	s := twoWebs()
+	svc, _ := followService(t, s)
+	resp, _ := tailOf(t, svc, TailRequest{Scope: web1Scope, Since: timeAt(0)})
+	takeRecords(t, resp.Frames.Frames, 2)
+
+	s.End(key)
+	require.Eventually(t, func() bool { return s.FollowsOpened(key) >= 2 }, testutil.Timeout, time.Millisecond)
+	s.Resume(key)
+	writeWeb(s, "web-1", 21)
+
+	assert.Equal(t, []int{21}, secondsOf(takeRecords(t, resp.Frames.Frames, 1)))
+}
+
+// web1Web2Succeeded has web-1 and web-2 in f's mirror reach Succeeded, and tells the
+// tail.
+func web1Web2Succeeded(t *testing.T, f *fakeService) {
+	t.Helper()
+	f.betweenReadings(func() {
+		for _, name := range []string{"web-1", "web-2"} {
+			f.store.Apply(t, inPhase(webPod(name, "node-a", container{name: "app"}, container{name: "istio-proxy"}), "Succeeded"))
+		}
+	})
+	tell(t, f.pods, bookmark)
+	sendPod(t, f, "web-1")
+	sendPod(t, f, "web-2")
+}
+
+// A tail of two pods named by themselves, both of which reach Succeeded, sends each
+// one's last lines, then ends finished, naming both, and closes its mirror watches
+// (step 16, cases 20 and 22, G42).
+func TestATailOfPodsThatFinishSendsTheirLastLinesThenEnds(t *testing.T) {
+	t.Parallel()
+	s := twoWebs()
+	f := webMirror(t)
+	f.podsDone = make(chan struct{})
+	svc, _ := movingService(t, f, s)
+	resp, _ := tailOf(t, svc, TailRequest{Scope: web1Web2, Since: timeAt(0)})
+	takeRecords(t, resp.Frames.Frames, 4)
+
+	writeWeb(s, "web-1", 21)
+	writeWeb(s, "web-2", 22)
+	web1Web2Succeeded(t, f)
+	s.End("prod/web-1/app")
+	s.End("prod/web-2/app")
+
+	last := takeRecords(t, resp.Frames.Frames, 2)
+	assert.ElementsMatch(t, []int{21, 22}, secondsOf(last))
+	assert.Equal(t, new(refusal.New(refusal.CodeFinished, "pods/web-1 in prod, pods/web-2 in prod finished")), endedFrame(t, resp.Frames))
+	testutil.Wait(t, f.podsDone, "the pods watch's end")
+	for range resp.Frames.Frames {
+	}
+	assert.NoError(t, resp.Frames.Err())
+}
+
+// A tail of a Deployment whose every container stops does not end: it reads the
+// instance that restarts (step 16, case 23, G42).
+func TestATailOfAWorkloadWhoseContainersStopReadsTheirRestarts(t *testing.T) {
+	t.Parallel()
+	s := webServer()
+	f := webMirror(t)
+	svc, resolves := movingService(t, f, s)
+	resp, _ := tailOf(t, svc, TailRequest{Scope: webScope, Since: timeAt(0)})
+	takeRecords(t, resp.Frames.Frames, 4)
+	resolves.Drain()
+
+	f.betweenReadings(func() {
+		for _, name := range []string{"web-1", "web-2"} {
+			f.store.Apply(t, finished(webPod(name, "node-a", container{name: "app"}, container{name: "istio-proxy"})))
+		}
+	})
+	s.End("prod/web-1/app")
+	s.End("prod/web-2/app")
+	tell(t, f.pods, bookmark)
+	sendPod(t, f, "web-1")
+	sendPod(t, f, "web-2")
+	resolves.Await(t, "the resolve after the stop")
+	noFrame(t, resp.Frames.Frames)
+
+	restartWeb1To(t, f, s, 1, stampedLines(30)...)
+
+	restarted := takeRecords(t, resp.Frames.Frames, 1)
+	assert.Equal(t, []int{30}, secondsOf(restarted))
+	assert.Equal(t, []string{containerID("uid-web-1", "app", 1)}, instancesOf(restarted))
+}
+
+// batchMirror is web's nodes, the Job batch with no condition yet, controlled by
+// owner when it is not nil, and its pod batch-1, running app, which wrote at 10:00:01.
+func batchMirror(t *testing.T, owner map[string]any, more ...map[string]any) (*fakeService, *logstest.Server) {
+	t.Helper()
+	s := newLogServer()
+	s.Add("prod/batch-1/app", stampedLines(1)...)
+	objects := append(webNodes(), batchJob("batch", "job-batch", owner, ""), batchPod("batch-1", "batch", "job-batch"))
+	return newMirror(t, append(objects, more...)...), s
+}
+
+// batchDone has the Job batch in f's mirror reach cond with its pod Succeeded, ends
+// the pod's log in s, and tells the tail.
+func batchDone(t *testing.T, f *fakeService, s *logstest.Server, owner map[string]any, cond string) {
+	t.Helper()
+	f.betweenReadings(func() {
+		f.store.Apply(t, inPhase(batchPod("batch-1", "batch", "job-batch"), "Succeeded"))
+		f.store.Apply(t, batchJob("batch", "job-batch", owner, cond))
+	})
+	s.End("prod/batch-1/app")
+	tell(t, f.pods, bookmark)
+	sendPod(t, f, "batch-1")
+	tell(t, f.workload("jobs"), bookmark)
+}
+
+// A tail of a Job ends finished once the Job is Complete and its pods are finished,
+// not while the Job runs on (step 16, case 24, G42).
+func TestATailOfAJobEndsOnceItIsCompleteAndItsPodsFinished(t *testing.T) {
+	t.Parallel()
+	f, s := batchMirror(t, nil)
+	svc, resolves := movingService(t, f, s)
+	jobScope := Scope{Sources: []ScopeSource{{Namespace: "prod", Kind: SourceJob, Name: "batch"}}}
+	resp, _ := tailOf(t, svc, TailRequest{Scope: jobScope, Since: timeAt(0)})
+	assert.Equal(t, []int{1}, secondsOf(takeRecords(t, resp.Frames.Frames, 1)))
+	resolves.Drain()
+
+	batchDone(t, f, s, nil, "")
+	resolves.Await(t, "the resolve after the pod finished")
+	noFrame(t, resp.Frames.Frames)
+
+	f.betweenReadings(func() { f.store.Apply(t, batchJob("batch", "job-batch", nil, "Complete")) })
+	tell(t, f.workload("jobs"), bookmark)
+
+	assert.Equal(t, new(refusal.New(refusal.CodeFinished, "jobs/batch in prod finished")), endedFrame(t, resp.Frames))
+}
+
+// A tail of a CronJob does not end when one of its Jobs completes: it can start
+// another (step 16, case 24, G42).
+func TestATailOfACronJobDoesNotEndWhenOneOfItsJobsCompletes(t *testing.T) {
+	t.Parallel()
+	owner := controller("batch/v1", "CronJob", "nightly", "cron-nightly")
+	f, s := batchMirror(t, owner, workload("batch/v1", "CronJob", "nightly", "cron-nightly", nil))
+	svc, resolves := movingService(t, f, s)
+	cronScope := Scope{Sources: []ScopeSource{{Namespace: "prod", Kind: SourceCronJob, Name: "nightly"}}}
+	resp, _ := tailOf(t, svc, TailRequest{Scope: cronScope, Since: timeAt(0)})
+	assert.Equal(t, []int{1}, secondsOf(takeRecords(t, resp.Frames.Frames, 1)))
+	resolves.Drain()
+
+	batchDone(t, f, s, owner, "Complete")
+	resolves.Await(t, "the resolve after the Job completed")
+
+	noFrame(t, resp.Frames.Frames)
+}
+
+// A live demand that finds its pod gone waits for the view's next resolve, across what
+// its read proved: the resolve that no longer shows the pod lets it go (G27, G42).
+func TestALiveDemandWhosePodIsGoneWaitsForTheView(t *testing.T) {
+	t.Parallel()
+	file, row := readerFile(t)
+	tl := liveTailOf(liveReader(file, row, web1Stream(), liveEnd, logstore.Oldest))
+	tr := tl.containers[web1App].readers[0]
+	d := logsync.Demand{At: logstore.Oldest}
+	tr.demand, tr.covered = &d, &d.At
+	proved := []logsync.Proved{{From: posAt(0), To: posAt(time.Second)}}
+	gone := logsync.Outcome{Ending: logsync.Ended, Proved: proved, Cause: &kubelet.StatusError{Code: http.StatusNotFound, PodGone: true}}
+
+	walk, err := tl.answered(demandAnswer{reader: tr, demand: &d, outcome: gone})
+
+	require.NoError(t, err)
+	assert.False(t, walk)
+	assert.True(t, tr.replaced)
+	assert.True(t, tr.idle)
+	assert.Nil(t, tr.covered)
+	assert.Equal(t, proved, tr.r.proved)
+	assert.Len(t, tl.moved, 1)
+}
+
+// A tail whose follow meets a revoked claim, once it has caught up, sends what the file
+// holds past each reader's edge, then ends as revoked (G42).
+func TestATailWhoseFollowIsRevokedSendsWhatItHoldsThenEnds(t *testing.T) {
+	t.Parallel()
+	svc, f := serviceOver(t, sharedMirror(t), twoWebs())
+	tl := catchingUp(t, svc, web1Scope, 0)
+	tr := tailReaderOf(t, tl, "web-1")
+	var once sync.Once
+	svc.covering = func(_ int64, c coverer) coverer {
+		h := c.(*logsync.Handle)
+		return coverFunc{h: h, cover: func(ctx context.Context, d logsync.Demand) (logsync.Outcome, error) {
+			o, err := h.Cover(ctx, d)
+			// Past the edge, a line another tail's follow saved, and then the cluster is
+			// disabled, so the follow's claim is refused.
+			once.Do(func() {
+				late := logstore.Fill{Stream: tr.r.row, Lines: []logstore.Line{{Pos: posAt(7 * time.Second), Message: "late"}}}
+				_, werr := tr.r.file.(*logstore.Store).Write(ctx, []logstore.Fill{late}, false)
+				require.NoError(t, werr)
+				f.set(func() { f.acquireErr = cluster.ErrNotConnectable })
+			})
+			return o, err
+		}}
+	}
+	out := make(chan TailFrame, 100)
+
+	err := tl.run(t.Context(), out)
+	close(out)
+
+	assert.ErrorIs(t, err, kubelet.ErrRevoked)
+	var messages []string
+	for f := range out {
+		require.NotNil(t, f.Record, "a frame other than a line")
+		messages = append(messages, f.Record.Message)
+	}
+	assert.Equal(t, []string{"a", "b", "late"}, messages)
+}
+
+// A catch-up page excludes a reader after grep rejected the line past a hole.
+// The tail names the hole before it ends (G21, G42).
+func TestATailNamesAHoleCrossedByThePageThatExcludesItsReader(t *testing.T) {
+	t.Parallel()
+	svc, f := serviceOver(t, sharedMirror(t), twoWebs())
+	seed(t, svc, f, rowOf("web-1", "app"),
+		logstore.Fill{Lines: []logstore.Line{web1Line(0)}, AtBeginning: true},
+		logstore.Fill{Lines: []logstore.Line{web1Line(2)}, AtBeginning: true})
+	scope := web1Scope
+	scope.Grep = "keep"
+	tl := catchingUp(t, svc, scope, 0)
+	svc.covering = func(_ int64, c coverer) coverer {
+		return coverFunc{h: c.(*logsync.Handle), cover: func(context.Context, logsync.Demand) (logsync.Outcome, error) {
+			return logsync.Outcome{Ending: logsync.Failed, Cause: refusal.New(refusal.CodeReadFailed, "failed")}, nil
+		}}
+	}
+	out := make(chan TailFrame, 10)
+
+	require.NoError(t, endWith(t.Context(), out, tl.run(t.Context(), out)))
+	close(out)
+
+	require.Len(t, out, 3)
+	require.Equal(t, refusal.CodeStreamExcluded, (<-out).Notice.Code)
+	hole := logline.Gap{After: at(0), Before: at(2 * time.Second)}
+	assert.Equal(t, new(holeNotice(web1Stream().lineKey(), hole)), (<-out).Notice)
+	assert.Equal(t, refusal.CodeReadFailed, (<-out).Ended.Code)
+}
+
+// A reader's last turn gives back its follow before the loop takes its change.
+// A 401 that ended the follow still ends the tail as unauthorized (G42).
+func TestAFatalFollowSurvivesTheReadersLastTurn(t *testing.T) {
+	t.Parallel()
+	s := twoWebs()
+	f := webMirror(t)
+	f.store.Apply(t, inPhase(webPod("web-1", "node-a", container{name: "app"}), "Succeeded"))
+	svc, _ := serviceOver(t, f, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("follow") == "true" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		s.ServeHTTP(w, r)
+	}))
+	seed(t, svc, f, rowOf("web-1", "app"), logstore.Fill{
+		Lines:       []logstore.Line{{Pos: posAt(0), Message: "a"}, {Pos: posAt(5 * time.Second), Message: "b"}},
+		AtBeginning: true, AtEnd: true,
+	})
+	tl := catchingUp(t, svc, web1Scope, 0)
+	caughtUp(t, tl)
+	require.NoError(t, tl.startFollows(t.Context()))
+	tr := tailReaderOf(t, tl, "web-1")
+	require.Eventually(t, func() bool { return tr.following.State().Ended }, testutil.Timeout, time.Millisecond)
+	require.True(t, tr.following.State().Fatal)
+	out := make(chan TailFrame, 10)
+
+	// Take the ready turn first, as the live loop's select can.
+	defer tl.running.Wait()
+	require.NoError(t, tl.takeTurn(t.Context(), out, tr))
+	require.Equal(t, readerEnded, tr.state)
+	err := tl.end(t.Context(), out, nil)
+
+	got, ok := refusal.As(err)
+	require.True(t, ok)
+	assert.Equal(t, refusal.CodeUnauthorized, got.Code)
+}
+
+// A previous instance the tail is past keeps the cursor's hole, which the tail
+// names once before it ends (G21).
+func TestASkippedReaderKeepsItsCursorsHole(t *testing.T) {
+	t.Parallel()
+	svc, f := serviceOver(t, sharedMirror(t), twoWebs())
+	reg, err := svc.registry("7", f.active.Cache.ID, f.active.Cache.Spec.ServerUID)
+	require.NoError(t, err)
+	st := sourced(web1Stream(), 0)
+	st.gen.instance, st.last = "containerd://old", "containerd://old"
+	st.finishedAt = at(time.Second).UnixNano()
+	hole := logline.Gap{After: at(0), Before: at(time.Second)}
+	p := position{Cursor: st.instanceCursor().At(posAt(3 * time.Second)), hole: &hole}
+	c := pageCursor{scope: web1Scope, dir: logline.Newer, positions: map[InstanceKey]position{keyOf(st): p}}
+	tl := newTail(svc, "7", nil, reg, c, nil, TailRequest{Since: timeAt(0)})
+	tl.outlooks[0] = outlookFinished
+	tr := tl.newReader(st, 1)
+	out := make(chan TailFrame, 10)
+
+	tl.add(tr, []stream{st})
+	tl.stand(c, []stream{st}, true)
+	require.Equal(t, readerSkipped, tr.state)
+	require.Empty(t, tl.unread)
+	require.Error(t, tl.end(t.Context(), out, nil))
+	close(out)
+
+	require.Len(t, out, 1)
+	assert.Equal(t, new(holeNotice(st.lineKey(), hole)), (<-out).Notice)
+}
+
+// A joiner's follow meets a 401, and its reader leaves the view before the loop takes
+// the follow. The answer that comes late gives the follow back, and its failure still
+// ends the tail as unauthorized (step 16, case 18, G42).
+func TestAJoinerThatLeavesBeforeItsFollowIsTakenLosesNoFatalFailure(t *testing.T) {
+	t.Parallel()
+	opened, reply := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	svc, f := serviceOver(t, webMirror(t), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		once.Do(func() { close(opened) })
+		select {
+		case <-reply:
+		case <-r.Context().Done():
+			return
+		}
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	reg, err := svc.registry("7", f.active.Cache.ID, f.active.Cache.Spec.ServerUID)
+	require.NoError(t, err)
+	claim, err := kubelet.Open(t.Context(), svc.clusters, "7", f.active.Cache.Spec.ServerUID, svc.set.retry)
+	require.NoError(t, err)
+	tl := newTail(svc, "7", claim, reg, pageCursor{scope: webScope}, nil, TailRequest{})
+	tl.outlooks[0] = outlookMore
+	ids, err := reg.PutStreams(t.Context(), []logstore.Stream{rowOf("web-1", "app")})
+	require.NoError(t, err)
+	tr := tl.newReader(web1Stream(), ids[0])
+	tl.containers[web1App] = &instances{readers: []*tailReader{tr}}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer func() { cancel(); tl.running.Wait(); tl.close() }()
+	require.NoError(t, tl.readLive(ctx, tr))
+	testutil.Wait(t, opened, "the joiner's GET")
+	// A second holder of the follow, to see its failure before the reader leaves.
+	observer, err := tr.syncer.Follow(ctx, nil)
+	require.NoError(t, err)
+	defer observer.Release()
+	close(reply)
+	require.Eventually(t, func() bool { return observer.State().Ended }, testutil.Timeout, time.Millisecond)
+	require.True(t, observer.State().Fatal)
+
+	tl.leave(tr)
+	a := testutil.Recv(t, tl.follows, "the follow's answer")
+	require.NotNil(t, a.following)
+	err = tl.end(ctx, make(chan TailFrame, 10), tl.followed(ctx, a))
+
+	got, _ := refusal.As(err)
+	assert.Equal(t, refusal.CodeUnauthorized, got.Code)
+}
+
+// The mirror loses web-1's container status as a tail from now probes it, and shows
+// it again a moment later. The probe is tried again and finds the edge, so the tail
+// sends no line written before it opened (G36).
+func TestATailFromNowSendsNoOldLineOfAnInstanceTheMirrorLosesForAMoment(t *testing.T) {
+	t.Parallel()
+	s := webServer()
+	svc, f := serviceOver(t, webMirror(t), s)
+	var calls atomic.Int32
+	f.set(func() {
+		f.beforeReading = func(context.Context) {
+			switch calls.Add(1) {
+			case 2:
+				body := webObjects()[2]
+				delete(body["status"].(map[string]any), "containerStatuses")
+				f.store.Apply(t, body)
+			case 3:
+				f.store.Apply(t, webObjects()[2])
+			}
+		}
+	})
+	resp, _ := tailOf(t, svc, TailRequest{Scope: web1Scope})
+
+	writeWeb(s, "web-1", 21)
+
+	assert.Equal(t, []int{21}, secondsOf(takeRecords(t, resp.Frames.Frames, 1)))
 }
