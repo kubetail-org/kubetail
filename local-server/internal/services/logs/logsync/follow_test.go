@@ -18,9 +18,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"net/http"
+	"net/url"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -97,6 +100,29 @@ func followOn(t *testing.T, h *Handle, from *Edge) *Following {
 	require.NoError(t, err)
 	t.Cleanup(hf.Release)
 	return hf
+}
+
+// followResult is one Follow call's answer.
+type followResult struct {
+	hf  *Following
+	err error
+}
+
+// followAsync calls h.Follow from the log's beginning on a goroutine of its own. The
+// test releases the follow it answers.
+func followAsync(ctx context.Context, h *Handle) <-chan followResult {
+	res := make(chan followResult, 1)
+	go func() {
+		hf, err := h.Follow(ctx, nil)
+		res <- followResult{hf, err}
+	}()
+	return res
+}
+
+// awaitFollow is the answer of a Follow call that followAsync made.
+func awaitFollow(t *testing.T, res <-chan followResult) followResult {
+	t.Helper()
+	return testutil.Recv(t, res, "the follow")
 }
 
 // tick lets the follow take what the backend sent, then the writer's tick pass, in
@@ -1461,15 +1487,7 @@ func TestAFollowStartsOnceTheFillBeforeItHasEnded(t *testing.T) {
 	assert.Equal(t, int32(0), out.Load())
 	claimed = func() {}
 
-	type start struct {
-		hf  *Following
-		err error
-	}
-	starts := make(chan start, 1)
-	go func() {
-		hf, err := h.Follow(t.Context(), nil)
-		starts <- start{hf, err}
-	}()
+	starts := followAsync(t.Context(), h)
 	select {
 	case s := <-starts:
 		t.Fatalf("the follow started beside the fill: %+v", s)
@@ -1714,8 +1732,9 @@ func TestAGraceThatEndsBehindANewerReleaseKeepsTheFollow(t *testing.T) {
 		synctest.Wait()
 		var back *Following
 		for range 2 {
-			f, err := h.s.joinFollow(t.Context())
+			f, stopping, err := h.s.joinFollow(t.Context())
 			require.NoError(t, err)
+			require.Nil(t, stopping)
 			require.Same(t, first.f, f)
 			h.holdFollow(f, 1)
 			back = &Following{f: f, h: h}
@@ -1873,5 +1892,335 @@ func TestAFollowInItsGraceWhoseWriteFailsDuringItsBackoffEnds(t *testing.T) {
 		assert.Nil(t, followOf(h))
 		assert.Len(t, b.Requests(), 1)
 		assert.Equal(t, int32(0), c.out.Load())
+	})
+}
+
+// A caller that comes while a follow starts waits for the start and joins it: one
+// claim, one GET.
+func TestACallerThatComesWhileAFollowStartsJoinsIt(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		b := backendUpTo(30)
+		file, row := testFile(t, noJanitor)
+		claimed := make(chan struct{})
+		var taken, out atomic.Int32
+		open := func(context.Context) (kubelet.Backend, func(), error) {
+			taken.Add(1)
+			out.Add(1)
+			<-claimed
+			return kubelet.New(b.Get), func() { out.Add(-1) }, nil
+		}
+		reg := NewRegistry(file, servesWeb1, open, noGrace)
+		t.Cleanup(func() { _ = reg.Close() })
+		h1, h2 := handleOn(t, reg, row, b), handleOn(t, reg, row, b)
+
+		starting := followAsync(t.Context(), h1)
+		synctest.Wait()
+		joining := followAsync(t.Context(), h2)
+		synctest.Wait()
+		require.Nil(t, followOf(h1), "the start has published nothing yet")
+		close(claimed)
+		first, second := awaitFollow(t, starting), awaitFollow(t, joining)
+		require.NoError(t, first.err)
+		require.NoError(t, second.err)
+		synctest.Wait()
+
+		assert.Same(t, first.hf.f, second.hf.f)
+		assert.Equal(t, int32(1), taken.Load())
+		assert.Len(t, b.Requests(), 1)
+		first.hf.Release()
+		assert.False(t, ended(second.hf), "the joined holder holds it still")
+		second.hf.Release()
+		assert.True(t, ended(second.hf))
+		assert.Equal(t, int32(0), out.Load())
+	})
+}
+
+// A caller that comes while the last release stops a follow, with no grace, waits for
+// the stop, then starts another: it takes no claim and sends no GET until the stopped
+// follow has given its claim back.
+func TestACallerThatComesWhileAFollowStopsStartsAnotherAfterTheStop(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		b := backendUpTo(30)
+		file, row := testFile(t, noJanitor)
+		givingBack := make(chan struct{})
+		var taken, out atomic.Int32
+		open := func(context.Context) (kubelet.Backend, func(), error) {
+			n := taken.Add(1)
+			out.Add(1)
+			return kubelet.New(b.Get), func() {
+				if n == 1 {
+					<-givingBack
+				}
+				out.Add(-1)
+			}, nil
+		}
+		reg := NewRegistry(file, servesWeb1, open, noGrace)
+		t.Cleanup(func() { _ = reg.Close() })
+		h := handleOn(t, reg, row, b)
+		old, err := h.Follow(t.Context(), nil)
+		require.NoError(t, err)
+		synctest.Wait()
+
+		released := make(chan struct{})
+		go func() {
+			old.Release()
+			close(released)
+		}()
+		synctest.Wait()
+		next := followAsync(t.Context(), h)
+		synctest.Wait()
+		assert.Equal(t, int32(1), taken.Load(), "no claim taken while the follow stops")
+		assert.Len(t, b.Requests(), 1)
+		close(givingBack)
+		testutil.Wait(t, released, "the release")
+		r := awaitFollow(t, next)
+		require.NoError(t, r.err)
+		t.Cleanup(r.hf.Release)
+		synctest.Wait()
+
+		assert.NotSame(t, old.f, r.hf.f)
+		assert.True(t, ended(old))
+		assert.Len(t, b.Requests(), 2)
+		assert.Equal(t, int32(1), out.Load())
+	})
+}
+
+// A caller that comes while a follow ends on its own, its instance finished, joins
+// none: it waits until the follow's chunk has closed, then starts another, which
+// reads on past the old one's last line. One whose context ends meanwhile gives up.
+// It runs on the real clock: the writer waits on SQLite's lock, which no bubble sees.
+func TestACallerThatComesWhileAFollowEndsWaitsForItsChunk(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	files := logstore.NewManager(dir, noJanitor)
+	t.Cleanup(func() { assert.NoError(t, files.Close()) })
+	file, row := web1File(t, files)
+	var finished atomic.Bool
+	locate := func(context.Context, Instance) (kubelet.Log, bool, error) {
+		log := web1Log
+		log.Finished = finished.Load()
+		return log, true, nil
+	}
+	b := backendUpTo(30)
+	reg, _ := followRegistry(t, file, b, locate, noGrace)
+	saveUpTo(t, reg, row, 30)
+	h := handleOn(t, reg, row, b)
+	old := followOn(t, h, nil)
+	awaitState(t, old, func(st FollowState) bool { return st.Connected })
+	unlock := lockFile(t, dir)
+	b.Add(web1Text(31))
+	finished.Store(true)
+	b.End()
+	require.Eventually(t, func() bool {
+		reg.mu.Lock()
+		defer reg.mu.Unlock()
+		return old.f.ending
+	}, testutil.Timeout, time.Millisecond)
+	require.Same(t, old.f, followOf(h), "the follow's chunk is closing")
+
+	ctx, cancel := context.WithCancel(t.Context())
+	gaveUp := followAsync(ctx, h)
+	// The caller holds the turn as it waits for the stop.
+	require.Eventually(t, func() bool { return len(h.s.followTurn) == 1 }, testutil.Timeout, time.Millisecond)
+	cancel()
+	assert.ErrorIs(t, awaitFollow(t, gaveUp).err, context.Canceled)
+
+	next := followAsync(t.Context(), h)
+	select {
+	case r := <-next:
+		t.Errorf("the caller got a follow before the old one's chunk closed: %v", r.err)
+		if r.err == nil {
+			r.hf.Release()
+		}
+	// A negative assertion's bounded wait: the caller stays silent while the writer
+	// holds the old follow's close.
+	case <-time.After(50 * time.Millisecond):
+	}
+	assert.Len(t, b.Requests(), 1)
+	unlock()
+	r := awaitFollow(t, next)
+	require.NoError(t, r.err)
+	t.Cleanup(r.hf.Release)
+
+	assert.NotSame(t, old.f, r.hf.f)
+	assert.True(t, ended(old))
+	require.Eventually(t, func() bool { return len(b.Requests()) == 2 }, testutil.Timeout, time.Millisecond)
+	assert.Equal(t, "2026-10-18T10:00:31Z", b.Requests()[1].Get("sinceTime"))
+}
+
+// heldClose is a body whose Close waits until gate closes. A read cancelled under it
+// stays open, and so does the try that cancelled it.
+type heldClose struct {
+	io.ReadCloser
+	gate <-chan struct{}
+}
+
+func (b heldClose) Close() error {
+	<-b.gate
+	return b.ReadCloser.Close()
+}
+
+// A caller that comes as a follow in its grace ends, its writer failed, joins none: the
+// end is decided in the lock section that finds the follow unheld, so no caller takes
+// a hold between the two. The caller waits for the follow's end, then starts another.
+// The old GET's close is held, so the ending follow stays its syncer's meanwhile.
+func TestAFollowInItsGraceThatFallsBehindIsNotJoinedAsItEnds(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		b := backendUpTo(30)
+		dir := t.TempDir()
+		files := logstore.NewManager(dir, noJanitor)
+		t.Cleanup(func() { assert.NoError(t, files.Close()) })
+		file, row := web1File(t, files)
+		closing := make(chan struct{})
+		get := func(ctx context.Context, path string, q url.Values) (io.ReadCloser, error) {
+			body, err := b.Get(ctx, path, q)
+			if err != nil {
+				return nil, err
+			}
+			return heldClose{body, closing}, nil
+		}
+		open := func(context.Context) (kubelet.Backend, func(), error) {
+			return kubelet.New(get), func() {}, nil
+		}
+		reg := NewRegistry(file, servesWeb1, open, DefaultTiming)
+		t.Cleanup(func() { _ = reg.Close() })
+		letClose := sync.OnceFunc(func() { close(closing) })
+		t.Cleanup(letClose)
+		saveUpTo(t, reg, row, 30)
+		refuseLines(t, dir)
+		h := handleOn(t, reg, row, b)
+		old, err := h.Follow(t.Context(), nil)
+		require.NoError(t, err)
+		synctest.Wait()
+		old.Release()
+
+		b.Add(web1Text(31))
+		tick()
+		require.Same(t, old.f, followOf(h), "the follow's GET is closing")
+		require.False(t, ended(old))
+		next := followAsync(t.Context(), h)
+		synctest.Wait()
+		assert.Empty(t, next, "the caller waits for the follow's end")
+		letClose()
+		r := awaitFollow(t, next)
+		require.NoError(t, r.err)
+		t.Cleanup(r.hf.Release)
+		synctest.Wait()
+
+		assert.True(t, ended(old))
+		assert.NotSame(t, old.f, r.hf.f)
+		assert.False(t, r.hf.State().Ended)
+		assert.Len(t, b.Requests(), 2)
+	})
+}
+
+// A caller that comes as a follow ends, its instance moved under a hand-over, joins
+// none: the follow is marked ending where its try decides the end, before its GET has
+// closed. The old GET's close is held, so the ending follow stays its syncer's
+// meanwhile.
+func TestAFollowWhoseInstanceMovesIsNotJoinedAsItsGETCloses(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		var moved atomic.Bool
+		locate := func(context.Context, Instance) (kubelet.Log, bool, error) {
+			log := web1Log
+			log.Previous = moved.Load()
+			return log, true, nil
+		}
+		b := backendUpTo(30)
+		file, row := testFile(t, noJanitor)
+		closing := make(chan struct{})
+		get := func(ctx context.Context, path string, q url.Values) (io.ReadCloser, error) {
+			body, err := b.Get(ctx, path, q)
+			if err != nil {
+				return nil, err
+			}
+			return heldClose{body, closing}, nil
+		}
+		open := func(context.Context) (kubelet.Backend, func(), error) {
+			return kubelet.New(get), func() {}, nil
+		}
+		reg := NewRegistry(file, locate, open, noGrace)
+		t.Cleanup(func() { _ = reg.Close() })
+		letClose := sync.OnceFunc(func() { close(closing) })
+		t.Cleanup(letClose)
+		saveUpTo(t, reg, row, 30)
+		h := handleOn(t, reg, row, b)
+		old := followOn(t, h, nil)
+		synctest.Wait()
+
+		moved.Store(true)
+		b.Add(web1Text(31))
+		tick()
+		require.Same(t, old.f, followOf(h), "the follow's GET is closing")
+		require.False(t, ended(old))
+		next := followAsync(t.Context(), h)
+		synctest.Wait()
+		assert.Empty(t, next, "the caller waits for the follow's end")
+		letClose()
+		r := awaitFollow(t, next)
+		require.NoError(t, r.err)
+		t.Cleanup(r.hf.Release)
+		synctest.Wait()
+
+		assert.True(t, ended(old))
+		assert.NotSame(t, old.f, r.hf.f)
+	})
+}
+
+// A caller that comes as a follow ends, a hand-over's locate failed fatally, joins
+// none: the try marks the follow ending before its GET has closed, so the caller does
+// not inherit the failure. The old GET's close is held, so the ending follow stays its
+// syncer's meanwhile.
+func TestAFollowWhoseHandOverFailsFatallyIsNotJoinedAsItsGETCloses(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		var fatal atomic.Bool
+		locate := func(context.Context, Instance) (kubelet.Log, bool, error) {
+			if fatal.Load() {
+				return kubelet.Log{}, false, cluster.ErrIdentityMismatch
+			}
+			return web1Log, true, nil
+		}
+		b := backendUpTo(30)
+		file, row := testFile(t, noJanitor)
+		closing := make(chan struct{})
+		get := func(ctx context.Context, path string, q url.Values) (io.ReadCloser, error) {
+			body, err := b.Get(ctx, path, q)
+			if err != nil {
+				return nil, err
+			}
+			return heldClose{body, closing}, nil
+		}
+		open := func(context.Context) (kubelet.Backend, func(), error) {
+			return kubelet.New(get), func() {}, nil
+		}
+		reg := NewRegistry(file, locate, open, noGrace)
+		t.Cleanup(func() { _ = reg.Close() })
+		letClose := sync.OnceFunc(func() { close(closing) })
+		t.Cleanup(letClose)
+		saveUpTo(t, reg, row, 30)
+		h := handleOn(t, reg, row, b)
+		old := followOn(t, h, nil)
+		synctest.Wait()
+
+		fatal.Store(true)
+		b.Add(web1Text(31))
+		tick()
+		require.Same(t, old.f, followOf(h), "the follow's GET is closing")
+		require.False(t, ended(old))
+		next := followAsync(t.Context(), h)
+		synctest.Wait()
+		assert.Empty(t, next, "the caller waits for the follow's end")
+		letClose()
+		r := awaitFollow(t, next)
+		require.NoError(t, r.err)
+		t.Cleanup(r.hf.Release)
+		assert.NotSame(t, old.f, r.hf.f)
+		require.True(t, ended(old))
+		assert.ErrorIs(t, old.State().Failure, cluster.ErrIdentityMismatch)
 	})
 }

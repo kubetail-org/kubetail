@@ -97,7 +97,8 @@ type syncer struct {
 	// beside handles, and read with no lock. followTurn, held while it holds a value,
 	// makes its starts and its end for want of a holder one at a time: a caller that
 	// comes during a start joins it, and one that comes as it ends starts another once
-	// its chunk has closed. A start waits for it under its ctx.
+	// its chunk has closed. A start waits for it under its ctx, then for a follow
+	// whose stop is decided (follow.ending).
 	follow     atomic.Pointer[follow]
 	followTurn chan struct{}
 	// saved is the last line a follow had saved through a writer it has left, nil with

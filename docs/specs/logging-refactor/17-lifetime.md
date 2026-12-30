@@ -116,7 +116,28 @@ Built in this order. Each is one PR into `wip/logging-refactor`.
    - Cases 1 to 3 and case 4's row run in `logsync` under `testing/synctest`. The writer
      falling behind in a grace runs on the real clock, since the lock that stalls it is
      SQLite's. Case 4's chunks are pinned in `logstore`.
-2. **A start and a stop.** Status: Planned.
+2. **A start and a stop.** Status: Done.
+
+   - Step 12 built most of it. The syncer's `followTurn` makes a follow's starts, and its
+     end for want of a holder, one at a time. A start takes its claims and publishes the
+     follow only at its end, and gives back what it took when it fails. `followSince` reads
+     the follow with no lock.
+   - A follow whose stop is decided is marked `ending` under the registry's lock. The lock
+     section that finds it with no holder marks it (`follow.endsUnheld`), whether its grace
+     ran out or its writer fell behind in the grace. So does a try that decides the end,
+     before its GET closes, and a run as it returns, whatever ended it.
+   - `joinFollow` joins no follow that is ending. The caller keeps its turn, waits for the
+     follow's `done` under its ctx, then starts another. No caller joins a follow as its
+     chunk closes, so none gets the ended follow of a running container.
+   - The last release under a grace leaves the follow joinable. A holder that joins and
+     releases between the grace's end and `endUnheld` taking the turn gets no grace of its
+     own: the follow ends then, and the next holder starts one.
+   - Case 5 runs under `testing/synctest` with the claim held open. Case 6 does too, with
+     the stopping follow's claim held back and a grace of zero, so the last release stops
+     it. A follow in its grace whose writer fails is not joined as it ends, under
+     `testing/synctest` with its GET's close held, and so is one whose instance moves under
+     a hand-over. A follow that ends on its own is tested on the real clock, its writer
+     held by SQLite's lock.
 3. **Retirement, a closed file and shutdown.** Remove the recover. Status: Planned.
 
 ## Acceptance cases
