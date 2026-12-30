@@ -158,6 +158,7 @@ docker:
   - cluster/agent/Dockerfile
   - cluster/api/Dockerfile
   - dashboard/Dockerfile
+  - scripts/check-base-image-platforms.sh
   - '!**/*.md'
 shell:
   - .github/ci-config/path-filters.yml
