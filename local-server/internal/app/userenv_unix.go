@@ -41,7 +41,7 @@ type userEnvSource interface {
 type shellLookup = userenv.ShellLookup
 
 // accountShell is the lookup of the account's shell, which runs outside the
-// sandbox only when trusted passes it.
+// sandbox only when trusted passes it; a nil trusted passes every shell.
 func accountShell(trusted func(shell string) bool) shellLookup {
 	return userenv.AccountShell(trusted)
 }

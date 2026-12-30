@@ -80,7 +80,7 @@ type Runtime struct {
 	// EnvVars is the user's variables, which every command reads.
 	EnvVars *envvars.Service
 	// UntrustedShell is the account's login shell when another runs in its
-	// place; nil where no login shell runs.
+	// place; nil where no login shell runs, or any may.
 	UntrustedShell func(context.Context) string
 	// ToolSettings is the user's settings of the model's tools.
 	ToolSettings *toolsettings.Service

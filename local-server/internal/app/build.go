@@ -36,7 +36,8 @@ type builder struct {
 	sandboxer sandboxer
 	probed    sandbox.State
 
-	// trusted is which shells may run outside the sandbox.
+	// trusted is which shells may run outside the sandbox; nil, on a machine
+	// with none, is every shell.
 	trusted func(shell string) bool
 	userEnv userEnvSource
 	startup startupValues
@@ -52,8 +53,8 @@ func build(ctx context.Context, cfg Config) (*Runtime, error) {
 	b := &builder{cfg: cfg, paths: pathsOf(cfg), rt: &Runtime{}}
 	for _, stage := range []func(context.Context) error{
 		b.lockDataDirectory,
-		b.readUserEnv,
 		b.findSandbox,
+		b.readUserEnv,
 		b.readProviderEnv,
 		b.openStorage,
 		b.buildCluster,

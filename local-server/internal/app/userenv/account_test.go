@@ -54,6 +54,17 @@ func TestAccountShellPassesOverAnUntrustedShell(t *testing.T) {
 	require.Empty(t, untrustedShell(t.Context(), fakeAccount(t, ""), trusted), "no record's shell")
 }
 
+// With no sandbox no shell is judged, so the record's runs though the user can
+// change it.
+func TestAccountShellTakesAnyRecordsShellWithNothingToJudgeIt(t *testing.T) {
+	record := writeScript(t, "fish", "#!/bin/sh\nexit 0\n")
+
+	got, f := accountShell(fakeAccount(t, record), nil)(t.Context())
+
+	require.Nil(t, f)
+	require.Equal(t, record, got)
+}
+
 // A record's shell passed over gives way to the system's shell of the same
 // name, which reads the same startup files.
 func TestAccountShellFallsBackToTheSystemsShellOfTheSameName(t *testing.T) {
