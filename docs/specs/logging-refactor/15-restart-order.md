@@ -98,7 +98,18 @@ A line a lagging mirror filed under the old instance is sent once, under the new
 
 Built in this order. Each is one PR into `wip/logging-refactor`.
 
-1. **Readers in restart order.** `instances.go`, tested as values with no file. Status: Planned.
+1. **Readers in restart order.** `instances.go`, tested as values with no file. Status: Done.
+
+   - `instances.join` puts a reader before the first whose instance started after its own, or
+     else last. The joiner's own resolve tells the order: it names the container's current and
+     last instances, and an instance it does not name is older than both.
+   - `tail.open` and `tail.reconcile` file every reader through `join` (`tail.add`), so a
+     container's readers stand in restart order from the first.
+   - A reader that joins, or one that left and joins again, behind one that has sent a line is
+     done, and is not read.
+   - `instances.turn` is the earliest reader reading, from the last that sent a line on. A
+     reader done, stopped or left passes the turn on. It changes no state.
+   - Acceptance cases 1 to 3.
 2. **An instance that holds up the next.** Status: Planned.
 3. **Previous logs.** Status: Planned.
 

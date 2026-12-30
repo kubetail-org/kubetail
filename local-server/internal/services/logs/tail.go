@@ -342,13 +342,8 @@ func (t *tail) open(ctx context.Context, resolved resolvedScope) error {
 	}
 	for i, st := range resolved.streams {
 		tr := t.newReader(st, ids[i])
-		pc := podContainer{podUID: st.gen.uid, container: st.key.ContainerName}
-		if t.containers[pc] == nil {
-			t.containers[pc] = &instances{}
-		}
-		t.containers[pc].readers = append(t.containers[pc].readers, tr)
-		if !t.reads(st, resolved.streams) {
-			tr.state = readerDone
+		t.add(tr, resolved.streams)
+		if tr.state == readerDone {
 			continue
 		}
 		if err := t.take(tr); err != nil {

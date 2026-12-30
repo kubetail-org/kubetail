@@ -198,11 +198,13 @@ func (t *tail) unresolved(err error) error {
 // A reader of an instance that joined starts from the tail's start (startOf): its
 // place in the start cursor, Seen's included, or else the window's Since, the
 // instance's first line when that is open, and the moment the tail resolved at for a
-// tail from now. An instance the tail does not read (reads) is done, as at its open. A
-// reader that left keeps its place, and reads on past the last line it sent when its
-// instance joins again, unless its pod is gone from the mirror (retire). A reader that
-// stays takes the instance as the resolve shows it now, so its next line carries its
-// node's labels as they stand.
+// tail from now. An instance the tail does not read (reads) is done, as at its open,
+// and so is one that joins once the tail has sent a line of a later instance. A reader
+// that left keeps its place, and reads on past the last line it sent when its instance
+// joins again, unless the tail has sent a line of a later one meanwhile: then it is
+// done. Its pod gone from the mirror, it is dropped (retire). A reader that stays
+// takes the instance as the resolve shows it now, so its next line carries its node's
+// labels as they stand.
 func (t *tail) reconcile(ctx context.Context, out chan<- TailFrame) error {
 	resolved, err := resolveWith(ctx, t.s.clusters, t.id, t.serverUID, t.start.scope, true, t.podsHeld())
 	switch {
@@ -228,25 +230,26 @@ func (t *tail) reconcile(ctx context.Context, out chan<- TailFrame) error {
 	for tr := range t.readers() {
 		left[keyOf(tr.r.st)] = tr
 	}
-	// joined is each reader that reads anew or again, and fresh each container new to
-	// the tail.
+	// joined is each reader that reads anew or again.
 	var joined []*tailReader
-	fresh := map[podContainer]bool{}
 	for i, st := range resolved.streams {
 		tr := left[keyOf(st)]
 		delete(left, keyOf(st))
 		switch {
 		case tr == nil:
 			tr = t.newReader(st, ids[i])
-			t.add(tr, fresh)
-			if !t.reads(st, resolved.streams) {
-				tr.state = readerDone
+			t.add(tr, resolved.streams)
+			if tr.state == readerDone {
 				continue
 			}
 			tr.standAtEdge(t.start.startOf(st))
 			joined = append(joined, tr)
 		case tr.state == readerLeft:
 			tr.r.st = st
+			if t.containers[podContainer{podUID: st.gen.uid, container: st.key.ContainerName}].sentAfter(tr) {
+				tr.state = readerDone
+				continue
+			}
 			joined = append(joined, tr)
 		default:
 			tr.r.st = st
@@ -313,25 +316,19 @@ func (t *tail) retire(ctx context.Context, out chan<- TailFrame, cacheID cluster
 	return nil
 }
 
-// add files tr, a reader new to the tail, among its container's. A container new to
-// the tail, which fresh marks, takes its instances in the resolve's order, as open
-// does; one the tail read before takes a new instance in restart order.
-func (t *tail) add(tr *tailReader, fresh map[podContainer]bool) {
+// add files tr, a reader new to the tail, among its container's in restart order
+// (instances.join). It is done when the tail has sent a line of a later instance, or
+// when the tail does not read its instance of streams, the view (reads).
+func (t *tail) add(tr *tailReader, streams []stream) {
 	st := tr.r.st
 	pc := podContainer{podUID: st.gen.uid, container: st.key.ContainerName}
-	in := t.containers[pc]
-	if in == nil {
-		in = &instances{}
-		t.containers[pc] = in
-		fresh[pc] = true
+	if t.containers[pc] == nil {
+		t.containers[pc] = &instances{}
 	}
-	if !fresh[pc] {
-		// coverage:ignore-start step 15 builds a new instance of a container the tail reads
-		in.join(tr)
-		return
-		// coverage:ignore-stop
+	t.containers[pc].join(tr)
+	if !t.reads(st, streams) {
+		tr.state = readerDone
 	}
-	in.readers = append(in.readers, tr)
 }
 
 // readLive has tr, which joined the view, read live, one of the instances whose
