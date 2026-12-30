@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { useSubscription } from '@apollo/client/react';
+import { skipToken, useSubscription } from '@apollo/client/react';
 import {
   columnVisibilityFeature,
   createPaginatedRowModel,
@@ -660,10 +660,10 @@ const NamespacesPicker = () => {
 const Main = () => {
   const { kubeContext } = useContext(Context);
 
-  const readyWait = useSubscription(KUBERNETES_API_READY_WAIT, {
-    skip: kubeContext === null,
-    variables: { kubeContext },
-  });
+  const readyWait = useSubscription(
+    KUBERNETES_API_READY_WAIT,
+    kubeContext === null ? skipToken : { variables: { kubeContext } },
+  );
 
   const isLoading = useAtomValue(isLoadingAtomFamily(kubeContext));
 

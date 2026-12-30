@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { useSubscription } from '@apollo/client/react';
+import { skipToken, useSubscription } from '@apollo/client/react';
 import { atom, useAtomValue, useSetAtom } from 'jotai';
 import { useEffect } from 'react';
 
@@ -29,7 +29,7 @@ const kubeConfigAtom = atom<KubeConfigState>({ data: null, loading: IS_DESKTOP }
 /** Mounts once at the app root. Owns the single KUBE_CONFIG_WATCH subscription. */
 export function KubeConfigEffect() {
   const setState = useSetAtom(kubeConfigAtom);
-  const { data, loading } = useSubscription(KUBE_CONFIG_WATCH, { skip: !IS_DESKTOP });
+  const { data, loading } = useSubscription(KUBE_CONFIG_WATCH, IS_DESKTOP ? {} : skipToken);
 
   useEffect(() => {
     const nextData = data?.kubeConfigWatch?.object ?? null;

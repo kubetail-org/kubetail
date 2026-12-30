@@ -73,8 +73,15 @@ export default ({ mode }: { mode: string }) => {
       sourcemap: true,
       rolldownOptions: {
         output: {
-          manualChunks(id: string) {
-            if (id.includes('/node_modules/')) return 'vendor';
+          codeSplitting: {
+            groups: [
+              {
+                name(id: string) {
+                  if (id.includes('/node_modules/')) return 'vendor';
+                  return null;
+                },
+              },
+            ],
           },
         },
       },
