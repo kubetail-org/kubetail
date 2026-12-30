@@ -75,15 +75,18 @@ func unproven(ctx context.Context, st stmts, id int64, from Pos) (bool, error) {
 // startOfSecond is the first nanosecond of ts's second.
 func startOfSecond(ts int64) int64 { return ts - ts%int64(time.Second) }
 
+// FinishedBy is the moment an instance that finished at finishedAt had finished by:
+// the end of finishedAt's second, where the trim cuts its stream. A container status's
+// times are whole seconds and a line's are nanoseconds.
+func FinishedBy(finishedAt int64) int64 { return startOfSecond(finishedAt) + int64(time.Second) }
+
 // trim cuts the stream id to the instance that finished at finishedAt, and is
-// whether it removed anything. A container status's times are whole seconds and a
-// line's are nanoseconds, so the cut is the end of finishedAt's second: the lines
-// past it, which the next instance wrote under a lagging mirror's id, go, and the
+// whether it removed anything. The cut is FinishedBy: the lines past it, which the next instance wrote under a lagging mirror's id, go, and the
 // chunks are cut to the last line left. A trim that removed anything clears at_end,
 // since the end that read reached was the next instance's. What the next instance wrote
 // inside that second is dropUnproven's.
 func trim(ctx context.Context, st stmts, id, finishedAt int64) (bool, error) {
-	cut := startOfSecond(finishedAt) + int64(time.Second) - 1
+	cut := FinishedBy(finishedAt) - 1
 	removed := int64(0)
 	for _, stmt := range []stmtID{stmtTrimLines, stmtTrimChunks, stmtCutChunks} {
 		res, err := st.Exec(ctx, stmt, id, cut)

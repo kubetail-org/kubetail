@@ -411,8 +411,11 @@ func (f *follow) try(ctx context.Context, s *syncer, b kubelet.Backend) (tryEnd,
 		return tryFailed, err
 	}
 	from := f.next
-	answered := make(chan struct{})
-	o := kubelet.Options{Follow: true, AnswerWait: PageTries.AnswerWait, OnAnswer: func() { close(answered) }}
+	// answered is set to nil once the loop has taken the answer, so the close is of
+	// answer, its own copy.
+	answer := make(chan struct{})
+	answered := answer
+	o := kubelet.Options{Follow: true, AnswerWait: s.reg.timing.AnswerWait, OnAnswer: sync.OnceFunc(func() { close(answer) })}
 	if from.at != nil {
 		o.Since = logline.Bound{At: cursorAt(log, *from.at), Inclusive: from.line}
 	}

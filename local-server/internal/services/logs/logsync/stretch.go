@@ -232,7 +232,9 @@ func (v *demandLook) decide() (step, Outcome, error) {
 }
 
 // atFollow answers d where it stands in the follow's stretch, past the follow's since.
-// It is false where d does not, and the queue serves it. It sends no request.
+// It is false where d does not, and the queue serves it, and errFollowReplaced where
+// another follow, or none, took the stretch while d looked: Cover looks again. It
+// sends no request.
 //
 // It looks at the follow, does what the look says (demandLook.decide), and looks again after
 // each wait. A wait for a commit is bounded by two flush intervals: the file's writer
@@ -273,7 +275,7 @@ func (h *Handle) atFollow(ctx context.Context, d Demand) (Outcome, bool, error) 
 		// publishes its last view, so no answer is of an ended follow.
 		if h.s.follow.Load() != f {
 			// Another follow, or none, has the stretch now.
-			return h.atFollow(ctx, d)
+			return Outcome{}, false, errFollowReplaced
 		}
 		if l.read != read {
 			// The read before dropped the line the demand awaited: it waits afresh.

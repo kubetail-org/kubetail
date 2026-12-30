@@ -483,7 +483,7 @@ func finishedBy(st stream) (int64, bool) {
 	if st.ask() != askPrevious || st.finishedAt == 0 {
 		return 0, false
 	}
-	return time.Unix(0, st.finishedAt).Truncate(time.Second).Add(time.Second).UnixNano(), true
+	return logstore.FinishedBy(st.finishedAt), true
 }
 
 // pastNewer is whether a read of st going newer from at has nothing to read: st is a

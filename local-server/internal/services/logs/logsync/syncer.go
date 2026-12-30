@@ -112,6 +112,10 @@ type syncer struct {
 // last.
 var errTailed = errors.New("logsync: the demand stands in a follow's stretch")
 
+// errFollowReplaced is a demand at the follow whose follow left the stretch while it
+// looked.
+var errFollowReplaced = errors.New("logsync: the follow left the stretch")
+
 // errSpent is the cause of a demand cut because its caller's limits are spent.
 var errSpent = errors.New("logsync: the caller's limits are spent")
 
@@ -371,7 +375,12 @@ func (h *Handle) holdFollow(f *follow, n int) {
 // the follow is not connected: its tail judges the outage itself (Following.State).
 func (h *Handle) Cover(ctx context.Context, d Demand) (Outcome, error) {
 	for {
-		if o, ok, err := h.atFollow(ctx, d); ok {
+		o, ok, err := h.atFollow(ctx, d)
+		if errors.Is(err, errFollowReplaced) {
+			// The follow that took the stretch answers before the queue does.
+			continue
+		}
+		if ok {
 			return o, err
 		}
 		answers := make(chan answer, 1)
