@@ -176,9 +176,9 @@ func TestKubeconfigFingerprintMovesForWhatNoRecordObserves(t *testing.T) {
 	base := fingerprintOf(t, cfg)
 	baseFold := observedFold(t, cfg)
 
-	// An entry no context references, and a preferences block nothing here reads.
+	// Entries no context references.
 	cfg.Clusters["unreferenced"] = &api.Cluster{Server: "https://example"}
-	cfg.Preferences = api.Preferences{Colors: true}
+	cfg.AuthInfos = map[string]*api.AuthInfo{"unreferenced": {Token: "unused"}}
 
 	assert.Equal(t, baseFold, observedFold(t, cfg), "no record observes any of it")
 	assert.NotEqual(t, base, fingerprintOf(t, cfg), "and the digest moves anyway")
