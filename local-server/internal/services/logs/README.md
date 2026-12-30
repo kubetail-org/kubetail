@@ -765,7 +765,9 @@ instance, and serves the container's current log or its previous one. Three case
 
 - **The cluster cache lags a restart.** Until it shows the restart, a read of the current log
   can return the new instance's first lines, and a page or a tail delivers them under the old
-  instance.
+  instance. Where the cache already shows the old instance finished, the log file drops those
+  lines past its finish second, and a page that reads the old instance past the lines the file
+  holds fails with an error until the cache shows the restart.
 - **A container restarts within the second its earlier instance finished in.** A container's
   finish time is in whole seconds, so that second holds lines of both instances.
 - **A pod is deleted and another is created under its name.** Until the cluster cache shows the
@@ -1434,6 +1436,7 @@ the message gets its rest as a line at that part's time, as G49 says of a rest s
 | The cluster cache lags the cluster | Nothing. A deleted pod is read, and a new pod is not, until the cache shows the change |
 | A container restarted, and the cluster cache lagged it or the restart fell within one second | Nothing. A later page corrects it under G25's conditions. An open tail is not corrected (G45) |
 | A container restarted, the cluster cache lagged it, and nothing the node serves proved the restart | Nothing. A page or tail that goes on from a page read before the cache showed the restart can miss every line of the previous instance. A new first page with no `Seen` gives them, read once the cache shows the restart and the instance's finish time, while the cluster serves its log, and if the request does not exclude it (G25) |
+| The cluster cache lagged a restart, showing the old instance finished while the node served the next one's log | A page that reads the old instance past the lines the log file holds fails with an error (`errNoProgress`) until the cache shows the restart. The caller asks again (G25) |
 | A pod was deleted and another created under its name, and the cluster cache lagged it | Nothing. The new pod's lines can be delivered under the old pod's instance, until a later page under G25's conditions |
 | A late line was dropped, or its pod deleted, before the next page | Nothing (G12) |
 | A workload bound to a UID was deleted under a tail | A `source-deleted` notice. The tail reads the pods it leaves and does not end (G42) |

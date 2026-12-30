@@ -448,6 +448,31 @@ func TestAReaderFailsWhenACoveredDemandMovesItNowhere(t *testing.T) {
 	assert.Len(t, s.demands, 2)
 }
 
+// A finished instance's reader fails the same way when each read gives only lines past
+// its trim: under a cluster cache that lags a restart, the next instance's lines, which
+// the trim drops as the read saves them (G25).
+func TestAReaderFailsWhenTheTrimDropsEveryLineItsDemandSaves(t *testing.T) {
+	t.Parallel()
+	file, row := readerFile(t)
+	finished := rowOf("web-1", "app")
+	finished.FinishedAt = at(0).UnixNano()
+	ids, err := file.PutStreams(t.Context(), []logstore.Stream{finished})
+	require.NoError(t, err)
+	require.Equal(t, row, ids[0])
+	s := &scriptedSyncer{cover: func(logsync.Demand) (logsync.Outcome, error) {
+		f := logstore.Fill{Stream: row, Lines: web1Lines(posAt(0), new(posAt(9*time.Second)))}
+		_, err := file.Write(t.Context(), []logstore.Fill{f})
+		require.NoError(t, err)
+		return logsync.Outcome{Ending: logsync.Covered}, nil
+	}}
+	r := web1Reader(file, row, s, fromStart)
+	r.st.gen.state, r.st.finishedAt = stateTerminated, finished.FinishedAt
+
+	_, err = r.next(t.Context(), 10)
+	assert.ErrorIs(t, err, errNoProgress)
+	assert.Len(t, s.demands, 2)
+}
+
 // A covered demand whose span a restart dropped before the walk meets the gap again,
 // and its second ending stands: here the instance was replaced, and the reader stops
 // where it began, its lines unread.
