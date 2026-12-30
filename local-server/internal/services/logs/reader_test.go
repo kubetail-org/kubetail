@@ -1662,7 +1662,7 @@ func web1Syncer(t *testing.T, file *logstore.Store, row int64, located func()) (
 }
 
 // A reader that starts below a chunk at the log's beginning crosses the lost gap
-// before it with no demand, and hands out the chunk's lines with no hole.
+// before it with no demand, and hands out the chunk's lines with no hole (G21).
 func TestAReaderCrossesTheLostGapBeforeTheLogsBeginning(t *testing.T) {
 	t.Parallel()
 	file, row := readerFile(t)

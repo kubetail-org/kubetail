@@ -68,9 +68,26 @@ Tasks 1 to 3 first ran on the engine before
 [#3051](https://github.com/kubetail-org/kubetail/issues/3051) simplified it. Each runs again on
 the simplified engine, and each records that run, not the first.
 
-1. **Check each guarantee has its test.** Status: Planned.
-   - The first run left no guarantee without a test. Its tests and contract edits stand.
-   - Check again just before the landing, since #3051 edited the contract.
+1. **Check each guarantee has its test.** Status: Done, to check again just before the
+   landing, since #3051 edited the contract.
+   - Every guarantee from G1 to G51 is cited by a test, G32 by the desktop's log viewer
+     tests, but for G16 and G41, which are withdrawn. G10, G44 and G46 were cited by none:
+     each is now cited where a test already pinned it. G45 gets a test of its own: a tail
+     sends the next instance's line under the old one while the mirror lags, with no notice.
+   - Every row of *What is not promised* has a test of what the caller is told. New ones
+     pin a late line whose pod is deleted before the poll (G12), a line written behind a
+     traversal toward older lines (G12), a line stamped behind its instance's last (G17),
+     a message the file cut, whose record counts no byte of that cut (G8), and a follow
+     that reads a file twice, whose lines the tail sends again with no hole or notice
+     (G50). Kind cannot time that rotation, so G50's row of the kubelet table is checked
+     by hand, and the test's follow is a fake's.
+   - G17 no longer says a new first page shows a line stamped behind its instance's last:
+     it is missed in silence.
+   - A new row of *What is not promised*: a tail's follow answered 400, waiting to start,
+     before the cluster cache shows the container waiting, excludes the instance as
+     `read-failed`. G27 and G39 say a view waits once the cache shows it. A test answers a
+     real follow so, the cache showing the container running.
+   - The contract's paragraph that said it describes an engine being built is gone.
 2. **Run the old page tests once.** Status: Planned.
    - The first run's table is of the engine before #3051, which changed the padding, the
      window sizes and several endings. Run again on the simplified engine.

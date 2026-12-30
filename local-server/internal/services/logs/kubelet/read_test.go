@@ -266,7 +266,7 @@ func (b cutAfter) Read(p []byte) (int, error) {
 }
 
 // A message is cleaned before it is sent, its colours kept, and every line is sent:
-// the grep runs where the lines are read, never in the backend.
+// the grep runs where the lines are read, never in the backend (G10).
 func TestALineIsCleaned(t *testing.T) {
 	t.Parallel()
 	s := newLogServer()
@@ -591,7 +591,7 @@ func (p *paced) Read(b []byte) (int, error) {
 }
 
 // A body that sends a line every two seconds for a minute is not stalled by a wait
-// of three: a read that is sending lines is not failing (G26).
+// of three: a read that is sending lines is not failing (G24, G26).
 func TestABodyThatSendsSlowlyIsNotStalled(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
