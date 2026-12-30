@@ -182,6 +182,15 @@ type tail struct {
 	view    *view
 	// serverUID is the server every resolve of the view reads.
 	serverUID string
+	// gone is whether each source of the view is gone, and deleted whether its object
+	// is, by its index in the start's scope, and deletedPods each pod read whose
+	// deletion the mirror records, as of the last resolve (noteSources). told is each
+	// source whose deletion a notice has named (sendDeleted).
+	gone, deleted, told []bool
+	deletedPods         map[string]bool
+	// unread is the hole the start cursor owes each instance the tail has had no
+	// reader of. A reader takes its instance's (newReader); end names the rest.
+	unread map[instanceKey]logline.Gap
 	// containers are each container's readers, in restart order.
 	containers map[podContainer]*instances
 	// outages are the clocks of the instances whose follow fails.
@@ -238,6 +247,14 @@ type demandAnswer struct {
 // newTail is the tail of req from start, over claim, which it owes back, and reg, the
 // log file's registry.
 func newTail(s *Service, id cluster.ClusterID, claim *kubelet.Claim, reg *logsync.Registry, start pageCursor, grep *regexp.Regexp, req TailRequest) *tail {
+	// noteSources binds the view's pod sources in place, which the request does not see.
+	start.scope.Sources = slices.Clone(start.scope.Sources)
+	unread := map[instanceKey]logline.Gap{}
+	for key, p := range start.positions {
+		if p.hole != nil {
+			unread[key] = *p.hole
+		}
+	}
 	return &tail{
 		s:          s,
 		id:         id,
@@ -247,6 +264,10 @@ func newTail(s *Service, id cluster.ClusterID, claim *kubelet.Claim, reg *logsyn
 		start:      start,
 		grep:       grep,
 		req:        req,
+		gone:       make([]bool, len(start.scope.Sources)),
+		deleted:    make([]bool, len(start.scope.Sources)),
+		told:       make([]bool, len(start.scope.Sources)),
+		unread:     unread,
 		containers: map[podContainer]*instances{},
 		outages:    map[instanceKey]*outage{},
 		batch:      liveBatch,
@@ -262,15 +283,17 @@ func newTail(s *Service, id cluster.ClusterID, claim *kubelet.Claim, reg *logsyn
 }
 
 // open readies the tail over resolved, its view, which TailFromCursor has checked: it
-// opens the mirror's watches, then files each instance's row, takes its syncer and
-// probes its edge. An instance the tail does not read (reads) is done, and its edge is
-// not probed. A failed probe is a failed read: tried, then the instance is excluded.
-// What open took, close gives back, though open fails.
+// opens the mirror's watches, notes its sources (noteSources), then files each
+// instance's row, takes its syncer and probes its edge. An instance the tail does not
+// read (reads) is done, and its edge is not probed. A failed probe is a failed read:
+// tried, then the instance is excluded. What open took, close gives back, though open
+// fails.
 func (t *tail) open(ctx context.Context, resolved resolvedScope) error {
 	t.serverUID = resolved.serverUID
 	if err := t.watch(ctx, resolved.cacheID); err != nil {
 		return err
 	}
+	t.noteSources(resolved)
 	ids, err := t.fileRows(ctx, resolved.streams)
 	if err != nil {
 		return err
@@ -329,8 +352,10 @@ func (t *tail) fileRows(ctx context.Context, streams []stream) ([]int64, error) 
 	return t.reg.PutStreams(ctx, rows)
 }
 
-// newReader is a reader of st's instance, filed at row, going newer.
+// newReader is a reader of st's instance, filed at row, going newer. The hole the
+// start cursor owes the instance is the reader's from here (startOf).
 func (t *tail) newReader(st stream, row int64) *tailReader {
+	delete(t.unread, keyOf(st))
 	return &tailReader{r: &reader{file: t.reg.File(), st: st, row: row, dir: logline.Newer, keep: t.keep, lookBytes: t.s.set.lookBytes}}
 }
 
@@ -372,9 +397,17 @@ func (t *tail) keep(_ int64, message string) bool {
 }
 
 // run is the tail's loop. It catches up, starts the follows, then goes live until the
-// tail ends. A caller that stops taking frames delays only its own tail: its readers
-// stop walking and nothing else waits for them.
+// tail ends. A view that can give nothing more when the tail opens, its every source
+// already gone, ends at once, and a workload already deleted is named (sendDeleted). A
+// caller that stops taking frames delays only its own tail: its readers stop walking
+// and nothing else waits for them.
 func (t *tail) run(ctx context.Context, out chan<- TailFrame) error {
+	if ended, err := t.ending(ctx, out); ended || err != nil {
+		return err
+	}
+	if err := t.sendDeleted(ctx, out); err != nil {
+		return err
+	}
 	if err := t.catchUp(ctx, out); err != nil {
 		return err
 	}
@@ -764,18 +797,12 @@ func (tr *tailReader) standAtEdge(start readerStart) {
 // that comes to the end of its instance's lines is done, and a hole no line will carry
 // is a stream-skipped notice.
 func (t *tail) send(ctx context.Context, out chan<- TailFrame, tr *tailReader) error {
-	tr.r.budget = &walkBudget{}
-	tr.r.budget.left.Store(t.batchBytes)
-	res, d, err := tr.r.walkOn(ctx, t.batch)
+	res, d, err := t.walkBatch(ctx, tr)
 	if err != nil {
 		return err
 	}
-	for _, rec := range res.records {
-		rec = capMessage(rec, t.req.MaxMessageBytes, t.req.ForModel)
-		if err := sendTailFrame(ctx, out, TailFrame{Record: &rec}); err != nil {
-			return err
-		}
-		tr.sent = true
+	if err := t.sendRecords(ctx, out, tr, res.records); err != nil {
+		return err
 	}
 	switch {
 	case d != nil:
@@ -786,12 +813,38 @@ func (t *tail) send(ctx context.Context, out chan<- TailFrame, tr *tailReader) e
 	tr.state = readerDone
 	t.sharing.Add(-1)
 	tr.unlisten()
-	if res.hole == nil {
+	return t.sendHole(ctx, out, tr)
+}
+
+// walkBatch walks tr one batch on, within a turn's bytes of its own.
+func (t *tail) walkBatch(ctx context.Context, tr *tailReader) (readerResult, *logsync.Demand, error) {
+	tr.r.budget = &walkBudget{}
+	tr.r.budget.left.Store(t.batchBytes)
+	return tr.r.walkOn(ctx, t.batch)
+}
+
+// sendHole sends the hole tr passed that no line of it will carry, as a
+// stream-skipped notice.
+func (t *tail) sendHole(ctx context.Context, out chan<- TailFrame, tr *tailReader) error {
+	h := tr.r.hole
+	if h == nil {
 		return nil
 	}
 	tr.r.hole = nil
-	notice := holeNotice(tr.r.st.lineKey(), *res.hole)
+	notice := holeNotice(tr.r.st.lineKey(), *h)
 	return sendTailFrame(ctx, out, TailFrame{Notice: &notice})
+}
+
+// sendRecords sends records, tr's lines, each message capped as a page's.
+func (t *tail) sendRecords(ctx context.Context, out chan<- TailFrame, tr *tailReader, records []logline.Record) error {
+	for _, rec := range records {
+		rec = capMessage(rec, t.req.MaxMessageBytes, t.req.ForModel)
+		if err := sendTailFrame(ctx, out, TailFrame{Record: &rec}); err != nil {
+			return err
+		}
+		tr.sent = true
+	}
+	return nil
 }
 
 // liveBatch and liveBatchBytes are a tail's batch (tail.batch, tail.batchBytes).
@@ -900,7 +953,10 @@ func (t *tail) live(ctx context.Context, out chan<- TailFrame) error {
 			}
 		case <-settled:
 			settled = nil
-			if err := t.reconcile(ctx); err != nil {
+			if err := t.reconcile(ctx, out); err != nil {
+				return err
+			}
+			if ended, err := t.ending(ctx, out); ended || err != nil {
 				return err
 			}
 		case w := <-t.view.ended:
@@ -995,8 +1051,9 @@ func (t *tail) demand(ctx context.Context, tr *tailReader, d logsync.Demand) err
 
 // answered takes a, how a reader's demand ended, and answers whether the reader walks
 // again now. Covered and Cut walk again, across what the read proved. Live waits for
-// the reader's next wake, unless one came while the demand ran. An answer to a demand
-// the reader no longer waits on, since it left the view, is dropped.
+// the reader's next wake, unless one came while the demand ran. Replaced, as a deleted
+// pod's demand ends, waits for the view's next resolve, whatever it saved. An answer
+// to a demand the reader no longer waits on, since it left the view, is dropped.
 func (t *tail) answered(a demandAnswer) (walk bool, err error) {
 	tr, o := a.reader, a.outcome
 	if a.demand != tr.demand {
@@ -1018,17 +1075,75 @@ func (t *tail) answered(a demandAnswer) (walk bool, err error) {
 		tr.covered, tr.idle = nil, !woken
 		return woken, nil
 	case logsync.Replaced:
-		panic("not implemented: step 15") // coverage:ignore step 15 builds a live instance that restarts
+		// No request serves the instance as the read asked. The reader waits for the
+		// view's next resolve, which a commit may beat: a deleted pod's then sends what
+		// the read saved (drain).
+		tr.covered, tr.idle = nil, !woken
+		select {
+		case t.moved <- struct{}{}:
+		default:
+		}
+		return woken, nil
 	}
 	panic("not implemented: step 16") // coverage:ignore step 16 builds a live demand that fails or ends
 }
 
-// end is the frame that ends the tail, nil when it goes on: every instance excluded
-// and no source that can get a new pod (read-failed, or unauthorized when all are
-// denied), every source finished or gone (finished), or the view grown past MaxStreams
-// (too-many). It sends what the tail holds first.
+// end is the frame that ends the tail, nil when it goes on: every source gone
+// (finished), naming each once. Its readers have left the view (reconcile), a deleted
+// pod's having sent what the file holds of it. A hole no line will carry is a
+// stream-skipped notice first: one a reader kept for its next line, and one the start
+// cursor owes an instance the tail never read (unread).
 func (t *tail) end(ctx context.Context, out chan<- TailFrame) (*TailFrame, error) {
-	panic("not implemented: step 14")
+	if !t.allGone() {
+		return nil, nil
+	}
+	for tr := range t.readers() {
+		if err := t.sendHole(ctx, out, tr); err != nil {
+			return nil, err
+		}
+	}
+	for _, key := range slices.SortedFunc(maps.Keys(t.unread), compareInstances) {
+		notice := holeNotice(lineKeyOfGone(key), t.unread[key])
+		if err := sendTailFrame(ctx, out, TailFrame{Notice: &notice}); err != nil {
+			return nil, err
+		}
+	}
+	return &TailFrame{Ended: new(goneEnding(t.start.scope.Sources))}, nil
+}
+
+// ending sends the frame that ends the tail (end), when it ends now, and answers
+// whether it did.
+func (t *tail) ending(ctx context.Context, out chan<- TailFrame) (bool, error) {
+	f, err := t.end(ctx, out)
+	if err != nil || f == nil {
+		return false, err
+	}
+	return true, sendTailFrame(ctx, out, *f)
+}
+
+// drain sends the lines the file holds of tr, whose pod is deleted, past its place: a
+// batch a walk, each within a turn's bytes, up to the first gap. No request serves a
+// deleted pod, so the gap is not demanded, and a demand in flight is cancelled, its
+// answer dropped; what it saved is sent. A hole no line carried is a stream-skipped
+// notice.
+func (t *tail) drain(ctx context.Context, out chan<- TailFrame, tr *tailReader) error {
+	if tr.stopDemand != nil {
+		tr.stopDemand()
+	}
+	tr.demand, tr.stopDemand = nil, nil
+	for {
+		res, d, err := t.walkBatch(ctx, tr)
+		if err != nil {
+			return err
+		}
+		if err := t.sendRecords(ctx, out, tr, res.records); err != nil {
+			return err
+		}
+		// A walk that spent its bytes stops Cut with saved lines ahead.
+		if d != nil || res.stop.kind != stopFull && res.stop.kind != stopCut {
+			return t.sendHole(ctx, out, tr)
+		}
+	}
 }
 
 // release gives back a reader's follow, then its handle, either nil, on a goroutine

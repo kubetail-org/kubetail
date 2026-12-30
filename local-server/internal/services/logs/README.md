@@ -1082,6 +1082,8 @@ sends none of them.
   the tail's start when it appears. The same holds for a container that has not started.
 - Under a node filter, a pod's lines stop when its node no longer passes the filter, and start
   when it does.
+- A deleted pod leaves the view once the lines the log file holds of it are sent. A pod is
+  deleted once the cluster cache records that the cluster deleted it.
 - A pod with a deleted pod's name and another UID is another pod.
 
 Example: a rollout adds `web-3` and deletes `web-1`. The tail goes on with `web-2` and `web-3`,
@@ -1161,7 +1163,9 @@ A source is **finished** or **gone** when no new line can come from it:
 - A Job source is finished when the Job is Complete or Failed and its pods are finished.
 - No other workload source is ever finished. A Deployment, a CronJob and the others can get new
   pods.
-- A pod named by itself, or a source bound to a UID, is gone when its object is deleted.
+- A pod named by itself or bound to a UID is gone once the cluster cache records that the
+  cluster deleted it. An object the cache merely lacks is not gone.
+- No workload source is ever gone.
 
 These end nothing:
 
@@ -1169,6 +1173,8 @@ These end nothing:
   scaled to zero.
 - A workload whose every instance is excluded. It may still get new pods.
 - A pod deleted from a workload, which can still get new pods.
+- A deleted workload bound to a UID. The tail names it in a `source-deleted` notice, reads the
+  pods it leaves until each is deleted, and waits.
 - A container not started yet, and a previous instance.
 - A quiet connection that closes with no error.
 - A caller that stops taking frames (G46).
@@ -1385,6 +1391,8 @@ the message gets its rest as a line at that part's time, as G49 says of a rest s
 | A container restarted, and the cluster cache lagged it or the restart fell within one second | Nothing. A later page corrects it under G25's conditions. An open tail is not corrected (G45) |
 | A pod was deleted and another created under its name, and the cluster cache lagged it | Nothing. The new pod's lines can be delivered under the old pod's instance, until a later page under G25's conditions |
 | A late line was dropped, or its pod deleted, before the next page | Nothing (G12) |
+| A workload bound to a UID was deleted under a tail | A `source-deleted` notice. The tail reads the pods it leaves and does not end (G42) |
+| A workload bound to a UID was deleted, and the cluster cache forgot it before its pods were | Nothing. Its pods leave the view (G42) |
 | A caller stopped taking a tail's frames, and the cluster dropped lines meanwhile | A hole on the next record of that instance (G46) |
 | The node's clock was set back between two instances of one container | Nothing. A page interleaves them by timestamp, and each record names its instance (G14) |
 | A pod joined a tail that started from now, on a node whose clock disagrees with the user's machine's | Nothing. It is read from a slightly different moment (G39) |

@@ -74,15 +74,19 @@ const (
 // source's state and its object's UID, by the source's index, the UID empty for one
 // the mirror lacks. noNodes is a label filter the read could not apply for want of
 // nodes, which refuses a page and a tail's open. For a tail, starting is whether a
-// container the view reads has no log yet, which the tail waits for.
+// container the view reads has no log yet, which the tail waits for, and deleted
+// whether the mirror records the deletion of each source's bound UID under its name.
+// deletedPods is each pod a running tail asked about whose deletion the mirror records.
 type resolvedScope struct {
-	cacheID    cluster.ClusterCacheID
-	serverUID  string
-	streams    []stream
-	states     []SourceState
-	sourceUIDs []string
-	starting   bool
-	noNodes    error
+	cacheID     cluster.ClusterCacheID
+	serverUID   string
+	streams     []stream
+	states      []SourceState
+	sourceUIDs  []string
+	starting    bool
+	deleted     []bool
+	deletedPods map[string]bool
+	noNodes     error
 }
 
 // instances is the instances resolved reads, in its order.
@@ -255,6 +259,12 @@ func (st stream) instanceCursor() logline.Cursor {
 // not mirror and a view of more than MaxStreams containers. A resolve pinned to
 // serverUID ("" for any) reads no cache of another server: ErrIdentityMismatch.
 func resolveScope(ctx context.Context, svc cluster.Service, id cluster.ClusterID, serverUID string, scope Scope, forTail bool) (resolvedScope, error) {
+	return resolveWith(ctx, svc, id, serverUID, scope, forTail, nil)
+}
+
+// resolveWith is resolveScope, which also answers the deletion of which of pods, the
+// UIDs of the pods a running tail reads, the mirror records, over the same reading.
+func resolveWith(ctx context.Context, svc cluster.Service, id cluster.ClusterID, serverUID string, scope Scope, forTail bool, pods []string) (resolvedScope, error) {
 	var resolved resolvedScope
 	err := svc.CachedData().ReadActive(ctx, id, serverUID, maxRows, maxBytes, func(q cluster.CacheReading, active cluster.ActiveCluster) error {
 		r := reading{q}
@@ -271,13 +281,21 @@ func resolveScope(ctx context.Context, svc cluster.Service, id cluster.ClusterID
 			return err
 		}
 		starting := false
+		var deleted []bool
 		if forTail {
 			if starting, err = r.starting(scope); err != nil {
 				return err
 			}
+			if deleted, err = r.deleted(scope, uids); err != nil {
+				return err
+			}
+		}
+		deletedPods, err := r.deletedPods(pods)
+		if err != nil {
+			return err
 		}
 		// Set whole, never appended to: ReadActive may run this twice.
-		resolved = resolvedScope{cacheID: active.Cache.ID, serverUID: active.Cache.Spec.ServerUID, streams: streams, states: states, sourceUIDs: uids, starting: starting, noNodes: deferred}
+		resolved = resolvedScope{cacheID: active.Cache.ID, serverUID: active.Cache.Spec.ServerUID, streams: streams, states: states, sourceUIDs: uids, starting: starting, deleted: deleted, deletedPods: deletedPods, noNodes: deferred}
 		return nil
 	})
 	if err != nil {
@@ -363,9 +381,10 @@ func (r reading) streamsOf(scope Scope) ([]stream, []SourceState, []string, erro
 		}
 	}
 	if len(streams) == 0 {
-		// The UIDs go with NoNodes: a running tail judges by them which sources are gone.
+		// The states and UIDs go with NoNodes: a running tail judges by them which
+		// sources are gone.
 		if err := r.nodesListed(scope.Filters); err != nil {
-			return nil, nil, uids, err
+			return nil, states, uids, err
 		}
 	}
 	return streams, states, uids, nil
@@ -624,6 +643,59 @@ WHERE p.api_version = 'v1' AND p.kind = 'Pod' AND ` + cond + `)
 `
 }
 
+// confirmedDeletion is the condition that the deleted_objects row d records a
+// deletion the cluster made: a watch's delete, or a relist's prune a watch's delete
+// then confirmed. A prune alone may be an object the cache could not write, which it
+// revives once it can.
+const confirmedDeletion = `(d.is_relisted = 0 OR d.confirmed_at IS NOT NULL)`
+
+// deleted is whether the mirror records the deletion of each source of scope, bound to
+// a UID that uids shows it lacks, under the source's name (confirmedDeletion), by the
+// source's index. An object the mirror merely lacks may not be listed yet, as after a
+// cache clear.
+func (r reading) deleted(scope Scope, uids []string) ([]bool, error) {
+	out := make([]bool, len(scope.Sources))
+	for i, src := range scope.Sources {
+		if src.UID == "" || uids[i] != "" {
+			continue
+		}
+		kind, err := kindOf(src)
+		if err != nil { // coverage:ignore streamsOf refused an unknown kind before resolveScope asks
+			return nil, err
+		}
+		rows, err := r.rows(`SELECT 1 FROM deleted_objects d WHERE d.uid = ? AND d.api_version = ? AND d.kind = ? AND d.namespace = ? AND d.name = ? AND `+confirmedDeletion,
+			src.UID, kind.apiVersion, kind.kind, src.Namespace, src.Name)
+		if err != nil {
+			return nil, err
+		}
+		out[i] = len(rows) > 0
+	}
+	return out, nil
+}
+
+// deletedPods is each of pods, pod UIDs, whose deletion the mirror records
+// (confirmedDeletion): a pod it merely lacks may be one a clear of its kind took out.
+// One row answers, so no count of pods cuts it at the row cap.
+func (r reading) deletedPods(pods []string) (map[string]bool, error) {
+	if len(pods) == 0 {
+		return nil, nil
+	}
+	rows, err := r.rows(`SELECT json_group_array(j.value) FROM json_each(?) j
+WHERE EXISTS (SELECT 1 FROM deleted_objects d WHERE d.api_version = 'v1' AND d.kind = 'Pod' AND d.uid = j.value AND `+confirmedDeletion+`)`, jsonList(pods))
+	if err != nil {
+		return nil, err
+	}
+	var gone []string
+	if err := json.Unmarshal([]byte(cluster.CellText(rows[0][0])), &gone); err != nil { // coverage:ignore json_group_array writes a JSON array
+		return nil, err
+	}
+	out := map[string]bool{}
+	for _, uid := range gone {
+		out[uid] = true
+	}
+	return out, nil
+}
+
 // starting is whether a container view reads has no log yet: its pod not yet
 // started, or the container waiting for its first instance. A previous instance
 // never starts.
@@ -691,17 +763,32 @@ func unixNano(t time.Time) int64 {
 // controller references alone, so the walk reads only the objects it controls.
 // Depth 8 bounds the walk, as the ancestors view's does, so an owner cycle ends.
 // A source bound to a UID reads its object alone, never one recreated under its name.
+// A bound workload's walk starts from its UID only where the mirror holds that object
+// under src's name, live or deleted, so the pods of one deleted are read while they
+// stand, and a UID the mirror cannot tie to src's name reads nothing.
 func podsOf(src ScopeSource, kind mirrorKind) (string, []any) {
 	if src.Kind == SourcePod {
 		bound, boundArgs := boundTo("p.uid", src)
 		return "p.namespace = ? AND p.name = ?" + bound, append([]any{src.Namespace, src.Name}, boundArgs...)
 	}
-	bound, boundArgs := boundTo("o.uid", src)
+	named, namedArgs := `o.api_version = ? AND o.kind = ? AND o.namespace = ? AND o.name = ?`, []any{kind.apiVersion, kind.kind, src.Namespace, src.Name}
+	top, topArgs := `SELECT o.uid, 0 FROM objects o WHERE `+named, namedArgs
+	if src.UID != "" {
+		top = `SELECT ?, 0 WHERE EXISTS (SELECT 1 FROM objects o WHERE o.uid = ? AND ` + named + `)
+OR EXISTS (SELECT 1 FROM deleted_objects o WHERE o.uid = ? AND ` + named + `)`
+		topArgs = slices.Concat([]any{src.UID, src.UID}, namedArgs, []any{src.UID}, namedArgs)
+	}
 	return `p.namespace = ? AND p.uid IN (WITH RECURSIVE down(uid, depth) AS (
-SELECT o.uid, 0 FROM objects o WHERE o.api_version = ? AND o.kind = ? AND o.namespace = ? AND o.name = ?` + bound + `
+` + top + `
 UNION ALL
 SELECT r.object_uid, down.depth + 1 FROM down JOIN owners r ON r.owner_uid = down.uid WHERE r.is_controller = 1 AND down.depth < 8
-) SELECT uid FROM down)`, append([]any{src.Namespace, kind.apiVersion, kind.kind, src.Namespace, src.Name}, boundArgs...)
+) SELECT uid FROM down)`, append([]any{src.Namespace}, topArgs...)
+}
+
+// jsonList is list as a JSON array, one statement arg however long it is.
+func jsonList(list []string) string {
+	b, _ := json.Marshal(list)
+	return string(b)
 }
 
 // boundTo is the condition that column holds the UID src is bound to, with the args

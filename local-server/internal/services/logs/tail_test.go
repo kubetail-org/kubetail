@@ -810,11 +810,14 @@ func tailOf(t *testing.T, svc *Service, req TailRequest) (resp TailResponse, dro
 	return resp, drop
 }
 
-// takeFrame is the next frame of frames.
+// takeFrame is the next frame of frames, which must not have closed.
 func takeFrame(t *testing.T, frames <-chan TailFrame) TailFrame {
 	t.Helper()
 	select {
-	case f := <-frames:
+	case f, ok := <-frames:
+		if !ok {
+			t.Fatal("the tail ended with no frame")
+		}
 		return f
 	case <-time.After(testutil.Timeout): // coverage:ignore the failsafe arm: reaching it waits out Timeout
 		t.Fatal("no frame came")
@@ -1597,7 +1600,11 @@ func runLive(t *testing.T, tl *tail) <-chan TailFrame {
 func noFrame(t *testing.T, frames <-chan TailFrame) {
 	t.Helper()
 	select {
-	case f := <-frames:
+	case f, ok := <-frames:
+		if !ok {
+			t.Error("the tail ended")
+			return
+		}
 		t.Errorf("an unexpected frame: %+v", f)
 	case <-time.After(50 * time.Millisecond):
 	}
@@ -2626,6 +2633,463 @@ func TestCatchingUpSharesAQueryAmongTheInstancesBehind(t *testing.T) {
 			assert.Len(t, s.RequestsOf("prod/web-1/app"), probes+tc.want)
 		})
 	}
+}
+
+// markGone gives tl scope, its pod sources each gone or not, as a resolve leaves it.
+func markGone(tl *tail, scope Scope, gone ...bool) {
+	tl.start.scope, tl.gone, tl.deleted = scope, gone, slices.Clone(gone)
+}
+
+// A deleted pod's reader sends what the file holds of its instance, a batch a walk. A
+// demand in flight is cancelled, and its reader sends what the file holds too. With
+// every source gone, the tail then ends finished, naming each (step 14, case 9, G42).
+func TestATailWhoseEverySourceIsGoneEndsAfterWhatItHolds(t *testing.T) {
+	t.Parallel()
+	file, web1, web2 := liveFile(t, t.TempDir())
+	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(web1, 0, 5), web2Fill(web2, 3, 3)}, false)
+	require.NoError(t, err)
+	tl := liveTailOf(
+		liveReader(file, web1, web1Stream(), liveEnd, fromStart),
+		liveReader(file, web2, web2Running(), liveEnd, posAt(3*time.Second).Prev()))
+	waiting := tl.containers[podContainer{podUID: "uid-web-2", container: "app"}].readers[0]
+	cancelled := false
+	waiting.demand, waiting.stopDemand = &logsync.Demand{}, func() { cancelled = true }
+	markGone(tl, web1Web2, true, true)
+	tl.batch = 2
+	out := make(chan TailFrame, 100)
+
+	for tr := range tl.readers() {
+		require.NoError(t, tl.drain(t.Context(), out, tr))
+	}
+	f, err := tl.end(t.Context(), out)
+	require.NoError(t, err)
+	close(out)
+
+	require.NotNil(t, f)
+	assert.Equal(t, new(goneEnding(web1Web2.Sources)), f.Ended)
+	var records []logline.Record
+	for f := range out {
+		records = append(records, *f.Record)
+	}
+	assert.ElementsMatch(t, append(web1Records(0, 5), line("web-2", "app", 3*time.Second, "web-2 3")), records)
+	assert.True(t, cancelled)
+	assert.Nil(t, waiting.demand)
+}
+
+// A deleted pod's reader whose lines cannot all be sent, its caller gone after the
+// first or its file closed, fails with that error.
+func TestADeletedPodsReaderThatCannotSendWhatTheFileHoldsFails(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		// spoil breaks the sending of a tail over file, whose frames go to out under a
+		// context cancel ends.
+		spoil func(out chan TailFrame, cancel context.CancelFunc, file *logstore.Store) error
+		err   error
+	}{
+		{"cancelled", func(out chan TailFrame, cancel context.CancelFunc, _ *logstore.Store) error {
+			go func() {
+				<-out
+				cancel()
+			}()
+			return nil
+		}, context.Canceled},
+		{"closed", func(_ chan TailFrame, _ context.CancelFunc, file *logstore.Store) error {
+			return file.Close()
+		}, logstore.ErrClosed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			file, row := readerFile(t)
+			_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 5)}, false)
+			require.NoError(t, err)
+			tl := liveTailOf(liveReader(file, row, web1Stream(), liveEnd, fromStart))
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			out := make(chan TailFrame)
+			require.NoError(t, tc.spoil(out, cancel, file))
+
+			require.ErrorIs(t, tl.drain(ctx, out, tl.containers[web1App].readers[0]), tc.err)
+		})
+	}
+}
+
+// A tail that cannot name a hole as it ends, its caller gone, fails with the cancel
+// and sends no ending.
+func TestATailThatCannotNameAHoleFailsToEnd(t *testing.T) {
+	t.Parallel()
+	file, row := readerFile(t)
+	tl := liveTailOf(liveReader(file, row, web1Stream(), liveEnd, fromStart))
+	tl.containers[web1App].readers[0].r.hole = holeOver(posAt(11*time.Second).TS, posAt(12*time.Second).TS)
+	markGone(tl, web1Scope, true)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	ended, err := tl.ending(ctx, make(chan TailFrame))
+
+	require.ErrorIs(t, err, context.Canceled)
+	assert.False(t, ended)
+}
+
+// A tail from a cursor that owes web-1 a hole, opened once web-1 is deleted, has no
+// reader to carry it: the tail names the hole before it ends. A caller gone by then
+// fails the ending with the cancel (G21, G42).
+func TestATailEndingNamesAHoleItsCursorOwesAnInstanceItNeverRead(t *testing.T) {
+	t.Parallel()
+	key := instanceKey{Namespace: "prod", PodName: "web-1", ContainerName: "app", ContainerID: "c-web-1"}
+	hole := holeOver(posAt(9*time.Second).TS, posAt(40*time.Second).TS)
+	start := pageCursor{scope: web1Scope, positions: map[instanceKey]position{key: {hole: hole}}}
+	gone := func() *tail {
+		tl := newTail(nil, "7", nil, nil, start, nil, TailRequest{})
+		markGone(tl, web1Scope, true)
+		return tl
+	}
+
+	out := make(chan TailFrame, 10)
+	ended, err := gone().ending(t.Context(), out)
+	close(out)
+	require.NoError(t, err)
+	assert.True(t, ended)
+	assert.Equal(t, new(holeNotice(lineKeyOfGone(key), *hole)), (<-out).Notice)
+	assert.Equal(t, new(goneEnding(web1Scope.Sources)), (<-out).Ended)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	ended, err = gone().ending(ctx, make(chan TailFrame))
+	require.ErrorIs(t, err, context.Canceled)
+	assert.False(t, ended)
+}
+
+// A tail with a source left goes on, and sends nothing.
+func TestATailWithASourceLeftDoesNotEnd(t *testing.T) {
+	t.Parallel()
+	file, row := readerFile(t)
+	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 5)}, false)
+	require.NoError(t, err)
+	tl := liveTailOf(liveReader(file, row, web1Stream(), liveEnd, fromStart))
+	markGone(tl, web1Web2, true, false)
+	out := make(chan TailFrame, 100)
+
+	ended, err := tl.ending(t.Context(), out)
+
+	require.NoError(t, err)
+	assert.False(t, ended)
+	assert.Empty(t, out)
+	assert.Equal(t, readerReading, tl.containers[web1App].readers[0].state)
+}
+
+// A tail of a pod bound to a UID the mirror keeps as deleted has nothing to wait for:
+// it ends at once, finished, naming the pod, and gives back what it holds (G42).
+func TestATailOfASourceAlreadyGoneEndsAtOnce(t *testing.T) {
+	t.Parallel()
+	mirror := webMirror(t)
+	mirror.store.Delete(t, webObjects()[2])
+	svc, f := serviceOver(t, mirror, twoWebs())
+	held := claimsHeld(f)
+	scope := podSource("web-1", false, "app")
+	scope.Sources[0].UID = "uid-web-1"
+
+	resp, err := svc.TailFromCursor(t.Context(), "7", TailRequest{Scope: scope, Since: timeAt(0)})
+	require.NoError(t, err)
+	var frames []TailFrame
+	for f := range resp.Frames.Frames {
+		frames = append(frames, f)
+	}
+
+	require.NoError(t, resp.Frames.Err())
+	assert.Equal(t, []TailFrame{{Ended: new(refusal.New(refusal.CodeFinished, "pods/web-1 in prod was deleted"))}}, frames)
+	require.Eventually(t, func() bool { return held() == 0 }, testutil.Timeout, time.Millisecond)
+}
+
+// endedFrame is the next frame of frames past any lines, which must end the tail. A
+// notice in its place fails the test naming it, and so does a tail that ended with no
+// frame, with its error.
+func endedFrame(t *testing.T, frames *cluster.Stream[TailFrame]) *refusal.Refusal {
+	t.Helper()
+	for {
+		select {
+		case f, ok := <-frames.Frames:
+			switch {
+			case !ok:
+				t.Fatalf("the tail ended with no frame: %v", frames.Err())
+			case f.Notice != nil:
+				t.Fatalf("a notice, not the tail's end: %+v", *f.Notice)
+			case f.Ended != nil:
+				return f.Ended
+			}
+		case <-time.After(testutil.Timeout): // coverage:ignore the failsafe arm: reaching it waits out Timeout
+			t.Fatal("no frame came")
+		}
+	}
+}
+
+// A tail of the pod web-1 alone ends when web-1 is deleted, and when a pod of its name
+// with another UID stands in its place, with no frame naming the deletion (step 14,
+// case 7, G42).
+func TestATailOfAPodEndsWhenThePodIsGone(t *testing.T) {
+	t.Parallel()
+	finished := refusal.New(refusal.CodeFinished, "pods/web-1 in prod was deleted")
+	for _, tc := range []struct {
+		name  string
+		frame cluster.CollectionWatchFrameType
+		after func(*fakeService)
+	}{
+		{"deleted", cluster.CollectionWatchFrameDeleted, func(*fakeService) {}},
+		{"replaced", cluster.CollectionWatchFrameModified, func(f *fakeService) {
+			f.store.Apply(t, pod("web-1", "uid-web-1b", "node-a", nil, container{name: "app"}))
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := webMirror(t)
+			svc, _ := movingService(t, f, twoWebs())
+			resp, _ := tailOf(t, svc, TailRequest{Scope: web1Scope, Since: timeAt(0)})
+			takeRecords(t, resp.Frames.Frames, 2)
+
+			f.betweenReadings(func() {
+				f.store.Delete(t, webObjects()[2])
+				tc.after(f)
+			})
+			tell(t, f.pods, bookmark)
+			tell(t, f.pods, uidFrame(tc.frame, "web-1", "uid-web-1"))
+
+			assert.Equal(t, &finished, endedFrame(t, resp.Frames))
+			for range resp.Frames.Frames {
+			}
+			assert.NoError(t, resp.Frames.Err())
+		})
+	}
+}
+
+// A live demand ends Replaced, as one of a deleted pod does once the mirror no longer
+// shows it: no request serves the instance as the read asked. The reader waits for
+// the view's next resolve, which the tail asks for, and the tail goes on, whether or
+// not the read saved a line first. A ping the view has yet to take stands for this one
+// too (step 14, case 7, G39, G42).
+func TestAReplacedDemandWaitsForTheView(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		pending bool
+		edge    *logstore.Pos
+	}{
+		{"no ping waits", false, nil},
+		{"a ping waits", true, nil},
+		{"the read saved a line", false, new(posAt(21 * time.Second))},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			file, row := readerFile(t)
+			tl := liveTailOf(liveReader(file, row, web1Stream(), liveEnd, logstore.Oldest))
+			tr := tl.containers[web1App].readers[0]
+			d := logsync.Demand{At: logstore.Oldest}
+			tr.demand, tr.covered = &d, &d.At
+			if tc.pending {
+				tl.moved <- struct{}{}
+			}
+
+			walk, err := tl.answered(demandAnswer{reader: tr, demand: &d, outcome: logsync.Outcome{Ending: logsync.Replaced, Edge: tc.edge}})
+
+			require.NoError(t, err)
+			assert.False(t, walk)
+			assert.True(t, tr.idle)
+			assert.Nil(t, tr.covered)
+			assert.Len(t, tl.moved, 1)
+		})
+	}
+}
+
+// A view of web-1 and web-2 goes on with web-2 once web-1 is deleted, and ends once
+// both are, naming both (step 14, cases 2 and 9, G39, G42).
+func TestAViewOfTwoPodsEndsOnceBothAreDeleted(t *testing.T) {
+	t.Parallel()
+	f := webMirror(t)
+	svc, resolves := movingService(t, f, twoWebs())
+	resp, _ := tailOf(t, svc, TailRequest{Scope: web1Web2, Since: timeAt(0)})
+	takeRecords(t, resp.Frames.Frames, 4)
+	resolves.Drain()
+
+	f.betweenReadings(func() { f.store.Delete(t, webObjects()[2]) })
+	tell(t, f.pods, bookmark)
+	tell(t, f.pods, uidFrame(cluster.CollectionWatchFrameDeleted, "web-1", "uid-web-1"))
+	resolves.Await(t, "the resolve after web-1's deletion")
+	noFrame(t, resp.Frames.Frames)
+
+	f.betweenReadings(func() { f.store.Delete(t, webObjects()[3]) })
+	tell(t, f.pods, uidFrame(cluster.CollectionWatchFrameDeleted, "web-2", "uid-web-2"))
+
+	assert.Equal(t, new(goneEnding(web1Web2.Sources)), endedFrame(t, resp.Frames))
+}
+
+// tailing marks a tail's context, so a hold on the mirror's readings holds only the
+// tail's resolve, not a syncer's look at the mirror.
+type tailing struct{}
+
+// deleteWeb1Unsent deletes web-1 from f's mirror while the file of svc holds a line of
+// it, at 10:00:21, that the tail under a tailing context has not sent: the tail's next
+// resolve waits before it reads the mirror while s writes the line, the file saves it
+// and web-1 is deleted.
+func deleteWeb1Unsent(t *testing.T, svc *Service, f *fakeService, s *logstest.Server) {
+	t.Helper()
+	held, release := make(chan struct{}), make(chan struct{})
+	var hold atomic.Bool
+	hold.Store(true)
+	f.set(func() {
+		f.beforeReading = func(ctx context.Context) {
+			if ctx.Value(tailing{}) != nil && hold.CompareAndSwap(true, false) {
+				close(held)
+				select {
+				case <-release:
+				case <-ctx.Done(): // coverage:ignore the failsafe arm: the test releases the resolve
+				}
+			}
+		}
+	})
+	tell(t, f.pods, bookmark)
+	tell(t, f.pods, uidFrame(cluster.CollectionWatchFrameModified, "web-1", "uid-web-1"))
+	testutil.Wait(t, held, "the held resolve")
+	reg, err := svc.registry("7", f.active.Cache.ID, f.active.Cache.Spec.ServerUID)
+	require.NoError(t, err)
+	ids, err := reg.PutStreams(t.Context(), []logstore.Stream{rowOf("web-1", "app")})
+	require.NoError(t, err)
+	writeWeb(s, "web-1", 21)
+	awaitSaved(t, &reader{file: reg.File(), row: ids[0]}, 21)
+	f.store.Delete(t, webObjects()[2])
+	close(release)
+}
+
+// A tail of the pod web-1 alone, whose file holds a line of web-1 it has not sent when
+// web-1 is deleted, sends the line, then ends (step 14, case 7, G39, G42).
+func TestATailOfADeletedPodSendsWhatTheFileHoldsBeforeItEnds(t *testing.T) {
+	t.Parallel()
+	s := twoWebs()
+	f := webMirror(t)
+	svc, _ := movingService(t, f, s)
+	ctx, cancel := context.WithCancel(context.WithValue(t.Context(), tailing{}, true))
+	resp, err := svc.TailFromCursor(ctx, "7", TailRequest{Scope: web1Scope, Since: timeAt(0)})
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		cancel()
+		for range resp.Frames.Frames {
+		}
+	})
+	takeRecords(t, resp.Frames.Frames, 2)
+
+	deleteWeb1Unsent(t, svc, f, s)
+
+	assert.Equal(t, []int{21}, secondsOf(takeRecords(t, resp.Frames.Frames, 1)))
+	assert.Equal(t, new(refusal.New(refusal.CodeFinished, "pods/web-1 in prod was deleted")), endedFrame(t, resp.Frames))
+}
+
+// A tail of the Deployment web bound to its UID, opened once the Deployment is
+// deleted, names it in a notice first, then reads the pods it leaves (G42).
+func TestATailOfAWorkloadAlreadyDeletedNamesItAtOnce(t *testing.T) {
+	t.Parallel()
+	f := webMirror(t)
+	f.store.Delete(t, webObjects()[0])
+	svc, _ := movingService(t, f, twoWebs())
+	scope := Scope{Sources: []ScopeSource{{Namespace: "prod", Kind: SourceDeployment, Name: "web", UID: "dep-web", Containers: []string{"app"}}}}
+
+	resp, _ := tailOf(t, svc, TailRequest{Scope: scope, Since: timeAt(0)})
+
+	notice := takeFrame(t, resp.Frames.Frames).Notice
+	assert.Equal(t, &Notice{Code: refusal.CodeSourceDeleted, Message: "deployments/web in prod was deleted"}, notice)
+	assert.Len(t, takeRecords(t, resp.Frames.Frames, 4), 4)
+}
+
+// A tail of the Deployment whose pods all leave, as one scaled to zero, waits, and
+// reads the pod it is scaled back to from the tail's start (step 14, case 8, G42).
+func TestATailOfADeploymentScaledToZeroWaitsForItsPods(t *testing.T) {
+	t.Parallel()
+	f := webMirror(t)
+	svc, resolves := movingService(t, f, web3Server())
+	resp, _ := tailOf(t, svc, TailRequest{Scope: webScope, Since: timeAt(time.Second)})
+	takeRecords(t, resp.Frames.Frames, 3)
+	resolves.Drain()
+
+	objects := webObjects()
+	f.betweenReadings(func() {
+		f.store.Delete(t, objects[2])
+		f.store.Delete(t, objects[3])
+	})
+	tell(t, f.pods, bookmark)
+	tell(t, f.pods, uidFrame(cluster.CollectionWatchFrameDeleted, "web-1", "uid-web-1"))
+	tell(t, f.pods, uidFrame(cluster.CollectionWatchFrameDeleted, "web-2", "uid-web-2"))
+	resolves.Await(t, "the resolve after the scale to zero")
+	noFrame(t, resp.Frames.Frames)
+
+	f.store.Apply(t, webPod("web-3", "node-a", container{name: "app"}))
+	tell(t, f.pods, podFrame(cluster.CollectionWatchFrameAdded, "web-3"))
+
+	joined := takeRecords(t, resp.Frames.Frames, 2)
+	assert.Equal(t, []int{2, 8}, secondsOf(joined))
+	assert.Equal(t, []string{"web-3", "web-3"}, podsOfRecords(joined))
+}
+
+// A tail of the Deployment web bound to its UID, as the dashboard binds it, goes on
+// once the Deployment is deleted: it names the Deployment in a notice and reads the
+// pods it leaves. web-1, deleted while the file holds a line of it the tail has not
+// sent, sends the line and leaves. Once web-2 is deleted too the tail waits: it does
+// not end (step 14, G42).
+func TestATailOfADeletedWorkloadNamesItAndReadsThePodsItLeaves(t *testing.T) {
+	t.Parallel()
+	s := twoWebs()
+	f := webMirror(t)
+	svc, resolves := movingService(t, f, s)
+	scope := Scope{Sources: []ScopeSource{{Namespace: "prod", Kind: SourceDeployment, Name: "web", UID: "dep-web", Containers: []string{"app"}}}}
+	ctx, cancel := context.WithCancel(context.WithValue(t.Context(), tailing{}, true))
+	resp, err := svc.TailFromCursor(ctx, "7", TailRequest{Scope: scope, Since: timeAt(0)})
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		cancel()
+		for range resp.Frames.Frames {
+		}
+	})
+	takeRecords(t, resp.Frames.Frames, 4)
+	resolves.Drain()
+	objects := webObjects()
+	deployments := f.workload("deployments")
+	deleted := cluster.ClusterCachedDataObjectCollectionWatchFrame{Type: cluster.CollectionWatchFrameDeleted, Object: &cluster.ClusterCachedDataObject{UID: "dep-web", APIVersion: "apps/v1", Kind: "Deployment", Namespace: "prod", Name: "web"}}
+
+	f.betweenReadings(func() { f.store.Delete(t, objects[0]) })
+	tell(t, deployments, bookmark)
+	tell(t, deployments, deleted)
+	resolves.Await(t, "the resolve after the Deployment's deletion")
+	notice := takeFrame(t, resp.Frames.Frames).Notice
+	assert.Equal(t, &Notice{Code: refusal.CodeSourceDeleted, Message: "deployments/web in prod was deleted"}, notice)
+	noFrame(t, resp.Frames.Frames)
+
+	deleteWeb1Unsent(t, svc, f, s)
+
+	web1 := takeRecords(t, resp.Frames.Frames, 1)
+	assert.Equal(t, []string{"web-1"}, podsOfRecords(web1))
+	assert.Equal(t, []int{21}, secondsOf(web1))
+	resolves.Await(t, "the resolve after web-1's deletion")
+	noFrame(t, resp.Frames.Frames)
+
+	f.betweenReadings(func() { f.store.Delete(t, objects[3]) })
+	tell(t, f.pods, uidFrame(cluster.CollectionWatchFrameDeleted, "web-2", "uid-web-2"))
+	resolves.Await(t, "the resolve after web-2's deletion")
+	noFrame(t, resp.Frames.Frames)
+}
+
+// A tail of the pod web-3 before the mirror shows it waits, reads it from the tail's
+// start once it comes, and ends once it is deleted: the tail bound it to its UID
+// (step 14, cases 7 and 10, G39, G42).
+func TestATailOfAPodNotYetShownWaitsAndEndsWhenItIsGone(t *testing.T) {
+	t.Parallel()
+	f := webMirror(t)
+	svc, _ := movingService(t, f, web3Server())
+	resp, _ := tailOf(t, svc, TailRequest{Scope: podSource("web-3", false, "app"), Since: timeAt(time.Second)})
+	noFrame(t, resp.Frames.Frames)
+
+	web3 := webPod("web-3", "node-a", container{name: "app"})
+	joinWeb3(t, f)
+	assert.Equal(t, []int{2, 8}, secondsOf(takeRecords(t, resp.Frames.Frames, 2)))
+
+	f.betweenReadings(func() { f.store.Delete(t, web3) })
+	tell(t, f.pods, podFrame(cluster.CollectionWatchFrameDeleted, "web-3"))
+	assert.Equal(t, new(refusal.New(refusal.CodeFinished, "pods/web-3 in prod was deleted")), endedFrame(t, resp.Frames))
 }
 
 // A tail whose log file closes while it opens, between one instance's handle and the

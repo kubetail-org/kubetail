@@ -61,8 +61,18 @@ reader is started or stopped.
   the deletion.
 - **A tail of a workload waits when its last pods leave**, as a Deployment scaled to zero and
   back has it.
+- **Only the mirror's record of a deletion says an object is deleted.** One the mirror lacks
+  may not be listed yet, and one a relist pruned may come back.
+- **No workload is ever gone.** Nothing in the mirror says a workload's last pod has left: its
+  kinds may still be listing, and its records are trimmed. A deleted workload bound to a UID is
+  named in a `source-deleted` notice, once. Its pods are read until each is deleted, and the
+  tail waits.
 - **A view of several sources ends once every one is gone**, naming each once.
 - **A pod deleted under a view that names other sources** leaves the others followed.
+- **A deleted pod's saved lines are sent first**, whatever source led to it: what the file
+  holds of it, up to the first gap. No request serves a deleted pod, so a demand in flight is
+  cancelled and none is made. A pod that left another way, as by its node leaving a filter,
+  stops at once.
 - **A view with no container yet is not refused.** The tail waits for its pods and reads them
   from its start.
 
@@ -115,7 +125,31 @@ Built in this order. Each is one PR into `wip/logging-refactor`.
      counts a tail's resolves by the statement only a tail's resolve asks, under a settle
      long beside its burst. Which frames ping is tested on `view.forward` itself. Cases 7
      to 9 are task 2's, 11 to 14 task 3's.
-2. **A source that is gone.** Status: Planned.
+2. **A source that is gone.** Status: Done.
+
+   - `noteSources` (`gone.go`) reads each resolve for its sources. A pod named by itself is
+     bound to its UID, in the tail's own copy of the scope, once the mirror shows it: a pod
+     recreated under its name resolves as missing and is not read. A source bound to a UID,
+     by the request or by the tail, is deleted while `deleted_objects` holds a deletion the
+     cluster made of that UID under its name. A deleted pod is gone. A workload is never
+     gone: `sendDeleted` names a deleted one in a notice, and its walk starts from its UID,
+     so its pods stand in the view after it.
+   - `drain` sends what the file holds of a reader past its place, a batch a walk, up to its
+     first gap. It cancels a demand in flight and makes none.
+   - A deleted pod's live demand can end `Replaced` before the `reconcile` that drains it: the
+     mirror no longer shows its instance. It leaves its reader idle and pings the view,
+     whatever it saved: the `reconcile` sends that.
+   - `open` notes the first resolve, and `reconcile` each later one, before it starts or
+     stops a reader. A reader whose pod's deletion the mirror records drains, then leaves the
+     view.
+   - `end` ends a view whose every source is gone `finished`, naming each once, after the
+     hole of each reader that left with one, and each hole the start cursor owes an instance
+     the tail never read (`tail.unread`). The loop asks `ending`, which sends `end`'s
+     frame, after each `reconcile`. `run` asks before catching up, so a view already gone at
+     open ends at once.
+   - Cases 2 and 7 to 10, and a Deployment bound to its UID that is deleted before its pods,
+     are tested through `TailFromCursor`; the rules on the resolve, on `end`, and on a
+     `reconcile` of a tail with no loop, whose file holds a deleted pod's unsent line.
 3. **A mirror that cannot be read.** Status: Planned.
 
 ## Acceptance cases

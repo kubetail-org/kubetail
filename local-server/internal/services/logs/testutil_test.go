@@ -102,6 +102,9 @@ type fakeService struct {
 	// beforeStatement, when set, runs before each statement a reading runs, handed
 	// its text with its args inlined.
 	beforeStatement func(text string)
+	// beforeReading, when set, runs as each reading of the mirror starts, under the
+	// reading's context, before it takes its snapshot.
+	beforeReading func(ctx context.Context)
 	// answers, when not nil, keeps each statement's answer by its text and bounds,
 	// for a test whose mirror does not change while it reads it.
 	answers map[string]cluster.ClusterCachedDataQueryResult
@@ -241,6 +244,12 @@ func (fc fakeCachedData) ReadOwn(ctx context.Context, _ cluster.ClusterID, _ clu
 }
 
 func (fc fakeCachedData) ReadActive(ctx context.Context, id cluster.ClusterID, serverUID string, maxRows, maxBytes int, read func(cluster.CacheReading, cluster.ActiveCluster) error) error {
+	fc.f.mu.Lock()
+	before := fc.f.beforeReading
+	fc.f.mu.Unlock()
+	if before != nil {
+		before(ctx)
+	}
 	fc.f.readingMu.RLock()
 	defer fc.f.readingMu.RUnlock()
 	fc.f.readings.Add(1)

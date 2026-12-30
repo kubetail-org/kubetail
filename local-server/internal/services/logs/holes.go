@@ -218,6 +218,12 @@ func (pq *pageQuery) lineKeyOf(key instanceKey) logline.StreamKey {
 			return st.lineKey()
 		}
 	}
+	return lineKeyOfGone(key)
+}
+
+// lineKeyOfGone is the key a line of the instance key carries once the view no longer
+// holds it.
+func lineKeyOfGone(key instanceKey) logline.StreamKey {
 	return logline.StreamKey{Namespace: key.Namespace, PodName: key.PodName, ContainerName: key.ContainerName, Previous: true}
 }
 
