@@ -1035,6 +1035,41 @@ func TestTheRegistrysCloseEndsAFollow(t *testing.T) {
 	})
 }
 
+// The registry's close, or its file's, ends a follow in its grace at once, its keep
+// with it: the registry's close does not wait for the grace to run out.
+func TestTheRegistrysCloseEndsAFollowInItsGrace(t *testing.T) {
+	t.Parallel()
+	for name, closeUnder := range map[string]func(*testing.T, *logstore.Manager, *Registry){
+		"registry": func(t *testing.T, _ *logstore.Manager, reg *Registry) { require.NoError(t, reg.Close()) },
+		"file":     func(t *testing.T, files *logstore.Manager, _ *Registry) { require.NoError(t, files.Clear(1)) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				files := testFiles(t, noJanitor)
+				file, row := web1File(t, files)
+				b := backendUpTo(30)
+				reg, c := followRegistry(t, file, b, servesWeb1, DefaultTiming)
+				hf, err := handleOn(t, reg, row, b).Follow(t.Context(), nil)
+				require.NoError(t, err)
+				synctest.Wait()
+				hf.Release()
+				synctest.Wait()
+				require.False(t, ended(hf), "in its grace")
+				start := time.Now()
+
+				closeUnder(t, files, reg)
+				synctest.Wait()
+
+				assert.True(t, ended(hf))
+				assert.Equal(t, int32(0), c.out.Load())
+				require.NoError(t, reg.Close())
+				assert.Less(t, time.Since(start), DefaultTiming.Grace)
+			})
+		})
+	}
+}
+
 // A follow does not start on a closed registry, nor once its close has begun while
 // the start took its claim, which it gives back.
 func TestAClosedRegistryStartsNoFollow(t *testing.T) {

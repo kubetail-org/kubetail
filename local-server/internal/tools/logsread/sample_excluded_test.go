@@ -38,7 +38,7 @@ func TestAnExcludedInstanceIsNamedToTheModel(t *testing.T) {
 	}
 	s := sampleOf(resp)
 
-	text := s.output(input{cursor: new("token")}, nil)
+	text := s.output(s.header(input{cursor: new("token")}, nil))
 	assert.Contains(t, text, "\nnotice: stream-excluded: left out web-1\nexcluded: prod/web-1/app: denied: pods \"web-1\" is forbidden")
 	assert.Equal(t, []tools.LogsNotice{{
 		Code: "stream-excluded", Message: "left out web-1",

@@ -39,10 +39,14 @@ import (
 type Stream[T any] struct {
 	Frames <-chan T
 	err    atomic.Pointer[error]
-	// done closes once a NewStream pump has returned, which a test can wait on without
-	// reading Frames: a read would free a send parked on the buffer.
+	// done closes once a NewStream pump has returned and Frames has closed. A test can
+	// wait on it without reading Frames: a read would free a send parked on the buffer.
 	done chan struct{}
 }
+
+// Done closes once a NewStream's stream has ended: its pump has returned, Err is
+// recorded and Frames is closed. A stream built any other way has none.
+func (s *Stream[T]) Done() <-chan struct{} { return s.done }
 
 // Err returns why the stream ended, or nil if it ended cleanly. Read it once
 // Frames has closed; before that it is always nil.
@@ -201,8 +205,8 @@ func NewStream[T any](ctx context.Context, pump func(ctx context.Context, out ch
 	ch := make(chan T, 1)
 	s := &Stream[T]{Frames: ch, done: make(chan struct{})}
 	go func() {
-		defer close(ch)
 		defer close(s.done)
+		defer close(ch)
 		// Filing a cancellation would put an error in front of a user who has already
 		// navigated away — it reaches the webview as a watch failure, and suppresses the
 		// transport's backoff reset on the reconnect.

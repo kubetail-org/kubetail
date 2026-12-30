@@ -12,8 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//go:build pending
-
 package logsread
 
 import (
@@ -62,10 +60,13 @@ func TestBadInputReadsNothing(t *testing.T) {
 }
 
 // webappLogs is the webapp fixture with lines in webapp-a's app container, each a
-// second apart from 10:00 saying msgs in turn.
+// second apart from 10:00 saying msgs in turn. The previous instances of the
+// restarted app containers are served empty, so no page notes a skipped log.
 func webappLogs(t *testing.T, msgs ...string) *logsinputtest.Logs {
 	t.Helper()
 	l := logsinputtest.LogsOf(t, logsinputtest.WebappObjects()...)
+	l.Add("webapp-7f9c", "app/previous")
+	l.Add("webapp-a", "app/previous")
 	for i, msg := range msgs {
 		l.Add("webapp-a", "app", logstest.Stamped(time.Duration(i)*time.Second, msg))
 	}
@@ -229,8 +230,8 @@ func TestPaddingIsMarked(t *testing.T) {
 }
 
 // With until open and after set, the after padding starts at the first page's
-// clock, which the request line prints; no fixture line reaches it, so the page
-// says its padding is empty and marks nothing.
+// clock, which the request line prints. No fixture line reaches it, so the page
+// marks nothing, and sends no notice: only a padding before is noted empty.
 func TestAnOpenUntilWithAfterPrintsWhereThePaddingStarts(t *testing.T) {
 	t.Parallel()
 	l := webappLogs(t, "m0", "m1", "m2")
@@ -240,9 +241,8 @@ func TestAnOpenUntilWithAfterPrintsWhereThePaddingStarts(t *testing.T) {
 	lines := strings.Split(text, "\n")
 	resolved := logsinput.Stamp(read.ResolvedAt)
 	assert.Equal(t, "request: since=2026-10-08T10:00:01.000000000Z until=open resolved_at="+resolved+" before=0 after=5 page_from=last page_size=50 max_message_bytes=2048 max_page_bytes=16384", lines[1])
-	assert.Equal(t, "notice: empty-padding: no line is stamped at or past the first page's clock, where the padding after an open until starts", lines[3])
 	assert.Equal(t, []string{"m1", "m2"}, messagesOf(text))
-	assert.Equal(t, []tools.LogsNotice{{Code: "empty-padding", Message: "no line is stamped at or past the first page's clock, where the padding after an open until starts"}}, read.Notices)
+	assert.Empty(t, read.Notices)
 }
 
 // fetchFunc is a log service that answers each request as the func does.

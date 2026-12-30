@@ -472,19 +472,40 @@ func TestAReaderThatFailsFailsThePage(t *testing.T) {
 	assert.ErrorIs(t, err, broken)
 }
 
-// A reader that reaches code not built yet fails the page with an error that names the
-// step, though it read on a goroutine of its own.
-func TestAReaderThatReachesUnbuiltCodeFailsThePage(t *testing.T) {
+// A reader that found another server fails the page with that, though a reader a
+// cache's clear cut failed first: the caller hears the server moved, not "open it
+// again".
+func TestAReaderThatFoundAnotherServerOutranksTheFirstToFail(t *testing.T) {
 	t.Parallel()
 	pq := &pageQuery{req: FetchRequest{PageSize: 3}}
-	unbuilt := scriptedReader(func(context.Context, int) (readerResult, error) { panic("not implemented: step 4") })
+	moved := fmt.Errorf("reading: %w", cluster.ErrIdentityMismatch)
+	cleared := scriptedReader(func(context.Context, int) (readerResult, error) { return readerResult{}, errCacheCleared })
+	// It answers only once the first failure has cancelled it.
+	finishing := scriptedReader(func(ctx context.Context, _ int) (readerResult, error) {
+		<-ctx.Done()
+		return readerResult{}, moved
+	})
 
-	read := func() (err error) {
-		defer recoverUnbuilt(&err)
-		_, err = pq.readAll(t.Context(), []lineReader{unbuilt})
-		return err
-	}
-	assert.EqualError(t, read(), "logs: not implemented: step 4")
+	_, err := pq.readAll(t.Context(), []lineReader{cleared, finishing})
+
+	assert.Equal(t, moved, err)
+}
+
+// Nor does the caller's own deadline hide it: a read that found another server just as
+// its page timed out still says so.
+func TestAReaderThatFoundAnotherServerOutranksTheCallersCancel(t *testing.T) {
+	t.Parallel()
+	pq := &pageQuery{req: FetchRequest{PageSize: 3}}
+	moved := fmt.Errorf("reading: %w", cluster.ErrIdentityMismatch)
+	ctx, cancel := context.WithCancel(t.Context())
+	finishing := scriptedReader(func(context.Context, int) (readerResult, error) {
+		cancel()
+		return readerResult{}, moved
+	})
+
+	_, err := pq.readAll(ctx, []lineReader{finishing})
+
+	assert.Equal(t, moved, err)
 }
 
 // A reader's panic goes on though another reader failed first and its error is the
@@ -500,21 +521,6 @@ func TestAReadersPanicOutlivesAnotherReadersError(t *testing.T) {
 
 	assert.PanicsWithValue(t, "a bug", func() {
 		_, _ = pq.readAll(t.Context(), []lineReader{failing, panicking})
-	})
-}
-
-// With one reader in unbuilt code and another in a bug, the bug's panic goes on.
-func TestAReadersBugOutlivesAnotherReadersUnbuiltCode(t *testing.T) {
-	t.Parallel()
-	pq := &pageQuery{req: FetchRequest{PageSize: 3}}
-	unbuilt := scriptedReader(func(context.Context, int) (readerResult, error) { panic("not implemented: step 4") })
-	buggy := scriptedReader(func(ctx context.Context, _ int) (readerResult, error) {
-		<-ctx.Done()
-		panic("a bug")
-	})
-
-	assert.PanicsWithValue(t, "a bug", func() {
-		_, _ = pq.readAll(t.Context(), []lineReader{unbuilt, buggy})
 	})
 }
 

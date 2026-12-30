@@ -18,8 +18,6 @@
 // file and, at a gap, sends the syncer a Demand through its Handle.
 package logsync
 
-//lint:file-ignore U1000 the engine's skeleton: a body not built yet is what calls this
-
 import (
 	"context"
 	"errors"
@@ -172,9 +170,9 @@ func (s *syncer) turn(ctx context.Context, fn func()) error {
 	select {
 	case s.turns <- func() { defer close(ran); fn() }:
 	case <-ctx.Done():
-		return ctx.Err()
+		return s.reg.callerEnded(ctx)
 	case <-s.done: // coverage:ignore the loop takes the turn or ends, whichever its select picks as the registry closes
-		return errSyncerEnded
+		return s.reg.endedBy(nil)
 	}
 	<-ran
 	return nil
@@ -192,6 +190,10 @@ func (s *syncer) serve(ctx context.Context, req request) (a answer) {
 	defer cancel()
 	defer context.AfterFunc(ctx, cancel)()
 	a.o, a.err = s.tried(readCtx, req.h, req.d)
+	if a.err != nil && s.reg.cause() != nil {
+		// The registry's close or the file's cut the read, whatever its caller did.
+		a.err = s.reg.endedBy(a.err)
+	}
 	return a
 }
 
@@ -388,9 +390,10 @@ func (h *Handle) Cover(ctx context.Context, d Demand) (Outcome, error) {
 		select {
 		case h.s.queue <- request{ctx: ctx, h: h, d: d, answer: answers}:
 		case <-ctx.Done():
-			return Outcome{}, ctx.Err()
+			return Outcome{}, h.s.reg.callerEnded(ctx)
 		case <-h.s.done:
-			return Outcome{}, errSyncerEnded
+			// The registry ended the syncer: its close, or the file's.
+			return Outcome{}, h.s.reg.endedBy(nil)
 		}
 		// A request the loop has taken is always answered, and its read ends with ctx.
 		a := <-answers
@@ -403,7 +406,8 @@ func (h *Handle) Cover(ctx context.Context, d Demand) (Outcome, error) {
 	}
 }
 
-// errSyncerEnded is a demand that its syncer ended under: the registry closed.
+// errSyncerEnded is a demand that its syncer ended under, where the registry names no
+// cause (Registry.endedBy).
 var errSyncerEnded = fmt.Errorf("logsync: the syncer ended: %w", logstore.ErrClosed)
 
 // hold takes over release, which lets go of what one write of the handle's demand

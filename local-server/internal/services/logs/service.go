@@ -14,8 +14,6 @@
 
 package logs
 
-//lint:file-ignore U1000 the engine's skeleton: a body not built yet is what calls this
-
 import (
 	"context"
 	"encoding/json"
@@ -23,7 +21,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -43,7 +40,13 @@ type Service struct {
 	// covering wraps the syncer of each page reader of a row, nil outside tests.
 	covering func(row int64, c coverer) coverer
 
-	// mu guards caches and closed.
+	// ctx ends every request the service admitted once Close begins. requests counts
+	// them, and each tail's goroutine, for Close to wait for.
+	ctx      context.Context
+	cancel   context.CancelFunc
+	requests sync.WaitGroup
+
+	// mu guards caches and closed, and each count added to requests.
 	mu     sync.Mutex
 	caches map[int64]*cacheFile
 	closed bool
@@ -90,9 +93,12 @@ func New(clusters cluster.Service, dir string, ret logstore.Retention) *Service 
 	timing := logsync.DefaultTiming
 	timing.Grace = ret.TailGrace
 	timing.Flush = ret.WriteTick
+	ctx, cancel := context.WithCancel(context.Background())
 	s := &Service{
 		clusters: clusters,
 		files:    files,
+		ctx:      ctx,
+		cancel:   cancel,
 		caches:   map[int64]*cacheFile{},
 		set: settings{
 			pageTries:   logsync.PageTries,
@@ -165,11 +171,12 @@ func (s *Service) openBackend(id cluster.ClusterID, serverUID string) logsync.Op
 	}
 }
 
-// errCacheCleared ends a tail whose cache was cleared or removed under it. The caller
-// resumes the tail from its last cursor and Seen.
-var errCacheCleared = refusal.New(refusal.CodeReplaced, "Kubetail's saved logs of this cluster were cleared, so this tail ended. Open it again to read on.")
+// errCacheCleared ends a tail or a page whose cache was cleared or removed under it. A
+// tail's caller resumes it from its last cursor and Seen, and a page's asks again.
+var errCacheCleared = refusal.New(refusal.CodeReplaced, "Kubetail's saved logs of this cluster were cleared, so this read ended. Read again to go on.")
 
-// errServiceClosed ends a tail the service closed under, which clears nothing.
+// errServiceClosed ends a tail the service closed under, which clears nothing, and
+// refuses a page or a tail asked for once Close has begun.
 var errServiceClosed = fmt.Errorf("logs: the service closed: %w", logstore.ErrClosed)
 
 // closeRegistryLocked closes c's registry, if it has one, ending every read into its
@@ -193,40 +200,46 @@ func (s *Service) retire(cacheID int64, fn func(cacheID int64) error) error {
 	return errors.Join(c.closeRegistryLocked(errCacheCleared), fn(cacheID))
 }
 
-// recoverUnbuilt turns a panic of code not built yet into *err, so a request that
-// reaches it is an error in the viewer and Local-Server stays up. Any other panic goes
-// on. Fetch and TailFromCursor defer it until step 17 leaves no such panic.
-func recoverUnbuilt(err *error) {
-	r := recover()
-	if r == nil {
-		return
+// admit counts a page or a tail for Close to wait for, and answers ctx ending also as
+// Close begins, its cause then errServiceClosed. The caller owes leave, once, when the
+// request and every goroutine it started have ended. Once Close has begun it refuses
+// with errServiceClosed.
+//
+// Every entry point that reads a log file goes through it: a request that does not
+// outlives the files Close closes.
+func (s *Service) admit(ctx context.Context) (_ context.Context, leave func(), _ error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return nil, nil, errServiceClosed
 	}
-	if isUnbuilt(r) {
-		*err = fmt.Errorf("logs: %s", r)
-		return
-	}
-	panic(r)
+	s.requests.Add(1)
+	ctx, cancel := context.WithCancelCause(ctx)
+	stop := context.AfterFunc(s.ctx, func() { cancel(errServiceClosed) })
+	return ctx, func() {
+		stop()
+		cancel(nil)
+		s.requests.Done()
+	}, nil
 }
 
-// isUnbuilt is whether p is the panic of code not built yet.
-func isUnbuilt(p any) bool {
-	msg, ok := p.(string)
-	return ok && strings.HasPrefix(msg, "not implemented: step ")
-}
-
-// Close closes every registry, then the log files, and refuses any registry after. The
-// cluster service's cache pass may still clear or remove a file after it.
+// Close ends every page and tail, closes every registry, then the log files, and
+// refuses any request or registry after. It waits for the requests outside s.mu, which
+// a request's registry takes. The cluster service's cache pass may still clear or
+// remove a file after it.
 func (s *Service) Close() error {
 	s.mu.Lock()
 	s.closed = true
 	caches := slices.Collect(maps.Values(s.caches))
 	s.mu.Unlock()
+	s.cancel()
 	var errs []error
 	for _, c := range caches {
 		c.mu.Lock()
 		errs = append(errs, c.closeRegistryLocked(errServiceClosed))
 		c.mu.Unlock()
 	}
+	s.requests.Wait()
 	return errors.Join(append(errs, s.files.Close())...)
 }
 

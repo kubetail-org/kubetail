@@ -14,8 +14,6 @@
 
 package logs
 
-//lint:file-ignore U1000 the engine's skeleton: a body not built yet is what calls this
-
 import (
 	"context"
 	"errors"
@@ -38,9 +36,21 @@ import (
 // continuation req's cursor names. It resolves the scope again on every page, runs one
 // reader per container instance from the instance's own place, merges their lines by
 // time and cuts the page to its size and byte caps. Every page of one window reports
-// the first page's ResolvedAt.
-func (s *Service) Fetch(ctx context.Context, id cluster.ClusterID, req FetchRequest) (resp FetchResponse, err error) {
-	defer recoverUnbuilt(&err)
+// the first page's ResolvedAt. A page the service's Close cuts fails with
+// errServiceClosed.
+func (s *Service) Fetch(ctx context.Context, id cluster.ClusterID, req FetchRequest) (_ FetchResponse, err error) {
+	ctx, leave, err := s.admit(ctx)
+	if err != nil {
+		return FetchResponse{}, err
+	}
+	defer leave()
+	// A read the close cut may end with its cancel or with its registry's cause,
+	// whichever it saw first.
+	defer func() {
+		if err != nil && errors.Is(context.Cause(ctx), errServiceClosed) {
+			err = errServiceClosed
+		}
+	}()
 
 	req, err = normalizeRequest(req)
 	if err != nil {
@@ -613,12 +623,15 @@ func (r endedReader) next(context.Context, int) (readerResult, error) {
 // readAll runs readers side by side, each until it has the page's lines plus one, and
 // answers how each went, in the readers' order. A reader's error or panic fails the
 // page and cancels the readers still going, as ctx's end does; a reader that has its
-// lines cancels none. It takes its readers so a test scripts them.
+// lines cancels none. The page's error is the first reader's to fail, but for a reader
+// that found another server (cluster.ErrIdentityMismatch), whose error it is whichever
+// failed first and though ctx has ended. It takes its readers so a test scripts them.
 func (pq *pageQuery) readAll(ctx context.Context, readers []lineReader) ([]readerResult, error) {
 	readCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	results := make([]readerResult, len(readers))
 	panics := make([]any, len(readers))
+	errs := make([]error, len(readers))
 	var (
 		firstErr error
 		failed   sync.Once
@@ -626,8 +639,8 @@ func (pq *pageQuery) readAll(ctx context.Context, readers []lineReader) ([]reade
 	var wg sync.WaitGroup
 	for i, r := range readers {
 		wg.Go(func() {
-			// A panic on a reader's goroutine would end the process: it goes on from the
-			// caller's, which recoverUnbuilt guards.
+			// A panic on a reader's goroutine is raised again on the caller's, as the
+			// call's own would be.
 			defer func() {
 				if p := recover(); p != nil {
 					panics[i] = p
@@ -638,6 +651,7 @@ func (pq *pageQuery) readAll(ctx context.Context, readers []lineReader) ([]reade
 			if err != nil {
 				// The first error is the page's: the readers it cancelled answer readCtx's.
 				failed.Do(func() { firstErr = err })
+				errs[i] = err
 				cancel()
 				return
 			}
@@ -645,20 +659,20 @@ func (pq *pageQuery) readAll(ctx context.Context, readers []lineReader) ([]reade
 		})
 	}
 	wg.Wait()
-	// A panic of code that is built goes first: recoverUnbuilt turns the other kind
-	// into an error, which would hide it.
-	for _, p := range panics {
-		if p != nil && !isUnbuilt(p) {
-			panic(p)
-		}
-	}
 	for _, p := range panics {
 		if p != nil {
 			panic(p)
 		}
 	}
-	// The caller's context ending is the page's error, whatever a reader answered as
-	// it stopped.
+	// A server move ends the caller's run, so neither the caller's own cancel nor
+	// another reader's failure hides it.
+	for _, err := range errs {
+		if errors.Is(err, cluster.ErrIdentityMismatch) {
+			return nil, err
+		}
+	}
+	// The caller's context ending is the page's error, whatever else a reader answered
+	// as it stopped.
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -1028,5 +1042,5 @@ func (pq *pageQuery) answer(records []logline.Record, place Page, notices []Noti
 	if notices == nil {
 		notices = []Notice{}
 	}
-	return FetchResponse{Request: pq.req, ResolvedAt: pq.cursor.window.resolvedAt, Page: place, Records: records, Notices: notices, Excluded: excluded}
+	return FetchResponse{Request: pq.req, ResolvedAt: pq.cursor.window.resolvedAt, Dir: pq.cursor.dir, Page: place, Records: records, Notices: notices, Excluded: excluded}
 }

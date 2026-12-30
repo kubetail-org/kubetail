@@ -146,6 +146,8 @@ The answer is a header, then one line per log line, oldest first, each starting 
 
 The header's `request:` line is the read as it ran, under your keys: change those keys to change the read. The `page:` line prints three tokens, `none` for each the page has not. To read on, call LogsRead with `cursor` set to the `prev` token for older lines or the `next` token for newer ones. `follow` is the token for lines written since, on a window that is still live; a later page may hold a line stamped earlier than one already shown. Never build or change a token. A `notice:` line is something the page wants you to know, such as a stream it could not read.
 
+A page asked for more lines than fit one answer comes back with fewer: its `request:` line prints the `page_size` it ran with, and `next` or `prev` reads the rest.
+
 A refusal is one JSON line: an `error` code, with the `field` or `source` to change, or a `message` saying why. Use `kubectl logs` in Bash for what LogsRead refuses.
 
 ## LogsWatch

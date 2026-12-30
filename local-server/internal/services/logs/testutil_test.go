@@ -14,19 +14,15 @@
 
 package logs
 
-//lint:file-ignore U1000 the fake cluster service and the mirror fixtures wait for the rebuilt engine's tests
-
 import (
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -449,12 +445,6 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// pending skips a test of behaviour that step builds.
-func pending(t testing.TB, step int) {
-	t.Helper()
-	t.Skipf("pending: step %d builds it", step)
-}
-
 // webObjects is a deployment web in prod whose replica set runs two pods, each
 // with app and istio-proxy, on node-a and node-b, and a lone pod job-1 on no node
 // yet.
@@ -485,35 +475,6 @@ func webNodes() []map[string]any {
 func webMirror(t testing.TB) *fakeService {
 	t.Helper()
 	return newMirror(t, append(webObjects(), webNodes()...)...)
-}
-
-// chunk makes the cluster's responses hand out at most n bytes per Read, so a
-// fetch's budget can run out mid-line.
-func (f *fakeService) chunk(n int) {
-	c := f.lease.conn.HTTPClient
-	c.Transport = chunked{c.Transport, n}
-}
-
-type chunked struct {
-	next http.RoundTripper
-	n    int
-}
-
-func (c chunked) RoundTrip(req *http.Request) (*http.Response, error) {
-	resp, err := c.next.RoundTrip(req)
-	if err == nil {
-		resp.Body = chunkedBody{resp.Body, c.n}
-	}
-	return resp, err
-}
-
-type chunkedBody struct {
-	io.ReadCloser
-	n int
-}
-
-func (b chunkedBody) Read(p []byte) (int, error) {
-	return b.ReadCloser.Read(p[:min(len(p), b.n)])
 }
 
 // enabledCluster is a record Kubetail connects to.
@@ -902,34 +863,4 @@ func TestSharedMirrorIsOneStore(t *testing.T) {
 	t.Run("another test", func(t *testing.T) {
 		assert.Same(t, first, sharedMirror(t).store)
 	})
-}
-
-// skipTB stands in for *testing.T: its Skipf records what it was told and ends the
-// goroutine, as *testing.T's does. Embedding testing.TB (nil) satisfies the
-// interface's unexported method.
-type skipTB struct {
-	testing.TB
-	skipped string
-}
-
-func (f *skipTB) Helper() {}
-
-func (f *skipTB) Skipf(format string, args ...any) {
-	f.skipped = fmt.Sprintf(format, args...)
-	runtime.Goexit()
-}
-
-// pending skips its test, naming the step that builds it.
-func TestPendingSkipsItsTest(t *testing.T) {
-	t.Parallel()
-	f := &skipTB{}
-	ran := false
-
-	testutil.WaitReturn(t, func() {
-		pending(f, 4)
-		ran = true
-	}, "pending to return")
-
-	assert.Equal(t, "pending: step 4 builds it", f.skipped)
-	assert.False(t, ran, "ran past pending")
 }

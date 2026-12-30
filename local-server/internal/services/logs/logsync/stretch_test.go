@@ -433,6 +433,25 @@ func TestADemandWaitingForACommitEndsWhenTheRegistryCloses(t *testing.T) {
 	assert.ErrorIs(t, err, logstore.ErrClosed)
 }
 
+// A demand waiting on the follow's commit when the registry closes with a cause gets
+// that cause, as one in the queue does: a cache's clear reaches it as the clear, not
+// as a bare close or a line the follow did not save.
+func TestADemandWaitingForACommitEndsWithTheClosesCause(t *testing.T) {
+	t.Parallel()
+	boom := errors.New("boom")
+	_, reg, row := twoClaims(t)
+	started := make(chan time.Duration)
+	h := followedOn(t, reg, row, web1Backend(), PageTries, timers(started, nil))
+	f := webOneFollowedFrom30(t, reg, row, h)
+	receive(f, web1Lines(41, 41))
+
+	done := covering(t.Context(), h, newerFrom(40))
+	testutil.Recv(t, started, "the demand's wait")
+	require.NoError(t, reg.CloseWith(boom))
+
+	assert.Equal(t, boom, testutil.Recv(t, done, "the demand's end").err)
+}
+
 // A demand waiting on the follow's commit ends with its context.
 func TestADemandWaitingForACommitEndsWithItsContext(t *testing.T) {
 	t.Parallel()

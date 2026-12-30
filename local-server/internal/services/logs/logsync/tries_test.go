@@ -21,8 +21,10 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/iotest"
 	"testing/synctest"
 	"time"
 
@@ -324,6 +326,101 @@ func TestABackwardReadRetiredBeforeAWindowProvesNothing(t *testing.T) {
 		assert.Equal(t, Covered, o.Ending)
 		_, lines := saved(t, reg, row)
 		require.NotEmpty(t, lines)
+		assert.Equal(t, posAt(59), lines[len(lines)-1].Pos)
+	})
+}
+
+// retiredAfter is get, its first body cut after its first n lines by the connection's
+// retirement, as kubelet.Claim cuts one, and every later body whole.
+func retiredAfter(get kubelet.Getter, n int) kubelet.Getter {
+	var cut atomic.Bool
+	return func(ctx context.Context, path string, q url.Values) (io.ReadCloser, error) {
+		body, err := get(ctx, path, q)
+		if err != nil || !cut.CompareAndSwap(false, true) {
+			return body, err
+		}
+		defer body.Close()
+		text, err := io.ReadAll(body)
+		if err != nil {
+			return nil, err
+		}
+		lines := strings.SplitAfterN(string(text), "\n", n+1)
+		head := strings.NewReader(strings.Join(lines[:min(n, len(lines))], ""))
+		return io.NopCloser(io.MultiReader(head, iotest.ErrReader(kubelet.ErrRetired))), nil
+	}
+}
+
+// A forward read the connection's retirement cuts before its first line is read again,
+// as a transient failure is: the demand ends Covered with every line it asked for.
+func TestAForwardReadRetiredBeforeItsFirstLineIsReadAgain(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		reg, row := testRegistry(t, noJanitor, servesWeb1)
+		b := web1Backend()
+		h, err := reg.Handle(row, web1, Caller{Backend: kubelet.New(retiredAfter(b.Get, 0)), Tries: PageTries})
+		require.NoError(t, err)
+		defer h.Release()
+
+		o, err := h.Cover(t.Context(), Demand{At: from(10), Want: 10, Keep: keepAll})
+		require.NoError(t, err)
+
+		assert.Equal(t, Covered, o.Ending)
+		assert.Len(t, b.Requests(), 2, "the cut read and its second try")
+		_, lines := saved(t, reg, row)
+		assert.Equal(t, web1Lines(10, 19), lines[:10])
+	})
+}
+
+// A read the connection's retirement cuts past a line it wrote ends Cut there, its cause
+// kubelet.ErrRetired, with no second try: the page ends where the read stopped. Forward
+// that is the last line written; backward, the oldest line of the last window that
+// completed.
+func TestAReadRetiredPastALineEndsCutThere(t *testing.T) {
+	t.Parallel()
+	t.Run("forward", func(t *testing.T) {
+		t.Parallel()
+		reg, row := testRegistry(t, noJanitor, servesWeb1)
+		b := web1Backend()
+		h, err := reg.Handle(row, web1, Caller{Backend: kubelet.New(retiredAfter(b.Get, 3)), Tries: PageTries})
+		require.NoError(t, err)
+		defer h.Release()
+
+		o, err := h.Cover(t.Context(), Demand{At: from(10), Want: 10, Keep: keepAll})
+		require.NoError(t, err)
+
+		assert.Equal(t, Cut, o.Ending)
+		assert.ErrorIs(t, o.Cause, kubelet.ErrRetired)
+		assert.Equal(t, new(posAt(12)), o.Edge)
+		assert.Len(t, b.Requests(), 1)
+		_, lines := saved(t, reg, row)
+		assert.Equal(t, web1Lines(10, 12), lines)
+	})
+	t.Run("backward", func(t *testing.T) {
+		t.Parallel()
+		reg, row := testRegistry(t, noJanitor, servesWeb1)
+		b := web1Backend()
+		// The probe and the tailLines window answer; the window of time after is cut
+		// as the connection retires.
+		var gets atomic.Int32
+		get := func(ctx context.Context, path string, q url.Values) (io.ReadCloser, error) {
+			if gets.Add(1) == 3 {
+				return nil, kubelet.ErrRetired
+			}
+			return b.Get(ctx, path, q)
+		}
+		h, err := reg.Handle(row, web1, Caller{Backend: kubelet.New(get), Tries: PageTries})
+		require.NoError(t, err)
+		defer h.Release()
+
+		o, err := h.Cover(t.Context(), older(logstore.Newest, 10))
+		require.NoError(t, err)
+
+		assert.Equal(t, Cut, o.Ending)
+		assert.ErrorIs(t, o.Cause, kubelet.ErrRetired)
+		assert.EqualValues(t, 3, gets.Load())
+		_, lines := saved(t, reg, row)
+		require.NotEmpty(t, lines)
+		assert.Equal(t, new(lines[0].Pos), o.Edge)
 		assert.Equal(t, posAt(59), lines[len(lines)-1].Pos)
 	})
 }

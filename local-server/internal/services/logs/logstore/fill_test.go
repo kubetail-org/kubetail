@@ -15,8 +15,10 @@
 package logstore
 
 import (
+	"context"
 	"math"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -195,6 +197,41 @@ func TestAHeldWriteHoldsFromItsCommit(t *testing.T) {
 	newer := put(t, s, id, 6, 100, 0, false)
 	sweep(t, s)
 	assert.Equal(t, []int64{newer}, idsIn(t, s, "chunks"))
+}
+
+// A held write waits for an eviction that holds the chunks' lock, whatever its context
+// says, and returns once the eviction lets go: the lock takes a write and its hold
+// together, so a write behind a sweep waits for that eviction.
+func TestAHeldWriteWaitsForAnEvictionWhateverItsContext(t *testing.T) {
+	t.Parallel()
+	s := newTestStore(t)
+	id := streamOf(t, s)
+	evicting, release := make(chan struct{}), make(chan struct{})
+	evicted := make(chan error, 1)
+	using(t, s, func(f *file) {
+		go func() {
+			evicted <- f.heldChunks.unlessHeld(0, func() error {
+				close(evicting)
+				<-release
+				return nil
+			})
+		}()
+		testutil.RecvClosed(t, evicting, "the eviction")
+	})
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	wrote := make(chan error, 1)
+	go func() {
+		_, _, err := s.WriteHeld(ctx, []Fill{{Stream: id, Lines: lines(at(1, 0))}})
+		wrote <- err
+	}()
+
+	// A negative assertion: the write must stay behind the eviction.
+	testutil.NoRecv(t, wrote, 50*time.Millisecond, "a write past the eviction's lock")
+	close(release)
+
+	require.NoError(t, testutil.Recv(t, evicted, "the eviction's end"))
+	assert.ErrorIs(t, testutil.Recv(t, wrote, "the write's end"), context.Canceled)
 }
 
 // A held write that fails holds nothing, and its release is still safe to call.

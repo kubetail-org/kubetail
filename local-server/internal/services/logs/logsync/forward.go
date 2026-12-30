@@ -47,6 +47,9 @@ import (
 //     it joined, so a demand whose limits are spent still saves one. A loud second cuts
 //     it past every line of that second, which Proved holds though the read left lines
 //     there.
+//   - A read the connection's retirement cuts past a line it wrote ends Cut at that
+//     line, as kubelet.ErrRetired: the page ends where the read stopped. One retired
+//     before its first line fails.
 //   - A read that fails answers a failedTry, which tried judges.
 func (s *syncer) forward(ctx context.Context, h *Handle, d Demand, e edges, limits *kubelet.Limits) (Outcome, error) {
 	f := &forwardRead{s: s, h: h, d: d, e: e}
@@ -129,12 +132,12 @@ const (
 // endOf is how a read whose lines stopped at loop ended, r once drained: a failure, a
 // limit or a loud second stands in for a body that ended short of what the demand
 // asks.
-func endOf(loop forwardEnd, r *kubelet.Read) forwardEnd {
+func endOf(loop forwardEnd, r *kubelet.Read, wrote bool) forwardEnd {
 	loud := kubelet.FailureKind(r.Err) == kubelet.FailLimit
 	switch {
 	case loop == endFilled:
 		return endFilled
-	case r.Err != nil && !loud:
+	case r.Err != nil && !loud && !retiredAfterALine(r, wrote):
 		return endFailed
 	case loop != endReached && r.Short && loud:
 		return endLoud
@@ -142,6 +145,12 @@ func endOf(loop forwardEnd, r *kubelet.Read) forwardEnd {
 		return endCut
 	}
 	return loop
+}
+
+// retiredAfterALine is whether the connection's retirement cut r once it had written
+// a line: the read is cut there, not failed.
+func retiredAfterALine(r *kubelet.Read, wrote bool) bool {
+	return wrote && errors.Is(r.Err, kubelet.ErrRetired)
 }
 
 // open locates the instance, starts the GET and readies the batcher. It answers
@@ -260,7 +269,8 @@ func (f *forwardRead) finish(ctx, wctx context.Context) (Outcome, error) {
 	if err := kubelet.FatalError(r.Err); err != nil {
 		return Outcome{}, err
 	}
-	f.end = endOf(f.end, r)
+	wrote := b.first != nil || len(b.fill.Lines) > 0
+	f.end = endOf(f.end, r, wrote)
 	if f.unjoinedAtEnd() {
 		switch began := f.began.Load(); {
 		case began != 0 && began <= e.from.Pos.TS:
@@ -317,8 +327,12 @@ func (f *forwardRead) finish(ctx, wctx context.Context) (Outcome, error) {
 	case f.end == endCut:
 		// The read is never cut before its first line past the one it joined, so it
 		// wrote a line.
+		cause := errSpent
+		if retiredAfterALine(r, wrote) {
+			cause = r.Err
+		}
 		proved := out.Proved
-		out = cutAt(*b.last, errSpent)
+		out = cutAt(*b.last, cause)
 		out.Proved = proved
 	case f.end == endPastMoved:
 		// The read served every line before the chunk past the gap's timestamp.

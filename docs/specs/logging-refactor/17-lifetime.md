@@ -80,10 +80,11 @@ makes them end on time, and makes everything shut down clean. It removes the las
     writer takes the batch. A `Close` that gave up instead would leave the chunk open until
     the file is next opened.
 - **`Service.Close`** closes every registry, then the files.
-- **`Service.Close` ends every page and tail.** The service counts each request it admits and
-  each goroutine a request starts, and refuses one that arrives after the close. Closing
+- **`Service.Close` ends every page and tail.** The service counts each page it admits, and
+  each tail until its stream has ended, and refuses one that arrives after the close. Closing
   cancels them, a tail blocked on a frame nobody takes included, and waits for them outside
-  the service's lock.
+  the service's lock. It does not wait for the goroutines of a tail's watches: the view's
+  forwarders and the claim's watch of the cluster's record (#2997).
 
 ### 5. No panic is left
 
@@ -138,7 +139,43 @@ Built in this order. Each is one PR into `wip/logging-refactor`.
      `testing/synctest` with its GET's close held, and so is one whose instance moves under
      a hand-over. A follow that ends on its own is tested on the real clock, its writer
      held by SQLite's lock.
-3. **Retirement, a closed file and shutdown.** Remove the recover. Status: Planned.
+3. **Retirement, a closed file and shutdown.** Remove the recover. Status: Done.
+
+   - A read the connection's retirement cuts past a line it wrote ends Cut there, its cause
+     `kubelet.ErrRetired`: forward at the last line written, backward at the oldest line of
+     the last window that completed. One cut before that is a failure, tried again.
+   - The registry watches its file's context: the file closing under it cancels every read
+     with `errFileClosed`, as `Close` does with `errClosing`. A demand cut so, or waiting on
+     an ended syncer in the queue or at the follow, gets that cause, never its own
+     context's error (`Registry.endedBy`). A refusal or a fatal failure its read met first
+     stays its answer: a read that found another server still says so when a cache's clear
+     cuts it, and a page says so though another of its readers failed first or its own
+     deadline passed. A demand whose own context ended with the registry gets the
+     registry's cause too. A syncer or a follow asked for after either is refused with that
+     cause, and a closed file refuses one before the registry's context has ended. Where
+     else a cancel can still win over another server's answer is #2998.
+   - `Service.admit` counts each page and tail, the tail's goroutine included, and refuses
+     one after `Close` with `logstore.ErrClosed`. `Close` cancels them, closes the
+     registries, waits for them outside its lock, then closes the files. A tail the close
+     ends fails with an error and no frame, as one whose file closes does: its stream reads
+     only the caller's cancel as none. A tail is counted until its stream has recorded its
+     error and closed its frames (`cluster.Stream.Done`), and one whose open panics is
+     counted no longer.
+   - The recover of an unbuilt panic, every `//lint:file-ignore U1000` and `pending` are
+     gone, with the code they left unused. The `//go:build pending` tool tests run, their
+     fixtures and one stale expectation brought up to the contract.
+   - `LogsRead` prints a page's tokens whole. A result over `tools.InlineLimit`, counted
+     as it prints, is read again with as many lines as fit, counted from the end the page
+     read from (`FetchResponse.Dir`), and its `request:` line prints that `page_size`. A
+     page of one line with no room for it beside its header is refused as `too-large`.
+   - Case 9 is two tests: the registry's close waits for a Locate stalled past
+     `WriteGrace`, then returns with no goroutine left, under `testing/synctest`; and
+     `logstore` pins a held write waiting behind an eviction whatever its context. Case 10
+     runs over the service's HTTP fixtures, outside `testing/synctest`: it checks that the
+     page has answered and the tail's frames are closed once `Close` returns.
+   - A follow in its grace, and its `keep`, end on the registry's close or its file's, as
+     a held one does: its run reads under the registry's context, and `keep` returns with
+     the follow. The close does not wait out the grace, under `testing/synctest`.
 
 ## Acceptance cases
 
@@ -157,7 +194,8 @@ All run under `testing/synctest`.
 8. The file closed under a waiting demand gives that demand an error.
 9. Closing the registry ends every read and leaves no goroutine, with a write stalled behind
    a sweep and one stalled in a mirror's reopen.
-10. `Service.Close` returns with no goroutine of the engine left, with a page and a tail open.
+10. `Service.Close` returns once an open page has answered and an open tail's stream has
+    ended.
 11. `grep -rn 'not implemented' local-server/internal/services/logs` finds nothing.
 12. `grep -rn 'pending' --include=*_test.go local-server/internal` finds nothing of this work.
 13. The seeded tests pass with everything turned on. (G18)
