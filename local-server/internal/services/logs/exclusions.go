@@ -187,8 +187,7 @@ func exclusionsIn(excluded []Exclusion, streams []stream) []Exclusion {
 
 // exclusion is the exclusion rr's stop makes of its instance, false for none: a
 // Failed stop's is read-failed, an End the cluster denied is denied (G27). Its
-// message is the stop's cause, as Encode writes it, so a response lists what a
-// cursor carries.
+// message is the stop's cause, which Encode leaves out of the token.
 func (rr readerResult) exclusion() (Exclusion, bool) {
 	var reason refusal.Code
 	r, refused := refusal.As(rr.stop.cause)

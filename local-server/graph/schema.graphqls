@@ -2173,7 +2173,7 @@ type LogNotice {
   message: String!
   "The container the notice names. Null for none."
   stream: LogStream
-  "On a `stream-skipped` notice, why the container was skipped: `too-loud`. Null on every other."
+  "Why a `stream-skipped` notice skipped its container (`too-loud`), or why a `padding-short` notice's padding ended (`read-failed`, `denied`, `read-limit`). Null on every other."
   reason: String
   "On a page's `stream-excluded` notice, the instance the page excluded. Null on every other."
   exclusion: LogExclusion

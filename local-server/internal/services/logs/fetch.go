@@ -613,9 +613,9 @@ func (r endedReader) next(context.Context, int) (readerResult, error) {
 }
 
 // readAll runs readers side by side, each until it has the page's lines plus one, and
-// answers how each went, in the readers' order. A merge that has its lines cancels the
-// readers still going. A fatal answer, a failure of the file or ctx's end fails the
-// page and cancels the other readers. It takes its readers so a test scripts them.
+// answers how each went, in the readers' order. A reader's error or panic fails the
+// page and cancels the readers still going, as ctx's end does; a reader that has its
+// lines cancels none. It takes its readers so a test scripts them.
 func (pq *pageQuery) readAll(ctx context.Context, readers []lineReader) ([]readerResult, error) {
 	readCtx, cancel := context.WithCancel(ctx)
 	defer cancel()

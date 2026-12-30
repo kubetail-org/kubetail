@@ -184,7 +184,7 @@ func startedAfter(id string, st stream) bool {
 // turn is the reader whose lines go out now, nil with none: the earliest one reading
 // or joining. A joining reader keeps the turn while its follow is asked for: its
 // lines go before a later instance's. A reader done, stopped or left passes the turn
-// on. A refusal of a later instance is kept for its turn.
+// on.
 func (in *instances) turn() *tailReader {
 	for _, tr := range in.readers {
 		if tr.active() {
