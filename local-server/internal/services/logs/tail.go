@@ -23,7 +23,9 @@ import (
 
 	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/kubelet"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logsync"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/refusal"
 )
 
 // TailFromCursor streams req's lines on cluster id as they are written, from req's
@@ -52,6 +54,9 @@ func (s *Service) TailFromCursor(ctx context.Context, id cluster.ClusterID, req 
 	if err != nil {
 		return TailResponse{}, err
 	}
+	if resolved.noNodes != nil {
+		return TailResponse{}, resolved.noNodes
+	}
 	reg, err := s.registry(id, resolved.cacheID, resolved.serverUID)
 	if err != nil {
 		return TailResponse{}, err
@@ -72,14 +77,84 @@ func (s *Service) TailFromCursor(ctx context.Context, id cluster.ClusterID, req 
 	return TailResponse{Request: tl.req, ResolvedAt: c.window.resolvedAt, Frames: frames}, nil
 }
 
-// tailStartCursor is req as it runs, its cap filled and its scope the cursor's on a
-// start from one; its start as one page cursor; and its scope's grep. The cursor is a
-// first page's from Since or now, or req's Cursor, a page's Next or Follow, with its
-// Until and After cleared, since a tail does not stop, and Seen merged in, the newer
-// line of an instance standing. Seen alone, a Prev cursor, and a grep that does not
-// compile are refused.
+// tailStartCursor is req as it runs, its cap filled, its Since the window's and its
+// scope the cursor's on a start from one; its start as one page cursor (tailCursor),
+// with Seen merged into its positions and req's Excluded into its exclusions; and its
+// scope's grep.
+//
+// It refuses what a page's request would, and a start that does not go together: Seen
+// with no start is conflicting-parameters, since a tail from now has no line to read
+// past.
 func tailStartCursor(req TailRequest, now time.Time) (TailRequest, pageCursor, *regexp.Regexp, error) {
-	panic("not implemented: step 13")
+	switch {
+	case req.Cursor != nil && req.Since != nil:
+		return TailRequest{}, pageCursor{}, nil, refusal.New(refusal.CodeConflictingParameters, "a tail starts from since or from a page cursor, not both")
+	case req.Cursor != nil && !req.Scope.isZero():
+		return TailRequest{}, pageCursor{}, nil, refusal.New(refusal.CodeConflictingParameters, "a page cursor holds its scope, so a tail from one sends none")
+	case req.Cursor == nil && req.Since == nil && len(req.Seen) > 0:
+		return TailRequest{}, pageCursor{}, nil, refusal.New(refusal.CodeConflictingParameters, "seen goes beside since or a page cursor")
+	case req.MaxMessageBytes < 0:
+		return TailRequest{}, pageCursor{}, nil, refusal.New(refusal.CodeBadPage, "a byte cap is not negative")
+	}
+	if req.MaxMessageBytes == 0 || req.MaxMessageBytes > MaxMessageBytesCap {
+		req.MaxMessageBytes = MaxMessageBytesCap
+	}
+	c, err := tailCursor(req, now)
+	if err != nil {
+		return TailRequest{}, pageCursor{}, nil, err
+	}
+	seen, err := decodeSeen(req.Seen)
+	if err != nil {
+		return TailRequest{}, pageCursor{}, nil, err
+	}
+	excluded, err := decodeExclusions(req.Excluded)
+	if err != nil {
+		return TailRequest{}, pageCursor{}, nil, err
+	}
+	// No window holds a tail's Seen: an entry older than the start still positions its
+	// instance (G43). One of an instance the view does not read starts no reader.
+	c.positions = mergeSeen(c.positions, seen, c.dir, nil)
+	c.excluded = mergeExclusions(c.excluded, excluded)
+	grep, err := logline.CompileGrep(c.scope.Grep)
+	if err != nil {
+		return TailRequest{}, pageCursor{}, nil, err
+	}
+	req.Scope = c.scope
+	if req.Since != nil {
+		// As the window runs it: a Since no line can be stamped at is brought inside.
+		req.Since = c.window.Since
+	}
+	return req, c, grep, nil
+}
+
+// errTailFromPrev refuses a tail from a Prev cursor: a tail reads newer alone.
+var errTailFromPrev = refusal.New(refusal.CodeCursorInvalid, "a tail starts from a page's next or follow, not its prev")
+
+// tailCursor is req's start as one page cursor, before Seen: a first page's from Since,
+// or from now, or req's Cursor, a page's Next or Follow, with its Until and its padding
+// dropped, since a tail does not stop. What the padding counted goes with it, so Seen
+// goes beside a cursor whose After is a count (G36). An instance with no position
+// starts at the window's Since (G39).
+func tailCursor(req TailRequest, now time.Time) (pageCursor, error) {
+	if req.Cursor == nil {
+		since := req.Since
+		if since == nil {
+			// The moment resolveWindow reads as the page's clock.
+			since = new(now.UTC().Round(0))
+		}
+		return firstCursor(FetchRequest{Scope: req.Scope, Since: since, PageFrom: PageFromFirst}, now)
+	}
+	c, err := decodeCursor(*req.Cursor)
+	if err != nil {
+		return pageCursor{}, err
+	}
+	if c.dir == logline.Older {
+		return pageCursor{}, errTailFromPrev
+	}
+	c.window.Until, c.window.Before, c.window.After = nil, Padding{}, Padding{}
+	c.passedBefore, c.passedAfter, c.padEdge = 0, 0, nil
+	c.start = c.window.edgeBehind(c.dir)
+	return c, nil
 }
 
 // tail is one tail's loop and what it holds. The loop takes one thing at a time, a
@@ -132,10 +207,9 @@ func newTail(s *Service, id cluster.ClusterID, claim *kubelet.Claim, reg *logsyn
 	}
 }
 
-// open readies the tail over resolved, its view: it refuses a view over MaxStreams
-// containers or one a label filter cannot apply to, opens the mirror's watches, probes
-// each instance's edge and starts each reader. A failed probe is a failed read: tried,
-// then the instance is excluded.
+// open readies the tail over resolved, its view, which TailFromCursor has checked: it
+// opens the mirror's watches, probes each instance's edge and starts each reader. A
+// failed probe is a failed read: tried, then the instance is excluded.
 func (t *tail) open(ctx context.Context, resolved resolvedScope) error {
 	panic("not implemented: step 13")
 }
@@ -177,5 +251,5 @@ func (t *tail) end(ctx context.Context, out chan<- TailFrame) (*TailFrame, error
 // close releases what the tail holds: its follows, its syncers, its watches and the
 // claim.
 func (t *tail) close() {
-	panic("not implemented: step 13")
+	t.claim.Close()
 }

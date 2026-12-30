@@ -153,8 +153,8 @@ owns the log store and is the cluster service's `CacheFileOwner`.
 
 ### Tails (`tail.go`)
 
-- **Either start is one page cursor** (`tailStartCursor`): a first page from `Since`, or the
-  cursor with `Seen` merged in and its `Until` and `After` cleared, since a tail does not stop.
+- **Either start is one page cursor** (`tailStartCursor`): a first page from `Since` or now, or
+  the cursor with its `Until` and padding cleared. `Seen` merges in past the window too.
   Every stream, at open or joining later, starts at its `keyFor`.
 - **A tail asks for no previous log that finished before its start.** `NoNodes` refuses its open.
 - **A tail has one reader per instance** (`reader.go`). The request that serves it (`stream.ask`) is
