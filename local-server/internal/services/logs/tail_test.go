@@ -2589,7 +2589,21 @@ func TestATailWithADemandInFlightEndsOnceItsLogFileIsCleared(t *testing.T) {
 	takeRecords(t, tl.Frames.Frames, 4)
 	held.Store(true)
 	joinWeb3(t, f)
-	waiting.Await(t, "the joiner's demand")
+	// The joiner's follow can save its lines before the joiner's first walk, which then
+	// sends them before it demands. The tail's frame channel holds one frame, so the
+	// test takes frames while it waits.
+	timeout := time.After(testutil.Timeout)
+	for demanded := false; !demanded; {
+		select {
+		case <-waiting.Chan():
+			demanded = true
+		case fr, ok := <-tl.Frames.Frames:
+			require.True(t, ok, "the tail ended before the joiner's demand: %v", tl.Frames.Err())
+			require.NotNil(t, fr.Record, "a frame that is not a line: %+v", fr)
+		case <-timeout: // coverage:ignore the failsafe arm: reaching it waits out Timeout
+			t.Fatal("timed out waiting for the joiner's demand")
+		}
+	}
 
 	require.NoError(t, svc.Clear(int64(f.active.Cache.ID)))
 
