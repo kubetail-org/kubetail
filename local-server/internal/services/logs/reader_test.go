@@ -435,17 +435,32 @@ func TestAReaderDemandsItsFarBoundPastItsGap(t *testing.T) {
 
 // A demand that ends Covered and leaves the reader in its gap is sent once more, since
 // a restart can drop a span another read filled. A second that leaves it there too
-// fails the reader, which would otherwise demand it for ever.
+// fails the reader, which would otherwise demand it for ever. A finished instance's
+// reader in the gap past its trim fails too: under a cluster cache that lags a
+// restart, each read gives only the next instance's lines, which the trim drops.
 func TestAReaderFailsWhenACoveredDemandMovesItNowhere(t *testing.T) {
 	t.Parallel()
-	file, row := readerFile(t)
-	s := &scriptedSyncer{cover: func(logsync.Demand) (logsync.Outcome, error) {
-		return logsync.Outcome{Ending: logsync.Covered}, nil
-	}}
+	for _, tc := range []struct {
+		name       string
+		finishedAt int64
+	}{
+		{name: "a running instance"},
+		{name: "a finished instance, at its trim", finishedAt: at(0).UnixNano()},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			file, row := readerFile(t)
+			s := &scriptedSyncer{cover: func(logsync.Demand) (logsync.Outcome, error) {
+				return logsync.Outcome{Ending: logsync.Covered}, nil
+			}}
+			r := web1Reader(file, row, s, fromStart)
+			r.st.finishedAt = tc.finishedAt
 
-	_, err := web1Reader(file, row, s, fromStart).next(t.Context(), 10)
-	assert.ErrorIs(t, err, errNoProgress)
-	assert.Len(t, s.demands, 2)
+			_, err := r.next(t.Context(), 10)
+			assert.ErrorIs(t, err, errNoProgress)
+			assert.Len(t, s.demands, 2)
+		})
+	}
 }
 
 // A covered demand whose span a restart dropped before the walk meets the gap again,
