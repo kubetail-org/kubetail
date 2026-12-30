@@ -83,9 +83,9 @@ type syncer struct {
 	reg  *Registry
 	row  int64
 	inst Instance
-	// handles counts the handles and Followings not yet released, under reg.mu. A
-	// syncer with none removes itself from the registry under reg.mu, so no caller
-	// takes it as it ends, and one that a caller took meanwhile goes on.
+	// handles counts the handles not yet released, and the follow until it ends, under
+	// reg.mu. A syncer with none removes itself from the registry under reg.mu, so no
+	// caller takes it as it ends, and one that a caller took meanwhile goes on.
 	handles int
 	queue   chan request
 	// turns are run on the loop, each between two requests.
@@ -95,9 +95,9 @@ type syncer struct {
 	idle chan struct{}
 	// follow is the instance's live read, nil with none. It is stored under reg.mu,
 	// beside handles, and read with no lock. followTurn, held while it holds a value,
-	// makes its starts and its last release one at a time: a caller that comes during
-	// a start joins it, and one that comes as it ends starts another once its chunk
-	// has closed. A start waits for it under its ctx.
+	// makes its starts and its end for want of a holder one at a time: a caller that
+	// comes during a start joins it, and one that comes as it ends starts another once
+	// its chunk has closed. A start waits for it under its ctx.
 	follow     atomic.Pointer[follow]
 	followTurn chan struct{}
 	// saved is the last line a follow had saved through a writer it has left, nil with

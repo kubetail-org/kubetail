@@ -1637,3 +1637,241 @@ func TestAStartWhoseCallerGaveUpPublishesNoFollow(t *testing.T) {
 	assert.Equal(t, int32(0), out.Load())
 	assert.Empty(t, b.Requests())
 }
+
+// A follow whose last holder lets go reads on for the grace. A holder that comes back
+// inside it joins that follow, and the kubelet sees no new GET. The grace runs afresh
+// from that holder's release, and once it is over the follow ends, its chunk closed
+// and its claim given back. A holder that comes back after it starts a new follow
+// (cases 2 and 3).
+func TestAFollowOutlivesItsLastHolderByTheGrace(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		grace := DefaultTiming.Grace
+		b := backendUpTo(30)
+		file, row := testFile(t, noJanitor)
+		reg, c := followRegistry(t, file, b, servesWeb1, DefaultTiming)
+		saveUpTo(t, reg, row, 30)
+		h := handleOn(t, reg, row, b)
+		first, err := h.Follow(t.Context(), nil)
+		require.NoError(t, err)
+		tick()
+
+		first.Release()
+		time.Sleep(grace - time.Second)
+		b.Add(web1Text(31))
+		tick()
+		require.False(t, ended(first), "inside the grace")
+		assert.Equal(t, new(posAt(31)), committed(first), "it reads on with no holder")
+		back := followOn(t, h, nil)
+		assert.Same(t, first.f, back.f)
+		assert.Len(t, b.Requests(), 1)
+		assert.Equal(t, int32(1), c.taken.Load())
+		time.Sleep(time.Second)
+		synctest.Wait()
+		require.False(t, ended(back), "the first grace's end finds a holder")
+
+		back.Release()
+		time.Sleep(grace - time.Second)
+		synctest.Wait()
+		require.False(t, ended(back), "the grace runs from the last release")
+		time.Sleep(time.Second)
+		synctest.Wait()
+		require.True(t, ended(back))
+		assert.Nil(t, followOf(h))
+		assert.Equal(t, int32(0), c.out.Load())
+		chunks, _ := saved(t, reg, row)
+		require.Len(t, chunks, 1)
+		assert.False(t, chunks[0].Open)
+
+		again := followOn(t, h, nil)
+		synctest.Wait()
+		assert.NotSame(t, first.f, again.f)
+		assert.Len(t, b.Requests(), 2)
+		assert.Equal(t, int32(2), c.taken.Load())
+	})
+}
+
+// A holder that comes back and lets go while the grace's end waits for the follow's
+// turn gets a grace of its own, as does one after it: the follow ends a whole grace
+// after the last release.
+func TestAGraceThatEndsBehindANewerReleaseKeepsTheFollow(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		grace := DefaultTiming.Grace
+		b := backendUpTo(30)
+		file, row := testFile(t, noJanitor)
+		reg, _ := followRegistry(t, file, b, servesWeb1, DefaultTiming)
+		saveUpTo(t, reg, row, 30)
+		h := handleOn(t, reg, row, b)
+		first, err := h.Follow(t.Context(), nil)
+		require.NoError(t, err)
+		tick()
+		first.Release()
+
+		// The turn is taken, as by a start, so the grace's end waits for it.
+		h.s.followTurn <- struct{}{}
+		time.Sleep(grace)
+		synctest.Wait()
+		var back *Following
+		for range 2 {
+			f, err := h.s.joinFollow(t.Context())
+			require.NoError(t, err)
+			require.Same(t, first.f, f)
+			h.holdFollow(f, 1)
+			back = &Following{f: f, h: h}
+			back.Release()
+		}
+		<-h.s.followTurn
+		synctest.Wait()
+		require.False(t, ended(back), "the first grace's end finds a newer release")
+
+		time.Sleep(grace - time.Second)
+		synctest.Wait()
+		require.False(t, ended(back), "the grace runs from the last release")
+		time.Sleep(time.Second)
+		synctest.Wait()
+		require.True(t, ended(back))
+		assert.Len(t, b.Requests(), 1)
+	})
+}
+
+// A follow in its grace whose instance finishes ends and is dropped, and the next
+// holder starts one afresh.
+func TestAFollowThatEndsInItsGraceIsDropped(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		var finished atomic.Bool
+		locate := func(context.Context, Instance) (kubelet.Log, bool, error) {
+			log := web1Log
+			log.Finished = finished.Load()
+			return log, true, nil
+		}
+		b := backendUpTo(30)
+		file, row := testFile(t, noJanitor)
+		reg, c := followRegistry(t, file, b, locate, DefaultTiming)
+		saveUpTo(t, reg, row, 30)
+		h := handleOn(t, reg, row, b)
+		old, err := h.Follow(t.Context(), nil)
+		require.NoError(t, err)
+		tick()
+		old.Release()
+
+		finished.Store(true)
+		b.End()
+		tick()
+
+		require.True(t, ended(old))
+		assert.Nil(t, followOf(h))
+		assert.Equal(t, int32(0), c.out.Load())
+		next := followOn(t, h, nil)
+		synctest.Wait()
+		assert.NotSame(t, old.f, next.f)
+		assert.Len(t, b.Requests(), 2)
+	})
+}
+
+// A follow in its grace holds its syncer, and so its row, with every handle released:
+// a sweep leaves the row of a gone pod until the grace is over and the syncer has
+// ended (case 4).
+func TestAFollowInItsGraceHoldsItsRow(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		files := testFiles(t, noJanitor)
+		files.SetPodsGone(func(context.Context, int64, []string) ([]string, error) {
+			return []string{web1.PodUID}, nil
+		})
+		file, row := web1File(t, files)
+		b := backendUpTo(-1)
+		reg, _ := followRegistry(t, file, b, servesWeb1, DefaultTiming)
+		h, err := reg.Handle(row, web1, Caller{Backend: kubelet.New(b.Get)})
+		require.NoError(t, err)
+		hf, err := h.Follow(t.Context(), nil)
+		require.NoError(t, err)
+		synctest.Wait()
+		h.Release()
+		hf.Release()
+		rows := func() int {
+			synctest.Wait()
+			require.NoError(t, file.Sweep(t.Context()))
+			streams, err := file.PodStreams(t.Context(), web1.Namespace, web1.PodName, web1.PodUID)
+			require.NoError(t, err)
+			return len(streams)
+		}
+
+		time.Sleep(DefaultTiming.Grace - time.Second)
+		assert.Equal(t, 1, rows(), "inside the grace")
+		time.Sleep(time.Second)
+		synctest.Wait()
+		testutil.Wait(t, h.s.done, "the syncer's end")
+		assert.Equal(t, 0, rows(), "once the syncer has ended")
+	})
+}
+
+// A follow in its grace that the file's writer falls behind ends, where a held one
+// reads again from now. The lock that stalls the writer is SQLite's, so the test runs
+// on the real clock.
+func TestAFollowInItsGraceThatFallsBehindEnds(t *testing.T) {
+	t.Parallel()
+	ret := noJanitor
+	ret.WriteQueue, ret.WriteWait = 1, 10*time.Millisecond
+	dir := t.TempDir()
+	files := logstore.NewManager(dir, ret)
+	t.Cleanup(func() { assert.NoError(t, files.Close()) })
+	file, row := web1File(t, files)
+	b := backendUpTo(30)
+	reg, c := followRegistry(t, file, b, servesWeb1, DefaultTiming)
+	saveUpTo(t, reg, row, 30)
+	h := handleOn(t, reg, row, b)
+	hf, err := h.Follow(t.Context(), nil)
+	require.NoError(t, err)
+	awaitState(t, hf, func(st FollowState) bool { return st.Connected })
+	hf.Release()
+	unlock := lockFile(t, dir)
+	for n := 31; hf.State().Connected; n++ {
+		require.Less(t, n, 40, "the follow falls behind within a few batches")
+		b.Add(web1Text(n))
+		require.Eventually(t, func() bool {
+			r := hf.f.read().received.Load()
+			return !hf.State().Connected || r != nil && *r == posAt(n)
+		}, testutil.Timeout, time.Millisecond)
+	}
+	unlock()
+
+	testutil.Wait(t, hf.f.done, "the follow's end")
+	assert.Len(t, b.Requests(), 1, "no read from now")
+	assert.Nil(t, followOf(h))
+	assert.Equal(t, int32(0), c.out.Load())
+}
+
+// A follow in its grace whose writer fails a batch while it waits out a failed try's
+// backoff ends, where a held one reads again from now.
+func TestAFollowInItsGraceWhoseWriteFailsDuringItsBackoffEnds(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		b := backendUpTo(30)
+		// The GET sends 10:00:30, which it joins, and 10:00:31, then breaks.
+		b.Script(logstest.Answer{Cut: true, After: 2})
+		dir := t.TempDir()
+		files := logstore.NewManager(dir, noJanitor)
+		t.Cleanup(func() { assert.NoError(t, files.Close()) })
+		file, row := web1File(t, files)
+		reg, c := followRegistry(t, file, b, servesWeb1, DefaultTiming)
+		saveUpTo(t, reg, row, 30)
+		refuseLines(t, dir)
+		h := handleOn(t, reg, row, b)
+		hf, err := h.Follow(t.Context(), nil)
+		require.NoError(t, err)
+		synctest.Wait()
+		hf.Release()
+
+		b.Add(web1Text(31))
+		synctest.Wait()
+		require.Error(t, hf.State().Failure)
+		tick()
+
+		require.True(t, ended(hf))
+		assert.Nil(t, followOf(h))
+		assert.Len(t, b.Requests(), 1)
+		assert.Equal(t, int32(0), c.out.Load())
+	})
+}

@@ -170,14 +170,15 @@ func TestAWriteSkipsAFillWhoseRowIsGone(t *testing.T) {
 }
 
 // A held write holds its chunks from their commit: a sweep its commit's ping starts
-// leaves them, so a follow's walk reads what its fill fetched, and they go once
-// released.
+// takes an unheld chunk in their place, so a follow's walk reads what its fill
+// fetched, and they go once released.
 func TestAHeldWriteHoldsFromItsCommit(t *testing.T) {
 	t.Parallel()
 	ret := sweepRetention()
-	ret.Bytes, ret.ReadTTL = 0, 0
+	ret.Bytes, ret.ReadTTL = 100, 0
 	s := newClockedStore(t, ret, newClock(100_000))
 	id := streamOf(t, s)
+	put(t, s, id, 5, 100, 0, false)
 	pings := subscribe(t, s, id)
 	swept := make(chan error, 1)
 	go func() {
@@ -191,8 +192,9 @@ func TestAHeldWriteHoldsFromItsCommit(t *testing.T) {
 	assert.Equal(t, w.Chunks, idsIn(t, s, "chunks"))
 
 	release()
+	newer := put(t, s, id, 6, 100, 0, false)
 	sweep(t, s)
-	assert.Empty(t, idsIn(t, s, "chunks"))
+	assert.Equal(t, []int64{newer}, idsIn(t, s, "chunks"))
 }
 
 // A held write that fails holds nothing, and its release is still safe to call.

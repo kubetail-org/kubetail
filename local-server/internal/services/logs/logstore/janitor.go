@@ -89,10 +89,10 @@ func (s *Store) Sweep(ctx context.Context) error {
 	return nil
 }
 
-// sweep closes the chunks whose close failed, evicts f's unprotected chunks until every
-// stream is under its share and the file under its budget, removes the empty streams
-// of gone pods, and vacuums. Each eviction is its own transaction, so the tailers'
-// batches land between them.
+// sweep closes the chunks whose close failed, evicts f's unprotected chunks, held ones
+// last, until every stream is under its share and the file under its budget, removes
+// the empty streams of gone pods, and vacuums. Each eviction is its own transaction,
+// so the tailers' batches land between them.
 func (m *Manager) sweep(ctx context.Context, cacheID int64, f *file) (sweepReport, error) {
 	var r sweepReport
 	// A close that fails again leaves only its chunk out of eviction, so the sweep goes on.
@@ -108,43 +108,62 @@ func (m *Manager) sweep(ctx context.Context, cacheID int64, f *file) (sweepRepor
 	}
 	r.After = r.Before
 	cutoff := m.now().Add(-m.ret.ReadTTL).UnixNano()
-	evict := func(c candidate) error {
-		var evicted bool
-		err := f.heldChunks.unlessHeld(c.id, func() (err error) {
-			evicted, err = f.evict(ctx, c.id, cutoff)
-			return err
-		})
-		if evicted {
-			r.After -= c.bytes
-			sizes[c.stream] -= c.bytes
-			r.Evicted++
-		}
-		return err
-	}
 	var cands []candidate
 	if m.over(sizes, r.After) {
 		if cands, err = candidates(ctx, f, cutoff); err != nil { // coverage:ignore streamBytes just read chunks; only the file failing between reaches it
 			return r, err
 		}
 	}
-	// An over-share stream's chunks go first, then any stream's while the file is over
-	// its budget; the candidates are in eviction order within each.
-	var rest []candidate
-	for _, c := range cands {
-		if sizes[c.stream] <= m.ret.StreamShare {
-			rest = append(rest, c)
-			continue
-		}
-		if err := evict(c); err != nil {
-			return r, err
-		}
+	evicted := make([]bool, len(cands))
+	index := make(map[int64]int, len(cands))
+	for i, c := range cands {
+		index[c.id] = i
 	}
-	for _, c := range rest {
-		if r.After <= m.ret.Bytes {
-			break
+	// evict takes candidate i, under the holds' lock.
+	evict := func(i int) (err error) {
+		c := cands[i]
+		if evicted[i], err = f.evict(ctx, c.id, cutoff); evicted[i] {
+			r.After -= c.bytes
+			sizes[c.stream] -= c.bytes
+			r.Evicted++
 		}
-		if err := evict(c); err != nil {
-			return r, err
+		return err
+	}
+	// An over-share stream's chunks go first, then any stream's while the file is over
+	// its budget; the candidates are in eviction order within each. A held chunk, which
+	// a walk has yet to read, goes only once no unheld one is left to go: a caller that
+	// stops walking cannot keep the file over its budget.
+	overShare := func(c candidate) bool { return sizes[c.stream] > m.ret.StreamShare }
+	overBudget := func(candidate) bool { return r.After > m.ret.Bytes }
+	for _, over := range []func(candidate) bool{overShare, overBudget} {
+		for i, c := range cands {
+			if evicted[i] || !over(c) {
+				continue
+			}
+			if err := f.heldChunks.unlessHeld(c.id, func() error { return evict(i) }); err != nil {
+				return r, err
+			}
+		}
+		// What is left was held when the pass above came to it. One released since
+		// goes ahead of any still held.
+		tried := make([]bool, len(cands))
+		for {
+			var left []int64
+			for i, c := range cands {
+				if !evicted[i] && !tried[i] && over(c) {
+					left = append(left, c.id)
+				}
+			}
+			if len(left) == 0 {
+				break
+			}
+			err := f.heldChunks.unheldFirst(left, func(id int64) error {
+				tried[index[id]] = true
+				return evict(index[id])
+			})
+			if err != nil {
+				return r, err
+			}
 		}
 	}
 	r.Short = m.over(sizes, r.After)

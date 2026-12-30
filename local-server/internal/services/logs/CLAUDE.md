@@ -30,8 +30,8 @@ cache](../../../docs/adr/2026-10-17-the-log-cache.md).
 - Every knob is in `Retention`. Ids never come back (`AUTOINCREMENT`).
 - **Only the page engine stamps a chunk's `read_at`**; tailers and a tail's walks stamp
   nothing. `Store.WriteHeld` holds a tail's gap fill from commit until its walk returns.
-- **The janitor** protects open, recently read and held chunks, evicts over-share streams first
-  and never-read before read, then removes chunkless streams whose pod `PodsGone` says is gone (at
+- **The janitor** keeps open and recently read chunks, evicts held ones last, over-share streams
+  first, never-read before read, then drops chunkless streams whose pod is gone by `PodsGone` (at
   most `sweepPods` pods a sweep, round robin). Lines no view reads go by eviction alone. → [ADR:
   saved logs leave the file only through the byte
   budget](../../../docs/adr/2026-12-22-saved-logs-leave-the-file-only-through-the-byte-budget.md).

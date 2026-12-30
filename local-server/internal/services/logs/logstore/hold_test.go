@@ -71,3 +71,26 @@ func TestAnEvictionHoldsOffAHold(t *testing.T) {
 	}))
 	assert.False(t, ran, "a held chunk is left alone")
 }
+
+// A forced eviction takes a chunk nothing holds before any held one, in the order
+// given, and the first of them when every one is held. The pick is under the holds'
+// lock, so a release that lands before it counts.
+func TestAForcedEvictionTakesAnUnheldChunkFirst(t *testing.T) {
+	t.Parallel()
+	h := holds{n: map[int64]int{}}
+	h.hold([]int64{1})
+	release := h.hold([]int64{2})
+	h.hold([]int64{3})
+	pick := func() (picked int64) {
+		require.NoError(t, h.unheldFirst([]int64{1, 2, 3}, func(id int64) error {
+			assert.False(t, h.mu.TryLock(), "a hold waits for the eviction")
+			picked = id
+			return nil
+		}))
+		return picked
+	}
+	assert.Equal(t, int64(1), pick(), "every chunk held: the first goes")
+
+	release()
+	assert.Equal(t, int64(2), pick(), "the released chunk goes ahead of the older held one")
+}

@@ -1633,7 +1633,7 @@ func TestAReaderChargesTheBudgetAnotherReaderSpent(t *testing.T) {
 // the read wrote on what the read proved, rather than demanding its place again.
 func TestAReaderGoesOnWhenItsLinkDownIsEvictedDuringTheRead(t *testing.T) {
 	t.Parallel()
-	file, row := evictingFile(t)
+	file, row := evictingFile(t, 0)
 	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 9)}, false)
 	require.NoError(t, err)
 	// A syncer locates after it has read the file, and before its GET.
@@ -1653,11 +1653,15 @@ func TestAReaderGoesOnWhenItsLinkDownIsEvictedDuringTheRead(t *testing.T) {
 
 // While a reader's demand waits, another read finds the log to begin at a later
 // chunk than the one the reader stands below, and the janitor evicts that chunk
-// after the demand ends: the reader crosses the gap on the demand's proof, not on
-// the mark the janitor took.
+// after the demand ends, under a budget of the span the demand holds: the reader
+// crosses the gap on the demand's proof, not on the mark the janitor took.
 func TestAReaderCrossesTheLogsBeginningAfterItsMarkIsEvicted(t *testing.T) {
 	t.Parallel()
-	file, row := evictingFile(t)
+	var budget int64
+	for _, l := range web1Fill(0, 0, 9).Lines {
+		budget += int64(len(l.Message))
+	}
+	file, row := evictingFile(t, budget)
 	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 9)}, false)
 	require.NoError(t, err)
 	h, b := web1Syncer(t, file, row, func() {})
@@ -1688,7 +1692,7 @@ func TestAReaderCrossesTheLogsBeginningAfterItsMarkIsEvicted(t *testing.T) {
 // took.
 func TestAReaderGoingOlderEndsAtTheLogsBeginningAfterItsMarkIsEvicted(t *testing.T) {
 	t.Parallel()
-	file, row := evictingFile(t)
+	file, row := evictingFile(t, 0)
 	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 10, 19)}, false)
 	require.NoError(t, err)
 	h, b := web1Syncer(t, file, row, func() {})
@@ -1736,12 +1740,12 @@ func (c coverFunc) FollowSaved() *logstore.Pos {
 	return c.h.FollowSaved()
 }
 
-// evictingFile is a file with web-1's app filed in it, whose sweep evicts every chunk
-// nothing holds, and the row's id.
-func evictingFile(t *testing.T) (*logstore.Store, int64) {
+// evictingFile is a file with web-1's app filed in it, kept to a budget of budget
+// bytes, and the row's id. With none, its sweep evicts every chunk.
+func evictingFile(t *testing.T, budget int64) (*logstore.Store, int64) {
 	t.Helper()
 	ret := testRetention
-	ret.Bytes = 0
+	ret.Bytes = budget
 	files := logstore.NewManager(t.TempDir(), ret)
 	t.Cleanup(func() { assert.NoError(t, files.Close()) })
 	file, err := files.OpenOrCreate(1)
