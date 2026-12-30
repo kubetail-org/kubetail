@@ -17,7 +17,6 @@ package logsync
 import (
 	"context"
 	"errors"
-	"math"
 	"sync/atomic"
 	"time"
 
@@ -264,7 +263,7 @@ func (s *syncer) forward(ctx context.Context, h *Handle, d Demand, e edges, l *k
 		// The page is cut past the loud second, so the next reads on from the second
 		// after it. The walk to the edge passes over what the read left of the second.
 		out.Ending, out.Cause = Cut, r.Err
-		out.Edge = &logstore.Pos{TS: r.Stop.Timestamp.UnixNano(), Ord: math.MaxInt}
+		out.Edge = new(logstore.EndOf(r.Stop.Timestamp.UnixNano()))
 		out.prove(past, *out.Edge)
 	case cut:
 		// The read is never cut before its first line past the one it joined, so it

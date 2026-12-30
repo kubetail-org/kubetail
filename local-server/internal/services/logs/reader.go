@@ -19,7 +19,6 @@ package logs
 import (
 	"context"
 	"errors"
-	"math"
 	"slices"
 	"sync/atomic"
 	"time"
@@ -475,7 +474,7 @@ func (r *reader) cutEdge(edge logstore.Pos) *logstore.Pos {
 	if r.dir == logline.Older {
 		return &logstore.Pos{TS: r.far.TS, Ord: 0}
 	}
-	return &logstore.Pos{TS: r.far.TS, Ord: math.MaxInt}
+	return new(logstore.EndOf(r.far.TS))
 }
 
 // walkFile is one walk of the file into res (walk), the chunks it read, and the
@@ -524,11 +523,11 @@ func (r *reader) findFrom(rd logstore.Reader, chunks []logstore.Chunk, res *read
 		return err
 	}
 	r.hole = joinHoles(r.hole, holeOver(ts, ts))
-	r.at, r.from, res.replaced = beforeMoment(ts), nil, true
+	r.at, r.from, res.replaced = logstore.StartOf(ts), nil, true
 	if r.dir == logline.Older {
 		// Past the timestamp's last line, which the replaced chunk holds, or inside
 		// the chunk where it runs on past the timestamp.
-		r.at = logstore.Pos{TS: ts, Ord: math.MaxInt}
+		r.at = logstore.EndOf(ts)
 		if c := chunks[i]; c.To.TS == ts {
 			r.at = c.To.Next()
 		}
@@ -546,7 +545,7 @@ func (r *reader) meetReplaced(next, to logstore.Pos) {
 		ts := c.From.TS
 		outside := r.at.Compare(logstore.Pos{TS: ts}) < 0
 		if r.dir == logline.Older {
-			outside = r.at.Compare(logstore.Pos{TS: ts, Ord: math.MaxInt}) >= 0
+			outside = r.at.Compare(logstore.EndOf(ts)) >= 0
 		}
 		if !outside || comparePosIn(r.dir, next, c.From) > 0 || comparePosIn(r.dir, c.From, to) > 0 {
 			continue

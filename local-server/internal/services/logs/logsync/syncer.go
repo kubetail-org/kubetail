@@ -283,20 +283,20 @@ func (s *syncer) cover(ctx context.Context, h *Handle, d Demand, l *kubelet.Limi
 }
 
 // cutPlace is the nearest place to p, back the way dir reads, that a cut which is no
-// line can stand at: ordinal 0 or math.MaxInt of a timestamp, which a page cursor
+// line can stand at: the place before or past every line of a timestamp, which a page cursor
 // takes (position.atCut). A reader that stands at p has read every line up to it, so
 // the lines between the two lie past the cut, and the next page gives them. Before the
-// first moment a line can be stamped at, p is itself a cut place (beforeMoment).
+// first moment a line can be stamped at, p is itself a cut place (logstore.StartOf).
 func cutPlace(p logstore.Pos, dir logline.Direction) logstore.Pos {
 	switch {
-	case p.Ord == 0, p.Ord == math.MaxInt, p.TS == math.MinInt64 && p.Ord < 0:
+	case p.Ord == 0, p == logstore.EndOf(p.TS), p.TS == math.MinInt64 && p.Ord < 0:
 		return p
 	case dir == logline.Older && p.Ord < 0:
 		return logstore.Pos{TS: p.TS}
 	case dir == logline.Older:
-		return logstore.Pos{TS: p.TS, Ord: math.MaxInt}
+		return logstore.EndOf(p.TS)
 	case p.Ord < 0:
-		return logstore.Pos{TS: p.TS - 1, Ord: math.MaxInt}
+		return logstore.StartOf(p.TS)
 	}
 	return logstore.Pos{TS: p.TS}
 }

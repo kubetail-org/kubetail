@@ -19,7 +19,6 @@ package logs
 import (
 	"cmp"
 	"maps"
-	"math"
 	"slices"
 	"time"
 
@@ -570,28 +569,18 @@ func edgePlace(dir logline.Direction, rank int, edge mergePlace) logstore.Pos {
 		return cutPlace(rank, edge)
 	}
 	if rank > edge.rank {
-		return beforeMoment(edge.pos.TS)
+		return logstore.StartOf(edge.pos.TS)
 	}
-	return logstore.Pos{TS: edge.pos.TS, Ord: math.MaxInt}
+	return logstore.EndOf(edge.pos.TS)
 }
 
 // wholeMoment is the cut place from which a read going dir gives every line of p's
 // timestamp, and those past it.
 func wholeMoment(p logstore.Pos, dir logline.Direction) logstore.Pos {
 	if dir == logline.Older {
-		return logstore.Pos{TS: p.TS, Ord: math.MaxInt}
+		return logstore.EndOf(p.TS)
 	}
-	return beforeMoment(p.TS)
-}
-
-// beforeMoment is the cut place from which a read going newer gives every line stamped
-// ts: past every line of the nanosecond before, or at the first moment a line can be
-// stamped at, which has none before it, the place before its ordinal 0 (isCutPlace).
-func beforeMoment(ts int64) logstore.Pos {
-	if ts == math.MinInt64 {
-		return logstore.Pos{TS: ts, Ord: -1}
-	}
-	return logstore.Pos{TS: ts - 1, Ord: math.MaxInt}
+	return logstore.StartOf(p.TS)
 }
 
 // positionsAhead is where each instance the page read goes on from, the way it reads
@@ -665,7 +654,7 @@ func cutPlace(rank int, cut mergePlace) logstore.Pos {
 	if rank > cut.rank {
 		return logstore.Pos{TS: cut.pos.TS, Ord: 0}
 	}
-	return logstore.Pos{TS: cut.pos.TS, Ord: math.MaxInt}
+	return logstore.EndOf(cut.pos.TS)
 }
 
 // holeAt is the hole an instance owes its next line, going dir on from passed, the last

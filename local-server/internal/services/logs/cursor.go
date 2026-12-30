@@ -561,7 +561,7 @@ func validHole(h holeJSON) bool {
 // isCutPlace is whether c is a place a page writes that is no line (position.atCut):
 // at its timestamp, before every line or past every line, never between two. At the
 // first moment a line can be stamped at, the place before every line going newer is
-// before ordinal 0 (beforeMoment).
+// before ordinal 0 (logstore.StartOf).
 func isCutPlace(c logline.Cursor) bool {
 	first := c.Ordinal == -1 && c.Timestamp.Equal(logline.MinTime)
 	if c.Ordinal != 0 && c.Ordinal != math.MaxInt && !first {

@@ -57,6 +57,53 @@ func TestNextAndPrevStepBetweenPlacesALineCanSitAt(t *testing.T) {
 	}
 }
 
+// EndOf and StartOf are the places past and before every line of a moment, and
+// stay inside the position space at its ends.
+func TestEndOfAndStartOfBoundAMoment(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		ts         int64
+		end, start Pos
+	}{
+		"an ordinary moment": {second(5), Pos{second(5), math.MaxInt}, Pos{second(5) - 1, math.MaxInt}},
+		"the first moment":   {math.MinInt64, Pos{math.MinInt64, math.MaxInt}, Pos{math.MinInt64, -1}},
+		"the last moment":    {math.MaxInt64, Newest, Pos{math.MaxInt64 - 1, math.MaxInt}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, c.end, EndOf(c.ts))
+			assert.Equal(t, c.start, StartOf(c.ts))
+			line := Pos{c.ts, 0}
+			assert.Negative(t, StartOf(c.ts).Compare(line))
+			assert.Positive(t, EndOf(c.ts).Compare(line))
+		})
+	}
+}
+
+// A line sits at a place whose ordinal is neither negative nor a moment's bound.
+func TestIsLineIsWhetherALineCanSitAtAPlace(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		p    Pos
+		line bool
+	}{
+		"an ordinary line":        {at(5, 3), true},
+		"a moment's first line":   {at(5, 0), true},
+		"a moment's last ordinal": {at(5, math.MaxInt-1), true},
+		"past a moment":           {EndOf(second(5)), false},
+		"before the first moment": {StartOf(math.MinInt64), false},
+		"the first line":          {Pos{math.MinInt64, 0}, true},
+		"the last line":           {Pos{math.MaxInt64, 0}, true},
+		"before every line":       {Oldest, false},
+		"past every line":         {Newest, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, c.line, c.p.IsLine())
+		})
+	}
+}
+
 func TestCoverageJoinsOverlappingAndLinkedChunks(t *testing.T) {
 	t.Parallel()
 	cov := CoverageOf([]Chunk{

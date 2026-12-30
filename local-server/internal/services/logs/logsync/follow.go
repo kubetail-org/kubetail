@@ -526,7 +526,7 @@ func (f *follow) try(ctx context.Context, s *syncer, b kubelet.Backend) (tryEnd,
 			// The line it went on from is gone, or another took its place: the rest of
 			// its moment is a demand's, which can replace it.
 			skip = from.at.TS
-			if f.cutAt(s, logstore.Pos{TS: skip, Ord: math.MaxInt}, false) != nil {
+			if f.cutAt(s, logstore.EndOf(skip), false) != nil {
 				return tryEnded, nil // coverage:ignore only the registry's close or the file's ends a settle
 			}
 		}

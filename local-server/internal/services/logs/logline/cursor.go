@@ -161,10 +161,9 @@ func (j CursorJSON) Cursor() (Cursor, error) {
 // IsLine is whether c is a cursor a line can have: a time, a valid name each for its
 // namespace, pod and container, a runtime id, and an ordinal with one past it.
 func (c Cursor) IsLine() bool {
-	// StreamPos steps one past the ordinal, so MaxInt has no cursor past it.
 	return !c.Timestamp.IsZero() &&
 		validName(c.Namespace) && validName(c.PodName) && validName(c.ContainerName) &&
-		ValidContainerID(c.ContainerID) && c.Ordinal >= 0 && c.Ordinal < math.MaxInt
+		ValidContainerID(c.ContainerID) && logstore.Pos{Ord: c.Ordinal}.IsLine()
 }
 
 // Encode is c as a line cursor: its JSON, base64url with no padding.
@@ -276,7 +275,7 @@ func StreamPos(b Bound, run Cursor, mode Direction) logstore.Pos {
 	moment := b.At.Timestamp.UnixNano()
 	at := func(ord int) logstore.Pos { return logstore.Pos{TS: moment, Ord: ord} }
 	// every and none read every line of the moment or none of it.
-	every, none := logstore.Pos{TS: moment, Ord: -1}, logstore.Pos{TS: moment, Ord: math.MaxInt}
+	every, none := logstore.Pos{TS: moment, Ord: -1}, logstore.EndOf(moment)
 	if !newer {
 		every, none = none, every
 	}

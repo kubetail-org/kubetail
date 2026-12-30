@@ -21,7 +21,6 @@ import (
 	"errors"
 	"iter"
 	"maps"
-	"math"
 	"regexp"
 	"slices"
 	"sync"
@@ -878,7 +877,7 @@ func (tr *tailReader) standAtEdge(start readerStart) {
 	if e != nil && e.Moment {
 		// A start inside the moment has not passed all of it.
 		moment := e.At.Next().TS
-		if r.at.Compare(logstore.Pos{TS: moment, Ord: math.MaxInt}) < 0 {
+		if r.at.Compare(logstore.EndOf(moment)) < 0 {
 			r.hole = joinHoles(r.hole, holeOver(moment, moment))
 		}
 	}
