@@ -413,31 +413,14 @@ func (r *reader) walkToStop(ctx context.Context, n int) (readerResult, error) {
 		// A walk that stops at a gap sets no stop, so the demand's ending stands.
 		res.stop = ended
 		if o.Edge != nil {
-			if chunks, d, err = r.walkToEdge(ctx, n, &res, o); err != nil {
+			walked, again, err := r.settleAtEdge(ctx, n, &res, o, ended, *asked)
+			if err != nil {
 				return readerResult{}, err
 			}
-			// A gap before the edge is lines the read saved that the file has since
-			// dropped: a restart's trim of unproved lines, or a finished instance's.
-			if d != nil && o.Ending == logsync.Cut {
-				if d.At != *asked || res.last == nil {
-					// The next page reads on from a cut's edge, so it would skip them.
-					res.stop = stop{}
-					continue
-				}
-				// The file dropped every line the read saved. The reader keeps what it
-				// handed out, cut at the last line it reached, and the next page asks again.
-				res.stop = stop{kind: stopCut, edge: new(res.last.Pos)}
+			if again {
+				continue
 			}
-			if d != nil && (ended.kind == stopFailed || ended.kind == stopReplaced) {
-				// The ending stands, asked once (G27), at the last line the reader reached.
-				ended.edge = nil
-				if res.last != nil {
-					ended.edge = new(res.last.Pos)
-				}
-			}
-			if res.stop.kind != stopFull && res.stop.kind != stopCut && !r.pad.filled() {
-				res.stop = ended
-			}
+			chunks = walked
 		}
 		if res.stop.kind == stopReplaced && res.stop.edge == nil {
 			// The read wrote nothing, or the file dropped what it wrote.
@@ -449,6 +432,39 @@ func (r *reader) walkToStop(ctx context.Context, n int) (readerResult, error) {
 		res.chunks = chunksHolding(chunks, res.passed)
 		return res, nil
 	}
+}
+
+// settleAtEdge walks the lines a demand that ended o, stopping the reader at ended,
+// saved up to its edge, and settles the stop res carries. again is a Cut whose saved
+// lines the file dropped before the edge: the reader demands the gap again.
+func (r *reader) settleAtEdge(ctx context.Context, n int, res *readerResult, o logsync.Outcome, ended stop, asked logstore.Pos) (chunks []logstore.Chunk, again bool, err error) {
+	chunks, d, err := r.walkToEdge(ctx, n, res, o)
+	if err != nil {
+		return nil, false, err
+	}
+	// A gap before the edge is lines the read saved that the file has since
+	// dropped: a restart's trim of unproved lines, or a finished instance's.
+	if d != nil && o.Ending == logsync.Cut {
+		if d.At != asked || res.last == nil {
+			// The next page reads on from a cut's edge, so it would skip them.
+			res.stop = stop{}
+			return nil, true, nil
+		}
+		// The file dropped every line the read saved. The reader keeps what it
+		// handed out, cut at the last line it reached, and the next page asks again.
+		res.stop = stop{kind: stopCut, edge: new(res.last.Pos)}
+	}
+	if d != nil && (ended.kind == stopFailed || ended.kind == stopReplaced) {
+		// The ending stands, asked once (G27), at the last line the reader reached.
+		ended.edge = nil
+		if res.last != nil {
+			ended.edge = new(res.last.Pos)
+		}
+	}
+	if res.stop.kind != stopFull && res.stop.kind != stopCut && !r.pad.filled() {
+		res.stop = ended
+	}
+	return chunks, false, nil
 }
 
 // stopOf is the stop of a demand that ended o, which is neither Covered nor an
