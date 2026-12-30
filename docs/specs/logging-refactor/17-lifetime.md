@@ -65,12 +65,16 @@ makes them end on time, and makes everything shut down clean. It removes the las
   error, and every waiting demand gets it.
 - **Closing the registry** cancels every read and waits for every goroutine. A read's writes
   outlive its demand by `Timing.WriteGrace`, so the wait is bounded only where every call
-  under a write honors its context. Two do not yet:
+  under a write honors its context. Three do not yet:
   - `logstore` takes its chunk-hold lock without a context (`Store.WriteHeld`), so a write
     behind a sweep waits for the sweep. The lock must still take a write and its hold
     together.
   - The mirror's reopen in `Service.locate` (`kubestore`'s `claimLocked`) runs under
     `context.Background()`, and the last claim's release waits for its pools to close.
+  - `Tail.Close` hands the writer its closing batch whatever its context says, so a follow
+    settling behind a full writer queue holds the close, and its cluster claim, until the
+    writer takes the batch. A `Close` that gave up instead would leave the chunk open until
+    the file is next opened.
 - **`Service.Close`** closes every registry, then the files.
 - **`Service.Close` ends every page and tail.** The service counts each request it admits and
   each goroutine a request starts, and refuses one that arrives after the close. Closing

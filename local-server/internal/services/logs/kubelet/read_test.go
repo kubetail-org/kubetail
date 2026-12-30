@@ -626,6 +626,34 @@ func TestAFollowIsNeverStalled(t *testing.T) {
 	})
 }
 
+// A GET's answer is told as its response starts, before its first line and though
+// the log sends none; a GET that is refused is not told.
+func TestAGETsAnswerIsToldBeforeItsLines(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		answered := make(chan struct{})
+		get := func(ctx context.Context, _ string, _ url.Values) (io.ReadCloser, error) {
+			return io.NopCloser(&paced{ctx: ctx, lines: []string{logstest.Stamped(0, "late")}, interval: time.Minute}), nil
+		}
+
+		r := readForward(t.Context(), get, web, Options{Follow: true, OnAnswer: func() { close(answered) }})
+
+		// The body waits a minute before its line: in the bubble, Wait returns then.
+		synctest.Wait()
+		select {
+		case <-answered:
+		default:
+			t.Fatal("the answer is told before the first line")
+		}
+		assert.Equal(t, []string{"late"}, messages(drain(r)))
+	})
+	refused := func(context.Context, string, url.Values) (io.ReadCloser, error) {
+		return nil, &StatusError{Code: http.StatusForbidden}
+	}
+	r := readForward(t.Context(), refused, web, Options{OnAnswer: func() { t.Error("a refused GET is told its answer") }})
+	assert.Empty(t, drain(r))
+}
+
 // backwardOpts is a backward read in windows of 10 lines, with no limits.
 func backwardOpts() Options {
 	return Options{Batch: 10}

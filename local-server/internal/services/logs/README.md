@@ -1386,3 +1386,4 @@ the message gets its rest as a line at that part's time, as G49 says of a rest s
 | A pod joined a tail that started from now, on a node whose clock disagrees with the user's machine's | Nothing. It is read from a slightly different moment (G39) |
 | A tail that started from now is resumed, and an instance had sent nothing | Nothing. The new tail reads that instance from a slightly different place (G43) |
 | A container sends lines slowly | Nothing. The page takes as long as the container keeps sending (G24) |
+| A page reached an instance as a tail's follow of it connected, before the cluster sent the follow its backlog | Nothing. The page reads that instance up to the last line the follow received. On a live window the next poll shows the rest. A closed window's traversal can end without them (G18) |

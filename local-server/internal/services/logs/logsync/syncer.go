@@ -71,16 +71,23 @@ type syncer struct {
 	reg  *Registry
 	row  int64
 	inst Instance
-	// handles counts the handles not yet released, under reg.mu. A syncer with none
-	// removes itself from the registry under reg.mu, so no caller takes it as it ends,
-	// and one that a caller took meanwhile goes on.
+	// handles counts the handles and Followings not yet released, under reg.mu. A
+	// syncer with none removes itself from the registry under reg.mu, so no caller
+	// takes it as it ends, and one that a caller took meanwhile goes on.
 	handles int
 	queue   chan request
+	// turns are run on the loop, each between two requests.
+	turns chan func()
 	// idle is told when the last handle is released: run then ends unless a caller
 	// has taken another.
 	idle chan struct{}
-	// follow is the instance's live read, nil with none.
-	follow atomic.Pointer[follow]
+	// follow is the instance's live read, nil with none. It is stored under reg.mu,
+	// beside handles, and read with no lock. followTurn, held while it holds a value,
+	// makes its starts and its last release one at a time: a caller that comes during
+	// a start joins it, and one that comes as it ends starts another once its chunk
+	// has closed. A start waits for it under its ctx.
+	follow     atomic.Pointer[follow]
+	followTurn chan struct{}
 	// done closes once run has returned.
 	done chan struct{}
 }
@@ -111,7 +118,7 @@ type answer struct {
 }
 
 func newSyncer(reg *Registry, row int64, inst Instance) *syncer {
-	return &syncer{reg: reg, row: row, inst: inst, queue: make(chan request), idle: make(chan struct{}, 1), done: make(chan struct{})}
+	return &syncer{reg: reg, row: row, inst: inst, queue: make(chan request), turns: make(chan func()), followTurn: make(chan struct{}, 1), idle: make(chan struct{}, 1), done: make(chan struct{})}
 }
 
 // run serves one request at a time, until ctx ends or the syncer has no request, no
@@ -127,6 +134,8 @@ func (s *syncer) run(ctx context.Context) {
 		select {
 		case req := <-s.queue:
 			req.answer <- s.serve(ctx, req)
+		case turn := <-s.turns:
+			turn()
 		case <-s.idle:
 			if s.reg.removeIdle(s) {
 				return
@@ -135,6 +144,20 @@ func (s *syncer) run(ctx context.Context) {
 			return
 		}
 	}
+}
+
+// turn runs fn on the syncer's loop, between two requests, and returns once it has.
+func (s *syncer) turn(ctx context.Context, fn func()) error {
+	ran := make(chan struct{})
+	select {
+	case s.turns <- func() { defer close(ran); fn() }:
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-s.done: // coverage:ignore the loop takes the turn or ends, whichever its select picks as the registry closes
+		return errSyncerEnded
+	}
+	<-ran
+	return nil
 }
 
 // serve answers req. Its read ends with req's context or ctx, the registry's.
@@ -285,13 +308,33 @@ func spanChunks(chunks []logstore.Chunk, cov logstore.Coverage, p logstore.Pos) 
 type Handle struct {
 	s      *syncer
 	caller Caller
-	// mu guards held and released.
+	// mu guards held, released and follows.
 	mu sync.Mutex
 	// held lets go of the chunks the handle's demands wrote, nil with none.
 	held     func()
 	released bool
-	// follows is whether the handle holds the follow (Follow).
-	follows atomic.Bool
+	// follows counts the handle's Followings not yet released, by follow: a hold on a
+	// follow that ended is none on the one that took its place.
+	follows map[*follow]int
+}
+
+// holds is whether the handle holds f.
+func (h *Handle) holds(f *follow) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.follows[f] > 0
+}
+
+// holdFollow adds n to the handle's holds on f.
+func (h *Handle) holdFollow(f *follow, n int) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.follows == nil {
+		h.follows = map[*follow]int{}
+	}
+	if h.follows[f] += n; h.follows[f] == 0 {
+		delete(h.follows, f)
+	}
 }
 
 // Cover reads what d asks for and answers how it ended. Only a failure of the file, a
@@ -321,9 +364,13 @@ type Handle struct {
 //     stretch between the follow's last commit and the demand proved.
 //   - The follow is not connected, and holds none the demand waits for: it proves
 //     nothing past its last commit. The demand waits for it as long as the caller's
-//     tries wait together, then ends Failed. A handle that holds the follow (Follow)
+//     tries wait together, then ends Failed. A handle that holds that follow (Follow)
 //     and goes newer ends Live at once instead: its tail judges the outage itself
 //     (Following.State).
+//
+// A demand that waits looks again whenever the follow changes or commits. One whose
+// follow reads from a new place waits afresh, on what that read holds; one whose
+// follow has ended is answered at the next, or by the queue.
 func (h *Handle) Cover(ctx context.Context, d Demand) (Outcome, error) {
 	for {
 		if o, ok, err := h.atFollow(ctx, d); ok {
@@ -392,14 +439,17 @@ func (h *Handle) Release() {
 	h.released = true
 	h.mu.Unlock()
 	h.Walked()
+	h.s.letGo()
+}
 
-	reg := h.s.reg
-	reg.mu.Lock()
-	defer reg.mu.Unlock()
-	h.s.handles--
-	if h.s.handles == 0 {
+// letGo gives back one hold of the syncer's, a handle's or a follow's.
+func (s *syncer) letGo() {
+	s.reg.mu.Lock()
+	defer s.reg.mu.Unlock()
+	s.handles--
+	if s.handles == 0 {
 		select {
-		case h.s.idle <- struct{}{}:
+		case s.idle <- struct{}{}:
 		default:
 		}
 	}

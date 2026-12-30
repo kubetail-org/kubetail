@@ -39,7 +39,6 @@ type Service struct {
 	clusters cluster.Service
 	files    *logstore.Manager
 	set      settings
-
 	// mu guards caches and closed.
 	mu     sync.Mutex
 	caches map[int64]*cacheFile

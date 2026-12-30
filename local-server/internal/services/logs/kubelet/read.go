@@ -114,6 +114,9 @@ type Options struct {
 	// before any line of it goes out: a tail decides from it whether its first read
 	// returned its start's moment whole, and reads on.
 	OnOldest func(time.Time)
+	// OnAnswer, when set, is told once each GET's response has started, before any
+	// line of it goes out: a follow is connected from then, though its log is quiet.
+	OnAnswer func()
 	// more, when set, is asked at each window's end before a backward read sends its
 	// next GET, with the read's context, and ends the read clean when false.
 	More func(context.Context) bool
@@ -998,6 +1001,9 @@ func (r *reader) open(q url.Values, o Options) (io.ReadCloser, error) {
 		err = waitedOut(ctx, err)
 		cancel(nil)
 		return nil, err
+	}
+	if o.OnAnswer != nil {
+		o.OnAnswer()
 	}
 	stall := o.StallWait
 	if o.Follow {

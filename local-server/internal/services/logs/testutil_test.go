@@ -704,10 +704,12 @@ func nth(pod, container string, d time.Duration, ordinal int, msg string) loglin
 
 // testRetention is the production setting with no janitor, which a test about
 // anything else opens its log files with: no tail grace, and a writer that writes
-// within milliseconds.
+// within milliseconds. A follow waits on that writer as long as a test waits, so a
+// loaded run never has it fall behind, cut its chunk and leave its backlog to a
+// demand; the logsync tests pin falling behind.
 var testRetention = func() logstore.Retention {
 	r := logstore.DefaultRetention
-	r.Interval, r.TailGrace, r.WriteTick, r.WriteWait = 0, 0, 5*time.Millisecond, 5*time.Millisecond
+	r.Interval, r.TailGrace, r.WriteTick, r.WriteWait = 0, 0, 5*time.Millisecond, testutil.Timeout
 	return r
 }()
 

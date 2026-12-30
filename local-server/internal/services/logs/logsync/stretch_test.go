@@ -92,18 +92,17 @@ func driveFollow(t *testing.T, reg *Registry, row int64, h *Handle, start, prev 
 	t.Helper()
 	tail, err := reg.file.OpenTail(row, prev, start == nil)
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = tail.Close(context.Background(), nil) })
-	f := &follow{start: start, tail: tail}
-	f.state.Store(&FollowState{Connected: true})
-	changed := make(chan struct{})
-	f.changed.Store(&changed)
+	f := newFollow(place{at: start}, tail)
+	// The tail it writes when the test ends, which a cut has replaced.
+	t.Cleanup(func() { _ = f.read().tail.Close(context.Background(), nil) })
+	f.setConnected(true)
 	h.s.follow.Store(f)
 	return f
 }
 
 // receive is the follow taking lines off the wire, which it has not saved.
 func receive(f *follow, lines []logstore.Line) {
-	f.received.Store(&lines[len(lines)-1].Pos)
+	f.read().received.Store(&lines[len(lines)-1].Pos)
 }
 
 // commit is the follow receiving lines and saving them, once they have landed.
@@ -113,9 +112,10 @@ func commit(t *testing.T, reg *Registry, row int64, f *follow, lines []logstore.
 	require.NoError(t, err)
 	defer rx.Close()
 	receive(f, lines)
-	require.NoError(t, f.tail.Write(t.Context(), lines))
+	tail := f.read().tail
+	require.NoError(t, tail.Write(t.Context(), lines))
 	last := lines[len(lines)-1].Pos
-	for c := f.tail.Committed(); c == nil || c.Compare(last) < 0; c = f.tail.Committed() {
+	for c := tail.Committed(); c == nil || c.Compare(last) < 0; c = tail.Committed() {
 		select {
 		case <-rx.Chan():
 		case <-time.After(testutil.Timeout): // coverage:ignore the failsafe arm: reaching it waits out Timeout
@@ -126,9 +126,7 @@ func commit(t *testing.T, reg *Registry, row int64, f *follow, lines []logstore.
 
 // setState sets the follow's state and tells its holders.
 func setState(f *follow, state FollowState) {
-	f.state.Store(&state)
-	changed := make(chan struct{})
-	close(*f.changed.Swap(&changed))
+	f.publish(func(v *followView) { v.state = state })
 }
 
 // webOneFollowedFrom30 is a follow of web-1 from 10:00:30, the newest saved line,
@@ -198,7 +196,7 @@ func TestADemandWaitsForTheLinesTheFollowHolds(t *testing.T) {
 	assert.Equal(t, 2*DefaultTiming.Flush, testutil.Recv(t, started, "the demand's wait"))
 	// Received moves on once the demand has noted it: it waits for 10:00:42 alone.
 	receive(f, web1Lines(43, 43))
-	require.NoError(t, f.tail.Write(t.Context(), web1Lines(41, 42)))
+	require.NoError(t, f.read().tail.Write(t.Context(), web1Lines(41, 42)))
 
 	assert.Equal(t, answered{o: Outcome{Ending: Covered}}, testutil.Recv(t, done, "the demand's end"))
 	_, lines := saved(t, reg, row)
@@ -242,7 +240,7 @@ func TestADemandGoingOlderDoesNotWaitForALineReceivedDuringItsWait(t *testing.T)
 	done := covering(t.Context(), h, Demand{At: posAt(50), Dir: logline.Older, Want: 10, Keep: keepAll})
 	testutil.Recv(t, started, "the demand's wait")
 	receive(f, web1Lines(43, 43))
-	require.NoError(t, f.tail.Write(t.Context(), web1Lines(41, 41)))
+	require.NoError(t, f.read().tail.Write(t.Context(), web1Lines(41, 41)))
 
 	want := Outcome{Ending: Covered, Proved: []Proved{{From: posAt(41).Next(), To: posAt(50).Prev()}}}
 	assert.Equal(t, answered{o: want}, testutil.Recv(t, done, "the demand's end"))
@@ -263,6 +261,120 @@ func TestADemandWhoseContextHasEndedIsRefusedAtAQuietFollow(t *testing.T) {
 
 	require.ErrorIs(t, err, context.Canceled)
 	assert.Empty(t, b.Requests())
+}
+
+// A follow that reads from a new place while a demand waits on its commit has left
+// the lines it held to a demand. The waiting one looks again at once, with no commit
+// and before its timer fires. Below the new start it is the queue's, which reads the
+// gap up to the start. A start below the last line saved, as a node's fast clock
+// gives, is that line instead: the demand stands at the new read, which holds nothing.
+func TestADemandWaitingOnAFollowThatReadsFromANewPlaceLooksAgain(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		cut, start int
+		ending     Ending
+		requests   int
+		saved      []logstore.Line
+	}{
+		"below the new start":     {50, 50, Covered, 1, web1Lines(20, 50)},
+		"a start below the saved": {39, 40, Live, 0, web1Lines(20, 40)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			b := web1Backend()
+			started := make(chan time.Duration)
+			// The demand's timer never fires.
+			reg, row, h := followed(t, b, PageTries, timers(started, nil))
+			f := webOneFollowedFrom30(t, reg, row, h)
+			receive(f, web1Lines(41, 42))
+
+			done := covering(t.Context(), h, newerFrom(40))
+			testutil.Recv(t, started, "the demand's wait")
+			require.NoError(t, f.cutAt(h.s, posAt(tc.cut), false))
+
+			a := testutil.Recv(t, done, "the demand's end")
+			require.NoError(t, a.err)
+			assert.Equal(t, tc.ending, a.o.Ending)
+			assert.Equal(t, new(posAt(tc.start)), f.read().start)
+			assert.Len(t, b.Requests(), tc.requests)
+			_, lines := saved(t, reg, row)
+			assert.Equal(t, tc.saved, lines)
+		})
+	}
+}
+
+// A follow that drops the lines it held as its GET ends says both in one view. A
+// demand that waited on them waits on the outage instead, and on the lines the next
+// GET brings under a deadline of their own: the first wait's has passed by then.
+func TestADemandWaitingOnLinesTheFollowDropsWaitsAfresh(t *testing.T) {
+	t.Parallel()
+	b := web1Backend()
+	started := make(chan time.Duration)
+	var fires []chan time.Time
+	after := func(d time.Duration) <-chan time.Time {
+		fire := make(chan time.Time, 1)
+		fires = append(fires, fire)
+		started <- d
+		return fire
+	}
+	tries := Tries{Waits: []time.Duration{time.Minute}}
+	reg, row, h := followed(t, b, tries, after)
+	f := webOneFollowedFrom30(t, reg, row, h)
+	receive(f, web1Lines(41, 42))
+
+	done := covering(t.Context(), h, newerFrom(40))
+	assert.Equal(t, 2*DefaultTiming.Flush, testutil.Recv(t, started, "the wait for the commit"))
+	f.drop()
+	assert.Equal(t, FollowState{}, f.view.Load().state)
+	assert.Equal(t, time.Minute, testutil.Recv(t, started, "the wait for the follow"))
+	// The first wait's deadline passes during the outage.
+	fires[0] <- time.Now()
+	receive(f, web1Lines(41, 42))
+	f.setConnected(true)
+	assert.Equal(t, 2*DefaultTiming.Flush, testutil.Recv(t, started, "the second wait for the commit"))
+	require.NoError(t, f.read().tail.Write(t.Context(), web1Lines(41, 42)))
+
+	assert.Equal(t, answered{o: Outcome{Ending: Covered}}, testutil.Recv(t, done, "the demand's end"))
+	assert.Empty(t, b.Requests())
+}
+
+// A follow that ends while a demand waits on it answers the demand no longer: the
+// queue reads the stretch it left.
+func TestADemandWaitingOnAFollowThatEndsIsTheQueues(t *testing.T) {
+	t.Parallel()
+	b := web1Backend()
+	started := make(chan time.Duration)
+	// The demand's timer never fires.
+	reg, row, h := followed(t, b, PageTries, timers(started, nil))
+	f := webOneFollowedFrom30(t, reg, row, h)
+	setState(f, FollowState{})
+
+	done := covering(t.Context(), h, newerFrom(40))
+	testutil.Recv(t, started, "the demand's wait")
+	f.leave(h.s)
+
+	a := testutil.Recv(t, done, "the demand's end")
+	require.NoError(t, a.err)
+	assert.NotEqual(t, Failed, a.o.Ending)
+	assert.Len(t, b.Requests(), 1)
+	_, lines := saved(t, reg, row)
+	assert.Equal(t, web1Lines(20, 59), lines)
+}
+
+// A read's places are loaded as one: a line the writer has saved is held no longer.
+func TestAReadsPlacesAreOfOneMoment(t *testing.T) {
+	t.Parallel()
+	reg, row, h := followed(t, web1Backend(), PageTries, nil)
+	f := webOneFollowedFrom30(t, reg, row, h)
+
+	since, held := f.read().places()
+	assert.Equal(t, posAt(40), since)
+	assert.Nil(t, held)
+
+	receive(f, web1Lines(41, 42))
+	since, held = f.read().places()
+	assert.Equal(t, posAt(40), since)
+	assert.Equal(t, new(posAt(42)), held)
 }
 
 // A follow that does not save what it holds within two flush intervals fails the
@@ -351,6 +463,26 @@ func TestADemandAtTheFollowAfterTheRegistryClosesIsRefused(t *testing.T) {
 	assert.ErrorIs(t, err, logstore.ErrClosed)
 }
 
+// A handle that holds a follow which ended holds none of the one that took its place:
+// at that one's outage its demand waits, as a page's does.
+func TestTheHolderOfAnEndedFollowWaitsAtTheNextOnesOutage(t *testing.T) {
+	t.Parallel()
+	started := make(chan time.Duration)
+	reg, row, h := followed(t, web1Backend(), PageTries, timers(started, nil))
+	old := driveFollow(t, reg, row, h, new(posAt(30)), nil)
+	old.leave(h.s)
+	h.holdFollow(old, 1)
+	f := webOneFollowedFrom30(t, reg, row, h)
+	setState(f, FollowState{Failure: errors.New("the connection broke")})
+	ctx, cancel := context.WithCancel(t.Context())
+
+	done := covering(ctx, h, newerFrom(40))
+	testutil.Recv(t, started, "the demand's wait")
+	cancel()
+
+	assert.ErrorIs(t, testutil.Recv(t, done, "the demand's end").err, context.Canceled)
+}
+
 // A page's demand at a follow that stays disconnected waits as long as the page's
 // tries wait together, then fails with the follow's failure.
 func TestADemandAtADisconnectedFollowFailsAfterItsTries(t *testing.T) {
@@ -382,7 +514,7 @@ func TestADemandWithNoTriesAtAnUnconnectedFollowFailsAtOnce(t *testing.T) {
 	started, fire := make(chan time.Duration, 1), make(chan time.Time, 1)
 	reg, row, h := followed(t, web1Backend(), Tries{}, timers(started, fire))
 	f := webOneFollowedFrom30(t, reg, row, h)
-	f.state.Store(nil)
+	setState(f, FollowState{})
 	fire <- time.Now()
 
 	o, err := h.Cover(t.Context(), newerFrom(40))
@@ -421,7 +553,10 @@ func TestADemandAtAFollowThatConnectsAsItsTimerFiresEndsLive(t *testing.T) {
 
 	done := covering(t.Context(), h, newerFrom(40))
 	testutil.Recv(t, started, "the demand's wait")
-	f.state.Store(&FollowState{Connected: true})
+	// The state changes with no wake of its own: the timer is what the demand hears.
+	v := *f.view.Load()
+	v.state = FollowState{Connected: true}
+	f.view.Store(&v)
 	fire <- time.Now()
 
 	assert.Equal(t, answered{o: Outcome{Ending: Live}}, testutil.Recv(t, done, "the demand's end"))
@@ -502,7 +637,7 @@ func TestTheFollowsHolderGetsLiveAtADisconnectedFollow(t *testing.T) {
 	reg, row, h := followed(t, web1Backend(), PageTries, nil)
 	f := webOneFollowedFrom30(t, reg, row, h)
 	setState(f, FollowState{Failure: errors.New("the connection broke")})
-	h.follows.Store(true)
+	h.holdFollow(f, 1)
 
 	o, err := h.Cover(t.Context(), newerFrom(40))
 	require.NoError(t, err)
@@ -628,7 +763,7 @@ func TestADemandTheFollowSavesPastReadsTheGapBelowItsFirstLine(t *testing.T) {
 
 	done := covering(t.Context(), h, Demand{At: from(35), Want: 100, Keep: keepAll})
 	testutil.Recv(t, started, "the demand's wait")
-	require.NoError(t, f.tail.Write(t.Context(), web1Lines(41, 41)))
+	require.NoError(t, f.read().tail.Write(t.Context(), web1Lines(41, 41)))
 
 	a := testutil.Recv(t, done, "the demand's end")
 	require.NoError(t, a.err)
@@ -785,7 +920,7 @@ func TestADemandWaitsThroughAPartCommit(t *testing.T) {
 
 	done := covering(t.Context(), h, newerFrom(40))
 	testutil.Recv(t, started, "the demand's wait")
-	require.NoError(t, f.tail.Write(t.Context(), web1Lines(41, 41)))
+	require.NoError(t, f.read().tail.Write(t.Context(), web1Lines(41, 41)))
 	testutil.Recv(t, rx.Chan(), "the first commit")
 	select {
 	case a := <-done:
@@ -793,7 +928,7 @@ func TestADemandWaitsThroughAPartCommit(t *testing.T) {
 	// A bounded wait for a negative: the demand must stay waiting.
 	case <-time.After(50 * time.Millisecond):
 	}
-	require.NoError(t, f.tail.Write(t.Context(), web1Lines(42, 42)))
+	require.NoError(t, f.read().tail.Write(t.Context(), web1Lines(42, 42)))
 
 	assert.Equal(t, answered{o: Outcome{Ending: Covered}}, testutil.Recv(t, done, "the demand's end"))
 }
@@ -810,10 +945,61 @@ func TestADemandWaitingOnAReplacedFollowAnswersToTheNewOne(t *testing.T) {
 
 	done := covering(t.Context(), h, newerFrom(40))
 	testutil.Recv(t, started, "the demand's wait")
-	require.NoError(t, old.tail.Close(t.Context(), nil))
+	require.NoError(t, old.read().tail.Close(t.Context(), nil))
 	next := driveFollow(t, reg, row, h, new(posAt(40)), new(posAt(40)))
 	commit(t, reg, row, next, web1Lines(41, 45))
 
 	assert.Equal(t, answered{o: Outcome{Ending: Covered}}, testutil.Recv(t, done, "the demand's end"))
 	assert.Empty(t, b.Requests())
+}
+
+// A follow whose writer has failed saves none of the lines it holds. A demand past
+// its last commit waits on it as on a follow that is not connected, as long as its
+// caller's tries together, and not on a commit no writer will bring.
+func TestADemandAtAFollowWhoseWriterFailedWaitsAsAtAnOutage(t *testing.T) {
+	t.Parallel()
+	b := web1Backend()
+	started := make(chan time.Duration)
+	reg, row, dir := bubbleFile(t, b, servesWeb1)
+	h := followedOn(t, reg, row, b, PageTries, timers(started, nil))
+	f := driveFollow(t, reg, row, h, new(posAt(30)), new(posAt(30)))
+	commit(t, reg, row, f, web1Lines(31, 40))
+	refuseLines(t, dir)
+	receive(f, web1Lines(41, 41))
+	require.NoError(t, f.read().tail.Write(t.Context(), web1Lines(41, 41)))
+	testutil.Wait(t, f.read().tail.Failed(), "the writer's failure")
+	ctx, cancel := context.WithCancel(t.Context())
+
+	done := covering(ctx, h, newerFrom(40))
+
+	assert.Equal(t, 750*time.Millisecond, testutil.Recv(t, started, "the demand's wait"))
+	cancel()
+	assert.ErrorIs(t, testutil.Recv(t, done, "the demand's end").err, context.Canceled)
+	assert.Empty(t, b.Requests())
+}
+
+// A demand waiting on a commit when the writer fails stops waiting for it once its
+// timer fires, and waits on the follow as at an outage: it does not fail for a line
+// no writer will save.
+func TestADemandWaitingForACommitTheWriterFailsWaitsAsAtAnOutage(t *testing.T) {
+	t.Parallel()
+	b := web1Backend()
+	started, fire := make(chan time.Duration), make(chan time.Time, 1)
+	reg, row, dir := bubbleFile(t, b, servesWeb1)
+	h := followedOn(t, reg, row, b, PageTries, timers(started, fire))
+	f := driveFollow(t, reg, row, h, new(posAt(30)), new(posAt(30)))
+	commit(t, reg, row, f, web1Lines(31, 40))
+	receive(f, web1Lines(41, 41))
+	ctx, cancel := context.WithCancel(t.Context())
+
+	done := covering(ctx, h, newerFrom(40))
+	require.Equal(t, 2*reg.timing.Flush, testutil.Recv(t, started, "the wait for the commit"))
+	refuseLines(t, dir)
+	require.NoError(t, f.read().tail.Write(t.Context(), web1Lines(41, 41)))
+	testutil.Wait(t, f.read().tail.Failed(), "the writer's failure")
+	fire <- time.Now()
+
+	assert.Equal(t, 750*time.Millisecond, testutil.Recv(t, started, "the wait for the follow"))
+	cancel()
+	assert.ErrorIs(t, testutil.Recv(t, done, "the demand's end").err, context.Canceled)
 }

@@ -196,18 +196,75 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
    - The registry's timer is a field (`after`), so a test pins that a quiet follow starts no
      wait.
    - Syncer tests cover acceptance cases 10, 11, 12 and 14, and the syncer's side of 7 and 9.
-4. **The follow.** Status: Planned.
+4. **The follow.** Status: Done.
 
-   - **The syncer's loop publishes a new follow, between two requests.** A fill the queue is
-     serving sampled `since` with no follow, and has no bound at the follow's start: a follow
-     published beside it could commit lines the fill then reads again. Published on the loop,
-     a fill either sees the follow or ends before it starts.
-   - **A follow that ends tells its waiters** (`changed`), so a demand waiting on it looks
-     again and finds it replaced or gone.
-   - **A look is of one moment** (`follow.look`): the state and the places it returns held
-     together, so no answer joins a connection to a commit that came after it ended.
+   - `Handle.Follow` starts at the later of the holder's edge and the row's newest saved line,
+     joins the line there as a forward read joins, and extends that line's chunk where the
+     file holds it. A follow that cannot join leaves the rest of that moment to a demand: it
+     writes from the next second in a chunk linked to nothing.
+   - A follow is a hold on its syncer, as a handle is. Its starts and its last release are
+     one at a time: a second holder joins the running follow, and a start after the last
+     release finds every line that follow saved. One that ended is the syncer's no longer:
+     its stretch is a demand's, and the next caller starts another.
+   - The follow hands the writer each batch as its lines come, up to `WriteBatch`, so it
+     saves what it holds within one flush interval. A batch the writer does not take within
+     `Retention.WriteWait`, refuses, or takes and fails to save (`Tail.Failed`) closes the
+     chunk and reads from now.
+   - The follow publishes itself as one immutable view (`followView`): its read and its
+     state. Its run alone replaces the view, and each replacement closes the old one's
+     `changed`. A line received or saved publishes none. A demand's look (`follow.look`) is
+     one view and one load of its read's places, looked at again if the follow published another
+     meanwhile.
+   - The follow's start, writer and `received` are one value (`followRead`), replaced as a
+     whole when it reads from a new place. A try that ends with lines not handed on replaces
+     it too, over the same writer, with `received` back at the last line handed, in the same
+     view that clears `Connected`.
+   - A demand's wait is for a line of one read. When the follow's read changes, the demand
+     waits afresh on what the new read holds, under a timer of its own.
+   - A follow that reads from a new place closes its old writer first and waits until its
+     writes have landed or failed (`settle`), then starts no lower than the last line saved.
+     No demand reads a gap the old writer still owns, and none ends Live below a saved line.
+   - A writer that keeps failing with nothing saved between is backed off under `Timing`,
+     as a failed GET is. A failure during a GET's backoff stretches that wait to the writer's
+     own, so GETs that each hand over a line and break do not read again every `Retry`.
+   - A read whose writer has failed is no read a demand waits on (`follow.look`): the demand
+     waits as at an outage, through its caller's tries, until the follow reads from a new
+     place.
+   - The syncer stores its follow under the registry's lock, beside its holders, and `Cover`
+     loads it with none. A follow's run clears it as it ends, unless another has taken its
+     place, then wakes its waiters (`changed`): a demand looks again and finds it replaced or
+     gone. Its last view says `Ended` and its `changed` is closed, so one who loads it as the
+     follow leaves waits on nothing. `Follow` counts each hold per follow on the handle that
+     starts or joins it (`Handle.follows`), and the `Following`'s release gives one back: a hold on a follow that
+     ended is none on the next. Once the registry's close has begun, no follow starts and none
+     is joined. A caller waits its turn to start or join under its context, and one whose
+     context has ended takes no hold.
+   - A new follow reads its start and is published on the syncer's loop, between two requests
+     (`syncer.turn`). A fill the queue is serving sampled `since` with no follow, and has no
+     bound at the follow's start: a follow published beside it could commit lines the fill
+     then reads again. The claim is taken before the turn, and given back if the start fails.
+   - `Connected` is set when the GET's response starts (`kubelet.Options.OnAnswer`), and
+     cleared when the GET ends, a try that reads again at once included. A try has
+     worked once it hands the writer a line, or stays open for `Timing.Steady`. `Changed`
+     wakes when the view changes, not with each batch. A demand that comes before the
+     GET's backlog arrives ends Live, so a closed window's traversal can end without the
+     lines the kubelet had not sent yet, a limit the contract names.
+   - A GET that ends clean ends the follow where the mirror shows the instance finished or
+     moved; one of a running container is a failure, tried again. A fatal failure ends it,
+     reported, whether the GET's or a locate's (`kubelet.FatalError`).
+   - The last holder's release ends the follow at once and waits for its chunk's close and
+     its claim's release with no grace; a grace panics until step 17.
+   - Syncer tests cover acceptance cases 13 and 15 to 18. With the four tasks stacked, service
+     tests read pages through `Fetch` at a follow the registry runs: cases 6 to 9, and 14 at
+     the page. `TestServicePagesJoinWithAFollowOpen` is case 19: it follows one running
+     container of each seeded world, waits until the follow has saved what the kubelet
+     serves, then pages it. A page's view is as of the follow's last receipt, so the test
+     waits for it.
    - A reader-level test drives a walk through a restart that drops the span a demand at the
-     follow's stretch covered: the walk's one repeat reads the previous log or ends Replaced.
+     follow's stretch covered: the walk's one repeat is the queue's, which proves the gap past
+     the finished instance lost, and the walk reads on.
+   - The registry's timer is `Timing.After`, so a service test waits on a demand's timer
+     having started.
 
 ## Acceptance cases
 

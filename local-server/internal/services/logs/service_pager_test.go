@@ -116,6 +116,27 @@ func newServicePager(t testing.TB, w world, now time.Time) *servicePager {
 	return p
 }
 
+// followOne opens a follow of one instance the view reads, the newest of a container
+// that runs, and waits until it has saved every line the kubelet serves of it: a
+// follow's view of its instance is as of its last receipt. False with no such
+// instance.
+func (p *servicePager) followOne(t *testing.T, w world) bool {
+	t.Helper()
+	for _, in := range w.read(nil) {
+		if newest, _ := w.lastTwo(in.ContainerKey); newest.id != in.id || in.waiting {
+			continue
+		}
+		hf, row := openFollow(t, p.svc, p.f, worldRow(*in))
+		var last *logstore.Pos
+		if lines := servedLines(*in); len(lines) > 0 {
+			last = &lines[len(lines)-1].Pos
+		}
+		awaitFollow(t, p.svc, p.f, hf, row, last, connected)
+		return true
+	}
+	return false
+}
+
 // rotate drops the oldest lines of in's log from the kubelet, every line before its
 // keep-th, as the node rotates a log away.
 func (p *servicePager) rotate(in *instance, keep int) {

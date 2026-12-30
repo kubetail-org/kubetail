@@ -61,6 +61,26 @@ func TestServicePagesJoinWithoutLossOrRepeat(t *testing.T) {
 	}
 }
 
+// The service's pages of stable history join as the model's do with a follow open on
+// one container: a page answers at the follow's stretch from what it saved (G18, G19,
+// step 12, case 19).
+func TestServicePagesJoinWithAFollowOpen(t *testing.T) {
+	t.Parallel()
+	for seed := range seeds(100) {
+		t.Run(fmt.Sprint(seed), func(t *testing.T) {
+			t.Parallel()
+			c := newGen(uint64(seed), built).stableCase()
+			p := newServicePager(t, c.w, c.now)
+			if !p.followOne(t, c.w) {
+				t.Skip("no container runs")
+			}
+			if found := checkStableTraversal(t.Context(), p, c); len(found) > 0 {
+				t.Errorf("%s, %+v:\n%s\n%s", c.name, c.req, strings.Join(found, "\n"), c.w)
+			}
+		})
+	}
+}
+
 // smallQuota is limits small enough to cut most pages of a seeded world of streams
 // instances: a stream's GETs and bytes, the query's bytes and the windows a few lines
 // each. Its second is the default, so no seeded line is too loud. Its query sizes
