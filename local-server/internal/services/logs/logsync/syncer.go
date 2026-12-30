@@ -26,6 +26,7 @@ import (
 	"fmt"
 	"math"
 	"sync"
+	"sync/atomic"
 
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/kubelet"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
@@ -79,10 +80,15 @@ type syncer struct {
 	// has taken another.
 	idle chan struct{}
 	// follow is the instance's live read, nil with none.
-	follow *follow
+	follow atomic.Pointer[follow]
 	// done closes once run has returned.
 	done chan struct{}
 }
+
+// errTailed is a demand the queue met in a follow's stretch. Cover answers it at the
+// follow: no walk sees it, since a walk's second Covered demand at one place is its
+// last.
+var errTailed = errors.New("logsync: the demand stands in a follow's stretch")
 
 // errSpent is the cause of a demand cut because its caller's limits are spent.
 var errSpent = errors.New("logsync: the caller's limits are spent")
@@ -168,13 +174,16 @@ func (s *syncer) cover(ctx context.Context, h *Handle, d Demand, retry bool) (Ou
 		var gap logstore.Gap
 		var inGap bool
 		var e edges
+		// Read before the file, so the file holds every line the follow saved up to it,
+		// and no fill reads into its stretch.
+		since := s.followSince()
 		// One read of the file, so the gap and the lines at its edges are of one state.
 		err := s.reg.file.Read(ctx, func(rd logstore.Reader) error {
 			var err error
 			chunks, err = rd.Chunks(s.row)
-			cov = logstore.CoverageOf(chunks, true, nil)
+			cov = logstore.CoverageOf(chunks, true, since)
 			gap, inGap = cov.GapAt(next)
-			if err == nil && inGap && !gap.Lost {
+			if err == nil && inGap && gap.Live() {
 				e, err = edgesOf(rd, s.row, d, gap)
 			}
 			return err
@@ -202,6 +211,9 @@ func (s *syncer) cover(ctx context.Context, h *Handle, d Demand, retry bool) (Ou
 			// an instance's end or below a log's beginning, while the demand waited. The
 			// walk crosses it, or ends at it, as the file now says.
 			return out, nil
+		case inGap && gap.Tailed:
+			// A follow started past the demand's place after Cover looked.
+			return Outcome{}, errTailed
 		case inGap && !retry && h.caller.Limits.UsedUp():
 			edge := d.At
 			if e.from == nil {
@@ -211,6 +223,10 @@ func (s *syncer) cover(ctx context.Context, h *Handle, d Demand, retry bool) (Ou
 		case inGap && d.Dir == logline.Older:
 			return s.backward(ctx, h, d, e)
 		case inGap:
+			if gap.Tail != nil && (d.Far == nil || gap.Tail.Compare(*d.Far) < 0) {
+				// The gap lies below a follow's start, which reads on past it.
+				d.Far = gap.Tail
+			}
 			return s.forward(ctx, h, d, e)
 		}
 		if held {
@@ -274,6 +290,8 @@ type Handle struct {
 	// held lets go of the chunks the handle's demands wrote, nil with none.
 	held     func()
 	released bool
+	// follows is whether the handle holds the follow (Follow).
+	follows atomic.Bool
 }
 
 // Cover reads what d asks for and answers how it ended. Only a failure of the file, a
@@ -288,29 +306,46 @@ type Handle struct {
 // A demand that stands in the follow's stretch, past what the follow has committed,
 // sends no request and waits in no queue:
 //
-//   - The follow holds lines it has not saved: the demand waits until it has saved
-//     what it had received when the demand came, and ends Covered. A line held for two
-//     Timing.Flush intervals ends it Failed.
-//   - The follow is connected and holds none: it ends Live at once.
-//   - The follow is not connected and holds none: it proves nothing past its last
-//     commit. The demand waits for it through the caller's tries, then ends Failed. A
-//     handle that holds the follow (Follow) ends Live at once instead: its tail judges
-//     the outage itself (Following.State).
+//   - The follow saves past the demand's place meanwhile: the queue serves it, as it
+//     serves a demand below the follow's stretch. One the queue meets in the stretch,
+//     a follow having started since Cover looked, is answered here in turn.
+//   - The follow holds lines it has not saved that the demand reads toward: going
+//     newer, past the demand's place. The demand waits once, until the follow has saved
+//     what it had received when the demand came, then looks again as below. A line held
+//     for two Timing.Flush intervals ends it Failed.
+//   - Going older, the demand waits for the last line the follow held when it first
+//     looked, whatever that line's place, then answers. A line received during the wait
+//     is not waited for, one below the demand's place included.
+//   - The follow is connected, and holds none the demand waits for: it ends Live at
+//     once. Going older there is no live end, and it ends Covered instead, with the
+//     stretch between the follow's last commit and the demand proved.
+//   - The follow is not connected, and holds none the demand waits for: it proves
+//     nothing past its last commit. The demand waits for it as long as the caller's
+//     tries wait together, then ends Failed. A handle that holds the follow (Follow)
+//     and goes newer ends Live at once instead: its tail judges the outage itself
+//     (Following.State).
 func (h *Handle) Cover(ctx context.Context, d Demand) (Outcome, error) {
-	answers := make(chan answer, 1)
-	select {
-	case h.s.queue <- request{ctx: ctx, h: h, d: d, answer: answers}:
-	case <-ctx.Done():
-		return Outcome{}, ctx.Err()
-	case <-h.s.done:
-		return Outcome{}, errSyncerEnded
+	for {
+		if o, ok, err := h.atFollow(ctx, d); ok {
+			return o, err
+		}
+		answers := make(chan answer, 1)
+		select {
+		case h.s.queue <- request{ctx: ctx, h: h, d: d, answer: answers}:
+		case <-ctx.Done():
+			return Outcome{}, ctx.Err()
+		case <-h.s.done:
+			return Outcome{}, errSyncerEnded
+		}
+		// A request the loop has taken is always answered, and its read ends with ctx.
+		a := <-answers
+		if a.panicked != nil {
+			panic(a.panicked)
+		}
+		if !errors.Is(a.err, errTailed) {
+			return a.o, a.err
+		}
 	}
-	// A request the loop has taken is always answered, and its read ends with ctx.
-	a := <-answers
-	if a.panicked != nil {
-		panic(a.panicked)
-	}
-	return a.o, a.err
 }
 
 // errSyncerEnded is a demand that its syncer ended under: the registry closed.

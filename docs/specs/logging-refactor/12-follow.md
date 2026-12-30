@@ -149,8 +149,65 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
    - Cases 7 to 12 run over a scripted syncer. The waits are `Cover`'s, so task 3 pins that no
      timer runs (case 10).
 3. **`Cover` answers at the follow's stretch.** Tested over a follow a test drives.
-   Status: Planned.
+   Status: Done.
+
+   - `Cover` answers a demand past the follow's `since` (`Committed`, else its start, else the
+     log's beginning) before the queue (`atFollow`, `stretch.go`). It sends no request.
+   - What a demand does is a pure function (`view.step`) of one look at the follow:
+     `Received`, `Committed`, the state, the line it waits for, and which of its timers have
+     fired. `atFollow` looks, does what the step says, and looks again after each wait. No wait decides inside its
+     `select`, so a timer that fires with a commit, a connection or a close fails no demand,
+     and each case is a row of the step's table test.
+   - A follow that has saved past the demand's place hands it to the queue: the file can hold
+     a gap below the follow's first line, which the follow proves nothing of.
+   - It waits once for the held lines it reads toward: going newer, those at or past its
+     place, since those below lie behind its reader. It notes `Received` at its first look
+     (`view.decide`) and waits on the file's bus until `Committed` reaches that place,
+     whatever the follow saves below it or receives past it meanwhile. Two `Timing.Flush`
+     intervals end it Failed.
+   - A connected follow that holds nothing the demand waits for ends it Live with no timer.
+   - A disconnected follow makes it wait once, as long as the caller's `Tries.Waits` together.
+     A change of the follow's state wakes it to look again and costs it no try. It then ends
+     Failed as `read-failed` with the follow's failure. A handle that holds the follow gets
+     Live at once, going newer.
+   - A demand ends with an error once the syncer or the file has ended: the registry's close,
+     which leaves the file open while another claim holds it, or a `Clear`. It reads the
+     file's close off the file's context, which ends as the close begins: the bus's receivers
+     learn of it later.
+   - A demand whose follow is no longer the syncer's starts over: another follow, or the
+     queue, has its place.
+   - Going older there is no live end. A connected follow ends the demand Covered, with the
+     stretch between `since` and the demand proved, once it has saved what it held. From the
+     log's beginning the proof starts at `Oldest`, so the walk ends there.
+   - A demand going older waits for the last line the follow held when it first looked, then
+     answers. A line received during the wait is not waited for, one below the demand's place
+     included.
+   - **Every Covered answer moves the walk or proves a range.** A reader repeats a Covered
+     demand at one place once, for a restart that dropped the span (`errNoProgress`), so an
+     answer that only says "ask again" would spend that repeat. A demand the queue meets in a
+     `Tailed` gap, a follow having started since `Cover` looked, is such an answer: the queue
+     returns `errTailed`, and `Cover` answers the demand at the follow itself.
+   - The queue's coverage takes `since` as its tail, read before the file, so the file holds
+     every line up to it and no fill reads into the follow's stretch. A read of the gap below
+     the follow's start stops at the start, its far bound.
+   - The syncer's follow is an atomic pointer, as the follow's own places are: `Cover` reads it
+     on its caller's goroutine with no lock. `Handle.follows` says the handle holds the follow.
+     Task 4 sets both.
+   - The registry's timer is a field (`after`), so a test pins that a quiet follow starts no
+     wait.
+   - Syncer tests cover acceptance cases 10, 11, 12 and 14, and the syncer's side of 7 and 9.
 4. **The follow.** Status: Planned.
+
+   - **The syncer's loop publishes a new follow, between two requests.** A fill the queue is
+     serving sampled `since` with no follow, and has no bound at the follow's start: a follow
+     published beside it could commit lines the fill then reads again. Published on the loop,
+     a fill either sees the follow or ends before it starts.
+   - **A follow that ends tells its waiters** (`changed`), so a demand waiting on it looks
+     again and finds it replaced or gone.
+   - **A look is of one moment** (`follow.look`): the state and the places it returns held
+     together, so no answer joins a connection to a commit that came after it ended.
+   - A reader-level test drives a walk through a restart that drops the span a demand at the
+     follow's stretch covered: the walk's one repeat reads the previous log or ends Replaced.
 
 ## Acceptance cases
 

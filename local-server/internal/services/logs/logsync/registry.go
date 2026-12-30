@@ -91,13 +91,19 @@ type Registry struct {
 	// beforeHold runs between a covered demand's read of the file and its hold, nil
 	// outside tests.
 	beforeHold func()
+	// after starts each wait of a demand at the follow's stretch: time.After outside
+	// tests.
+	after func(time.Duration) <-chan time.Time
 }
 
 // NewRegistry is the registry of file's syncers. It takes over file, the caller's
 // claim on the log file, and closes it in Close. It owes a Close.
 func NewRegistry(file *logstore.Store, locate Locate, open OpenBackend, timing Timing) *Registry {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Registry{file: file, locate: locate, open: open, timing: timing, ctx: ctx, cancel: cancel, syncers: map[int64]*syncer{}}
+	return &Registry{
+		file: file, locate: locate, open: open, timing: timing, ctx: ctx, cancel: cancel, syncers: map[int64]*syncer{},
+		after: time.After,
+	}
 }
 
 // File is the file for reading.
