@@ -1186,7 +1186,7 @@ func TestALiveDemandReadsUnderLimitsOfItsOwn(t *testing.T) {
 	web1 := tailReaderOf(t, tl, "web-1")
 	page := web1.pageLimits.Load()
 	require.Positive(t, page.Gets)
-	require.NoError(t, tl.follow(t.Context()))
+	require.NoError(t, tl.startFollows(t.Context()))
 	runLive(t, tl)
 	require.Eventually(t, func() bool { return tl.sharing.Load() == 2 }, time.Second, time.Millisecond)
 
@@ -2660,7 +2660,7 @@ func followedTailFrom(t *testing.T, svc *Service, f *fakeService, s *logstest.Se
 	// The handle's demands read under the tail's limits, as open gives them.
 	var tl *tail
 	limits := func() *kubelet.Limits { return tl.demandLimits(tl.containers[web1App].readers[0]) }
-	h, err := reg.Syncer(ids[0], inst, logsync.Caller{Backend: kubelet.New(s.Get), DemandLimits: limits, Tries: logsync.PageTries})
+	h, err := reg.Handle(ids[0], inst, logsync.Caller{Backend: kubelet.New(s.Get), DemandLimits: limits, Tries: logsync.PageTries})
 	require.NoError(t, err)
 	t.Cleanup(h.Release)
 	var from *logsync.Edge
@@ -4036,7 +4036,7 @@ func TestAnUnservedReaderFollowsNothing(t *testing.T) {
 	s.Add("prod/web-1/app", stampedLines(8, 9)...)
 	tl := unservedWeb1(t, s, logstore.Fill{Lines: secondLines(3, 4), AtBeginning: true})
 	probedAndCaughtUp(t, tl)
-	require.NoError(t, tl.follow(t.Context()))
+	require.NoError(t, tl.startFollows(t.Context()))
 	a := web1ReaderOf(t, tl, 0)
 	require.Nil(t, a.following)
 
@@ -4189,7 +4189,7 @@ func TestATailCancelledAsAReaderEndsNamesNothing(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	assert.ErrorIs(t, tl.send(ctx, make(chan TailFrame), tr), context.Canceled)
+	assert.ErrorIs(t, tl.walkAndSend(ctx, make(chan TailFrame), tr), context.Canceled)
 	assert.Equal(t, readerDone, tr.state)
 }
 

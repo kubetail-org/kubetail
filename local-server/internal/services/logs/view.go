@@ -56,7 +56,7 @@ type view struct {
 
 // watch opens the view's watches on the cache cacheID, which last until the tail
 // closes. Each pings the tail's moved for a frame that can move the view
-// (view.forward), and goes to the view's ended once it ends.
+// (view.forwardMoves), and goes to the view's ended once it ends.
 func (t *tail) watch(ctx context.Context, cacheID cluster.ClusterCacheID) error {
 	ctx, stop := context.WithCancel(ctx)
 	v := &view{stop: stop}
@@ -82,19 +82,19 @@ func (t *tail) watch(ctx context.Context, cacheID cluster.ClusterCacheID) error 
 		}
 	}
 	v.ended = make(chan objectWatch, 2+len(v.workloads))
-	v.follow(v.pods, t.moved)
+	v.forwardMoves(v.pods, t.moved)
 	for _, w := range v.workloads {
-		v.follow(w, t.moved)
+		v.forwardMoves(w, t.moved)
 	}
 	if v.nodes != nil {
-		v.follow(v.nodes, t.moved)
+		v.forwardMoves(v.nodes, t.moved)
 	}
 	return nil
 }
 
-// follow forwards w, one of the view's watches, to moved on a goroutine of its own
+// forwardMoves forwards w, one of the view's watches, to moved on a goroutine of its own
 // (forward): every frame of the pods and the workloads, and a node's that moves it.
-func (v *view) follow(w objectWatch, moved chan<- struct{}) {
+func (v *view) forwardMoves(w objectWatch, moved chan<- struct{}) {
 	moves := func(objectFrame) bool { return true }
 	if w == v.nodes {
 		moves = nodeMoves()
@@ -165,7 +165,7 @@ func watchEnd(ctx context.Context, w objectWatch) error {
 // one the tail reads.
 var errIdentityMoved = refusal.New(refusal.CodeRevoked, "this cluster now answers as another server, so Kubetail reads it no more")
 
-// unresolved takes err, why a resolve of the view had no answer, and answers the
+// retryResolve takes err, why a resolve of the view had no answer, and answers the
 // error that ends the tail, nil when the tail asks again after settings.retry
 // (tail.retry). It asks again of a mirror still syncing, one with no cache to read, and
 // one with no node for a label filter, as while it syncs its nodes. A cluster that
@@ -173,7 +173,7 @@ var errIdentityMoved = refusal.New(refusal.CodeRevoked, "this cluster now answer
 // tail sends what it holds first (end). Any other err ends it as it is: an answer cut
 // at the mirror's bounds, or a view past MaxStreams, would be refused the same way
 // again.
-func (t *tail) unresolved(err error) error {
+func (t *tail) retryResolve(err error) error {
 	_, noNodes := errors.AsType[refusal.NoNodes](err)
 	switch {
 	case errors.Is(err, ErrSyncing), errors.Is(err, ErrNoCache), noNodes:
@@ -194,7 +194,7 @@ func (t *tail) unresolved(err error) error {
 // (sendDeleted). A reader whose pod's deletion the mirror records sends to out what the
 // file holds of it (drain) before it leaves, whatever source led to it. A pod that
 // left another way, as by its node leaving a filter, may come back: its reader stops.
-// A resolve the mirror could not answer leaves the readers as they are (unresolved).
+// A resolve the mirror could not answer leaves the readers as they are (retryResolve).
 //
 // A reader of an instance that joined starts from the tail's start (startOf): its
 // place in the start cursor, Seen's included, or else the window's Since, the
@@ -210,14 +210,14 @@ func (t *tail) reconcile(ctx context.Context, out chan<- TailFrame) error {
 	case ctx.Err() != nil: // coverage:ignore only a cancel while the resolve reads
 		return ctx.Err()
 	case err != nil:
-		return t.unresolved(err)
+		return t.retryResolve(err)
 	}
 	t.noteSources(resolved)
 	if err := t.sendDeleted(ctx, out); err != nil { // coverage:ignore only a cancel between the resolve and the notice
 		return err
 	}
 	if resolved.noNodes != nil {
-		return t.unresolved(resolved.noNodes)
+		return t.retryResolve(resolved.noNodes)
 	}
 	t.retry = nil
 	ids, err := t.fileRows(ctx, resolved.streams)
@@ -413,7 +413,7 @@ func (t *tail) followed(ctx context.Context, a followAnswer) error {
 		return a.err
 	}
 	if a.unserved != nil {
-		if err := t.unserved(ctx, tr, a.unserved); err != nil {
+		if err := t.markUnserved(ctx, tr, a.unserved); err != nil {
 			return err
 		}
 		// A reader that left and joins again made its first look while the log was

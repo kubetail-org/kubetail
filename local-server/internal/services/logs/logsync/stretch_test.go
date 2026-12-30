@@ -53,7 +53,7 @@ func followedOn(t *testing.T, reg *Registry, row int64, b *logstest.Backend, tri
 			return fired
 		}
 	}
-	h, err := reg.Syncer(row, web1, Caller{Backend: kubelet.New(b.Get), Tries: tries})
+	h, err := reg.Handle(row, web1, Caller{Backend: kubelet.New(b.Get), Tries: tries})
 	require.NoError(t, err)
 	t.Cleanup(h.Release)
 	return h
@@ -796,15 +796,15 @@ func TestAViewsStep(t *testing.T) {
 	broke := errors.New("the connection broke")
 	// newer is a demand going newer from 10:00:40 at a connected follow that has saved
 	// up to there, and older one going older from 10:00:50.
-	newer := view{next: posAt(40).Next(), since: posAt(40), connected: true}
-	older := view{dir: logline.Older, next: posAt(50).Prev(), since: posAt(40), connected: true}
-	with := func(v view, change func(*view)) view {
+	newer := demandLook{next: posAt(40).Next(), since: posAt(40), connected: true}
+	older := demandLook{dir: logline.Older, next: posAt(50).Prev(), since: posAt(40), connected: true}
+	with := func(v demandLook, change func(*demandLook)) demandLook {
 		change(&v)
 		return v
 	}
 	proved := func(from logstore.Pos) []Proved { return []Proved{{From: from, To: posAt(50).Prev()}} }
 	for name, c := range map[string]struct {
-		v      view
+		v      demandLook
 		step   step
 		ending Ending
 		proved []Proved
@@ -814,77 +814,77 @@ func TestAViewsStep(t *testing.T) {
 		"a quiet follow is the live end":                {v: newer, ending: Live},
 		"going older a quiet follow proves its stretch": {v: older, proved: proved(posAt(40).Next())},
 		"from the log's beginning the proof starts there": {
-			v: with(older, func(v *view) { v.since = logstore.Oldest }), proved: proved(logstore.Oldest),
+			v: with(older, func(v *demandLook) { v.since = logstore.Oldest }), proved: proved(logstore.Oldest),
 		},
 		"a place the follow has saved is the queue's": {
-			v: with(newer, func(v *view) { v.since = posAt(41) }), step: stepAskQueue,
+			v: with(newer, func(v *demandLook) { v.since = posAt(41) }), step: stepAskQueue,
 		},
 		"a held line ahead is waited for": {
-			v: with(newer, func(v *view) { v.held = new(posAt(42)) }), step: stepAwaitCommit,
+			v: with(newer, func(v *demandLook) { v.held = new(posAt(42)) }), step: stepAwaitCommit,
 		},
 		"going newer a held line behind is not": {
-			v: with(newer, func(v *view) { v.next, v.held = posAt(45).Next(), new(posAt(42)) }), ending: Live,
+			v: with(newer, func(v *demandLook) { v.next, v.held = posAt(45).Next(), new(posAt(42)) }), ending: Live,
 		},
 		"going older every held line is waited for": {
-			v: with(older, func(v *view) { v.held = new(posAt(42)) }), step: stepAwaitCommit,
+			v: with(older, func(v *demandLook) { v.held = new(posAt(42)) }), step: stepAwaitCommit,
 		},
 		"a demand that has waited waits for no line received since": {
-			v:      with(older, func(v *view) { v.since, v.held, v.awaited = posAt(42), new(posAt(43)), new(posAt(42)) }),
+			v:      with(older, func(v *demandLook) { v.since, v.held, v.awaited = posAt(42), new(posAt(43)), new(posAt(42)) }),
 			proved: proved(posAt(42).Next()),
 		},
 		"a wait goes on until its line is saved": {
-			v: with(newer, func(v *view) { v.held, v.awaited = new(posAt(42)), new(posAt(42)) }), step: stepAwaitCommit,
+			v: with(newer, func(v *demandLook) { v.held, v.awaited = new(posAt(42)), new(posAt(42)) }), step: stepAwaitCommit,
 		},
 		"whatever the follow has saved below it": {
-			v:    with(newer, func(v *view) { v.since, v.held, v.awaited = posAt(41), new(posAt(42)), new(posAt(42)) }),
+			v:    with(newer, func(v *demandLook) { v.since, v.held, v.awaited = posAt(41), new(posAt(42)), new(posAt(42)) }),
 			step: stepAwaitCommit,
 		},
 		"a line not saved in time fails the demand": {
-			v:      with(newer, func(v *view) { v.held, v.awaited, v.unsaved = new(posAt(42)), new(posAt(42)), true }),
+			v:      with(newer, func(v *demandLook) { v.held, v.awaited, v.unsaved = new(posAt(42)), new(posAt(42)), true }),
 			ending: Failed, cause: errUnsaved,
 		},
 		"though the follow saved a line below it": {
-			v:      with(newer, func(v *view) { v.since, v.awaited, v.unsaved = posAt(41), new(posAt(42)), true }),
+			v:      with(newer, func(v *demandLook) { v.since, v.awaited, v.unsaved = posAt(41), new(posAt(42)), true }),
 			ending: Failed, cause: errUnsaved,
 		},
 		"a commit that lands with the timer is the queue's": {
-			v:    with(newer, func(v *view) { v.since, v.awaited, v.unsaved = posAt(42), new(posAt(42)), true }),
+			v:    with(newer, func(v *demandLook) { v.since, v.awaited, v.unsaved = posAt(42), new(posAt(42)), true }),
 			step: stepAskQueue,
 		},
 		"going older a commit that lands with the timer proves the stretch": {
-			v:      with(older, func(v *view) { v.since, v.awaited, v.unsaved = posAt(42), new(posAt(42)), true }),
+			v:      with(older, func(v *demandLook) { v.since, v.awaited, v.unsaved = posAt(42), new(posAt(42)), true }),
 			proved: proved(posAt(42).Next()),
 		},
 		"a follow not connected is waited for": {
-			v: with(newer, func(v *view) { v.connected, v.failure = false, broke }), step: stepAwaitFollow,
+			v: with(newer, func(v *demandLook) { v.connected, v.failure = false, broke }), step: stepAwaitFollow,
 		},
 		"its holder gets the live end, going newer": {
-			v: with(newer, func(v *view) { v.connected, v.follows = false, true }), ending: Live,
+			v: with(newer, func(v *demandLook) { v.connected, v.follows = false, true }), ending: Live,
 		},
 		"its holder waits too, going older": {
-			v: with(older, func(v *view) { v.connected, v.follows = false, true }), step: stepAwaitFollow,
+			v: with(older, func(v *demandLook) { v.connected, v.follows = false, true }), step: stepAwaitFollow,
 		},
 		"a follow that stays disconnected fails the demand": {
-			v:      with(newer, func(v *view) { v.connected, v.failure, v.disconnected = false, broke, true }),
+			v:      with(newer, func(v *demandLook) { v.connected, v.failure, v.disconnected = false, broke, true }),
 			ending: Failed, cause: broke,
 		},
 		"with no failure to name": {
-			v:      with(newer, func(v *view) { v.connected, v.disconnected = false, true }),
+			v:      with(newer, func(v *demandLook) { v.connected, v.disconnected = false, true }),
 			ending: Failed, cause: errDisconnected,
 		},
 		"a follow that connects with the timer is the live end": {
-			v: with(newer, func(v *view) { v.disconnected = true }), ending: Live,
+			v: with(newer, func(v *demandLook) { v.disconnected = true }), ending: Live,
 		},
 		"a close that comes with the commit's timer ends the demand": {
-			v:   with(newer, func(v *view) { v.awaited, v.unsaved, v.ended = new(posAt(42)), true, errSyncerEnded }),
+			v:   with(newer, func(v *demandLook) { v.awaited, v.unsaved, v.ended = new(posAt(42)), true, errSyncerEnded }),
 			err: errSyncerEnded,
 		},
 		"a close that comes with the follow's timer ends the demand": {
-			v:   with(newer, func(v *view) { v.connected, v.disconnected, v.ended = false, true, errFileClosed }),
+			v:   with(newer, func(v *demandLook) { v.connected, v.disconnected, v.ended = false, true, errFileClosed }),
 			err: errFileClosed,
 		},
 		"a close ends a demand at a connected follow": {
-			v: with(newer, func(v *view) { v.ended = errSyncerEnded }), err: errSyncerEnded,
+			v: with(newer, func(v *demandLook) { v.ended = errSyncerEnded }), err: errSyncerEnded,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -904,7 +904,7 @@ func TestAViewsStep(t *testing.T) {
 // receives before the wait starts, or while it lasts, does not move it.
 func TestAViewAwaitsTheLineHeldAtItsFirstLook(t *testing.T) {
 	t.Parallel()
-	v := view{dir: logline.Older, next: posAt(50).Prev(), since: posAt(40), connected: true, held: new(posAt(42))}
+	v := demandLook{dir: logline.Older, next: posAt(50).Prev(), since: posAt(40), connected: true, held: new(posAt(42))}
 
 	st, _, _ := v.decide()
 	require.Equal(t, stepAwaitCommit, st)

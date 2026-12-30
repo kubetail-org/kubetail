@@ -1136,7 +1136,7 @@ func TestAReplacementThatCannotReadOrWriteFails(t *testing.T) {
 		reg, row := savedRegistry(t, noJanitor, servesWeb1, logstore.Fill{Lines: []logstore.Line{x, y}})
 		ctx, cancel := context.WithCancel(t.Context())
 		b := logstest.NewBackend(stamped(time.Second, "y"))
-		h, err := reg.Syncer(row, web1, Caller{Backend: kubelet.New(cancelAfter(b.Get, 2, cancel))})
+		h, err := reg.Handle(row, web1, Caller{Backend: kubelet.New(cancelAfter(b.Get, 2, cancel))})
 		require.NoError(t, err)
 		t.Cleanup(h.Release)
 

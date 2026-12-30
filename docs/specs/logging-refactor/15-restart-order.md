@@ -141,7 +141,7 @@ Built in this order. Each is one PR into `wip/logging-refactor`.
      instance's. `tail.add` leaves its reader done, so `open` and `reconcile` take no handle
      and probe nothing.
    - A probe that finds a previous log the cluster no longer serves excludes nothing
-     (`tail.unserved`). `logsync` says so by the request that failed (`unservedCause`), since a
+     (`tail.markUnserved`). `logsync` says so by the request that failed (`unservedCause`), since a
      restart can move an instance to its previous log between two tries. The reader is unserved,
      its edge the newest line the file holds of it, and it follows nothing. A demand that ends
      `Ended` as `stream-skipped` makes it unserved the same way (`unservedBy`, shared with the

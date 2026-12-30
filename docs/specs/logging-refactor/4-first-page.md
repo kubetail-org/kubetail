@@ -96,7 +96,7 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
    - `readAll` runs each reader on a goroutine of its own and raises a reader's panic again on
      the caller's, which `recoverUnbuilt` guards.
    - The registry's `PutStreams`, `Stamp` and `Close` are built here: `Service.registry` makes
-     a registry, and a service's `Close` closes it. `Registry.Syncer` still panics, so a page
+     a registry, and a service's `Close` closes it. `Registry.Handle` still panics, so a page
      stops there until task 3.
    - `Service.locate` resolves the instance's pod by its UID, as a page resolves its scope.
 2. **The reader walks and demands**, over a syncer that still panics. Status: Done ([#2856](https://github.com/kubetail-org/kubetail/pull/2856)).
@@ -114,7 +114,7 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 3. **The syncer reads one forward gap.** The last panic on the path goes, and the tests of tasks
    1 and 2 are turned on. Status: Done ([#2861](https://github.com/kubetail-org/kubetail/pull/2861)).
 
-   - `Registry.Syncer` starts a syncer per row. Once its last handle is released, the syncer
+   - `Registry.Handle` starts a syncer per row. Once its last handle is released, the syncer
      removes itself from the registry under the registry's lock, unless a caller took it
      meanwhile. So a read still running for a caller that left is never beside a new syncer's.
      The skeleton had `Release` remove it.

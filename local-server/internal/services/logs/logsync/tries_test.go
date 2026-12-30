@@ -39,7 +39,7 @@ import (
 // test releases it when it ends.
 func triedOn(t *testing.T, reg *Registry, row int64, b *logstest.Backend, tries Tries) *Handle {
 	t.Helper()
-	h, err := reg.Syncer(row, web1, Caller{Backend: kubelet.New(b.Get), Tries: tries})
+	h, err := reg.Handle(row, web1, Caller{Backend: kubelet.New(b.Get), Tries: tries})
 	require.NoError(t, err)
 	t.Cleanup(h.Release)
 	return h
@@ -313,7 +313,7 @@ func TestABackwardReadRetiredBeforeAWindowProvesNothing(t *testing.T) {
 			}
 			return b.Get(ctx, path, q)
 		}
-		h, err := reg.Syncer(row, web1, Caller{Backend: kubelet.New(get), Tries: PageTries})
+		h, err := reg.Handle(row, web1, Caller{Backend: kubelet.New(get), Tries: PageTries})
 		require.NoError(t, err)
 		defer h.Release()
 

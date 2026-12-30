@@ -193,10 +193,10 @@ func (w resolvedWindow) rangeEdge(dir logline.Direction) logline.Bound {
 	return logline.Bound{}
 }
 
-// side is where a line stamped ts stands: before Since, past Until, or in the range,
+// sideOf is where a line stamped ts stands: before Since, past Until, or in the range,
 // both bounds included (G1). With an open Until and After set, the range ends the
 // nanosecond before resolvedAt: a line at or past it is padding (G2).
-func (w resolvedWindow) side(ts int64) side {
+func (w resolvedWindow) sideOf(ts int64) side {
 	switch {
 	case w.Since != nil && ts < w.Since.UnixNano():
 		return sideBefore
@@ -213,7 +213,7 @@ func (w resolvedWindow) side(ts int64) side {
 // holds (pageCursor.holdsSeen), so a line past the range on that side is not held,
 // though the window can reach it (reaches).
 func (w resolvedWindow) holds(t time.Time) bool {
-	switch w.side(t.UnixNano()) {
+	switch w.sideOf(t.UnixNano()) {
 	case sideBefore:
 		return w.Before.Lines == 0 && w.reaches(t)
 	case sideAfter:
@@ -234,7 +234,7 @@ func sideIn(dir logline.Direction) side {
 // into, and in the counted padding behind it.
 func (w resolvedWindow) paddingIn(dir logline.Direction, records []logline.Record) (ahead, behind int) {
 	for _, rec := range records {
-		switch s := w.side(rec.Timestamp.UnixNano()); {
+		switch s := w.sideOf(rec.Timestamp.UnixNano()); {
 		case s == sideIn(dir) && w.counted(dir) != 0:
 			ahead++
 		case s == sideIn(dir.Back()) && w.counted(dir.Back()) != 0:

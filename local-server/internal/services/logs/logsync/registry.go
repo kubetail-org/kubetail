@@ -120,12 +120,12 @@ func (r *Registry) PutStreams(ctx context.Context, rows []logstore.Stream) ([]in
 	return r.file.PutStreams(ctx, rows)
 }
 
-// Syncer is caller's handle on the syncer of inst, filed at row, starting the syncer
+// Handle is caller's handle on the syncer of inst, filed at row, starting the syncer
 // if none runs. A syncer ends when it has no request, no follow and no handle: once
 // its last handle is released it removes itself from the registry under mu, so the
 // next caller starts another. Once Close has begun it starts nothing and refuses with
 // logstore.ErrClosed, so no goroutine starts behind Close's wait.
-func (r *Registry) Syncer(row int64, inst Instance, caller Caller) (*Handle, error) {
+func (r *Registry) Handle(row int64, inst Instance, caller Caller) (*Handle, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.closed {

@@ -157,7 +157,7 @@ type instances struct {
 // it joins may hold theirs from an earlier resolve.
 func (in *instances) join(tr *tailReader) {
 	at := slices.IndexFunc(in.readers, func(other *tailReader) bool {
-		return startedAfter(tr.r.st, other.r.st.gen.instance)
+		return startedAfter(other.r.st.gen.instance, tr.r.st)
 	})
 	if at < 0 {
 		at = len(in.readers)
@@ -168,7 +168,7 @@ func (in *instances) join(tr *tailReader) {
 // startedAfter is whether id names an instance of st's container that started after
 // the one st reads. The pod's status names only the container's current and last
 // instances, so one it does not name is older than both.
-func startedAfter(st stream, id string) bool {
+func startedAfter(id string, st stream) bool {
 	if id == "" || id == st.gen.instance {
 		return false
 	}

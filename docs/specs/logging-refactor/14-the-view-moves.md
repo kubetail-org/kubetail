@@ -169,7 +169,7 @@ Built in this order. Each is one PR into `wip/logging-refactor`.
    - A watch that ended goes to `watchEnd`. One that ended clean ends the tail as
      `errCacheCleared`: a watch ends clean only once its cache is gone. One that failed
      ends the tail with that error. No watch is opened again.
-   - `reconcile` hands a resolve that fails to `unresolved`, and one that finds no node for
+   - `reconcile` hands a resolve that fails to `retryResolve`, and one that finds no node for
      a label filter too, once it has noted the sources. `ErrSyncing`, `ErrNoCache` and
      `NoNodes` arm `tail.retry`, a wait of `settings.retry`, and `reconcile` runs again
      after it. While it is set, no reader takes a turn. `ErrIdentityMismatch`, from a
@@ -187,7 +187,7 @@ Built in this order. Each is one PR into `wip/logging-refactor`.
      `ErrIdentityMismatch` as `errIdentityMoved`, wherever the tail met it: a catch-up
      page's read, a live demand or a resolve.
    - Cases 11 to 14, the identity case and a source gone while a retry waits are tested
-     through `TailFromCursor`; `watchEnd`, `ending`, `unresolved`, `end` and `endWith` each
+     through `TailFromCursor`; `watchEnd`, `ending`, `retryResolve`, `end` and `endWith` each
      on its own, and the turns a retry holds back on `live`.
 
 ## Acceptance cases

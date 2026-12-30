@@ -427,7 +427,7 @@ func (j *edgeJSON) edge(w resolvedWindow) (*paddingEdge, error) {
 		Namespace: l.Namespace, PodName: l.Pod, ContainerName: l.Container,
 		ContainerID: l.ContainerID, Timestamp: l.Time.UTC(), Ordinal: *l.Ordinal,
 	}
-	if !e.line.IsLine() || w.side(e.line.Timestamp.UnixNano()) != sideIn(dir) || e.after && e.line.Timestamp.After(w.countedAfterEnd()) {
+	if !e.line.IsLine() || w.sideOf(e.line.Timestamp.UnixNano()) != sideIn(dir) || e.after && e.line.Timestamp.After(w.countedAfterEnd()) {
 		return nil, errBadCursor
 	}
 	return e, nil

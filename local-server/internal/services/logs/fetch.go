@@ -327,7 +327,7 @@ type pageStream struct {
 // the padding.
 func (spec pageSpec) keepLine(ts int64, message string) bool {
 	w := spec.cursor.window
-	if (w.Before != Padding{} || w.After != Padding{}) && w.side(ts) != sideRange {
+	if (w.Before != Padding{} || w.After != Padding{}) && w.sideOf(ts) != sideRange {
 		return true
 	}
 	return logline.Matches(spec.grep, message)
@@ -383,7 +383,7 @@ func (pq *pageQuery) takeSyncers(ctx context.Context, backend kubelet.Backend, t
 			continue
 		}
 		l := limits[len(pq.streams)]
-		h, err := pq.reg.Syncer(ids[i], st.syncerInstance(), logsync.Caller{Backend: backend, Limits: l, Tries: tries})
+		h, err := pq.reg.Handle(ids[i], st.syncerInstance(), logsync.Caller{Backend: backend, Limits: l, Tries: tries})
 		if err != nil {
 			return err
 		}
@@ -394,7 +394,7 @@ func (pq *pageQuery) takeSyncers(ctx context.Context, backend kubelet.Backend, t
 		}
 		ps := &pq.streams[len(pq.streams)-1]
 		ps.padLimits = padLimits[len(pq.streams)-1]
-		if ps.padSyncer, err = pq.reg.Syncer(ids[i], st.syncerInstance(), logsync.Caller{Backend: backend, Limits: ps.padLimits, Tries: tries}); err != nil { // coverage:ignore the registry closes between a stream's two handles only in a race
+		if ps.padSyncer, err = pq.reg.Handle(ids[i], st.syncerInstance(), logsync.Caller{Backend: backend, Limits: ps.padLimits, Tries: tries}); err != nil { // coverage:ignore the registry closes between a stream's two handles only in a race
 			return err
 		}
 	}
@@ -460,7 +460,7 @@ func (pq *pageQuery) reader(ps pageStream, dir logline.Direction) *reader {
 	} else {
 		r.far = ps.far
 		if owed := pq.cursor.owedIn(dir); owed > 0 {
-			r.pad = &padCount{beyond: func(ts int64) bool { return w.side(ts) == sideIn(dir) }, left: owed}
+			r.pad = &padCount{beyond: func(ts int64) bool { return w.sideOf(ts) == sideIn(dir) }, left: owed}
 		}
 	}
 	if pq.covering != nil {

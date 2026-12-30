@@ -47,7 +47,7 @@ func keyOf(st stream) instanceKey {
 // hasSum that line's sum (logsync.PassedLine), which a Seen entry does not carry; and
 // a hole the instance's reader still owes. With atCut it is no line of the instance
 // and carries no sum: a page's cut going older, as the merge orders the instance
-// against it (cutPlace), or a Cut stop's edge that is no line, as the start of an empty
+// against it (rankedCutPlace), or a Cut stop's edge that is no line, as the start of an empty
 // window a backward read proved, whichever way the cursor reads. Either lies before or
 // past every line of its timestamp (isCutPlace).
 type position struct {
@@ -376,7 +376,7 @@ func (c pageCursor) cursorAhead(readerResults []readerResult, records []logline.
 func (c pageCursor) leftPadding(rr readerResult, shown int) bool {
 	behind := sideIn(c.dir.Back())
 	if shown < len(rr.records) {
-		return c.window.side(rr.records[shown].Timestamp.UnixNano()) != behind
+		return c.window.sideOf(rr.records[shown].Timestamp.UnixNano()) != behind
 	}
 	return rr.stop.kind == stopEnd || rr.stop.kind == stopFar
 }
@@ -384,7 +384,7 @@ func (c pageCursor) leftPadding(rr readerResult, shown int) bool {
 // inPaddingBehind is whether p lies in the counted padding behind a read going dir.
 func (c pageCursor) inPaddingBehind(dir logline.Direction, p position) bool {
 	back := dir.Back()
-	return c.window.counted(back) != 0 && c.window.side(p.Timestamp.UnixNano()) == sideIn(back)
+	return c.window.counted(back) != 0 && c.window.sideOf(p.Timestamp.UnixNano()) == sideIn(back)
 }
 
 // holdsPaddingBehind is whether the counted padding behind c may hold a line: it has a
@@ -566,7 +566,7 @@ func (c pageCursor) cutAtEdge(records []logline.Record, readerResults []readerRe
 // none going older, and one ranked before the reverse.
 func edgePlace(dir logline.Direction, rank int, edge mergePlace) logstore.Pos {
 	if dir == logline.Older {
-		return cutPlace(rank, edge)
+		return rankedCutPlace(rank, edge)
 	}
 	if rank > edge.rank {
 		return logstore.StartOf(edge.pos.TS)
@@ -613,7 +613,7 @@ func (c pageCursor) positionsAhead(readerResults []readerResult, records []logli
 			reach = rr.stop.edge
 		}
 		if c.dir == logline.Older && cut != nil && rank != cut.rank && reach != nil && !withinCut(*reach) {
-			at := position{Cursor: rr.st.instanceCursor().At(cutPlace(rank, *cut)), atCut: true, hole: owedOlder(rr, shown[key])}
+			at := position{Cursor: rr.st.instanceCursor().At(rankedCutPlace(rank, *cut)), atCut: true, hole: owedOlder(rr, shown[key])}
 			if came, ok := c.positions[key]; ok && !rr.replaced && came.Pos().Compare(at.Pos()) <= 0 {
 				out[key] = came
 				continue
@@ -646,11 +646,11 @@ func (c pageCursor) positionsAhead(readerResults []readerResult, records []logli
 	return out, moved
 }
 
-// cutPlace is where the reader ranked rank stands at cut, another reader's, going
+// rankedCutPlace is where the reader ranked rank stands at cut, another reader's, going
 // older: reading on from strictly before it, it gives what the merge orders past the
 // cut. At the cut's timestamp, a reader ranked after the cut's gives no line and one
 // ranked before gives every line, as logline.StreamPos bounds a moment.
-func cutPlace(rank int, cut mergePlace) logstore.Pos {
+func rankedCutPlace(rank int, cut mergePlace) logstore.Pos {
 	if rank > cut.rank {
 		return logstore.Pos{TS: cut.pos.TS, Ord: 0}
 	}
@@ -776,7 +776,7 @@ func (c pageCursor) holdsSeen(line logline.Cursor, st stream, resolved []stream)
 		return true
 	}
 	dir := logline.Newer
-	if c.window.side(line.Timestamp.UnixNano()) == sideBefore {
+	if c.window.sideOf(line.Timestamp.UnixNano()) == sideBefore {
 		dir = logline.Older
 	}
 	e := c.edgeToward(dir)
@@ -792,7 +792,7 @@ func (c pageCursor) cutAtCount(records []logline.Record) []logline.Record {
 	}
 	n := 0
 	for i, rec := range records {
-		if c.window.side(rec.Timestamp.UnixNano()) != sideIn(c.dir) {
+		if c.window.sideOf(rec.Timestamp.UnixNano()) != sideIn(c.dir) {
 			continue
 		}
 		if n++; n == owed {

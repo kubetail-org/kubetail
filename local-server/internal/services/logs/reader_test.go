@@ -1768,7 +1768,7 @@ func web1Syncer(t *testing.T, file *logstore.Store, row int64, located func()) (
 	reg := logsync.NewRegistry(file, locate, nil, logsync.DefaultTiming)
 	t.Cleanup(func() { _ = reg.Close() })
 	inst := logsync.Instance{Namespace: "prod", PodName: "web-1", PodUID: "uid-web-1", ContainerName: "app", ContainerID: id}
-	h, err := reg.Syncer(row, inst, logsync.Caller{Backend: kubelet.New(b.Get)})
+	h, err := reg.Handle(row, inst, logsync.Caller{Backend: kubelet.New(b.Get)})
 	require.NoError(t, err)
 	t.Cleanup(h.Release)
 	return h, b
@@ -2419,7 +2419,7 @@ func TestAWalkWhoseSpanAtTheFollowARestartDropsReadsOn(t *testing.T) {
 	reg := logsync.NewRegistry(file, locate, open, timing)
 	t.Cleanup(func() { _ = reg.Close() })
 	inst := logsync.Instance{Namespace: "prod", PodName: "web-1", PodUID: "uid-web-1", ContainerName: "app", ContainerID: first}
-	h, err := reg.Syncer(row, inst, logsync.Caller{Backend: backend, Tries: logsync.PageTries})
+	h, err := reg.Handle(row, inst, logsync.Caller{Backend: backend, Tries: logsync.PageTries})
 	require.NoError(t, err)
 	t.Cleanup(h.Release)
 	hf, err := h.Follow(t.Context(), nil)

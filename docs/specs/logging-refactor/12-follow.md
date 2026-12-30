@@ -162,7 +162,7 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
      a gap below the follow's first line, which the follow proves nothing of.
    - It waits once for the held lines it reads toward: going newer, those at or past its
      place, since those below lie behind its reader. It notes `Received` at its first look
-     (`view.decide`) and waits on the file's bus until `Committed` reaches that place,
+     (`demandLook.decide`) and waits on the file's bus until `Committed` reaches that place,
      whatever the follow saves below it or receives past it meanwhile. Two `Timing.Flush`
      intervals end it Failed.
    - A connected follow that holds nothing the demand waits for ends it Live with no timer.

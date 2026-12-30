@@ -255,7 +255,7 @@ type tail struct {
 	// refused is the refusal the tail ends with, once a reconcile has answered one (end).
 	refused error
 	// retry is the wait to resolve the view again after a resolve the mirror could not
-	// answer (unresolved), nil once the view resolves. While it is set, no reader takes
+	// answer (retryResolve), nil once the view resolves. While it is set, no reader takes
 	// a turn.
 	retry <-chan time.Time
 	// ready is the live readers with a walk to make, in the order of their turns.
@@ -408,7 +408,7 @@ func (t *tail) newReader(st stream, row int64) *tailReader {
 // take takes tr's handle on its instance's syncer, whose demands read under the
 // tail's limits (demandLimits).
 func (t *tail) take(tr *tailReader) error {
-	h, err := t.reg.Syncer(tr.r.row, tr.r.st.syncerInstance(), logsync.Caller{Backend: t.backend, DemandLimits: func() *kubelet.Limits { return t.demandLimits(tr) }, Tries: t.s.set.pageTries})
+	h, err := t.reg.Handle(tr.r.row, tr.r.st.syncerInstance(), logsync.Caller{Backend: t.backend, DemandLimits: func() *kubelet.Limits { return t.demandLimits(tr) }, Tries: t.s.set.pageTries})
 	if err != nil { // coverage:ignore the registry closes between the rows and the handles only in a race
 		return err
 	}
@@ -463,18 +463,18 @@ func (t *tail) run(ctx context.Context, out chan<- TailFrame) error {
 	if err := t.catchUp(ctx, out); err != nil {
 		return err
 	}
-	if err := t.follow(ctx); err != nil {
+	if err := t.startFollows(ctx); err != nil {
 		return err
 	}
 	return t.live(ctx, out)
 }
 
-// follow holds each reading instance's follow open from its edge
+// startFollows holds each reading instance's startFollows open from its edge
 // (logsync.Handle.Follow), or from its log's beginning with none, once catching up has
-// stood its reader there: the follow saves the lines past the edge, which the live part
-// sends. A follow another tail holds is joined. A previous log the cluster no longer
+// stood its reader there: the startFollows saves the lines past the edge, which the live part
+// sends. A startFollows another tail holds is joined. A previous log the cluster no longer
 // serves has none.
-func (t *tail) follow(ctx context.Context) error {
+func (t *tail) startFollows(ctx context.Context) error {
 	for tr := range t.readers() {
 		if tr.state != readerReading || tr.r.unserved != nil {
 			continue
@@ -825,7 +825,7 @@ func (t *tail) probe(ctx context.Context, tr *tailReader) error {
 		return fatal
 	}
 	if rf, _ := refusal.As(err); rf.Code == refusal.CodeStreamSkipped {
-		return t.unserved(ctx, tr, err)
+		return t.markUnserved(ctx, tr, err)
 	}
 	st := tr.r.st
 	// The words of a demand that ends the same way (logsync's tried).
@@ -838,11 +838,11 @@ func (t *tail) probe(ctx context.Context, tr *tailReader) error {
 	return nil
 }
 
-// unserved takes cause, a probe's answer that the cluster no longer serves tr's previous
+// markUnserved takes cause, a probe's answer that the cluster no longer serves tr's previous
 // log: a retry would not bring it back, and the file's lines are all there is of it
 // (G22). The edge is the newest line the file holds of it, nil with none, so catching
 // up sends them.
-func (t *tail) unserved(ctx context.Context, tr *tailReader, cause error) error {
+func (t *tail) markUnserved(ctx context.Context, tr *tailReader, cause error) error {
 	tr.r.unserved = &unservedLog{at: logstore.Oldest, cause: cause}
 	return t.reg.File().Read(ctx, func(rd logstore.Reader) error {
 		return rd.Lines(tr.r.row, logstore.Newest, logstore.Oldest, func(l logstore.Line) bool {
@@ -883,13 +883,13 @@ func (tr *tailReader) standAtEdge(start readerStart) {
 	}
 }
 
-// send walks tr one batch on past the lines it has sent and sends them, each message
+// walkAndSend walks tr one batch on past the lines it has sent and sends them, each message
 // capped as a page's. The walk stops Cut once it has read the turn's bytes, and the
 // reader walks on at its next turn. A gap is demanded on a goroutine of its own, whose
 // answer comes back to the loop, so a slow demand holds up no other stream. A reader
 // that comes to the end of its instance's lines is done (stop), and a hole no line will
 // carry is a stream-skipped notice.
-func (t *tail) send(ctx context.Context, out chan<- TailFrame, tr *tailReader) error {
+func (t *tail) walkAndSend(ctx context.Context, out chan<- TailFrame, tr *tailReader) error {
 	res, d, err := t.walkBatch(ctx, tr)
 	if err != nil {
 		return err
@@ -950,7 +950,7 @@ func (t *tail) nameUnserved(ctx context.Context, out chan<- TailFrame, tr *tailR
 	return sendTailFrame(ctx, out, TailFrame{Notice: &notice})
 }
 
-// takeTurn has tr, a reader with a walk to make, walk and send (send) when its
+// takeTurn has tr, a reader with a walk to make, walk and send (walkAndSend) when its
 // container's turn is its own (instances.turn), and holds it when the turn is an
 // earlier instance's, until that one stops reading (stop).
 func (t *tail) takeTurn(ctx context.Context, out chan<- TailFrame, tr *tailReader) error {
@@ -958,7 +958,7 @@ func (t *tail) takeTurn(ctx context.Context, out chan<- TailFrame, tr *tailReade
 		tr.held = true
 		return nil
 	}
-	return t.send(ctx, out, tr)
+	return t.walkAndSend(ctx, out, tr)
 }
 
 // wake has tr walk again where it waits with no demand out.

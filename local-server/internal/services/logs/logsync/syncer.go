@@ -194,7 +194,7 @@ func (s *syncer) serve(ctx context.Context, req request) (a answer) {
 // l, the demand's limits. Limits that have sent their GETs or spent their stream's
 // bytes (kubelet.Limits.UsedUp) read no gap: the demand ends Cut where it stands, at
 // d.At, or where d.At is no line it read, the nearest cut place back from it
-// (cutPlace).
+// (nearestCutPlace).
 //
 // retry is whether a try of d has failed. A retry reads its gap all the same, and its
 // limits cut the read past the line or the window they leave every read (G24). A
@@ -256,7 +256,7 @@ func (s *syncer) cover(ctx context.Context, h *Handle, d Demand, l *kubelet.Limi
 		case inGap && !retry && l.UsedUp():
 			edge := d.At
 			if e.from == nil {
-				edge = cutPlace(d.At, d.Dir)
+				edge = nearestCutPlace(d.At, d.Dir)
 			}
 			return cutAt(edge, errSpent), nil
 		case inGap && d.Dir == logline.Older:
@@ -282,12 +282,12 @@ func (s *syncer) cover(ctx context.Context, h *Handle, d Demand, l *kubelet.Limi
 	}
 }
 
-// cutPlace is the nearest place to p, back the way dir reads, that a cut which is no
+// nearestCutPlace is the nearest place to p, back the way dir reads, that a cut which is no
 // line can stand at: the place before or past every line of a timestamp, which a page cursor
 // takes (position.atCut). A reader that stands at p has read every line up to it, so
 // the lines between the two lie past the cut, and the next page gives them. Before the
 // first moment a line can be stamped at, p is itself a cut place (logstore.StartOf).
-func cutPlace(p logstore.Pos, dir logline.Direction) logstore.Pos {
+func nearestCutPlace(p logstore.Pos, dir logline.Direction) logstore.Pos {
 	switch {
 	case p.Ord == 0, p == logstore.EndOf(p.TS), p.TS == math.MinInt64 && p.Ord < 0:
 		return p

@@ -89,7 +89,7 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
      meets its instance's lines in order, so one that read no line past the cut goes on
      from its last line passed, which a later demand can join. One that read past the cut,
      through lines the grep rejected, goes on from the cut itself: a position that names
-     no line (`atCut`, `cutPlace`), whose reader starts at no line. A page then never reads
+     no line (`atCut`, `rankedCutPlace`), whose reader starts at no line. A page then never reads
      those lines again from the window's end. An instance keeps the position it came with
      where that is stricter (G33).
    - A cursor's position carries `atCut`, which only a page read older writes, with no
