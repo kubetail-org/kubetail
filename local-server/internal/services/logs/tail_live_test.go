@@ -371,6 +371,37 @@ func TestALaterInstanceTakesItsTurnOnceTheEarlierIsDone(t *testing.T) {
 	assert.Equal(t, []*tailReader{rb}, tl.ready)
 }
 
+// web-1 restarted, and the tail reads A to its end while B runs on: A's reader gives
+// back its handle, and A's syncer ends with it, so a sweep may take its row while the
+// tail runs.
+func TestAnInstanceReadToItsEndLetsGoOfItsRow(t *testing.T) {
+	t.Parallel()
+	file, a, b := restartedFile(t)
+	rest := web1Fill(a, 3, 5)
+	prev := posAt(2 * time.Second)
+	rest.Prev, rest.AtEnd = &prev, true
+	_, err := file.Write(t.Context(), []logstore.Fill{rest}, false)
+	require.NoError(t, err)
+	reg := logsync.NewRegistry(file, nil, nil, logsync.DefaultTiming)
+	t.Cleanup(func() { _ = reg.Close() })
+	sa, _ := web1Restarted()
+	h, err := reg.Handle(a, sa.syncerInstance(), logsync.Caller{})
+	require.NoError(t, err)
+	tl := restartedTail(file, a, b, liveEnd)
+	tl.containers[web1App].readers[0].syncer = h
+	frames := runLive(t, tl)
+
+	assert.Equal(t, []int{0, 1, 2, 3, 4, 5, 10, 11}, secondsOf(takeRecords(t, frames, 8)))
+
+	// A demand at a line the file holds sends no request, and once the syncer has ended
+	// it is refused.
+	d := logsync.Demand{At: posAt(time.Second), Want: 1, Keep: func(int64, string) bool { return true }}
+	require.Eventually(t, func() bool {
+		_, err := h.Cover(t.Context(), d)
+		return errors.Is(err, logstore.ErrClosed)
+	}, testutil.Timeout, time.Millisecond, "A's syncer's end")
+}
+
 // A reconcile finds A and B at once, and B's follow is taken first. B's lines wait
 // for A, whose follow is still asked for: A keeps the turn, and takes it once its
 // follow is taken (G16).

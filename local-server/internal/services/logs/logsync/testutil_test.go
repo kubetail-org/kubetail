@@ -85,6 +85,23 @@ func web1Lines(first, last int) []logstore.Line {
 	return out
 }
 
+// bytesOf is what a chunk of lines counts toward its file's budget.
+func bytesOf(lines []logstore.Line) int64 {
+	var n int64
+	for _, l := range lines {
+		n += int64(len(l.Message))
+	}
+	return n
+}
+
+// saveUnheld writes web-1's lines of seconds first to last to row, in a chunk nothing
+// holds: a sweep over budget takes it before a held one.
+func saveUnheld(t *testing.T, file *logstore.Store, row int64, first, last int) {
+	t.Helper()
+	_, err := file.Write(t.Context(), []logstore.Fill{{Stream: row, Lines: web1Lines(first, last)}}, false)
+	require.NoError(t, err)
+}
+
 // testFiles is a manager of log files kept to ret, closed when the test ends.
 func testFiles(t *testing.T, ret logstore.Retention) *logstore.Manager {
 	t.Helper()

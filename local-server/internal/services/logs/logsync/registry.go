@@ -32,7 +32,9 @@ import (
 // so a test sets its own.
 type Timing struct {
 	// Grace is how long a follow outlives its last holder, so a viewer that closes a
-	// tail and opens it again finds it running.
+	// tail and opens it again finds it running. A follow the file's writer falls behind
+	// in its grace ends, where a held one reads again from now. Zero ends a follow in
+	// its last holder's release.
 	Grace time.Duration
 	// Retry is a failed follow's first wait before it tries again, doubled for each
 	// failure in a row up to RetryCap.

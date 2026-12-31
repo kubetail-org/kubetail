@@ -1409,6 +1409,7 @@ the message gets its rest as a line at that part's time, as G49 says of a rest s
 | A workload bound to a UID was deleted under a tail | A `source-deleted` notice. The tail reads the pods it leaves and does not end (G42) |
 | A workload bound to a UID was deleted, and the cluster cache forgot it before its pods were | Nothing. Its pods leave the view (G42) |
 | A caller stopped taking a tail's frames, and the cluster dropped lines meanwhile | A hole on the next record of that instance (G46) |
+| The log file's budget is too small for the lines its open pages and tails hold unread | The page or tail fails with an error (`errNoProgress`), rather than grow the file past its budget (G46) |
 | The node's clock was set back between two instances of one container | Nothing. A page interleaves them by timestamp, and each record names its instance (G14) |
 | A pod joined a tail that started from now, on a node whose clock disagrees with the user's machine's | Nothing. It is read from a slightly different moment (G39) |
 | A tail that started from now is resumed, and an instance had sent nothing | Nothing. The new tail reads that instance from a slightly different place (G43) |

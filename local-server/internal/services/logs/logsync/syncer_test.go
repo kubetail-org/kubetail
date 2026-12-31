@@ -57,7 +57,7 @@ func TestAWriteThatCommitsAfterReleaseIsLetGoAtOnce(t *testing.T) {
 }
 
 // Two callers of one instance share its syncer, which ends once both have released
-// it; the next caller starts another.
+// it; the next caller starts another (case 1).
 func TestCallersOfOneInstanceShareItsSyncer(t *testing.T) {
 	t.Parallel()
 	reg, row := testRegistry(t, noJanitor, servesWeb1)
@@ -146,16 +146,18 @@ func TestADemandWhoseGapWasFilledSendsNoRequest(t *testing.T) {
 
 // A demand below a chunk that another read found to begin the log ends Covered with
 // no request, proves the lost gap before it, and holds that chunk until its caller
-// walks: the walk crosses the gap to the chunk.
+// walks: the walk crosses the gap to the chunk. Until then a sweep, over a budget of
+// that chunk, takes an unheld chunk in its place.
 func TestADemandBeforeTheLogsBeginningSendsNoRequest(t *testing.T) {
 	t.Parallel()
 	ret := noJanitor
-	ret.Bytes = 0
+	ret.Bytes = bytesOf(web1Lines(10, 12))
 	file, row := testFile(t, ret)
 	reg := NewRegistry(file, servesWeb1, nil, DefaultTiming)
 	t.Cleanup(func() { _ = reg.Close() })
 	_, err := file.Write(t.Context(), []logstore.Fill{{Stream: row, Lines: web1Lines(10, 12), AtBeginning: true}}, false)
 	require.NoError(t, err)
+	saveUnheld(t, file, row, 20, 22)
 	b := web1Backend()
 	h := handleOn(t, reg, row, b)
 
@@ -166,11 +168,14 @@ func TestADemandBeforeTheLogsBeginningSendsNoRequest(t *testing.T) {
 	assert.Empty(t, b.Requests())
 	require.NoError(t, file.Sweep(t.Context()))
 	chunks, _ := saved(t, reg, row)
-	assert.Len(t, chunks, 1)
+	require.Len(t, chunks, 1)
+	assert.Equal(t, posAt(10), chunks[0].From)
 	h.Walked()
+	saveUnheld(t, file, row, 20, 22)
 	require.NoError(t, file.Sweep(t.Context()))
 	chunks, _ = saved(t, reg, row)
-	assert.Empty(t, chunks)
+	require.Len(t, chunks, 1)
+	assert.Equal(t, posAt(20), chunks[0].From)
 }
 
 // Two demands for one gap, sent at once, run one after the other: the second waits
@@ -373,11 +378,12 @@ func TestAWriteThatOutlivesItsDemandByTheGraceFails(t *testing.T) {
 }
 
 // A demand whose gap another demand's read filled holds the span that filled it until
-// its own caller has walked, though the other caller has walked and let go.
+// its own caller has walked, though the other caller has walked and let go. Until
+// then a sweep, over a budget of that span, takes an unheld chunk in its place.
 func TestADemandWhoseGapWasFilledHoldsItUntilItsCallerWalks(t *testing.T) {
 	t.Parallel()
 	ret := noJanitor
-	ret.Bytes = 0
+	ret.Bytes = bytesOf(web1Lines(10, 19))
 	file, row := testFile(t, ret)
 	reg := NewRegistry(file, servesWeb1, nil, DefaultTiming)
 	t.Cleanup(func() { _ = reg.Close() })
@@ -387,8 +393,7 @@ func TestADemandWhoseGapWasFilledHoldsItUntilItsCallerWalks(t *testing.T) {
 
 	_, err := first.Cover(t.Context(), d)
 	require.NoError(t, err)
-	_, err = file.Write(t.Context(), []logstore.Fill{{Stream: row, Lines: web1Lines(30, 32)}}, false)
-	require.NoError(t, err)
+	saveUnheld(t, file, row, 30, 32)
 	_, err = second.Cover(t.Context(), d)
 	require.NoError(t, err)
 	first.Walked()
@@ -399,9 +404,11 @@ func TestADemandWhoseGapWasFilledHoldsItUntilItsCallerWalks(t *testing.T) {
 	assert.Equal(t, posAt(10), chunks[0].From)
 
 	second.Walked()
+	saveUnheld(t, file, row, 30, 39)
 	require.NoError(t, file.Sweep(t.Context()))
 	chunks, _ = saved(t, reg, row)
-	assert.Empty(t, chunks)
+	require.Len(t, chunks, 1)
+	assert.Equal(t, posAt(30), chunks[0].From)
 }
 
 // A demand whose gap was filled, then evicted before the demand could hold it, reads
@@ -431,11 +438,12 @@ func TestADemandWhoseFilledGapIsEvictedBeforeItsHoldReadsIt(t *testing.T) {
 }
 
 // A demand standing between two linked chunks holds both: the span holds its place
-// only while both stay.
+// only while both stay. Until its caller walks, a sweep over a budget of the two takes
+// an unheld chunk in their place.
 func TestADemandBetweenTwoLinkedChunksHoldsBoth(t *testing.T) {
 	t.Parallel()
 	ret := noJanitor
-	ret.Bytes = 0
+	ret.Bytes = bytesOf(web1Lines(10, 15))
 	file, row := testFile(t, ret)
 	reg := NewRegistry(file, servesWeb1, nil, DefaultTiming)
 	t.Cleanup(func() { _ = reg.Close() })
@@ -449,14 +457,17 @@ func TestADemandBetweenTwoLinkedChunksHoldsBoth(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, Outcome{Ending: Covered}, o)
 
+	saveUnheld(t, file, row, 20, 22)
 	require.NoError(t, file.Sweep(t.Context()))
 	chunks, _ := saved(t, reg, row)
 	assert.Len(t, chunks, 2)
 
 	h.Walked()
+	saveUnheld(t, file, row, 20, 25)
 	require.NoError(t, file.Sweep(t.Context()))
 	chunks, _ = saved(t, reg, row)
-	assert.Empty(t, chunks)
+	require.Len(t, chunks, 1)
+	assert.Equal(t, posAt(20), chunks[0].From)
 }
 
 // What a demand wrote is held until its caller has walked it, and a walk lets go of
@@ -700,12 +711,13 @@ func TestALineOfTheNextInstanceFiledUnderTheLastIsReadOnceUnderItsOwn(t *testing
 	assert.Equal(t, []logstore.Line{{TS: at(10*time.Second + 500*time.Millisecond).UnixNano(), Message: "next"}}, lines)
 }
 
-// A tail's demand leaves its chunks unstamped, and held until its caller walks: the
-// janitor, over a budget of no bytes, evicts them only after Walked.
+// A tail's demand leaves its chunks unstamped, and held until its caller walks: until
+// then a sweep, over a budget of what the demand wrote, takes an unheld chunk in their
+// place.
 func TestATailsDemandLeavesItsChunksUnstampedAndHeldUntilItsCallerWalks(t *testing.T) {
 	t.Parallel()
 	ret := noJanitor
-	ret.Bytes = 0
+	ret.Bytes = bytesOf(web1Lines(10, 19))
 	reg, row := testRegistry(t, ret, servesWeb1)
 	h := tailHandleOn(t, reg, row, web1Backend(), kubelet.Quota{})
 
@@ -718,14 +730,17 @@ func TestATailsDemandLeavesItsChunksUnstampedAndHeldUntilItsCallerWalks(t *testi
 	for _, c := range chunks {
 		assert.Zero(t, c.ReadAt, "chunk %d is stamped", c.ID)
 	}
+	saveUnheld(t, reg.file, row, 30, 32)
 	require.NoError(t, reg.file.Sweep(t.Context()))
 	held, _ := saved(t, reg, row)
-	assert.Equal(t, chunks, held)
+	assert.Equal(t, chunks, held, "the unheld chunk goes in their place")
 
 	h.Walked()
+	saveUnheld(t, reg.file, row, 30, 39)
 	require.NoError(t, reg.file.Sweep(t.Context()))
 	chunks, _ = saved(t, reg, row)
-	assert.Empty(t, chunks)
+	require.Len(t, chunks, 1)
+	assert.Equal(t, posAt(30), chunks[0].From)
 }
 
 // A tail's demand reads a second louder than the loud limit whole: over a log with 100

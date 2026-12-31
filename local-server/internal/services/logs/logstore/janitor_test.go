@@ -303,10 +303,12 @@ func TestASweepTheFileRefusesFails(t *testing.T) {
 		op, table string
 		ddl       string
 		share     int64
+		held      bool
 		podsGone  PodsGone
 		want      string
 	}{
 		"an eviction":                {op: "DELETE", table: "lines"},
+		"a held chunk's eviction":    {op: "DELETE", table: "lines", held: true},
 		"an over-share eviction":     {op: "DELETE", table: "lines", share: 100},
 		"a stream's removal":         {op: "DELETE", table: "streams", podsGone: goneAre("uid-gone")},
 		"the read of the empty rows": {ddl: `DROP TABLE streams`, podsGone: goneAre("uid-gone"), want: "no such table"},
@@ -324,7 +326,10 @@ func TestASweepTheFileRefusesFails(t *testing.T) {
 			s := newClockedStore(t, ret, c)
 			podStream(t, s, "gone", "uid-gone")
 			id := streamOf(t, s)
-			put(t, s, id, 1, 400, 0, false)
+			chunk := put(t, s, id, 1, 400, 0, false)
+			if tc.held {
+				defer s.HoldChunks(chunk)()
+			}
 			if tc.ddl != "" {
 				alter(t, s, tc.ddl)
 			}
@@ -448,24 +453,57 @@ func TestTheJanitorLogsASweepThatFails(t *testing.T) {
 	testutil.Recv(t, reports, "the next sweep")
 }
 
-// A chunk held survives a sweep over budget, as a follow's gap fill does until its walk
-// returns, and goes once released.
-func TestASweepLeavesAHeldChunk(t *testing.T) {
+// A held chunk survives a sweep that can bring the file within its budget without it,
+// and once released goes as any other.
+func TestASweepLeavesAHeldChunkWhileAnotherCanGo(t *testing.T) {
 	t.Parallel()
 	c := newClock(100_000)
 	ret := sweepRetention()
-	ret.Bytes = 0
+	ret.Bytes = 100
 	s := newClockedStore(t, ret, c)
 	id := streamOf(t, s)
 	held := put(t, s, id, 1, 100, 0, false)
+	other := put(t, s, id, 2, 100, 0, false)
 	release := s.HoldChunks(held)
 
 	sweep(t, s)
 	assert.Equal(t, []int64{held}, idsIn(t, s, "chunks"))
+	assert.NotContains(t, idsIn(t, s, "chunks"), other)
 
 	release()
+	newer := put(t, s, id, 3, 100, 0, false)
 	sweep(t, s)
-	assert.Empty(t, idsIn(t, s, "chunks"))
+	assert.Equal(t, []int64{newer}, idsIn(t, s, "chunks"))
+}
+
+// What a caller holds unread yields to the file's budget: a sweep evicts held chunks,
+// oldest first, once no unheld chunk is left to evict, of a stream over its share as
+// of a file over its budget, and the file ends within it (case 4, G46).
+func TestASweepEvictsHeldChunksLast(t *testing.T) {
+	t.Parallel()
+	for name, set := range map[string]func(*Retention){
+		"over its share": func(r *Retention) { r.Bytes, r.StreamShare = 1<<40, 150 },
+		"over budget":    func(r *Retention) { r.Bytes = 150 },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			c := newClock(100_000)
+			ret := sweepRetention()
+			set(&ret)
+			s := newClockedStore(t, ret, c)
+			id := streamOf(t, s)
+			oldest := put(t, s, id, 1, 100, 0, false)
+			newest := put(t, s, id, 2, 100, 0, false)
+			unheld := put(t, s, id, 3, 100, 0, false)
+			defer s.HoldChunks(oldest, newest)()
+
+			r := sweep(t, s)
+
+			assert.Equal(t, []int64{newest}, idsIn(t, s, "chunks"))
+			assert.NotContains(t, idsIn(t, s, "chunks"), unheld)
+			assert.Equal(t, sweepReport{Before: 300, After: 100, Evicted: 2}, r)
+		})
+	}
 }
 
 // A tail whose chunk could not be closed has it closed by the next sweep, which then

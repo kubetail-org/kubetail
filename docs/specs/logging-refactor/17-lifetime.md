@@ -30,8 +30,12 @@ makes them end on time, and makes everything shut down clean. It removes the las
 - **A syncer ends** when it has no demand, no follow and no caller holding it.
 - **A tail lets go of the row of an instance it has read to its end**, so a sweep can take a gone
   pod's while the tail runs.
-- **What a tail holds unread yields to the file's budget**, so a caller that stops taking
-  frames cannot grow the file past it. No setting is added:
+- **Every hold on a chunk gives way to the file's budget**, a page's as a tail's, so a caller
+  that stops taking frames cannot grow the file past it. A hold lasts from a write to its
+  caller's walk, so what gives way is one demand's unread lines. A walk that finds them gone
+  asks for them again once, then fails (`errNoProgress`): on a file whose budget is too small
+  for what its open reads hold, a page or tail fails rather than grow the file past it. No
+  setting is added:
   - A held chunk may be evicted once its stream is over `Retention.StreamShare`.
   - When the file is over `Retention.Bytes` and no unheld chunk is left to evict, held chunks
     go, oldest first.
@@ -93,7 +97,25 @@ makes them end on time, and makes everything shut down clean. It removes the las
 
 Built in this order. Each is one PR into `wip/logging-refactor`.
 
-1. **Sharing and the grace.** Status: Planned.
+1. **Sharing and the grace.** Status: Done.
+
+   - The registry per log file, the shared syncer and its hold on its row came with the
+     syncer. A follow holds its syncer from its start until it ends, so its row stays held
+     through its grace. A `Following` holds the follow alone.
+   - The last holder's release starts the grace, and `follow.keep` ends the follow once it
+     has gone `Timing.Grace` (`Retention.TailGrace`) with no holder. A grace of zero ends
+     the follow in the release. Either way `follow.endUnheld` is the one place that stops
+     it, under the follow's turn.
+   - A follow in its grace whose writer falls behind or fails ends, in a try or in a
+     backoff, where a held one reads again from now.
+   - A tail's reader that reads its instance to its end releases its follow and its handle
+     (`tail.stop`).
+   - A sweep evicts unheld candidates first and held ones last, for an over-share stream
+     and then for the file's budget. A test that shows a hold gives its file a budget of
+     the held span, and an unheld chunk for the sweep to take.
+   - Cases 1 to 3 and case 4's row run in `logsync` under `testing/synctest`. The writer
+     falling behind in a grace runs on the real clock, since the lock that stalls it is
+     SQLite's. Case 4's chunks are pinned in `logstore`.
 2. **A start and a stop.** Status: Planned.
 3. **Retirement, a closed file and shutdown.** Remove the recover. Status: Planned.
 

@@ -1619,11 +1619,11 @@ func TestTwoTailsShareOneFollowThroughTheService(t *testing.T) {
 }
 
 // A tail cancelled while it is live ends with no Ended frame and no error, and gives
-// back what it holds, the claims of its follows too, under the production grace as
-// with none (case 26, G42).
+// back what it holds. Its follows give back their claims at once with no grace, and
+// once their grace has run out with one (case 26, G42).
 func TestACancelledTailEndsCleanThroughTheService(t *testing.T) {
 	t.Parallel()
-	for _, grace := range []time.Duration{0, logstore.DefaultRetention.TailGrace} {
+	for _, grace := range []time.Duration{0, 100 * time.Millisecond} {
 		t.Run(grace.String(), func(t *testing.T) {
 			t.Parallel()
 			ret := testRetention
