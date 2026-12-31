@@ -116,7 +116,8 @@ func TestATailThatEndsSendsAJoiningInstancesSavedLines(t *testing.T) {
 // Once a tail's log file has closed, the tail ends with the close's cause, whichever
 // error its loop met the close as. An ending the tail had reached stands: a refusal,
 // one whose drain the close cut short, and a cluster that answers as another server.
-// So do the tail's own cancel and any error under a file still open.
+// So do the tail's own cancel and any error under a file still open. Another server's
+// answer a read of the tail met ends it in place of any of them but its own cancel.
 func TestATailEndsWithTheCauseOfItsLogFilesClose(t *testing.T) {
 	t.Parallel()
 	boom := errors.New("boom")
@@ -128,17 +129,23 @@ func TestATailEndsWithTheCauseOfItsLogFilesClose(t *testing.T) {
 		refused   error
 		cause     error
 		cancelled bool
-		want      error
+		// met is another server's answer a read of the tail met, whatever the loop
+		// ended with.
+		met  error
+		want error
 	}{
-		{"the file's error", closedFile, nil, errCacheCleared, false, errCacheCleared},
-		{"the cancel the close forces", context.Canceled, nil, errCacheCleared, false, errCacheCleared},
-		{"another failure", boom, nil, errCacheCleared, false, errCacheCleared},
-		{"the service's close", closedFile, nil, errServiceClosed, false, errServiceClosed},
-		{"a refusal", ErrTooMany, ErrTooMany, errCacheCleared, false, ErrTooMany},
-		{"a refusal whose drain the close cut short", closedFile, errIdentityMoved, errCacheCleared, false, errIdentityMoved},
-		{"another server", moved, nil, errCacheCleared, false, moved},
-		{"the tail's own cancel", context.Canceled, nil, errCacheCleared, true, context.Canceled},
-		{"an open file", boom, nil, nil, false, boom},
+		{"the file's error", closedFile, nil, errCacheCleared, false, nil, errCacheCleared},
+		{"the cancel the close forces", context.Canceled, nil, errCacheCleared, false, nil, errCacheCleared},
+		{"another failure", boom, nil, errCacheCleared, false, nil, errCacheCleared},
+		{"the service's close", closedFile, nil, errServiceClosed, false, nil, errServiceClosed},
+		{"a refusal", ErrTooMany, ErrTooMany, errCacheCleared, false, nil, ErrTooMany},
+		{"a refusal whose drain the close cut short", closedFile, errIdentityMoved, errCacheCleared, false, nil, errIdentityMoved},
+		{"another server", moved, nil, errCacheCleared, false, nil, moved},
+		{"the tail's own cancel", context.Canceled, nil, errCacheCleared, true, nil, context.Canceled},
+		{"an open file", boom, nil, nil, false, nil, boom},
+		{"another server a read met, under the close", context.Canceled, nil, errCacheCleared, false, moved, moved},
+		{"another server a read met, under a refusal", ErrTooMany, ErrTooMany, nil, false, moved, moved},
+		{"another server a read met, under the tail's own cancel", context.Canceled, nil, nil, true, moved, context.Canceled},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -150,6 +157,7 @@ func TestATailEndsWithTheCauseOfItsLogFilesClose(t *testing.T) {
 			if tc.cause != nil {
 				require.NoError(t, tl.reg.CloseWith(tc.cause))
 			}
+			tl.claim.Move.Note(tc.met)
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			if tc.cancelled {
@@ -589,7 +597,7 @@ func TestAnExcludedInstanceTheTailIsPastIsSkipped(t *testing.T) {
 	failed, denied := exclusionOf(previous), exclusionOf(st)
 	failed.Reason, denied.Reason = refusal.CodeReadFailed, refusal.CodeDenied
 	start := pageCursor{scope: web1Scope, dir: logline.Newer, start: logline.Bound{At: logline.Cursor{Timestamp: at(time.Minute)}}, excluded: []Exclusion{failed, denied}}
-	tl := newTail(nil, "7", nil, nil, start, nil, TailRequest{Scope: web1Scope, Since: timeAt(time.Minute)})
+	tl := newTail(nil, "7", &kubelet.Claim{}, nil, start, nil, TailRequest{Scope: web1Scope, Since: timeAt(time.Minute)})
 	tl.outlooks = outlooksOf(web1Scope, nil, []bool{true})
 	current, old := &tailReader{r: &reader{st: st}}, &tailReader{r: &reader{st: previous}}
 	streams := []stream{previous, st}
@@ -610,7 +618,7 @@ func TestAReaderTheTailDoesNotReadKeepsTheHoleItsCursorOwes(t *testing.T) {
 	st := sourced(web1Stream(), 0)
 	hole := &logline.Gap{After: at(time.Second), Before: at(2 * time.Second)}
 	start := pageCursor{scope: web1Scope, dir: logline.Newer, positions: map[InstanceKey]position{keyOf(st): {hole: hole}}, excluded: []Exclusion{exclusionOf(st)}}
-	tl := newTail(nil, "7", nil, nil, start, nil, TailRequest{Scope: web1Scope, Since: timeAt(0)})
+	tl := newTail(nil, "7", &kubelet.Claim{}, nil, start, nil, TailRequest{Scope: web1Scope, Since: timeAt(0)})
 	tl.outlooks = outlooksOf(web1Scope, nil, nil)
 	tr := &tailReader{r: &reader{st: st}}
 	// As newReader leaves it: the hole is the reader's from there.
@@ -747,4 +755,44 @@ func TestAFinishedSourceDoesNotEndATailWhoseFiltersCouldNotBeApplied(t *testing.
 
 	assert.Equal(t, []outlook{outlookGone}, tl.outlooks)
 	assert.Equal(t, refusal.New(refusal.CodeFinished, "pods/web-1 in prod was deleted"), tl.viewEnding())
+}
+
+// A tail that met a 401 on one instance and another server on a second ends by the
+// server, whichever it met first: the 401 says nothing the caller can act on there.
+func TestATailThatMetAnotherServerEndsByItThoughA401CameFirst(t *testing.T) {
+	t.Parallel()
+	moved := fmt.Errorf("reading: %w", cluster.ErrIdentityMismatch)
+	tl := liveTailOf()
+	out := make(chan TailFrame, 1)
+
+	tl.keepFatal(unauthorized())
+	tl.keepFatal(moved)
+	err := tl.endingAtClose(t.Context(), tl.end(t.Context(), out, nil))
+
+	assert.Equal(t, moved, err)
+	require.NoError(t, sendEnded(t.Context(), out, err))
+	assert.Equal(t, &errIdentityMoved, (<-out).Ended)
+}
+
+// A step of the loop that answers another failure ends the tail as revoked once a
+// read of it has met another server, and sends what the tail holds first.
+func TestATailEndsAsRevokedOnceAReadOfItMetAnotherServer(t *testing.T) {
+	t.Parallel()
+	file, row := readerFile(t)
+	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 2)}, false)
+	require.NoError(t, err)
+	tl := liveTailOf(liveReader(file, row, web1Stream(), liveEnd, fromStart))
+	out := make(chan TailFrame, 10)
+	tl.claim.Move.Note(fmt.Errorf("reading: %w", cluster.ErrIdentityMismatch))
+
+	err = tl.end(t.Context(), out, errors.New("boom"))
+	close(out)
+
+	assert.Equal(t, errIdentityMoved, err)
+	var records []logline.Record
+	for f := range out {
+		require.NotNil(t, f.Record, "a frame that is not a record: %+v", f)
+		records = append(records, *f.Record)
+	}
+	assert.Equal(t, []int{0, 1, 2}, secondsOf(records))
 }

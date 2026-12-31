@@ -156,7 +156,7 @@ func retiredAfterALine(r *kubelet.Read, wrote bool) bool {
 // open locates the instance, starts the GET and readies the batcher. It answers
 // ErrMoved where no request serves the instance.
 func (f *forwardRead) open(ctx context.Context, limits *kubelet.Limits) error {
-	log, err := f.s.locateServed(ctx)
+	log, err := f.s.locateServed(ctx, f.h)
 	if err != nil {
 		return err
 	}
@@ -586,11 +586,23 @@ func outlive(ctx context.Context, grace time.Duration) (out context.Context, sto
 	}
 }
 
+// locate is the registry's Locate of the syncer's instance, for h's caller, nil for a
+// follow. It notes an answer that the cluster is on another server for the caller
+// (Caller.Move), since the read that asked may not pass it on: answersInstance turns
+// any failed locate into false.
+func (s *syncer) locate(ctx context.Context, h *Handle) (kubelet.Log, bool, error) {
+	log, ok, err := s.reg.locate(ctx, s.inst)
+	if h != nil {
+		h.caller.Move.Note(err)
+	}
+	return log, ok, err
+}
+
 // locateServed is how the kubelet serves the syncer's instance now, ErrMoved when no
 // request serves it: it restarted twice, or its pod is gone or created again under its
 // name. The read then sends no GET, and its demand ends Replaced with no edge.
-func (s *syncer) locateServed(ctx context.Context) (kubelet.Log, error) {
-	log, ok, err := s.reg.locate(ctx, s.inst)
+func (s *syncer) locateServed(ctx context.Context, h *Handle) (kubelet.Log, error) {
+	log, ok, err := s.locate(ctx, h)
 	switch {
 	case err != nil:
 		return kubelet.Log{}, err
@@ -606,8 +618,8 @@ func (s *syncer) locateServed(ctx context.Context) (kubelet.Log, error) {
 // container is waiting, and a restart under the GET moves the instance to its previous
 // log: neither says anything of the instance's log. Nor does an answer the mirror
 // cannot bear out.
-func (s *syncer) answersInstance(ctx context.Context, log kubelet.Log) bool {
-	now, ok, err := s.reg.locate(ctx, s.inst)
+func (s *syncer) answersInstance(ctx context.Context, h *Handle, log kubelet.Log) bool {
+	now, ok, err := s.locate(ctx, h)
 	return err == nil && ok && now.Key == log.Key && now.Previous == log.Previous && !log.Waiting && !now.Waiting
 }
 
@@ -623,8 +635,8 @@ func logMoved(err error) bool {
 
 // servesAsRead is nil while the mirror shows the syncer's instance where read asked
 // for it, ErrMoved once it does not.
-func (s *syncer) servesAsRead(ctx context.Context, read kubelet.Log) error {
-	log, ok, err := s.reg.locate(ctx, s.inst)
+func (s *syncer) servesAsRead(ctx context.Context, h *Handle, read kubelet.Log) error {
+	log, ok, err := s.locate(ctx, h)
 	switch {
 	case err != nil:
 		return err
@@ -644,7 +656,7 @@ func (s *syncer) write(ctx context.Context, h *Handle, read kubelet.Log, f logst
 			err = cause
 		}
 	}()
-	if err := s.servesAsRead(ctx, read); err != nil {
+	if err := s.servesAsRead(ctx, h, read); err != nil {
 		return err
 	}
 	f.Current = !read.Previous

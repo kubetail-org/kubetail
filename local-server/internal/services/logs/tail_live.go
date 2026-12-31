@@ -215,9 +215,11 @@ func (t *tail) share() {
 //
 // A turn, an answer, a joiner's follow or a reconcile can leave the view with nothing
 // more to give, and the tail ends after it (end). So does a revoked claim, its cluster
-// disabled or deleted, and a follow a fatal failure ended (followEnded). The live part
-// ends with ctx or with the error that stops the tail, once the goroutines it started
-// have ended and its listens are closed.
+// disabled or deleted, a read that met another server than the tail's, even one whose
+// answer the loop never takes (kubelet.ServerMove), and a follow a fatal failure ended
+// (followEnded).
+// The live part ends with ctx or with the error that stops the tail, once the
+// goroutines it started have ended and its listens are closed.
 func (t *tail) live(ctx context.Context, out chan<- TailFrame) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer t.running.Wait()
@@ -305,6 +307,8 @@ func (t *tail) live(ctx context.Context, out chan<- TailFrame) error {
 			t.observeOverdue(time.Now())
 		case <-t.claim.Revoked:
 			return t.end(ctx, out, kubelet.ErrRevoked)
+		case <-t.claim.Move.Done():
+			return t.end(ctx, out, t.claim.Move.Err())
 		case <-t.moved:
 			if settled == nil {
 				settled = time.After(t.s.set.settle)

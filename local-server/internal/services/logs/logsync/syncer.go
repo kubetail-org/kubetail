@@ -61,6 +61,9 @@ type Caller struct {
 	DemandLimits func() *kubelet.Limits
 	// Tries is how a failed read is tried again.
 	Tries Tries
+	// Move is where a locate for the caller's demand or probe notes that the cluster
+	// is on another server (syncer.locate), nil to note nowhere.
+	Move *kubelet.ServerMove
 }
 
 // demandLimits is the limits one demand of c reads under.
@@ -190,7 +193,7 @@ func (s *syncer) serve(ctx context.Context, req request) (a answer) {
 	defer cancel()
 	defer context.AfterFunc(ctx, cancel)()
 	a.o, a.err = s.tried(readCtx, req.h, req.d)
-	if a.err != nil && s.reg.cause() != nil {
+	if a.err != nil && s.reg.Cause() != nil {
 		// The registry's close or the file's cut the read, whatever its caller did.
 		a.err = s.reg.endedBy(a.err)
 	}

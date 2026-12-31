@@ -189,10 +189,10 @@ func (r *Registry) Context() context.Context {
 	return r.ctx
 }
 
-// cause is why the registry has ended, nil while it runs: its close's cause, or
+// Cause is why the registry has ended, nil while it runs: its close's cause, or
 // errFileClosed once the file has closed under it. It reads the file's own context,
 // which ends before ctx does.
-func (r *Registry) cause() error {
+func (r *Registry) Cause() error {
 	if err := context.Cause(r.ctx); err != nil {
 		return err
 	}
@@ -206,7 +206,7 @@ func (r *Registry) cause() error {
 // joined, nil while it does: its close's cause once the close has begun, errFileClosed
 // once the file has closed under it.
 func (r *Registry) refuses_UNSAFE() error {
-	if err := r.cause(); err != nil {
+	if err := r.Cause(); err != nil {
 		return err
 	}
 	if r.closed {
@@ -218,7 +218,7 @@ func (r *Registry) refuses_UNSAFE() error {
 // callerEnded is the error of a demand whose ctx has ended: the registry's cause where
 // it has ended too, since a tail's ctx ends with its registry, else ctx's own.
 func (r *Registry) callerEnded(ctx context.Context) error {
-	return cmp.Or(r.cause(), ctx.Err())
+	return cmp.Or(r.Cause(), ctx.Err())
 }
 
 // endedBy is the error of a demand the registry's end cut, whose read ended with err,
@@ -229,7 +229,7 @@ func (r *Registry) endedBy(err error) error {
 	if _, refused := refusal.As(err); refused || kubelet.FatalError(err) != nil {
 		return err
 	}
-	return cmp.Or(r.cause(), errSyncerEnded)
+	return cmp.Or(r.Cause(), errSyncerEnded)
 }
 
 // Close cancels every syncer's read, waits for every goroutine of the registry, then

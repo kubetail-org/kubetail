@@ -177,7 +177,8 @@ type Following struct {
 // as a forward read joins; a follow that cannot join leaves the rest of that line's
 // moment to a demand. A caller that comes during a start waits for it and joins. One
 // that comes as a follow stops waits until its chunk has closed, then starts another.
-// Either gives up when ctx ends.
+// Either gives up when ctx ends, with the registry's cause where the registry ended it
+// (Registry.callerEnded).
 //
 // A follow holds the registry's claim until it ends, and pings its row once more when
 // it ends, after its syncer has dropped it. A failed try is tried again under Timing's
@@ -196,7 +197,7 @@ func (h *Handle) Follow(ctx context.Context, from *Edge) (*Following, error) {
 	select {
 	case s.followTurn <- struct{}{}:
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		return nil, reg.callerEnded(ctx)
 	}
 	defer func() { <-s.followTurn }()
 	switch f, stopping, err := s.joinFollow(ctx); {
@@ -211,7 +212,7 @@ func (h *Handle) Follow(ctx context.Context, from *Edge) (*Following, error) {
 		select {
 		case <-stopping:
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			return nil, reg.callerEnded(ctx)
 		}
 	}
 	b, release, err := reg.open(ctx)
@@ -240,6 +241,10 @@ func (s *syncer) startFollow(ctx context.Context, from *Edge, b kubelet.Backend,
 	reg := s.reg
 	p, prev, err := s.followStart(ctx, from)
 	if err != nil {
+		if reg.Cause() != nil {
+			// The registry's close or the file's failed the read.
+			err = reg.endedBy(err)
+		}
 		return nil, err
 	}
 	tail, err := reg.file.OpenTail(s.row, prev, p.at == nil)
@@ -469,7 +474,7 @@ func backoff(t Timing, failures int) time.Duration {
 // try is one GET of the follow, from f.next, until it ends: how it ended, and for a
 // failed or a refused one, why. run tells a fatal failure from one to try again.
 func (f *follow) try(ctx context.Context, s *syncer, b kubelet.Backend) (end tryEnd, err error) {
-	log, err := s.locateServed(ctx)
+	log, err := s.locateServed(ctx, nil)
 	switch {
 	case errors.Is(err, ErrMoved):
 		return tryEnded, nil
@@ -505,7 +510,7 @@ func (f *follow) try(ctx context.Context, s *syncer, b kubelet.Backend) (end try
 	// hand gives the writer buf, which holds a line, once the mirror shows the instance
 	// where the GET asked for it.
 	hand := func() error {
-		if err := s.servesAsRead(wctx, log); err != nil {
+		if err := s.servesAsRead(wctx, nil, log); err != nil {
 			return err
 		}
 		if err := f.write(wctx, ret.WriteWait, buf); err != nil {
@@ -576,8 +581,13 @@ func (f *follow) try(ctx context.Context, s *syncer, b kubelet.Backend) (end try
 			case <-steady:
 				// A GET sent as the container restarted follows the next instance, and
 				// a quiet one hands no line that would say so.
-				if errors.Is(s.servesAsRead(ctx, log), ErrMoved) {
+				switch err := s.servesAsRead(ctx, nil, log); {
+				case errors.Is(err, ErrMoved):
 					return tryEnded, nil
+				case kubelet.FatalError(err) != nil:
+					// A GET that hands no line makes no other locate, so it would stay
+					// open on another server.
+					return tryFailed, err
 				}
 				steady = time.After(s.reg.timing.Steady)
 				f.worked()
@@ -624,7 +634,7 @@ func (f *follow) try(ctx context.Context, s *syncer, b kubelet.Backend) (end try
 	// The GET is over, and the mirror may take its time to answer.
 	f.setConnected(false)
 	// A GET that ended clean ends the follow where its instance finished or moved.
-	switch now, ok, err := s.reg.locate(ctx, s.inst); {
+	switch now, ok, err := s.locate(ctx, nil); {
 	case err != nil:
 		return tryFailed, err
 	case !ok || now.Key != log.Key || now.Previous != log.Previous || now.Finished:
@@ -645,7 +655,7 @@ func (s *syncer) failedGet(ctx context.Context, log kubelet.Log, err error) (try
 		return tryRefused, err
 	case kind == kubelet.FailEnded && log.Previous:
 		return tryRefused, unservedCause(err)
-	case kind == kubelet.FailEnded && s.answersInstance(ctx, log):
+	case kind == kubelet.FailEnded && s.answersInstance(ctx, nil, log):
 		return tryRefused, err
 	}
 	return tryFailed, err

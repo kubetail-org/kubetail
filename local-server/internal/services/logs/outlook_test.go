@@ -22,6 +22,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/kubelet"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/refusal"
 )
@@ -30,7 +31,7 @@ import (
 // them.
 func viewTail(t *testing.T, f *fakeService, scope Scope) *tail {
 	t.Helper()
-	tl := newTail(nil, "7", nil, nil, pageCursor{scope: scope}, nil, TailRequest{Scope: scope})
+	tl := newTail(nil, "7", &kubelet.Claim{}, nil, pageCursor{scope: scope}, nil, TailRequest{Scope: scope})
 	noteAgain(t, tl, f)
 	return tl
 }
@@ -293,7 +294,7 @@ func TestASourceTheMirrorShowsAgainIsNotGone(t *testing.T) {
 // A view with no source never has every source gone.
 func TestAViewWithNoSourceIsNotAllGone(t *testing.T) {
 	t.Parallel()
-	assert.Empty(t, newTail(nil, "7", nil, nil, pageCursor{}, nil, TailRequest{}).outlooks)
+	assert.Empty(t, newTail(nil, "7", &kubelet.Claim{}, nil, pageCursor{}, nil, TailRequest{}).outlooks)
 }
 
 // A resolve says of each source what can still come from it: nothing from a deleted
@@ -342,7 +343,7 @@ func TestAReaderTheTailDoesNotReadSaysWhy(t *testing.T) {
 	previous := st
 	previous.gen.instance, previous.last = containerID("uid-web-1", "app", 9), containerID("uid-web-1", "app", 9)
 	previous.finishedAt = at(time.Second).UnixNano()
-	tl := newTail(nil, "7", nil, nil, pageCursor{dir: logline.Newer, start: logline.Bound{At: logline.Cursor{Timestamp: at(time.Minute)}}, excluded: []Exclusion{excluded}}, nil, TailRequest{Since: timeAt(time.Minute)})
+	tl := newTail(nil, "7", &kubelet.Claim{}, nil, pageCursor{dir: logline.Newer, start: logline.Bound{At: logline.Cursor{Timestamp: at(time.Minute)}}, excluded: []Exclusion{excluded}}, nil, TailRequest{Since: timeAt(time.Minute)})
 	current, old := &tailReader{r: &reader{st: st}}, &tailReader{r: &reader{st: previous}}
 
 	tl.add(current, []stream{previous, st})
@@ -393,7 +394,7 @@ func goneOf(tl *tail) []bool {
 // endingTail is a tail of scope whose sources gone and finished say so, by index,
 // with readers.
 func endingTail(scope Scope, gone, finished []bool, readers []endingReader) *tail {
-	tl := newTail(nil, "7", nil, nil, pageCursor{scope: scope}, nil, TailRequest{Scope: scope})
+	tl := newTail(nil, "7", &kubelet.Claim{}, nil, pageCursor{scope: scope}, nil, TailRequest{Scope: scope})
 	tl.outlooks = outlooksOf(scope, gone, finished)
 	for _, r := range readers {
 		pc := podContainer{podUID: r.st.gen.uid, container: r.st.key.ContainerName}

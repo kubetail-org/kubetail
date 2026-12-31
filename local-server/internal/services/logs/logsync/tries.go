@@ -141,7 +141,7 @@ func (s *syncer) tried(ctx context.Context, h *Handle, d Demand) (Outcome, error
 			done.Cause = unservedCause(f.error)
 			return done, nil
 		case kind == kubelet.FailEnded:
-			done.Stale = !s.answersInstance(ctx, f.log)
+			done.Stale = !s.answersInstance(ctx, h, f.log)
 		case kind == kubelet.FailDenied:
 			done.Ending = Ended
 			done.Cause = fmt.Errorf("%w: %w", refusal.New(refusal.CodeDenied, "the cluster refused to show this log"), f.error)

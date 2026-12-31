@@ -152,8 +152,13 @@ Built in this order. Each is one PR into `wip/logging-refactor`.
      cuts it, and a page says so though another of its readers failed first or its own
      deadline passed. A demand whose own context ended with the registry gets the
      registry's cause too. A syncer or a follow asked for after either is refused with that
-     cause, and a closed file refuses one before the registry's context has ended. Where
-     else a cancel can still win over another server's answer is #2998.
+     cause, and a closed file refuses one before the registry's context has ended, which
+     ends as the file leaves its entry (`Manager.detachLocked`). A probe and a caller
+     waiting to follow get that cause too.
+   - A read that meets another server notes it on the page's or the tail's claim
+     (`kubelet.ServerMove`). The page or the tail then ends by it, ahead of any ending but a
+     tail's own cancel, whatever the read answers. →
+     [ADR](../../../local-server/docs/adr/2026-12-31-a-server-move-a-read-met-ends-its-page-or-tail.md)
    - `Service.admit` counts each page and tail, the tail's goroutine included, and refuses
      one after `Close` with `logstore.ErrClosed`. `Close` cancels them, closes the
      registries, waits for them outside its lock, then closes the files. A tail the close

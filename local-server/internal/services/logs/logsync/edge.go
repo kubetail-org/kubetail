@@ -50,10 +50,26 @@ var ErrStale = errors.New("logsync: the status does not answer for the instance"
 // ErrMoved, tried again as a transient failure is, since the mirror can lose an
 // instance for a moment. It sends its GETs through get, since it needs the
 // raw body: a backend's reads drop an unfinished message and choose their own windows.
+// The registry's close, or its file's, cuts the probe as it cuts a demand's read
+// (syncer.serve), and the probe answers the registry's cause (Registry.endedBy).
 func (h *Handle) ProbeEdge(ctx context.Context, get kubelet.Getter) (Edge, bool, error) {
+	reg := h.s.reg
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer context.AfterFunc(reg.ctx, cancel)()
+	e, ok, err := h.probeEdge(ctx, get)
+	if err != nil && reg.Cause() != nil {
+		// The registry's close or the file's cut the probe, whatever its caller did.
+		return Edge{}, false, reg.endedBy(err)
+	}
+	return e, ok, err
+}
+
+// probeEdge is ProbeEdge under ctx, which ends with the registry.
+func (h *Handle) probeEdge(ctx context.Context, get kubelet.Getter) (Edge, bool, error) {
 	o := kubelet.Options{AnswerWait: h.caller.Tries.AnswerWait, StallWait: h.caller.Tries.StallWait}
 	for try := 0; ; try++ {
-		e, ok, err := h.s.probe(ctx, get, o)
+		e, ok, err := h.s.probe(ctx, h, get, o)
 		if err == nil || ctx.Err() != nil || kubelet.FailureKind(err) != kubelet.FailTransient {
 			return e, ok, err
 		}
@@ -69,9 +85,9 @@ func (h *Handle) ProbeEdge(ctx context.Context, get kubelet.Getter) (Edge, bool,
 
 // probe is one try of ProbeEdge. A restart during its GETs makes the same request
 // serve another instance, so it probes again once the instance's log has moved.
-func (s *syncer) probe(ctx context.Context, get kubelet.Getter, o kubelet.Options) (Edge, bool, error) {
+func (s *syncer) probe(ctx context.Context, h *Handle, get kubelet.Getter, o kubelet.Options) (Edge, bool, error) {
 	for {
-		log, err := s.locateServed(ctx)
+		log, err := s.locateServed(ctx, h)
 		if err != nil {
 			return Edge{}, false, err
 		}
@@ -81,12 +97,12 @@ func (s *syncer) probe(ctx context.Context, get kubelet.Getter, o kubelet.Option
 			// By the request that failed: a restart can move the instance to its
 			// previous log between two tries.
 			return Edge{}, false, unservedCause(err)
-		case err != nil && kubelet.FailureKind(err) == kubelet.FailEnded && !s.answersInstance(ctx, log):
+		case err != nil && kubelet.FailureKind(err) == kubelet.FailEnded && !s.answersInstance(ctx, h, log):
 			return Edge{}, false, fmt.Errorf("%w: %w", ErrStale, err)
 		case err != nil:
 			return Edge{}, false, err
 		}
-		switch err := s.servesAsRead(ctx, log); {
+		switch err := s.servesAsRead(ctx, h, log); {
 		case errors.Is(err, ErrMoved):
 			continue
 		case err != nil:

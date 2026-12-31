@@ -472,40 +472,20 @@ func TestAReaderThatFailsFailsThePage(t *testing.T) {
 	assert.ErrorIs(t, err, broken)
 }
 
-// A reader that found another server fails the page with that, though a reader a
-// cache's clear cut failed first: the caller hears the server moved, not "open it
-// again".
-func TestAReaderThatFoundAnotherServerOutranksTheFirstToFail(t *testing.T) {
+// A page whose read met another server fails with that, though its own context ended
+// in the same moment: the caller hears the server moved, not its cancel.
+func TestAPageThatMetAnotherServerSaysSoThoughItsContextEnded(t *testing.T) {
 	t.Parallel()
-	pq := &pageQuery{req: FetchRequest{PageSize: 3}}
-	moved := fmt.Errorf("reading: %w", cluster.ErrIdentityMismatch)
-	cleared := scriptedReader(func(context.Context, int) (readerResult, error) { return readerResult{}, errCacheCleared })
-	// It answers only once the first failure has cancelled it.
-	finishing := scriptedReader(func(ctx context.Context, _ int) (readerResult, error) {
-		<-ctx.Done()
-		return readerResult{}, moved
-	})
-
-	_, err := pq.readAll(t.Context(), []lineReader{cleared, finishing})
-
-	assert.Equal(t, moved, err)
-}
-
-// Nor does the caller's own deadline hide it: a read that found another server just as
-// its page timed out still says so.
-func TestAReaderThatFoundAnotherServerOutranksTheCallersCancel(t *testing.T) {
-	t.Parallel()
-	pq := &pageQuery{req: FetchRequest{PageSize: 3}}
-	moved := fmt.Errorf("reading: %w", cluster.ErrIdentityMismatch)
+	svc, f := serviceOver(t, sharedMirror(t), twoWebs())
 	ctx, cancel := context.WithCancel(t.Context())
-	finishing := scriptedReader(func(context.Context, int) (readerResult, error) {
-		cancel()
-		return readerResult{}, moved
-	})
+	defer cancel()
+	// The connection reaches another server than the mirror's, and the page's context
+	// ends before the read hears so.
+	f.lease.serverUID, f.lease.asked = "uid-2", cancel
 
-	_, err := pq.readAll(ctx, []lineReader{finishing})
+	_, err := svc.Fetch(ctx, "7", FetchRequest{Scope: webScope, PageFrom: PageFromFirst})
 
-	assert.Equal(t, moved, err)
+	assert.ErrorIs(t, err, cluster.ErrIdentityMismatch)
 }
 
 // A reader's panic goes on though another reader failed first and its error is the

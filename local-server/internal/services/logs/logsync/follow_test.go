@@ -1268,17 +1268,19 @@ func TestAFollowWhoseWriteFailsReadsFromNow(t *testing.T) {
 }
 
 // A locate that answers another server is a failure no try mends, wherever the follow
-// locates: before its GET, before a write and once its GET has ended. The follow
-// reports it, ends and gives its claim back.
+// locates: before its GET, before a write, once its GET has ended, and at the check a
+// quiet GET makes, which would otherwise stay open. The follow reports it, ends and
+// gives its claim back.
 func TestAFollowWhoseLocateFailsFatallyEnds(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
 		failing int32
 		then    func(b *logstest.Backend)
 	}{
-		"before its GET":     {1, func(*logstest.Backend) {}},
-		"before a write":     {2, func(b *logstest.Backend) { b.Add(web1Text(31)) }},
-		"once its GET ended": {2, func(b *logstest.Backend) { b.End() }},
+		"before its GET":         {1, func(*logstest.Backend) {}},
+		"before a write":         {2, func(b *logstest.Backend) { b.Add(web1Text(31)) }},
+		"once its GET ended":     {2, func(b *logstest.Backend) { b.End() }},
+		"while its GET is quiet": {2, func(*logstest.Backend) { time.Sleep(noGrace.Steady) }},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -2258,4 +2260,41 @@ func TestAFollowWhoseHandOverFailsFatallyIsNotJoinedAsItsGETCloses(t *testing.T)
 		require.True(t, ended(old))
 		assert.ErrorIs(t, old.State().Failure, cluster.ErrIdentityMismatch)
 	})
+}
+
+// A caller whose context ends with the registry while it waits its turn to follow, as
+// a tail's does, gets the registry's cause and not its cancel.
+func TestACallerWaitingToFollowGetsTheCauseOfTheRegistrysEnd(t *testing.T) {
+	t.Parallel()
+	boom := errors.New("boom")
+	b := backendUpTo(30)
+	file, row := testFile(t, noJanitor)
+	reg, _ := followRegistry(t, file, b, servesWeb1, noGrace)
+	h := handleOn(t, reg, row, b)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	defer context.AfterFunc(reg.Context(), cancel)()
+	h.s.followTurn <- struct{}{}
+	res := followAsync(ctx, h)
+
+	require.NoError(t, reg.CloseWith(boom))
+
+	assert.Equal(t, boom, awaitFollow(t, res).err)
+	<-h.s.followTurn
+}
+
+// A follow whose start reads a file the registry's end has closed gets the registry's
+// cause, not the closed file's error.
+func TestAFollowWhoseStartReadsAClosedFileGetsTheRegistrysCause(t *testing.T) {
+	t.Parallel()
+	boom := errors.New("boom")
+	b := backendUpTo(30)
+	file, row := testFile(t, noJanitor)
+	reg, _ := followRegistry(t, file, b, servesWeb1, noGrace)
+	h := handleOn(t, reg, row, b)
+	require.NoError(t, reg.CloseWith(boom))
+
+	_, err := h.s.startFollow(t.Context(), nil, kubelet.New(b.Get), func() {})
+
+	assert.Equal(t, boom, err)
 }

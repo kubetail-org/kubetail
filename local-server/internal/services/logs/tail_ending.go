@@ -15,6 +15,7 @@
 package logs
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"maps"
@@ -44,14 +45,24 @@ func sendEnded(ctx context.Context, out chan<- TailFrame, err error) error {
 
 // endingAtClose is err, how the tail's loop ended under ctx, or the cause of its log
 // file's close once the file has closed: the loop then met the close as whichever error
-// came first. An ending the tail had reached before the close stands: a refusal, one
-// whose drain the close cut short too (tail.refused), and a cluster that answers as
-// another server, which the caller must not resume on. So does the tail's own cancel. A
-// fatal failure the tail met (tail.fatal) ends it in place of any other ending, though
-// the ending's drain failed after it.
+// came first. This is the one place that ranks a tail's endings:
+//
+//  1. The tail's own cancel: no frame follows it.
+//  2. Another server, met by the loop or by any read of the tail (kubelet.ServerMove).
+//     A tail that met a 401 on one pod and another server on a second ends by the
+//     server.
+//  3. A fatal failure the tail met (tail.fatal), though the ending's drain failed
+//     after it.
+//  4. Under a closed file: a refusal the tail had reached, one whose drain the close
+//     cut short too (tail.refused), then the close's cause.
+//  5. err.
 func (t *tail) endingAtClose(ctx context.Context, err error) error {
-	if ctx.Err() != nil || errors.Is(err, cluster.ErrIdentityMismatch) {
+	if ctx.Err() != nil {
 		return err
+	}
+	t.claim.Move.Note(err)
+	if moved := t.claim.Move.Err(); moved != nil {
+		return moved
 	}
 	if t.fatal != nil {
 		return t.fatal
@@ -79,33 +90,36 @@ func fatalOf(err error) error {
 	return kubelet.FatalError(err)
 }
 
-// keepFatal keeps err for the tail's ending where it is fatal, and the first.
+// keepFatal keeps err for the tail's ending where it is fatal, and the first. Another
+// server's answer is also noted on the claim, so a 401 kept first does not hide it
+// (endingAtClose).
 func (t *tail) keepFatal(err error) {
+	t.claim.Move.Note(err)
 	if fatal := fatalOf(err); fatal != nil && t.fatal == nil {
 		t.fatal = fatal
 	}
 }
 
 // followsFailure is the fatal failure of a follow the tail holds or held (release),
-// nil with none.
+// nil with none. It looks at every follow, not only the first that failed: one that
+// ended on another server is noted on the claim, behind an earlier 401 too.
 func (t *tail) followsFailure() error {
-	if t.fatal != nil {
-		return t.fatal
-	}
+	first := t.fatal
 	for tr := range t.readers() {
-		if err := followFailure(tr.following); err != nil {
-			return err
-		}
+		err := followFailure(tr.following)
+		t.claim.Move.Note(err)
+		first = cmp.Or(first, err)
 	}
-	return nil
+	return first
 }
 
 // end is the error that ends the tail after a step of its loop that answered err, nil
 // when the tail goes on. With no err, a follow's fatal failure ends the tail
 // (followsFailure), ahead of a view from which nothing more can come (viewEnding): a
-// reader's last turn can come before its follow's change. A refusal, wherever a step
-// met it, ends the tail as the user reads it (sendEnded), once the tail has sent what
-// it holds. Every result the loop has yet to take is taken first (collect), so none
+// reader's last turn can come before its follow's change. Once the step, or any read of
+// the tail, has met another server (kubelet.ServerMove), the tail ends as revoked,
+// whatever the step answered. A refusal, wherever a step met it, ends the tail as the
+// user reads it (sendEnded), once the tail has sent what it holds. Every result the loop has yet to take is taken first (collect), so none
 // outlives the tail unread. Then go what the file holds of each instance with lines
 // still to send (drain), each hole no line will carry, the start cursor's for an
 // instance the tail never read too (unread), and the stream-excluded notice of an
@@ -119,7 +133,8 @@ func (t *tail) end(ctx context.Context, out chan<- TailFrame, err error) error {
 	if err == nil {
 		err = t.viewEnding()
 	}
-	if errors.Is(err, cluster.ErrIdentityMismatch) {
+	t.claim.Move.Note(err)
+	if t.claim.Move.Err() != nil {
 		err = errIdentityMoved
 	}
 	if _, ok := refusal.As(err); !ok {

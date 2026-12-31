@@ -67,9 +67,11 @@ words. The sentinels a scope raises (`ErrNoCache`, `ErrSyncing`, `ErrTooMany`) l
 - **A container's log is read over a `Claim`** for the server the resolve read: one raw `GET` of
   the `log` path through the connection `ConnFor` hands out. `FetchRequest.ServerUID` names the one
   server a page may read: a record naming another, before its cache is read, or a stream whose
-  connection reaches another, refuses the page, ahead of any cancel. A cut body answers its
-  reason, never a bare cancel. A tail's claim also watches the record and revokes on disable or
-  delete.
+  connection reaches another, refuses the page. A cut body answers its reason, never a bare
+  cancel. A tail's claim also watches the record and revokes on disable or delete.
+- **A read that meets another server notes it on the claim** (`Claim.Move`). The page or tail
+  then ends by it, ahead of any ending but a tail's own cancel, whatever the read answers. →
+  [ADR](../../../docs/adr/2026-12-31-a-server-move-a-read-met-ends-its-page-or-tail.md)
 - **A backend writes every line it reads.** The page's test of a line (`pageQuery.keep`: the grep
   inside the range, every line in the padding) only counts what fills a page and decides what a
   walk passes. Only the forward read and the first `tailLines` window read as kubetail's own

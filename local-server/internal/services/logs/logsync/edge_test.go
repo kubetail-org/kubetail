@@ -29,6 +29,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/kubetail-org/kubetail/local-server/internal/lib/testutil"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/kubelet"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstest"
@@ -586,4 +587,33 @@ func TestAProbeThatCannotLocateItsInstanceAgainFails(t *testing.T) {
 
 	assert.False(t, ok)
 	require.ErrorIs(t, err, errMirror)
+}
+
+// The registry's end cuts a probe in its GET, as it cuts a demand's read, and the
+// probe answers the registry's cause: it does not read on under a closed file.
+func TestAProbeCutByTheRegistrysEndGetsItsCause(t *testing.T) {
+	t.Parallel()
+	boom := errors.New("boom")
+	file, row := testFile(t, noJanitor)
+	reg := NewRegistry(file, servesWeb1, nil, DefaultTiming)
+	t.Cleanup(func() { _ = reg.Close() })
+	h, err := reg.Handle(row, web1, Caller{})
+	require.NoError(t, err)
+	t.Cleanup(h.Release)
+	asked := make(chan struct{})
+	get := func(ctx context.Context, _ string, _ url.Values) (io.ReadCloser, error) {
+		close(asked)
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	probed := make(chan error, 1)
+	go func() {
+		_, _, err := h.ProbeEdge(t.Context(), get)
+		probed <- err
+	}()
+	testutil.Wait(t, asked, "the probe's GET")
+
+	require.NoError(t, reg.CloseWith(boom))
+
+	assert.Equal(t, boom, testutil.Recv(t, probed, "the probe"))
 }

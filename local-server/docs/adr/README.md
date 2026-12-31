@@ -181,3 +181,4 @@ What differs here:
 | 2026-12-22 | [Saved logs leave the file only through the byte budget](2026-12-22-saved-logs-leave-the-file-only-through-the-byte-budget.md) | local-server | Accepted |
 | 2026-12-22 | [Drop what a restart leaves unproven](2026-12-22-drop-what-a-restart-leaves-unproven.md) | local-server | Accepted |
 | 2026-12-27 | [Step past a dense second before halving toward the point](2026-12-27-step-past-a-dense-second-before-halving.md) | local-server | Accepted |
+| 2026-12-31 | [A server move a read met ends its page or tail](2026-12-31-a-server-move-a-read-met-ends-its-page-or-tail.md) | local-server | Accepted |

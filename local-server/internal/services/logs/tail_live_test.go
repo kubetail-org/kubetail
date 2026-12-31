@@ -1338,3 +1338,17 @@ func TestALiveTailEndsWithAFatalAnswer(t *testing.T) {
 
 	assert.True(t, isUnauthorized(err), "got %v", err)
 }
+
+// A read of a live tail meets another server, and the answer it hands the loop is
+// dropped or another: the tail ends as revoked all the same.
+func TestALiveTailEndsOnceAReadOfItMetAnotherServer(t *testing.T) {
+	t.Parallel()
+	tl := liveTailOf()
+	out := make(chan TailFrame)
+	done := make(chan error, 1)
+	go func() { done <- tl.live(t.Context(), out) }()
+
+	tl.claim.Move.Note(fmt.Errorf("reading: %w", cluster.ErrIdentityMismatch))
+
+	assert.Equal(t, errIdentityMoved, testutil.Recv(t, done, "the tail's ending"))
+}

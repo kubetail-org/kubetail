@@ -76,7 +76,7 @@ import (
 //     chunk's last line rotated away the same way, and marks at-beginning the oldest
 //     chunk it wrote, or with none, the chunk of the line the demand goes on from.
 func (s *syncer) backward(ctx context.Context, h *Handle, d Demand, e edges, l *kubelet.Limits) (Outcome, error) {
-	log, err := s.locateServed(ctx)
+	log, err := s.locateServed(ctx, h)
 	if errors.Is(err, ErrMoved) {
 		return replacedAt(nil), nil
 	}
@@ -118,7 +118,7 @@ func (s *syncer) backward(ctx context.Context, h *Handle, d Demand, e edges, l *
 			}
 		},
 		Check: func(rctx context.Context) error {
-			if err := s.servesAsRead(rctx, log); err != nil {
+			if err := s.servesAsRead(rctx, h, log); err != nil {
 				return fmt.Errorf("%w: %w", errCheck, err)
 			}
 			// The read replaces a window cut part way without asking More. The demand is

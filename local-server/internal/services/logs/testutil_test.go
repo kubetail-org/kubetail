@@ -356,9 +356,14 @@ type fakeLease struct {
 	serverUID string
 	conn      *cluster.Connection
 	released  atomic.Int32
+	// asked runs in each ConnFor, nil for none.
+	asked func()
 }
 
 func (l *fakeLease) ConnFor(_ context.Context, serverUID string) (*cluster.Connection, error) {
+	if l.asked != nil {
+		l.asked()
+	}
 	if serverUID != l.serverUID {
 		return nil, fmt.Errorf("%w: another cluster", cluster.ErrIdentityMismatch)
 	}
