@@ -1237,6 +1237,10 @@ func (t *tail) live(ctx context.Context, out chan<- TailFrame) error {
 	// recheck is the wait to wake the readers that hold others up (wakeTurns), nil
 	// while none is held.
 	var recheck <-chan time.Time
+	// due is the wait for the readers' next wake (nextWake), nil while none asks, and
+	// dueAt its time: a pass makes a new wait only when the time moves.
+	var dueAt time.Time
+	var due <-chan time.Time
 	for {
 		if recheck == nil && t.holding() {
 			recheck = time.After(t.heldWait)
@@ -1245,11 +1249,11 @@ func (t *tail) live(ctx context.Context, out chan<- TailFrame) error {
 		if len(t.ready) > 0 && t.retry == nil {
 			turns = turn
 		}
-		// due is the wait for the first outage to run out, or for its next demand's
-		// time, nil while none asks.
-		var due <-chan time.Time
-		if at := t.nextWake(); !at.IsZero() {
-			due = time.After(time.Until(at))
+		if at := t.nextWake(); !at.Equal(dueAt) {
+			dueAt, due = at, nil
+			if !at.IsZero() {
+				due = time.After(time.Until(at))
+			}
 		}
 		select {
 		case <-ctx.Done():
@@ -1282,6 +1286,7 @@ func (t *tail) live(ctx context.Context, out chan<- TailFrame) error {
 				return err
 			}
 		case <-due:
+			dueAt, due = time.Time{}, nil
 			t.observeOverdue(time.Now())
 		case <-t.claim.Revoked:
 			return t.end(ctx, out, kubelet.ErrRevoked)
