@@ -30,9 +30,11 @@ import (
 )
 
 // Refusal is an error as the model reads it: bad arguments by field and source, a
-// source the mirror refuses by code and the service's reason, a refusal of the log service by its code with
-// its reason through logline.ForModel, a cluster with no cache or one still
-// syncing as the cluster package says it, and anything else with none of its text.
+// source the mirror refuses by code and the service's reason, with the containers its
+// object has where it lacks the one named, as many as fit (fitContainers), a refusal of
+// the log service by its code with its reason through logline.ForModel, a cluster with
+// no cache or one still syncing as the cluster package says it, and anything else with
+// none of its text.
 func Refusal(err error) string {
 	if r, ok := refusal.As(err); ok {
 		return Result(map[string]any{"error": r.Code, "message": logline.ForModel(r.Reason)})
@@ -61,7 +63,11 @@ func Refusal(err error) string {
 			out["message"] = logline.ForModel(rf.Reason)
 		}
 		if rf.Containers != nil {
-			out["containers"] = rf.Containers
+			names, omitted := fitContainers(rf.Containers)
+			out["containers"] = names
+			if omitted > 0 {
+				out["containers_omitted"] = omitted
+			}
 		}
 		return Result(out)
 	case errors.Is(err, cluster.ErrIdentityMismatch):
@@ -72,6 +78,24 @@ func Refusal(err error) string {
 		return `{"error":"syncing"}`
 	}
 	return `{"error":"read-failed"}`
+}
+
+// containersBudget is the most bytes of container names a refusal lists, each name
+// counted as it prints, so the refusal fits tools.InlineLimit whatever the object has.
+const containersBudget = tools.InlineLimit / 2
+
+// fitContainers is the first of names that fit containersBudget, and how many it
+// leaves out.
+func fitContainers(names []string) (fit []string, omitted int) {
+	left := containersBudget
+	for i, name := range names {
+		// Its quotes and its comma.
+		left -= len(name) + 3
+		if left < 0 {
+			return names[:i], len(names) - i
+		}
+	}
+	return names, 0
 }
 
 // Result is v as one line of JSON, leaving <, > and & as they are.

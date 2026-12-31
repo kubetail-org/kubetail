@@ -15,14 +15,19 @@
 package logsinput
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/refusal"
+	"github.com/kubetail-org/kubetail/local-server/internal/tools"
 )
 
 // A refusal of the service reaches the model with its own code and its reason,
@@ -46,4 +51,32 @@ func TestAClusterErrorIsItsCode(t *testing.T) {
 	assert.Equal(t, `{"error":"no-cache"}`, Refusal(cluster.ErrNoCache))
 	assert.Equal(t, `{"error":"syncing"}`, Refusal(cluster.ErrSyncing))
 	assert.Equal(t, `{"error":"read-failed"}`, Refusal(errors.New("open /home/user/db: disk I/O error")))
+}
+
+// A refusal for a container the object lacks lists the ones it has, all of them
+// where they fit.
+func TestARefusalListsTheContainersItsObjectHas(t *testing.T) {
+	assert.Equal(t, `{"containers":["app","istio-proxy"],"error":"no-container","source":0}`,
+		Refusal(&Refused{Code: refusal.CodeNoContainer, Source: 0, Containers: []string{"app", "istio-proxy"}}))
+}
+
+// A workload with hundreds of containers answers within a result's limit: the
+// refusal lists the names that fit and counts the rest.
+func TestARefusalListsNoMoreContainersThanFit(t *testing.T) {
+	names := make([]string, 2000)
+	for i := range names {
+		names[i] = fmt.Sprintf("%s-%04d", strings.Repeat("c", 58), i)
+	}
+
+	got := Refusal(&Refused{Code: refusal.CodeNoContainer, Source: 0, Containers: names})
+
+	assert.LessOrEqual(t, len(got), tools.InlineLimit)
+	var out struct {
+		Containers []string `json:"containers"`
+		Omitted    int      `json:"containers_omitted"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(got), &out))
+	assert.NotEmpty(t, out.Containers)
+	assert.Equal(t, names[:len(out.Containers)], out.Containers)
+	assert.Equal(t, len(names)-len(out.Containers), out.Omitted)
 }
