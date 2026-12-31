@@ -15,7 +15,14 @@
 import DarkIcon from '@/assets/icons/mark-dark.svg?react';
 import LightIcon from '@/assets/icons/mark-light.svg?react';
 
-const SIZE_CLASS = { 24: 'size-6', 48: 'size-12', 52: 'size-13', 80: 'size-20' } as const;
+const SIZE_CLASS = {
+  24: 'size-6',
+  48: 'size-12',
+  52: 'size-13',
+  80: 'size-20',
+  96: 'size-24',
+  520: 'size-130',
+} as const;
 
 // The app's mark: a heptagon in light or dark, following the colour scheme. Its
 // masters are its own: the OS app icon is a rounded square. Inline SVG, so it

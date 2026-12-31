@@ -17,12 +17,14 @@
 // frame already knows which to draw. Another window finishing it reveals this one
 // too, through the settings broadcast. A write that fails still reveals the app,
 // with a notice to retry it: until it lands, the next launch shows onboarding again.
-import { useEffect, useState } from 'react';
+// A question asked on the last step rides into the app, which opens it in a new chat.
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { readInjectedDesktopSettings, subscribeDesktopSettings, updateDesktopSettings } from '@/lib/desktop-settings';
+import { type FirstQuestion, FirstQuestionProvider } from '@/lib/first-question';
 
 import { SaveFailedNotice } from './save-failed-notice';
-import { OnboardingScreen } from './screen';
+import { type Finish, OnboardingScreen } from './screen';
 
 export function OnboardingGate({ children }: { children: React.ReactNode }) {
   const [revealed, setRevealed] = useState(() => readInjectedDesktopSettings().onboardingCompleted === true);
@@ -30,6 +32,9 @@ export function OnboardingGate({ children }: { children: React.ReactNode }) {
   // It outranks any failed write, whenever that resolves.
   const [saved, setSaved] = useState(revealed);
   const [saveFailed, setSaveFailed] = useState(false);
+  const [first, setFirst] = useState<FirstQuestion | null>(null);
+  const taken = useCallback(() => setFirst(null), []);
+  const firstQuestion = useMemo(() => ({ pending: first, taken }), [first, taken]);
 
   // Listens until the flag is saved. `revealed` only ever turns true: once shown,
   // the app stays mounted for the window's life.
@@ -43,26 +48,31 @@ export function OnboardingGate({ children }: { children: React.ReactNode }) {
     });
   }, [saved]);
 
-  const save = () => {
+  const save = useCallback(() => {
     setSaveFailed(false);
     void updateDesktopSettings({ onboardingCompleted: true }).then((landed) => {
       if (landed) setSaved(true);
       else setSaveFailed(true);
     });
-  };
+  }, []);
+  // Stable, so the screen's zoom keeps its timer across a re-render.
+  const finish = useCallback(
+    (end: Finish) => {
+      save();
+      setFirst(end);
+      setRevealed(true);
+    },
+    [save],
+  );
 
   if (revealed) {
     return (
-      <>
+      <FirstQuestionProvider value={firstQuestion}>
         {children}
         {saveFailed && !saved && <SaveFailedNotice onRetry={save} onDismiss={() => setSaveFailed(false)} />}
-      </>
+      </FirstQuestionProvider>
     );
   }
 
-  const finish = () => {
-    save();
-    setRevealed(true);
-  };
   return <OnboardingScreen onFinish={finish} />;
 }

@@ -1821,14 +1821,7 @@
         "node": "3992:3026",
         "name": "Onboarding/ClustersPill",
         "hash": "21f211a3e09ac7a0"
-      },
-      "code": [
-        {
-          "path": "src/components/shell/onboarding/clusters-review.tsx",
-          "symbol": "ClustersReview",
-          "blob": "6983375b9af6d917f5467ad408cf787132267765"
-        }
-      ]
+      }
     },
     {
       "id": "shell/onboarding/color-scheme-menu",
