@@ -47,6 +47,8 @@ type restartScript struct {
 	// line's.
 	wrote  [][]int
 	second int
+	// starts is the second each instance started in.
+	starts []int
 	// sent is the tail's records so far, and steps what the script did, for a failure
 	// to show.
 	sent  []logline.Record
@@ -85,6 +87,9 @@ func (c *restartScript) next(n int) []int {
 // its instance finished in may lose or repeat a line, so the next instance starts two
 // seconds on.
 //
+// The node restarts the container before the mirror shows it, as a cluster does, and
+// the status gives each instance's times.
+//
 // Now and then the container restarts twice before the mirror tells of it, so the
 // tail first sees the middle instance as the previous one, and joins it and the
 // running one together. The node then serves the running instance's log no more
@@ -94,13 +99,30 @@ func (c *restartScript) restart() {
 	c.await(len(c.wrote)+times-2, "the lines the node is about to drop")
 	for range times {
 		c.second += 2
+		c.starts = append(c.starts, c.second)
 		c.wrote = append(c.wrote, nil)
 		c.steps = append(c.steps, fmt.Sprintf("restart into instance %d", len(c.wrote)-1))
-		c.f.store.Apply(c.t, web1At(len(c.wrote)-1))
 		c.s.Restart(restartKey, stampedLines(c.next(c.rng.IntN(3))...)...)
+		c.f.store.Apply(c.t, web1Started(c.starts))
 	}
 	tell(c.t, c.f.pods, bookmark)
 	sendPod(c.t, c.f, "web-1")
+}
+
+// web1Started is web-1 running its app container's last instance of starts, the second
+// each started in, with the times a cluster's status gives: an instance finished two
+// seconds before the next started.
+func web1Started(starts []int) map[string]any {
+	n := len(starts) - 1
+	stamp := func(second int) string { return at(time.Duration(second) * time.Second).Format(time.RFC3339) }
+	body := web1At(n)
+	app := appStatus(body)
+	app["state"] = map[string]any{"running": map[string]any{"startedAt": stamp(starts[n])}}
+	if n > 0 {
+		last := app["lastState"].(map[string]any)["terminated"].(map[string]any)
+		last["startedAt"], last["finishedAt"] = stamp(starts[n-1]), stamp(starts[n]-2)
+	}
+	return body
 }
 
 // await takes the tail's frames until it has sent every line of the first n
@@ -202,6 +224,7 @@ func runRestartScript(t *testing.T, seed uint64) problems {
 	rng := rand.New(rand.NewPCG(seed, 6))
 	s := newLogServer()
 	f := webMirror(t)
+	f.store.Apply(t, web1Started([]int{0}))
 	svc, _ := movingService(t, f, s)
 	// Latency injected into the fake to make a race determinate: on some seeds a
 	// previous log answers late, so a later instance's follow is taken first.
@@ -215,7 +238,7 @@ func runRestartScript(t *testing.T, seed uint64) problems {
 			}
 		}
 	}
-	c := &restartScript{t: t, rng: rng, f: f, s: s, wrote: [][]int{nil}}
+	c := &restartScript{t: t, rng: rng, f: f, s: s, wrote: [][]int{nil}, starts: []int{0}}
 	c.s.Add(restartKey, stampedLines(c.next(rng.IntN(3))...)...)
 	tl, _ := tailOf(t, svc, TailRequest{Scope: web1Scope, Since: timeAt(0)})
 	c.frames, c.failed = tl.Frames.Frames, tl.Frames.Err

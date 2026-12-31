@@ -222,7 +222,7 @@ func (st stream) finished() bool {
 
 // log is st's log as a backend reads it.
 func (st stream) log() kubelet.Log {
-	return kubelet.Log{Key: st.lineKey(), Previous: st.ask() == askPrevious, Place: st.place, Instance: st.gen.instance, Finished: st.finished(), Waiting: st.waiting()}
+	return kubelet.Log{Key: st.lineKey(), Previous: st.ask() == askPrevious, Place: st.place, Instance: st.gen.instance, Finished: st.finished(), StartedAt: st.startedAt, FinishedAt: st.finishedAt, Waiting: st.waiting()}
 }
 
 // fileRow is st's row in the log file.
