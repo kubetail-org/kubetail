@@ -25,7 +25,7 @@ Every example uses a tail of `web-1` and `web-2`.
 | Webview | `apps/desktop/src/lib/log-viewer/`, `logs-client.ts` | Exclusions from a tail's frames. `Ended`'s code |
 | Tools | `internal/tools/logswatch` | `LogsWatch` tells the model what was excluded, and why a tail ended |
 | Tail | `outage.go` | The clock for one failing container |
-| Tail | `tail.go` | The notices, the exclusion, the endings |
+| Tail | `tail_exclude.go`, `tail_ending.go` | The notices, the exclusion, the endings |
 
 The syncer's follow already reports a failure and tries again (step 12). This step is what a tail
 does about it.

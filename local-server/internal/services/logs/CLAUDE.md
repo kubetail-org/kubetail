@@ -152,7 +152,7 @@ owns the log store and is the cluster service's `CacheFileOwner`.
 - **A timestamp a read replaced** (`is_replaced`) is given again, its oldest line with a hole
   (G47).
 
-### Tails (`tail.go`)
+### Tails (`tail*.go`)
 
 - **Either start is one page cursor** (`tailStartCursor`): a first page from `Since` or now, or
   the cursor with its `Until` and padding cleared. `Seen` merges in past the window too.

@@ -343,3 +343,42 @@ func (in *instances) release() *tailReader {
 	tr.held = false
 	return tr
 }
+
+// standAtEdge stands tr's reader where the live part reads on from: at its edge's
+// line, or, at an edge that is a moment, before the moment, owing its first live line
+// the hole the follow leaves there (G21). start is where catching up left the
+// instance, whose hole the reader still owes. With no edge, an empty log, or a start
+// past the edge, the reader stands at start: the file may hold lines before the window
+// or lines a resumed tail sent, and a line written later may be stamped before the
+// window, none of which the live part may send. A reader given up short of its edge
+// stands at start too, and reads on from there. It hands the reader to the live part
+// ready to walk, with no far bound: the edge ends catching up, not the reader.
+func (tr *tailReader) standAtEdge(start readerStart) {
+	r, e := tr.r, tr.edge
+	r.from, r.hole, r.lookFrom, r.far = nil, start.hole, nil, nil
+	tr.idle, tr.demand = false, nil
+	switch {
+	case e == nil || tr.short || start.at.Compare(e.At) > 0:
+		r.at, r.from, r.lookFrom = start.at, start.from, start.lookFrom()
+	case e.Moment:
+		r.at = e.At
+	default:
+		r.at = e.At
+		r.from = new(logsync.PassedLineOf(logstore.Line{Pos: r.at, Message: e.Message}))
+	}
+	if e != nil && e.Moment {
+		// A start inside the moment has not passed all of it.
+		moment := e.At.Next().TS
+		if r.at.Compare(logstore.EndOf(moment)) < 0 {
+			r.hole = joinHoles(r.hole, holeOver(moment, moment))
+		}
+	}
+}
+
+// standAt stands tr's reader at start, where the pages a tail sent left its instance
+// short of its edge, ready to walk with no far bound.
+func (tr *tailReader) standAt(start readerStart) {
+	r := tr.r
+	r.at, r.from, r.hole, r.lookFrom, r.far = start.at, start.from, start.hole, start.lookFrom(), nil
+	tr.idle, tr.demand = false, nil
+}

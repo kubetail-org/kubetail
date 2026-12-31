@@ -18,7 +18,7 @@ Every example uses a Deployment `web` with two pods, `web-1` and `web-2`.
 | Layer | File | What |
 | --- | --- | --- |
 | Tail | `view.go` | The settle, `reconcile` |
-| Tail | `tail.go` | Mirror events in the loop. A source that is gone. `end`, for a view with no source left or over `MaxStreams` |
+| Tail | `tail_live.go`, `tail_ending.go`, `outlook.go` | Mirror events in the loop. A source that is gone. `end`, for a view with no source left or over `MaxStreams` |
 
 Nothing in the reader or the syncer changes.
 
@@ -129,7 +129,7 @@ Built in this order. Each is one PR into `wip/logging-refactor`.
      to 9 are task 2's, 11 to 14 task 3's.
 2. **A source that is gone.** Status: Done.
 
-   - `noteSources` (`gone.go`) reads each resolve for its sources. A pod named by itself is
+   - `noteSources` (`outlook.go`) reads each resolve for its sources. A pod named by itself is
      bound to its UID, in the tail's own copy of the scope, once the mirror shows it: a pod
      recreated under its name resolves as missing and is not read. A source bound to a UID,
      by the request or by the tail, is deleted while `deleted_objects` holds a deletion the

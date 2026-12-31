@@ -296,33 +296,6 @@ func TestAViewWithNoSourceIsNotAllGone(t *testing.T) {
 	assert.Empty(t, newTail(nil, "7", nil, nil, pageCursor{}, nil, TailRequest{}).outlooks)
 }
 
-// The ending of a view whose sources finished or are gone names each once: those that
-// finished, then those gone.
-func TestTheFinishedEndingNamesEachSourceOnce(t *testing.T) {
-	t.Parallel()
-	web1 := ScopeSource{Namespace: "prod", Kind: SourcePod, Name: "web-1"}
-	for _, tc := range []struct {
-		name           string
-		sources        []ScopeSource
-		gone, finished []bool
-		reason         string
-	}{
-		{"one gone", []ScopeSource{web1}, []bool{true}, []bool{false}, "pods/web-1 in prod was deleted"},
-		{"the same gone twice", []ScopeSource{web1, web1}, []bool{true, true}, []bool{false, false}, "pods/web-1 in prod was deleted"},
-		{"two gone", web1Web2.Sources, []bool{true, true}, []bool{false, false}, "pods/web-1 in prod, pods/web-2 in prod were deleted"},
-		{"one finished", []ScopeSource{web1}, []bool{false}, []bool{true}, "pods/web-1 in prod finished"},
-		{"the same finished twice", []ScopeSource{web1, web1}, []bool{false, false}, []bool{true, true}, "pods/web-1 in prod finished"},
-		{"two finished", web1Web2.Sources, []bool{false, false}, []bool{true, true}, "pods/web-1 in prod, pods/web-2 in prod finished"},
-		{"one gone, then one finished", web1Web2.Sources, []bool{true, false}, []bool{false, true}, "pods/web-2 in prod finished; pods/web-1 in prod was deleted"},
-		{"one finished and then gone", []ScopeSource{web1}, []bool{true}, []bool{true}, "pods/web-1 in prod was deleted"},
-		{"one finished, one excluded", web1Web2.Sources, []bool{false, false}, []bool{true, false}, "pods/web-1 in prod finished"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, refusal.New(refusal.CodeFinished, tc.reason), finishedEnding(tc.sources, outlooksOf(Scope{Sources: tc.sources}, tc.gone, tc.finished)))
-		})
-	}
-}
-
 // A resolve says of each source what can still come from it: nothing from a deleted
 // pod, whatever else it shows; nothing it can judge where it could not apply the
 // view's filters; no new line from a finished source; an instance no reader reads yet
@@ -380,61 +353,6 @@ func TestAReaderTheTailDoesNotReadSaysWhy(t *testing.T) {
 	assert.Equal(t, readerSkipped, old.state)
 }
 
-// A previous instance that finished before the tail's start is skipped though the
-// start excludes it, at its add and where catching up stands it: the tail was never
-// going to read it, so its old exclusion decides no ending. A finished pod whose only
-// other instance is denied then ends the tail as unauthorized, not read-failed (G42).
-func TestAnExcludedInstanceTheTailIsPastIsSkipped(t *testing.T) {
-	t.Parallel()
-	st := sourced(web1Stream(), 0)
-	previous := st
-	previous.gen.instance, previous.last = containerID("uid-web-1", "app", 9), containerID("uid-web-1", "app", 9)
-	previous.finishedAt = at(time.Second).UnixNano()
-	failed, denied := exclusionOf(previous), exclusionOf(st)
-	failed.Reason, denied.Reason = refusal.CodeReadFailed, refusal.CodeDenied
-	start := pageCursor{scope: web1Scope, dir: logline.Newer, start: logline.Bound{At: logline.Cursor{Timestamp: at(time.Minute)}}, excluded: []Exclusion{failed, denied}}
-	tl := newTail(nil, "7", nil, nil, start, nil, TailRequest{Scope: web1Scope, Since: timeAt(time.Minute)})
-	tl.outlooks = outlooksOf(web1Scope, nil, []bool{true})
-	current, old := &tailReader{r: &reader{st: st}}, &tailReader{r: &reader{st: previous}}
-	streams := []stream{previous, st}
-
-	tl.add(old, streams)
-	tl.add(current, streams)
-	tl.stand(start, streams, true)
-
-	assert.Equal(t, readerSkipped, old.state)
-	assert.Equal(t, readerExcluded, current.state)
-	assert.Equal(t, refusal.New(refusal.CodeUnauthorized, "the cluster refused to show any log of this view"), tl.viewEnding())
-}
-
-// A reader the tail does not read keeps the hole the start cursor owes its instance,
-// which none of its lines will carry, and the tail names it as it ends (G21).
-func TestAReaderTheTailDoesNotReadKeepsTheHoleItsCursorOwes(t *testing.T) {
-	t.Parallel()
-	st := sourced(web1Stream(), 0)
-	hole := &logline.Gap{After: at(time.Second), Before: at(2 * time.Second)}
-	start := pageCursor{scope: web1Scope, dir: logline.Newer, positions: map[InstanceKey]position{keyOf(st): {hole: hole}}, excluded: []Exclusion{exclusionOf(st)}}
-	tl := newTail(nil, "7", nil, nil, start, nil, TailRequest{Scope: web1Scope, Since: timeAt(0)})
-	tl.outlooks = outlooksOf(web1Scope, nil, nil)
-	tr := &tailReader{r: &reader{st: st}}
-	// As newReader leaves it: the hole is the reader's from there.
-	delete(tl.unread, keyOf(st))
-
-	tl.add(tr, []stream{st})
-
-	require.Equal(t, readerExcluded, tr.state)
-	assert.Equal(t, hole, tr.r.hole)
-	assert.Empty(t, tl.unread)
-
-	out := make(chan TailFrame, 10)
-	err := tl.end(t.Context(), out, nil)
-	close(out)
-	got, _ := refusal.As(err)
-	assert.Equal(t, refusal.CodeReadFailed, got.Code)
-	assert.Equal(t, new(holeNotice(st.lineKey(), *hole)), (<-out).Notice)
-	assert.Empty(t, out)
-}
-
 // endingReader is one reader of a tail whose ending a test reads: its instance, its
 // state, and why the instance is excluded, for a readerExcluded one.
 type endingReader struct {
@@ -447,66 +365,6 @@ type endingReader struct {
 func sourced(st stream, is ...int) stream {
 	st.sources = is
 	return st
-}
-
-// A tail ends once nothing more can come from its view: each source is gone, or no
-// reader of it still reads and it is finished or a pod whose instances are all
-// excluded. A view whose every instance is excluded ends unauthorized or read-failed,
-// naming each container once; any other ends finished. A workload that can get new
-// pods never ends it (G42).
-func TestATailEndsOnceNothingMoreCanComeFromItsView(t *testing.T) {
-	t.Parallel()
-	web1, web2 := sourced(web1Stream(), 0), sourced(web2Running(), 1)
-	web1Previous := web1
-	web1Previous.gen.instance = containerID("uid-web-1", "app", 9)
-	// web-1's app waits to restart: a plain request serves its last instance.
-	web1Waiting := web1
-	web1Waiting.current, web1Waiting.last = "", web1.gen.instance
-	web1Sidecar := web1
-	web1Sidecar.key.ContainerName = "istio-proxy"
-	readFailed := refusal.New(refusal.CodeReadFailed, "no container of this view could be read: prod/web-1/app, prod/web-2/app")
-	job := Scope{Sources: []ScopeSource{{Namespace: "prod", Kind: SourceJob, Name: "batch"}}}
-	// web-1 named by itself, then by its container.
-	web1Twice := Scope{Sources: []ScopeSource{web1Web2.Sources[0], web1Web2.Sources[0]}}
-	web1Twice.Sources[0].Containers = nil
-	for _, tc := range []struct {
-		name           string
-		scope          Scope
-		gone, finished []bool
-		readers        []endingReader
-		want           error
-	}{
-		{"both excluded", web1Web2, nil, nil, []endingReader{{web1, readerExcluded, refusal.CodeReadFailed}, {web2, readerExcluded, refusal.CodeReadFailed}}, readFailed},
-		{"one denied, one failed", web1Web2, nil, nil, []endingReader{{web1, readerExcluded, refusal.CodeDenied}, {web2, readerExcluded, refusal.CodeReadFailed}}, readFailed},
-		{"both denied", web1Web2, nil, nil, []endingReader{{web1, readerExcluded, refusal.CodeDenied}, {web2, readerExcluded, refusal.CodeDenied}}, refusal.New(refusal.CodeUnauthorized, "the cluster refused to show any log of this view")},
-		{"one excluded, one reading", web1Web2, nil, nil, []endingReader{{web1, readerExcluded, refusal.CodeReadFailed}, {web2, readerReading, ""}}, nil},
-		{"a previous instance read to its end", web1Web2, nil, nil, []endingReader{{web1Previous, readerEnded, ""}, {web1, readerExcluded, refusal.CodeReadFailed}, {web2, readerExcluded, refusal.CodeReadFailed}}, readFailed},
-		{"a previous instance excluded too", web1Web2, nil, nil, []endingReader{{web1Previous, readerExcluded, refusal.CodeReadFailed}, {web1, readerExcluded, refusal.CodeReadFailed}, {web2, readerExcluded, refusal.CodeReadFailed}}, readFailed},
-		{"a workload's pods all excluded", webScope, nil, nil, []endingReader{{sourced(web1, 0), readerExcluded, refusal.CodeReadFailed}, {sourced(web2, 0), readerExcluded, refusal.CodeReadFailed}}, nil},
-		{"both finished", web1Web2, nil, []bool{true, true}, []endingReader{{web1, readerEnded, ""}, {web2, readerEnded, ""}}, refusal.New(refusal.CodeFinished, "pods/web-1 in prod, pods/web-2 in prod finished")},
-		{"finished, one still reading", web1Web2, nil, []bool{true, true}, []endingReader{{web1, readerEnded, ""}, {web2, readerReading, ""}}, nil},
-		{"a container waiting to restart, read to its end, beside an excluded one", web1Scope, nil, nil, []endingReader{{web1Waiting, readerEnded, ""}, {web1Sidecar, readerExcluded, refusal.CodeReadFailed}}, nil},
-		{"a stopped container in a running pod", web1Web2, nil, []bool{false, true}, []endingReader{{web1, readerEnded, ""}, {web2, readerEnded, ""}}, nil},
-		{"both gone", web1Web2, []bool{true, true}, nil, []endingReader{{web1, readerReading, ""}, {web2, readerReading, ""}}, refusal.New(refusal.CodeFinished, "pods/web-1 in prod, pods/web-2 in prod were deleted")},
-		{"one finished, one gone", web1Web2, []bool{false, true}, []bool{true, false}, []endingReader{{web1, readerEnded, ""}, {web2, readerLeft, ""}}, refusal.New(refusal.CodeFinished, "pods/web-1 in prod finished; pods/web-2 in prod was deleted")},
-		{"one excluded, one gone", web1Web2, []bool{false, true}, nil, []endingReader{{web1, readerExcluded, refusal.CodeReadFailed}, {web2, readerReading, ""}}, refusal.New(refusal.CodeFinished, "pods/web-2 in prod was deleted")},
-		{"a finished pod's earlier instance read, its current one excluded", web1Web2, nil, []bool{true, true}, []endingReader{{web1Previous, readerEnded, ""}, {web1, readerExcluded, refusal.CodeDenied}, {web2, readerExcluded, refusal.CodeDenied}}, refusal.New(refusal.CodeFinished, "pods/web-1 in prod, pods/web-2 in prod finished")},
-		{"finished pods whose instances are all excluded", web1Web2, nil, []bool{true, true}, []endingReader{{web1, readerExcluded, refusal.CodeReadFailed}, {web2, readerExcluded, refusal.CodeReadFailed}}, readFailed},
-		{"one excluded, one finished", web1Web2, nil, []bool{false, true}, []endingReader{{web1, readerExcluded, refusal.CodeReadFailed}, {web2, readerEnded, ""}}, refusal.New(refusal.CodeFinished, "pods/web-2 in prod finished")},
-		{"a finished Job", job, nil, []bool{true}, []endingReader{{web1, readerEnded, ""}}, refusal.New(refusal.CodeFinished, "jobs/batch in prod finished")},
-		{"a Job not finished", job, nil, nil, []endingReader{{web1, readerEnded, ""}}, nil},
-		{"no source", Scope{}, nil, nil, []endingReader{{web1, readerEnded, ""}}, nil},
-		{"a pod named twice, its instance excluded", web1Twice, nil, nil, []endingReader{{sourced(web1, 0, 1), readerExcluded, refusal.CodeReadFailed}}, refusal.New(refusal.CodeReadFailed, "no container of this view could be read: prod/web-1/app")},
-		{"a pod named twice, its instance reading", web1Twice, nil, []bool{true, true}, []endingReader{{sourced(web1, 0, 1), readerReading, ""}}, nil},
-		{"a pod named twice, finished and read", web1Twice, nil, []bool{true, true}, []endingReader{{sourced(web1, 0, 1), readerEnded, ""}}, refusal.New(refusal.CodeFinished, "pods/web-1 in prod finished")},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			tl := endingTail(tc.scope, tc.gone, tc.finished, tc.readers)
-
-			assert.Equal(t, tc.want, tl.viewEnding())
-		})
-	}
 }
 
 // outlooksOf is the outlook of each source of scope, with no container starting,
@@ -550,62 +408,4 @@ func endingTail(scope Scope, gone, finished []bool, readers []endingReader) *tai
 		tl.containers[pc].readers = append(tl.containers[pc].readers, tr)
 	}
 	return tl
-}
-
-// A pod named by itself whose one container is excluded and another not yet started
-// does not end the tail: the second's instance will be read (G42).
-func TestATailOfAPodWithAContainerStartingDoesNotEnd(t *testing.T) {
-	t.Parallel()
-	tl := endingTail(web1Scope, nil, nil, []endingReader{{sourced(web1Stream(), 0), readerExcluded, refusal.CodeReadFailed}})
-	tl.outlooks[0] = outlookMore
-
-	assert.NoError(t, tl.viewEnding())
-}
-
-// A previous instance the tail does not read, as one that finished before its start,
-// was not read: a finished pod whose only other instance is denied ends the tail as
-// unauthorized, not finished (G42).
-func TestAnInstanceTheTailSkipsIsNotRead(t *testing.T) {
-	t.Parallel()
-	web1 := sourced(web1Stream(), 0)
-	previous := web1
-	previous.gen.instance = containerID("uid-web-1", "app", 9)
-	tl := endingTail(web1Scope, nil, []bool{true}, []endingReader{{previous, readerSkipped, ""}, {web1, readerExcluded, refusal.CodeDenied}})
-
-	assert.Equal(t, refusal.New(refusal.CodeUnauthorized, "the cluster refused to show any log of this view"), tl.viewEnding())
-}
-
-// A resolve that could not apply the view's filters, for want of nodes, shows no
-// instance, so a source that finished meanwhile does not end the tail: its lines may
-// match once the nodes are back. A source that is gone still does (G39, G42).
-func TestAFinishedSourceDoesNotEndATailWhoseFiltersCouldNotBeApplied(t *testing.T) {
-	t.Parallel()
-	f := webMirror(t)
-	tl := viewTail(t, f, Scope{Sources: web1Scope.Sources, Filters: zoneScope.Filters})
-	require.Equal(t, []outlook{outlookRestarts}, tl.outlooks)
-
-	for _, n := range webNodes() {
-		f.store.Delete(t, n)
-	}
-	f.store.Apply(t, inPhase(webPod("web-1", "node-a", container{name: "app"}, container{name: "istio-proxy"}), "Succeeded"))
-	noteAgain(t, tl, f)
-
-	assert.Equal(t, []outlook{outlookUnknown}, tl.outlooks)
-	assert.NoError(t, tl.viewEnding())
-
-	for _, n := range webNodes() {
-		f.store.Apply(t, n)
-	}
-	noteAgain(t, tl, f)
-
-	assert.Equal(t, refusal.New(refusal.CodeFinished, "pods/web-1 in prod finished"), tl.viewEnding())
-
-	for _, n := range webNodes() {
-		f.store.Delete(t, n)
-	}
-	f.store.Delete(t, webObjects()[2])
-	noteAgain(t, tl, f)
-
-	assert.Equal(t, []outlook{outlookGone}, tl.outlooks)
-	assert.Equal(t, refusal.New(refusal.CodeFinished, "pods/web-1 in prod was deleted"), tl.viewEnding())
 }
