@@ -1835,9 +1835,12 @@ func TestADeletedPodsInstancesWaitForAnEarlierOneThatSettles(t *testing.T) {
 				}
 				require.NoError(t, tl.followed(ctx, nil, a))
 			}
+			// Each instance's log is saved whole: a tail that ends drains each reader up to
+			// the newest line the file holds then.
 			require.Eventually(t, func() bool {
-				for _, tr := range in.readers {
-					if saved, err := tl.newestSaved(ctx, tr); err != nil || saved.at == logstore.Oldest {
+				for tr, last := range map[*tailReader]int{earlier: 5, later: 7} {
+					saved, err := tl.newestSaved(ctx, tr)
+					if err != nil || saved.at.TS != at(time.Duration(last)*time.Second).UnixNano() {
 						return false
 					}
 				}
