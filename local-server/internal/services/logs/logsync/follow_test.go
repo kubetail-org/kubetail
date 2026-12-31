@@ -1187,6 +1187,41 @@ func TestTheRegistrysCloseOverlapsAGraceThatRanOut(t *testing.T) {
 	})
 }
 
+// The registry's close waits for a grace's end that is still running, though the
+// follow it stopped is done.
+func TestTheRegistrysCloseWaitsForAGracesEnd(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		b := backendUpTo(30)
+		file, row := testFile(t, noJanitor)
+		reg, _ := followRegistry(t, file, b, servesWeb1, DefaultTiming)
+		hf, err := handleOn(t, reg, row, b).Follow(t.Context(), nil)
+		require.NoError(t, err)
+		synctest.Wait()
+		// The grace's end stalls once it has stopped the follow.
+		stalled := make(chan struct{})
+		letEnd := sync.OnceFunc(func() { close(stalled) })
+		t.Cleanup(letEnd)
+		stop := hf.f.stop
+		hf.f.stop = func() {
+			stop()
+			<-stalled
+		}
+		hf.Release()
+		time.Sleep(DefaultTiming.Grace)
+		synctest.Wait()
+		require.True(t, ended(hf))
+
+		closed := make(chan error, 1)
+		go func() { closed <- reg.Close() }()
+		synctest.Wait()
+
+		require.Empty(t, closed, "the close waits for the grace's end")
+		letEnd()
+		require.NoError(t, <-closed)
+	})
+}
+
 // A grace below zero ends the follow in its last release, as zero does.
 func TestAGraceBelowZeroEndsTheFollowInItsLastRelease(t *testing.T) {
 	t.Parallel()
@@ -1479,6 +1514,38 @@ func TestAFollowWhoseLocateFailsFatallyEnds(t *testing.T) {
 			})
 		})
 	}
+}
+
+// A follow whose first locate fails fatally is ending by the time its state says so:
+// a caller that reads the failure joins no follow that is about to leave.
+func TestAFollowWhoseFirstLocateFailsFatallyIsNotJoinedAsItEnds(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		locate := func(context.Context, Instance) (kubelet.Log, bool, error) {
+			return kubelet.Log{}, false, cluster.ErrIdentityMismatch
+		}
+		b := backendUpTo(30)
+		file, row := testFile(t, noJanitor)
+		reg, _ := followRegistry(t, file, b, locate, noGrace)
+		held := make(chan struct{})
+		letEnd := sync.OnceFunc(func() { close(held) })
+		t.Cleanup(letEnd)
+		reg.afterFatal = func() { <-held }
+		h := handleOn(t, reg, row, b)
+		hf := followOn(t, h, nil)
+		synctest.Wait()
+		require.ErrorIs(t, hf.State().EndedBy, cluster.ErrIdentityMismatch)
+		require.False(t, ended(hf), "the follow has yet to leave")
+
+		f, stopping, err := h.s.joinFollow(t.Context())
+
+		require.NoError(t, err)
+		assert.Nil(t, f)
+		assert.Equal(t, (<-chan struct{})(hf.f.done), stopping)
+		letEnd()
+		synctest.Wait()
+		assert.True(t, ended(hf))
+	})
 }
 
 // Once the registry's close has begun, a caller joins no follow: the one that runs is

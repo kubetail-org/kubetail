@@ -420,6 +420,9 @@ func (f *follow) run(ctx context.Context, s *syncer, b kubelet.Backend) {
 				// follow once its state says it ended by this.
 				f.markEnding(s)
 				f.failed(fatal, err)
+				if s.reg.afterFatal != nil {
+					s.reg.afterFatal()
+				}
 				return
 			}
 			wait = backoff(s.reg.timing, f.failures)

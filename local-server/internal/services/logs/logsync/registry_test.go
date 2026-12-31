@@ -26,6 +26,7 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/testutil"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/kubelet"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstore"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/refusal"
 )
 
@@ -41,6 +42,7 @@ func TestARegistrysContextEndsWithItsClose(t *testing.T) {
 	}{
 		{"with a cause", func(r *Registry) error { return r.CloseWith(boom) }, boom},
 		{"with none", (*Registry).Close, errClosing},
+		{"with a bare cancel", func(r *Registry) error { return r.CloseWith(context.Canceled) }, context.Canceled},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -75,9 +77,7 @@ func TestARegistrysContextEndsWithItsFile(t *testing.T) {
 // fileClosedRegistry is a registry whose file has closed under it: its context ended
 // as the file's did, with no cause.
 func fileClosedRegistry() *Registry {
-	closed, cancel := context.WithCancel(context.Background())
-	cancel()
-	return &Registry{ctx: closed}
+	return &Registry{ctx: closedContext(logstore.ErrClosed)}
 }
 
 // A closed file refuses a handle.

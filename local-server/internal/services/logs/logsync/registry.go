@@ -96,6 +96,9 @@ type Registry struct {
 	// beforeHold runs between a covered demand's read of the file and its hold, nil
 	// outside tests.
 	beforeHold func()
+	// afterFatal runs once a follow has published the fatal failure it ends by, nil
+	// outside tests.
+	afterFatal func()
 	// after starts each wait of a demand at the follow's stretch (Timing.After).
 	after func(time.Duration) <-chan time.Time
 }
@@ -189,8 +192,8 @@ func (r *Registry) Context() context.Context {
 // no syncer and no follow, and lets none be joined.
 func (r *Registry) Cause() error {
 	cause := context.Cause(r.ctx)
-	if cause == context.Canceled {
-		// The file's context ended ctx, and carries no cause of its own.
+	if cause == logstore.ErrClosed {
+		// The file's context ended ctx.
 		return errFileClosed
 	}
 	return cause

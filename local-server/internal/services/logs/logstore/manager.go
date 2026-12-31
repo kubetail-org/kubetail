@@ -257,7 +257,7 @@ func (m *Manager) detachLocked(cacheID int64) *file {
 	f := e.file
 	e.file = nil
 	delete(m.entries, cacheID)
-	f.cancel()
+	f.cancel(ErrClosed)
 	return f
 }
 

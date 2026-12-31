@@ -77,13 +77,14 @@ type file struct {
 	// podsAfter is the last pod uid a sweep asked about, where the next one takes up.
 	podsMu    sync.Mutex
 	podsAfter string
-	// ctx is what an operation runs its statements under; close cancels it, so the wait
+	// ctx is what an operation runs its statements under; close cancels it with
+	// ErrClosed as its cause, so the wait
 	// for inUse is a wait for interrupted statements to unwind. inUse counts the
 	// operations running on the file, which close waits for, since sql.DB.Close does not
 	// wait for a connection in use and Windows refuses to delete a file one holds open.
 	// An operation registers under the manager's lock, where the file leaves its entry.
 	ctx    context.Context
-	cancel context.CancelFunc
+	cancel context.CancelCauseFunc
 	inUse  sync.WaitGroup
 }
 
@@ -115,7 +116,7 @@ func openFile(path string, closeBudget time.Duration) (*file, error) {
 		return nil, errors.Join(fmt.Errorf("close open chunks: %w", err), set.Close(),
 			sqlitepool.CloseAll(closeBudget, db, readDB))
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancelCause(context.Background())
 	return &file{
 		path: path, db: db, readDB: readDB, closeBudget: closeBudget, set: set, bus: conflate.New[int64, struct{}](),
 		heldRows: holds{n: map[int64]int{}}, heldChunks: holds{n: map[int64]int{}},
@@ -127,7 +128,7 @@ func openFile(path string, closeBudget time.Duration) (*file, error) {
 // its writer, waits for them to end, and closes both pools.
 func (f *file) close() error {
 	f.bus.Close()
-	f.cancel()
+	f.cancel(ErrClosed)
 	f.janitor.Wait()
 	if f.w != nil {
 		f.w.stop()
@@ -286,7 +287,7 @@ func (s *Store) PingStream(id int64) error {
 }
 
 // Context ends once the file behind the claim closes, by a Clear, a Remove or the
-// manager's Close.
+// manager's Close, with ErrClosed as its cause.
 func (s *Store) Context() (context.Context, error) {
 	f, done, err := s.use()
 	if err != nil {

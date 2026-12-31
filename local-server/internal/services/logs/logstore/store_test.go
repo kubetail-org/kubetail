@@ -349,7 +349,7 @@ func TestAnOperationTheCloseInterruptsIsClosed(t *testing.T) {
 	s := newTestStore(t)
 
 	err := s.operate(t.Context(), func(ctx context.Context, f *file) error {
-		f.cancel() // as the file's close does, while the operation runs
+		f.cancel(ErrClosed) // as the file's close does, while the operation runs
 		<-ctx.Done()
 		return ctx.Err()
 	})
