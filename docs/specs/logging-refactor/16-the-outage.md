@@ -222,8 +222,8 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
    - A previous log's follow that ends `stream-skipped` excludes nothing: the tail names the
      log at once, and once the follow has ended gives it back and reads the file's lines to
      the end (`followUnserved`), so the container's next instance gets its turn.
-   - `tail.exclude` queues the reader for its container's turn (`readerExcluding`). There
-     `sendExcluded` sends what the file holds of the instance, a notice for a hole no line
+   - `tail.exclude` queues the reader for its container's turn (`readerLeaving`). There
+     `sendLeaving` sends what the file holds of the instance, a notice for a hole no line
      carried, then the `stream-excluded` notice, and the reader is `readerExcluded`. An
      instance behind an earlier one waits for that turn, so lines stay in restart order and
      none is lost. A tail that ends, or a reconcile that sees the pod deleted, sends all three
@@ -239,14 +239,18 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
      for its turn. A settle that cannot read that line fails the tail rather than drop the
      bound. The reader keeps its follow until its turn, so a
      fatal failure the follow meets meanwhile still ends the tail.
-   - A demand hands its answer to the loop before it counts as returned, and the loop takes
-     answers while it waits for a reader to settle (`tail.awaitSettled`). It holds each for
-     its next step, and keeps a fatal one for the tail's ending too (`tail.fatal`). A pod
-     that leaves the view waits for the settle too, though it sends no lines.
+   - A settle is one of the loop's events (`tail.settles`): the reader queues for its turn
+     only once its reads have settled, and the loop goes on with every other reader
+     meanwhile. A demand hands its answer to the loop before it counts as returned, so the
+     loop has taken it by then. A reconcile that sees the pod deleted while the reads
+     settle leaves the reader, and each later instance of its container, to its turn, so
+     lines keep restart order; the reader keeps the deletion, which the mirror may forget
+     first (`tailReader.podDeleted`). A pod that leaves the view another way sends its
+     notice at once, without waiting.
    - An ending is what the tail knew when it began to end. It reports every refusal and
      exclusion met by then, and the answer of each piece of work still out, as the work
      answers: before it ends, the tail cancels each demand and each joiner's ask for a
-     follow, and takes every answer, held or still to come, as the loop does
+     follow, and takes every answer still to come, as the loop does
      (`tail.collect`). A refusal first met after that, as a follow's during the drain,
      is past the ending, as a line past an exclusion is. A fatal failure the tail knows of
      by its drain, the one that began the ending, one the answers it takes hold (a

@@ -401,6 +401,7 @@ func TestAResolveThatCannotSendWhatTheFileHoldsFails(t *testing.T) {
 			if excluded {
 				tr := tailReaderOf(t, tl, "web-1")
 				tl.exclude(t.Context(), tr, exclusionOf(tr.r.st))
+				tl.takeSettle(testutil.Recv(t, tl.settles, "web-1's settle"))
 			}
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
@@ -1644,6 +1645,7 @@ func TestAnExcludedInstanceWhosePodIsDeletedSendsAtOnce(t *testing.T) {
 	web1 := tailReaderOf(t, tl, "web-1")
 	e := exclusionOf(web1.r.st)
 	tl.exclude(ctx, web1, e)
+	tl.takeSettle(testutil.Recv(t, tl.settles, "web-1's settle"))
 	out := make(chan TailFrame, 8)
 
 	f.store.Delete(t, webPod("web-1", "node-a", container{name: "app"}, container{name: "istio-proxy"}))
@@ -1684,6 +1686,263 @@ func TestAnExcludedInstanceWhosePodLeavesTheViewSendsItsNoticeAlone(t *testing.T
 	assert.NotContains(t, tl.ready, web1)
 }
 
+// web-1 is excluded with its demand's read still to return, and its pod is deleted
+// meanwhile. The reconcile leaves it to its turn, which comes once its reads have
+// settled and sends what the file holds of it, then its notice.
+func TestAnExcludedInstanceWhosePodIsDeletedAsItSettlesSendsAtItsTurn(t *testing.T) {
+	t.Parallel()
+	f := webMirror(t)
+	tl, ctx := reconcilingTail(t, f, webServer(), TailRequest{Scope: zoneScope, Since: timeAt(0)})
+	require.NoError(t, tl.reconcile(ctx, nil))
+	takeFollows(t, ctx, tl, 1)
+	web1 := tailReaderOf(t, tl, "web-1")
+	require.Eventually(t, func() bool {
+		saved, err := tl.newestSaved(ctx, web1)
+		return err == nil && saved.at != logstore.Oldest
+	}, testutil.Timeout, time.Millisecond)
+	demandDone := make(chan struct{})
+	web1.demandDone = demandDone
+	e := exclusionOf(web1.r.st)
+	tl.exclude(ctx, web1, e)
+	out := make(chan TailFrame, 8)
+
+	f.store.Delete(t, webPod("web-1", "node-a", container{name: "app"}, container{name: "istio-proxy"}))
+	require.NoError(t, tl.reconcile(ctx, out))
+	assert.Empty(t, out)
+	assert.Equal(t, readerLeaving, web1.state)
+
+	close(demandDone)
+	tl.takeSettle(testutil.Recv(t, tl.settles, "web-1's settle"))
+	require.Contains(t, tl.ready, web1)
+	require.NoError(t, tl.takeTurn(ctx, out, web1))
+
+	close(out)
+	frames := framesIn(out)
+	require.NotEmpty(t, frames)
+	assert.NotEmpty(t, recordsOfFrames(frames))
+	assert.Equal(t, new(excludedNotice(e)), frames[len(frames)-1].Notice)
+	assert.Equal(t, readerExcluded, web1.state)
+}
+
+// web-1 is excluded with its demand's read still to return, and its pod is deleted
+// meanwhile. The mirror trims the deletion's record before the read returns, and a
+// later resolve no longer finds it, whether the resolve that saw it went on or retried
+// for want of nodes. The reader still sends what the file holds of it at its turn
+// (G39).
+func TestAnExcludedInstanceKeepsItsPodsDeletionTheMirrorForgets(t *testing.T) {
+	t.Parallel()
+	for _, retries := range []bool{false, true} {
+		t.Run(fmt.Sprintf("retries=%v", retries), func(t *testing.T) {
+			t.Parallel()
+			f := webMirror(t)
+			tl, ctx := reconcilingTail(t, f, webServer(), TailRequest{Scope: zoneScope, Since: timeAt(0)})
+			require.NoError(t, tl.reconcile(ctx, nil))
+			takeFollows(t, ctx, tl, 1)
+			web1 := tailReaderOf(t, tl, "web-1")
+			require.Eventually(t, func() bool {
+				saved, err := tl.newestSaved(ctx, web1)
+				return err == nil && saved.at != logstore.Oldest
+			}, testutil.Timeout, time.Millisecond)
+			demandDone := make(chan struct{})
+			web1.demandDone = demandDone
+			e := exclusionOf(web1.r.st)
+			tl.exclude(ctx, web1, e)
+			out := make(chan TailFrame, 8)
+			f.store.Delete(t, webPod("web-1", "node-a", container{name: "app"}, container{name: "istio-proxy"}))
+			if retries {
+				for _, n := range webNodes() {
+					f.store.Delete(t, n)
+				}
+			}
+			require.NoError(t, tl.reconcile(ctx, out))
+			if retries {
+				require.NotNil(t, tl.retry, "the resolve retries for want of nodes")
+				for _, n := range webNodes() {
+					f.store.Apply(t, n)
+				}
+			}
+
+			trimDeleted(t, f, "uid-web-1")
+			require.NoError(t, tl.reconcile(ctx, out))
+			assert.Empty(t, out)
+			assert.Equal(t, readerLeaving, web1.state)
+
+			close(demandDone)
+			tl.takeSettle(testutil.Recv(t, tl.settles, "web-1's settle"))
+			require.NoError(t, tl.takeTurn(ctx, out, web1))
+			close(out)
+			frames := framesIn(out)
+			require.NotEmpty(t, frames)
+			assert.NotEmpty(t, recordsOfFrames(frames))
+			assert.Equal(t, new(excludedNotice(e)), frames[len(frames)-1].Notice)
+		})
+	}
+}
+
+// web-1 leaves the view, joins again and is excluded while its first join's answer is
+// still out. That answer's refusal is older than the exclusion: the reader keeps its
+// own.
+func TestALeavingReaderKeepsItsExclusionOverAnOlderRefusal(t *testing.T) {
+	t.Parallel()
+	tl, ctx, _, tr := refusedFollowTail(t, http.StatusForbidden)
+	following := tr.following
+	e := Exclusion{Stream: tr.r.st.lineKey(), Instance: tr.r.st.gen.instance, Reason: refusal.CodeUnauthorized, Message: "401"}
+	tl.exclude(ctx, tr, e)
+	out := make(chan TailFrame, 1)
+
+	require.NoError(t, tl.excludeLeft(ctx, out, tr, following))
+
+	assert.Empty(t, out)
+	assert.Equal(t, readerLeaving, tr.state)
+	assert.Equal(t, e, tr.exclusion)
+}
+
+// web-1 restarted, and its earlier instance is excluded with its demand's read still
+// to return. Its pod is deleted meanwhile, and the mirror may forget that before the
+// read returns. Its later instance, read or still joining, asks the cluster nothing
+// more and shares no demand's bytes. It waits for the earlier: the earlier's lines and
+// notice go out once its reads settle, then the later's lines, whether or not its
+// join has answered, at their turns or as the tail ends (G39).
+func TestADeletedPodsInstancesWaitForAnEarlierOneThatSettles(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name                   string
+		trimmed, joining, ends bool
+	}{
+		{"read", false, false, false},
+		{"read, its deletion trimmed", true, false, false},
+		{"joining", false, true, false},
+		{"the tail ends", false, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s := webServer()
+			s.Restart("prod/web-1/app", stampedLines(7)...)
+			f := webMirror(t)
+			f.store.Apply(t, web1At(1))
+			tl, ctx := reconcilingTail(t, f, s, TailRequest{Scope: zoneScope, Since: timeAt(0)})
+			require.NoError(t, tl.reconcile(ctx, nil))
+			in := tl.instancesOf(tailReaderOf(t, tl, "web-1"))
+			require.Len(t, in.readers, 2)
+			earlier, later := in.readers[0], in.readers[1]
+			// The later's join, held back from the loop when it still joins.
+			var join *followAnswer
+			for range tl.joins {
+				a := recvFollow(t, tl)
+				if tc.joining && a.reader == later {
+					join = &a
+					continue
+				}
+				require.NoError(t, tl.followed(ctx, nil, a))
+			}
+			require.Eventually(t, func() bool {
+				for _, tr := range in.readers {
+					if saved, err := tl.newestSaved(ctx, tr); err != nil || saved.at == logstore.Oldest {
+						return false
+					}
+				}
+				return true
+			}, testutil.Timeout, time.Millisecond)
+			demandDone := make(chan struct{})
+			earlier.demandDone = demandDone
+			e := exclusionOf(earlier.r.st)
+			tl.exclude(ctx, earlier, e)
+			out := make(chan TailFrame, 16)
+
+			f.store.Delete(t, web1At(1))
+			require.NoError(t, tl.reconcile(ctx, out))
+			if tc.trimmed {
+				trimDeleted(t, f, "uid-web-1")
+				require.NoError(t, tl.reconcile(ctx, out))
+			}
+			assert.Empty(t, out)
+			assert.Equal(t, readerLeaving, later.state)
+
+			close(demandDone)
+			if tc.ends {
+				require.ErrorIs(t, tl.end(ctx, out, ErrTooMany), ErrTooMany)
+			} else {
+				tl.takeSettle(testutil.Recv(t, tl.settles, "the earlier instance's settle"))
+				require.NoError(t, tl.takeTurn(ctx, out, earlier))
+				require.Contains(t, tl.ready, later)
+				require.NoError(t, tl.takeTurn(ctx, out, later))
+			}
+			if join != nil {
+				// The join's answer gives back its own follow and handle.
+				require.NoError(t, tl.followed(ctx, out, *join))
+			}
+
+			close(out)
+			var sent []string
+			for _, fr := range framesIn(out) {
+				switch {
+				case fr.Record != nil:
+					sent = append(sent, fmt.Sprint(secondsOf([]logline.Record{*fr.Record})[0]))
+				case fr.Notice != nil && fr.Notice.Code == refusal.CodeStreamExcluded:
+					sent = append(sent, "excluded")
+				}
+			}
+			assert.Equal(t, []string{"0", "5", "excluded", "7"}, sent)
+			if !tc.ends {
+				assert.Equal(t, readerExcluded, earlier.state)
+				assert.Equal(t, readerLeft, later.state)
+			}
+		})
+	}
+}
+
+// web-1's pod is deleted as it joins, and its follow, refused 403, is answered after
+// the reconcile has cancelled the join and given the reader a handle of its own. The
+// answer excludes the instance: its notice follows what is left of it, at its turn.
+func TestADeletedJoinersRefusalIsSentAfterItsLines(t *testing.T) {
+	t.Parallel()
+	tl, ctx, _, tr := refusedFollowTail(t, http.StatusForbidden)
+	a := followAnswer{reader: tr, syncer: tr.syncer, following: tr.following}
+	// As awaitTurn leaves a joiner: the answer owns the follow and the old handle.
+	tr.following, tr.podDeleted = nil, true
+	tl.quiet(tr, readerLeaving)
+	require.NoError(t, tl.take(tr))
+	out := make(chan TailFrame, 8)
+
+	require.NoError(t, tl.followed(ctx, out, a))
+	assert.Empty(t, out)
+	assert.Equal(t, readerLeaving, tr.state)
+	assert.Equal(t, refusal.CodeDenied, tr.exclusion.Reason)
+
+	require.NoError(t, tl.sendLeaving(ctx, out, tr, true))
+	close(out)
+	frames := framesIn(out)
+	require.NotEmpty(t, frames)
+	assert.Equal(t, new(excludedNotice(tr.exclusion)), frames[len(frames)-1].Notice)
+	assert.Equal(t, readerExcluded, tr.state)
+}
+
+// web-1 is excluded with its demand's read still to return, and its node leaves the
+// zone meanwhile. The reconcile sends its notice alone at once, without waiting for
+// the read (G39).
+func TestAnExcludedInstanceWhosePodLeavesTheViewAsItSettlesSendsItsNoticeAtOnce(t *testing.T) {
+	t.Parallel()
+	f := webMirror(t)
+	tl, ctx := reconcilingTail(t, f, webServer(), TailRequest{Scope: zoneScope, Since: timeAt(0)})
+	require.NoError(t, tl.reconcile(ctx, nil))
+	takeFollows(t, ctx, tl, 1)
+	web1 := tailReaderOf(t, tl, "web-1")
+	// Never closed: the read does not return while the test runs.
+	web1.demandDone = make(chan struct{})
+	e := exclusionOf(web1.r.st)
+	tl.exclude(ctx, web1, e)
+	out := make(chan TailFrame, 8)
+
+	f.store.Apply(t, node("node-a", "eu", "eu-1c", "linux", "amd64"))
+	rctx, cancel := context.WithTimeout(ctx, testutil.Timeout)
+	defer cancel()
+	require.NoError(t, tl.reconcile(rctx, out))
+
+	close(out)
+	assert.Equal(t, []TailFrame{{Notice: new(excludedNotice(e))}}, framesIn(out))
+	assert.Equal(t, readerExcluded, web1.state)
+}
+
 // A pod leaves the view before the loop takes its follow's end by a 401. The reconcile
 // ends the tail as unauthorized.
 func TestAReaderThatLeavesEndsTheTailItsFollowEnded(t *testing.T) {
@@ -1715,8 +1974,8 @@ func refusedFollowTail(t *testing.T, status int) (*tail, context.Context, *fakeS
 }
 
 // A follow ends refused while its reader's demand is in flight. The reader is excluded
-// at once, and its lines wait for the demand, which may still be writing: the drain
-// begins once the demand's read has returned.
+// at once, and its lines wait for the demand, which may still be writing: it queues for
+// its turn once the demand's read has returned.
 func TestAnExcludedReadersLinesWaitForItsDemand(t *testing.T) {
 	t.Parallel()
 	tl, ctx, _, tr := refusedFollowTail(t, http.StatusForbidden)
@@ -1727,8 +1986,8 @@ func TestAnExcludedReadersLinesWaitForItsDemand(t *testing.T) {
 
 	require.NoError(t, err)
 	require.True(t, excluded)
-	assert.Equal(t, readerExcluding, tr.state)
-	assert.Contains(t, tl.ready, tr)
+	assert.Equal(t, readerLeaving, tr.state)
+	assert.NotContains(t, tl.ready, tr)
 	select {
 	case <-tr.settled:
 		t.Fatal("the reader settled before its demand returned")
@@ -1736,6 +1995,8 @@ func TestAnExcludedReadersLinesWaitForItsDemand(t *testing.T) {
 	}
 	close(done)
 	testutil.Wait(t, tr.settled, "the excluded reader's reads")
+	tl.takeSettle(testutil.Recv(t, tl.settles, "the excluded reader's settle"))
+	assert.Contains(t, tl.ready, tr)
 }
 
 // A tail ends while an excluded reader's demand has yet to return. Its drain waits no
@@ -1754,8 +2015,8 @@ func TestAnExcludedReaderSettlesWhenItsTailEnds(t *testing.T) {
 	tl.running.Wait()
 }
 
-// An excluded reader's follow meets a 401 while its reads settle. The loop is woken,
-// to end the tail.
+// An excluded reader's follow meets a 401 while its reads settle. The loop is woken
+// by the settle's end, and the tail ends with the follow's failure.
 func TestAnExcludedReadersFatalFollowWakesTheLoop(t *testing.T) {
 	t.Parallel()
 	tl, ctx, _, tr := refusedFollowTail(t, http.StatusUnauthorized)
@@ -1763,14 +2024,12 @@ func TestAnExcludedReadersFatalFollowWakesTheLoop(t *testing.T) {
 	settled := tl.settle(ctx, tr, tr.following, nil)
 
 	testutil.Wait(t, settled, "the excluded reader's reads")
-	// The reader's listener sends its follow's end once too, in either order.
-	for range 2 {
-		assert.Same(t, tr, testutil.Recv(t, tl.changed, "the excluded reader's follow"))
-	}
+	assert.Same(t, tr, testutil.Recv(t, tl.settles, "the excluded reader's settle"))
+	assert.True(t, isUnauthorized(tl.followsFailure()))
 }
 
-// An instance excluded while its follow still reads queues for its turn at once, and
-// settles without the follow's end: the file's writer answers for what it was handed.
+// An instance excluded while its follow still reads settles without the follow's end:
+// the file's writer answers for what it was handed. It then queues for its turn.
 func TestAnExcludedReaderSettlesThoughItsFollowReadsOn(t *testing.T) {
 	t.Parallel()
 	tl, ctx := reconcilingTail(t, webMirror(t), webServer(), TailRequest{Scope: zoneScope, Since: timeAt(0)})
@@ -1781,9 +2040,10 @@ func TestAnExcludedReaderSettlesThoughItsFollowReadsOn(t *testing.T) {
 
 	tl.exclude(ctx, tr, readExclusion(tr.r.st, &kubelet.StatusError{Code: http.StatusForbidden}))
 
-	assert.Equal(t, readerExcluding, tr.state)
-	assert.Contains(t, tl.ready, tr)
+	assert.Equal(t, readerLeaving, tr.state)
 	testutil.Wait(t, tr.settled, "the excluded reader's reads")
+	tl.takeSettle(testutil.Recv(t, tl.settles, "the excluded reader's settle"))
+	assert.Contains(t, tl.ready, tr)
 }
 
 // A follow ends refused while its reader's demand is in flight, and the pod leaves the
@@ -1832,8 +2092,9 @@ func TestAReaderActsOnItsFollowsEndBeforeItWalks(t *testing.T) {
 
 	require.NoError(t, tl.takeTurn(ctx, out, tr))
 
-	assert.Equal(t, readerExcluding, tr.state)
+	assert.Equal(t, readerLeaving, tr.state)
 	assert.Nil(t, tr.demand)
+	tl.takeSettle(testutil.Recv(t, tl.settles, "the excluded reader's settle"))
 	require.Equal(t, []*tailReader{tr}, tl.ready)
 	require.NoError(t, tl.takeTurn(ctx, out, tr))
 	close(out)
@@ -1933,7 +2194,7 @@ func TestAResolveExcludesAnInstanceWhoseOutageRanOutOnlyWhileTheViewShowsIt(t *t
 
 			reconciled(t, tl)
 
-			assert.Equal(t, !deleted, tr.state == readerExcluding, "state %v", tr.state)
+			assert.Equal(t, !deleted, tr.state == readerLeaving, "state %v", tr.state)
 		})
 	}
 }

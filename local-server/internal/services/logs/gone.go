@@ -67,10 +67,16 @@ func (resolved resolvedScope) outlook(i int, src ScopeSource) outlook {
 // an object the mirror merely lacks may not be listed yet, and one it pruned may come
 // back. Each resolve judges afresh, so a source the mirror shows again is not deleted.
 // A deleted pod is gone. A workload is never gone: nothing the mirror holds says its
-// last pod has left, and one named by itself can be created again.
+// last pod has left, and one named by itself can be created again. Each reader of a
+// pod whose deletion the mirror records keeps it (tailReader.podDeleted), though the
+// resolve retries or a later one finds the record trimmed.
 func (t *tail) noteSources(resolved resolvedScope) {
 	sources := t.start.scope.Sources
-	t.deletedPods = resolved.deletedPods
+	for tr := range t.readers() {
+		if resolved.deletedPods[tr.r.st.gen.uid] {
+			tr.podDeleted = true
+		}
+	}
 	for i, uid := range resolved.sourceUIDs {
 		src := &sources[i]
 		if uid != "" && src.Kind == SourcePod {

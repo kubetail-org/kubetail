@@ -127,7 +127,7 @@ func TestAReadersProspectGoesByTheRequestThatServesIt(t *testing.T) {
 	}{
 		{"reading", "B", "B", "A", readerReading, prospectReading},
 		{"joining", "B", "B", "A", readerJoining, prospectReading},
-		{"excluded, its notice to send", "B", "B", "A", readerExcluding, prospectReading},
+		{"excluded, its notice to send", "B", "B", "A", readerLeaving, prospectReading},
 		{"excluded", "B", "B", "A", readerExcluded, prospectExcluded},
 		{"the current instance, read", "B", "B", "A", readerEnded, prospectRestarts},
 		{"the last instance of a waiting container, read", "A", "", "A", readerEnded, prospectRestarts},
@@ -159,7 +159,7 @@ func TestInstancesTurnIsTheEarliestWithLinesToSend(t *testing.T) {
 		"left passes":        {readers: []tailReader{{state: readerLeft}, {}}, want: 1},
 		"none reading":       {readers: []tailReader{{state: readerEnded}, {state: readerStopped}}, want: -1},
 		"joining keeps it":   {readers: []tailReader{{state: readerJoining}, {}}, want: 0},
-		"excluding keeps it": {readers: []tailReader{{state: readerExcluding}, {}}, want: 0},
+		"excluding keeps it": {readers: []tailReader{{state: readerLeaving}, {}}, want: 0},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {

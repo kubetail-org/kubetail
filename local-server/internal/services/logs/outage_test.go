@@ -988,7 +988,7 @@ func TestADemandInFlightEndsWhenItsOutageRunsOut(t *testing.T) {
 		assert.True(t, tl.outageWake().IsZero(), "no wake once the outage ran out")
 
 		require.NoError(t, tl.reconcile(t.Context(), nil))
-		assert.Equal(t, readerExcluding, tr.state)
+		assert.Equal(t, readerLeaving, tr.state)
 		assert.Nil(t, tr.demand)
 	})
 }
@@ -1014,7 +1014,7 @@ func TestAnOutageThatRunsOutWaitsForTheView(t *testing.T) {
 		requireResolveAsked(t, tl)
 
 		require.NoError(t, tl.reconcile(t.Context(), nil))
-		assert.Equal(t, readerExcluding, tr.state)
+		assert.Equal(t, readerLeaving, tr.state)
 		assert.NotNil(t, tr.following, "kept until its turn, for a fatal failure it meets")
 	})
 }
@@ -1042,7 +1042,7 @@ func TestADemandThatSavesALineEndsItsOutage(t *testing.T) {
 				assert.Equal(t, !saved, tr.outage.ranOut)
 				require.NoError(t, tl.reconcile(t.Context(), nil))
 
-				assert.Equal(t, !saved, tr.state == readerExcluding, "state %v", tr.state)
+				assert.Equal(t, !saved, tr.state == readerLeaving, "state %v", tr.state)
 			})
 		})
 	}
@@ -1113,7 +1113,7 @@ func TestAnOutageExcludesNothingWhileTheViewDoesNotResolve(t *testing.T) {
 
 		tl.resolve = resolve
 		require.NoError(t, tl.reconcile(t.Context(), nil))
-		assert.Equal(t, readerExcluding, tr.state)
+		assert.Equal(t, readerLeaving, tr.state)
 	})
 }
 

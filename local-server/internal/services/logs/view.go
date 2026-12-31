@@ -195,7 +195,8 @@ func (t *tail) retryResolve(err error) error {
 // file holds of it (drain) before it leaves, whatever source led to it. A pod that
 // left another way, as by its node leaving a filter, may come back: its reader stops.
 // An excluded reader still to take its turn sends its notice as it leaves, after its
-// lines where its pod is deleted (sendExcluded).
+// lines where its pod is deleted (sendLeaving); a deleted one whose reads still settle
+// sends them at its turn.
 // A reader the resolve does not show, done or not, counts for no source meanwhile
 // (viewEnding). A resolve the mirror could not answer leaves the readers as they are
 // (retryResolve).
@@ -279,15 +280,20 @@ func (t *tail) reconcile(ctx context.Context, out chan<- TailFrame) error {
 		if _, err := t.followEnded(ctx, out, tr); err != nil {
 			return err
 		}
-		deleted := t.deletedPods[tr.r.st.gen.uid]
 		switch {
-		case tr.state == readerExcluding:
+		case tr.podDeleted && (tr.settling || t.instancesOf(tr).turn() != tr):
+			// Its reads, or an earlier instance's, still settle: its lines go out at its
+			// turn, in restart order.
+			if err := t.awaitTurn(tr); err != nil { // coverage:ignore the registry closes between the rows and the handles only in a race
+				return err
+			}
+		case tr.state == readerLeaving:
 			// A pod that only left the view sends no more lines (G39).
-			if err := t.sendExcluded(ctx, out, tr, deleted); err != nil {
+			if err := t.sendLeaving(ctx, out, tr, tr.podDeleted); err != nil {
 				return err
 			}
 		case tr.active():
-			if deleted {
+			if tr.podDeleted {
 				if err := t.drain(ctx, out, []*tailReader{tr}); err != nil {
 					return err
 				}
@@ -319,8 +325,8 @@ func (t *tail) stay(tr *tailReader, st stream) {
 	}
 }
 
-// retire drops each reader of left, those the resolve has not shown and none of which
-// reads, whose pod the mirror no longer holds, and gives back what it holds: a done
+// retire drops each reader of left, those the resolve has not shown, with no line
+// still to send (sending), whose pod the mirror no longer holds, and gives back what it holds: a done
 // reader can still hold its handle and its follow. A deleted pod never joins again,
 // and a tail of pods that come and go would keep every reader. A hole such a reader
 // kept for its next line is a stream-skipped notice to out. A pod the mirror holds
@@ -339,7 +345,7 @@ func (t *tail) retire(ctx context.Context, out chan<- TailFrame, cacheID cluster
 		return nil
 	}
 	for _, tr := range left {
-		if !slices.Contains(deleted, tr.r.st.gen.uid) {
+		if tr.sending() || !slices.Contains(deleted, tr.r.st.gen.uid) {
 			continue
 		}
 		if err := t.sendHole(ctx, out, tr); err != nil { // coverage:ignore only a cancel between the resolve and the notice
@@ -491,9 +497,13 @@ func (t *tail) followed(ctx context.Context, out chan<- TailFrame, a followAnswe
 // following, its follow, where a refusal ended the follow as it would exclude a reader
 // that reads (followEnded): the view would otherwise read the instance again when it
 // comes back. An instance out of the view sends no more lines (G39), so its
-// stream-excluded notice goes alone.
+// stream-excluded notice goes alone, and may follow a later instance's lines: it names
+// only its own instance's. One whose pod is deleted, with lines still to send
+// (readerLeaving), sends the notice after them, at its turn (sendLeaving).
 func (t *tail) excludeLeft(ctx context.Context, out chan<- TailFrame, tr *tailReader, following *logsync.Following) error {
-	if tr.state != readerLeft || following == nil {
+	// A reader excluded since keeps its exclusion: the answer is older.
+	leftOrDeleted := tr.state == readerLeft || tr.state == readerLeaving && !tr.excluded()
+	if !leftOrDeleted || following == nil {
 		return nil
 	}
 	cause := following.State().EndedBy
@@ -504,8 +514,34 @@ func (t *tail) excludeLeft(ctx context.Context, out chan<- TailFrame, tr *tailRe
 	case failureFatal, failureUnserved:
 		return nil
 	}
-	tr.state, tr.exclusion = readerExcluded, readExclusion(tr.r.st, cause)
+	tr.exclusion = readExclusion(tr.r.st, cause)
+	if tr.state == readerLeaving {
+		return nil
+	}
+	tr.state = readerExcluded
 	return sendTailFrame(ctx, out, TailFrame{Notice: new(excludedNotice(tr.exclusion))})
+}
+
+// awaitTurn has tr, whose pod is deleted, send what is left of its instance at its
+// turn (takeTurn). A reader that reads or joins asks the cluster nothing more and
+// shares no demand's bytes (readerLeaving). One already leaving waits as it is.
+func (t *tail) awaitTurn(tr *tailReader) error {
+	switch tr.state {
+	case readerReading:
+		t.release(t.quiet(tr, readerLeaving), nil)
+	case readerJoining:
+		// Its ask for a follow is cancelled, and the ask's answer gives back the follow
+		// and the handle (followed): the drain walks with a handle of its own.
+		t.quiet(tr, readerLeaving)
+		tr.syncer, tr.r.syncer = nil, nil
+		if err := t.take(tr); err != nil { // coverage:ignore the registry closes between the rows and the handles only in a race
+			return err
+		}
+	default:
+		return nil
+	}
+	tr.held = true
+	return nil
 }
 
 // leave stops tr, whose instance left the view (stop). The reader keeps its place.

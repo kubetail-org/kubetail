@@ -55,11 +55,13 @@ const (
 	// readerJoining is a reader whose instance joined the view, and whose follow is
 	// being asked for. It holds its handle, and reads once the follow is taken.
 	readerJoining
-	// readerExcluding is a reader whose instance the live part has excluded
-	// (tailReader.exclusion), and whose saved lines and notice are still to send, at
-	// its container's turn (tail.sendExcluded). It holds its handle and no follow, and
-	// asks the cluster nothing. Then it is readerExcluded.
-	readerExcluding
+	// readerLeaving is a reader the live part reads no more: its instance is excluded
+	// (tailReader.exclusion), or its pod deleted (tailReader.podDeleted). Its saved
+	// lines, and an excluded instance's notice, are still to send, at its container's
+	// turn (tail.sendLeaving). It holds its handle, no follow but an excluded one's
+	// until its turn, and asks the cluster nothing. Then it is readerExcluded, or
+	// readerLeft.
+	readerLeaving
 )
 
 // tailReader is one instance a tail reads: its reader, its edge, what it holds of the
@@ -71,15 +73,17 @@ type tailReader struct {
 	// edge is where catching up ends on the instance, nil for an empty log. With an
 	// edge that is a moment, the reader owes its first live line a hole (reader.hole).
 	edge *logsync.Edge
-	// exclusion is the exclusion of a readerExcluding or readerExcluded reader's
+	// exclusion is the exclusion of a readerLeaving or readerExcluded reader's
 	// instance.
 	exclusion Exclusion
 	// settled closes once the file holds every line the reads of a reader excluded
 	// live had to save (tail.settle), nil for any other reader. Its drain waits for it.
-	// settledAt is the newest line the file held of the instance then, which its drain
-	// sends nothing past: settle writes it before settled closes, and nil where it could
-	// not read the file.
+	// settling is whether the loop has yet to take the settle's end (tail.takeSettle):
+	// until then the reader waits for no turn. settledAt is the newest line the file
+	// held of the instance then, which its drain sends nothing past: settle writes it
+	// before settled closes, and nil where it could not read the file.
 	settled   <-chan struct{}
+	settling  bool
 	settledAt *logstore.Pos
 	// settleErr is why settle could not read settledAt: the drain fails with it, since
 	// without the bound it would send lines past the exclusion.
@@ -95,6 +99,10 @@ type tailReader struct {
 	// named is whether the tail has named the instance's previous log, which the cluster
 	// no longer serves (reader.unserved), in a notice.
 	named bool
+	// podDeleted is whether a resolve found the instance's pod deleted (noteSources). A
+	// deleted pod never comes back, and the mirror may forget it before the reader's
+	// turn comes.
+	podDeleted bool
 	// asked is the request that served the reader's instance when its demand was sent.
 	asked ask
 	catchUpState
@@ -179,7 +187,12 @@ func (tr *tailReader) active() bool {
 // sending is whether tr has lines still to send: it is active, or waits for its turn
 // to send what the file holds of an excluded instance.
 func (tr *tailReader) sending() bool {
-	return tr.active() || tr.state == readerExcluding
+	return tr.active() || tr.state == readerLeaving
+}
+
+// excluded is whether an exclusion of tr's instance is known (tailReader.exclusion).
+func (tr *tailReader) excluded() bool {
+	return tr.exclusion != (Exclusion{})
 }
 
 // done is whether tr reads no more, for good: its instance was read to its end, is
@@ -220,7 +233,7 @@ const (
 // instance (stream.ask), the same answer its reads go by.
 func (tr *tailReader) prospect() prospect {
 	switch tr.state {
-	case readerReading, readerJoining, readerExcluding:
+	case readerReading, readerJoining, readerLeaving:
 		return prospectReading
 	case readerExcluded:
 		return prospectExcluded

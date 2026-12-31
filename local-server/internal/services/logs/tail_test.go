@@ -28,6 +28,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/amorey/gobus/conflate"
@@ -5448,7 +5449,7 @@ func TestAnInstanceExcludedBehindAnEarlierOneSendsAtItsTurn(t *testing.T) {
 	require.NoError(t, tl.takeTurn(t.Context(), out, tr))
 
 	assert.Empty(t, out)
-	assert.Equal(t, readerExcluding, tr.state)
+	assert.Equal(t, readerLeaving, tr.state)
 	assert.True(t, tr.held)
 	assert.Same(t, earlier, tl.containers[web1App].turn())
 
@@ -5512,6 +5513,81 @@ func TestALiveTailKeepsAHeldInstancesExclusionForItsTurn(t *testing.T) {
 	require.NotNil(t, n)
 	assert.Equal(t, refusal.CodeStreamExcluded, n.Code)
 	assert.Equal(t, later.r.st.gen.instance, n.Exclusion.Instance)
+}
+
+// web-1's outage runs out with its demand in flight, and the view's next resolve
+// excludes it. The demand's cancelled read is slow to return, and web-2 saves a line
+// meanwhile. web-2's line goes out before web-1's stream-excluded notice: the loop goes
+// on while web-1's reads settle.
+func TestALiveTailGoesOnWhileAnExcludedReaderSettles(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		file, web1, web2 := liveFile(t, t.TempDir())
+		_, err := file.Write(t.Context(), []logstore.Fill{web2Fill(web2, 3, 3)}, false)
+		require.NoError(t, err)
+		cancelled, release := make(chan struct{}), make(chan struct{})
+		held := liveCoverer{cover: func(ctx context.Context, d logsync.Demand) (logsync.Outcome, error) {
+			<-ctx.Done()
+			close(cancelled)
+			// Latency injected into the fake to make the race determinate: the cancelled
+			// read returns once web-2's line is sent, or after a bound.
+			select {
+			case <-release:
+			case <-time.After(testutil.Timeout): // coverage:ignore the failsafe arm: the test releases the read
+			}
+			return logsync.Outcome{}, ctx.Err()
+		}}
+		tl := liveTailOf(
+			liveReader(file, web1, web1Stream(), held, logstore.Oldest),
+			liveReader(file, web2, web2Running(), liveEnd, posAt(3*time.Second).Prev()))
+		tl.s = &Service{set: settings{settle: time.Second}}
+		tl.reg = logsync.NewRegistry(file, nil, nil, logsync.DefaultTiming)
+		t.Cleanup(func() { _ = tl.reg.Close() })
+		// web-1's demands hold an outage's clock, which runs out with the next in flight:
+		// time in the bubble moves only once the loop waits.
+		tl.containers[web1App].readers[0].outage.demandFailed(errBroken, testOutageLimit, time.Now())
+		frames := framesOf(t, tl)
+		assert.Equal(t, []int{3}, secondsFrom(frames(), "web-2"))
+		select {
+		case <-cancelled:
+		case <-time.After(testOutageLimit + testutil.Timeout): // coverage:ignore the failsafe arm: the outage runs out first
+			require.FailNow(t, "web-1's demand was not cancelled by its exclusion")
+		}
+		synctest.Wait()
+
+		next := web2Fill(web2, 4, 4)
+		next.Prev = new(posAt(3 * time.Second))
+		_, err = file.Write(t.Context(), []logstore.Fill{next}, false)
+		require.NoError(t, err)
+		sent := frames()
+		assert.Equal(t, []int{4}, secondsFrom(sent, "web-2"))
+		assert.Empty(t, noticesIn(sent))
+
+		close(release)
+		notices := noticesIn(frames())
+		require.Len(t, notices, 1)
+		assert.Equal(t, refusal.CodeStreamExcluded, notices[0].Code)
+		assert.Equal(t, web1Stream().gen.instance, notices[0].Exclusion.Instance)
+	})
+}
+
+// A follow given back with a fatal failure left it with the tail (release), and an
+// excluded reader's settle is the loop's next step. That step ends the tail
+// unauthorized.
+func TestALiveTailEndsAtASettleWithTheFatalFailureItHolds(t *testing.T) {
+	t.Parallel()
+	file, row := readerFile(t)
+	tl := liveTailOf(liveReader(file, row, web1Stream(), liveEnd, logstore.Oldest))
+	tr := tl.containers[web1App].readers[0]
+	demandDone := make(chan struct{})
+	close(demandDone)
+	tr.demandDone = demandDone
+	tl.exclude(t.Context(), tr, exclusionOf(tr.r.st))
+	tl.fatal = unauthorized()
+
+	err := awaitLive(t, tl)
+
+	assert.True(t, isUnauthorized(err), "got %v", err)
 }
 
 // An excluded instance that owes a hole to a line it never sends names the hole in a
@@ -5733,7 +5809,7 @@ func excludedSettling(t *testing.T, answers ...demandAnswer) (*tail, *tailReader
 	tl := liveTailOf(liveReader(file, row, web1Stream(), liveCoverer{}, logstore.Oldest))
 	tr := tl.containers[web1App].readers[0]
 	settled := make(chan struct{})
-	tr.state, tr.settled = readerExcluding, settled
+	tr.state, tr.settled = readerLeaving, settled
 	tr.exclusion = Exclusion{Stream: tr.r.st.lineKey(), Reason: refusal.CodeReadFailed}
 	tl.demands = len(answers)
 	go func() {
@@ -5743,23 +5819,6 @@ func excludedSettling(t *testing.T, answers ...demandAnswer) (*tail, *tailReader
 		close(settled)
 	}()
 	return tl, tr
-}
-
-// An excluded reader's demand is answered 401 as its turn drains it, and another
-// reader's demand is answered too. The drain takes both: the 401 is kept for the tail,
-// and the other answer is held for the loop's next step.
-func TestAnExcludedReadersDrainTakesTheAnswersThatCome(t *testing.T) {
-	t.Parallel()
-	other := demandAnswer{reader: &tailReader{r: &reader{st: web2Running()}}, demand: &logsync.Demand{}, outcome: logsync.Outcome{Ending: logsync.Live}}
-	tl, tr := excludedSettling(t, demandAnswer{reader: &tailReader{}, demand: &logsync.Demand{}, err: unauthorized()}, other)
-	out := make(chan TailFrame, 10)
-
-	require.NoError(t, tl.sendExcluded(t.Context(), out, tr, true))
-
-	assert.True(t, isUnauthorized(tl.fatal), "got %v", tl.fatal)
-	require.Len(t, tl.heldAnswers, 2)
-	assert.Equal(t, other, tl.heldAnswers[1])
-	assert.True(t, isUnauthorized(tl.end(t.Context(), out, nil)))
 }
 
 // The tail ends as finished while an excluded reader's demand is answered 401. The
@@ -5780,7 +5839,7 @@ func TestATailThatEndsAsAnExcludedReadersDemandIsRefusedEndsUnauthorized(t *test
 		}
 	}
 	assert.Contains(t, notices, refusal.CodeStreamExcluded)
-	assert.Equal(t, readerExcluding, tr.state)
+	assert.Equal(t, readerLeaving, tr.state)
 }
 
 // A demand is answered 401, and its pod is deleted before the loop takes the answer:
@@ -5837,10 +5896,10 @@ func TestAFollowsFatalFailureEndsTheTailAheadOfAnotherRefusal(t *testing.T) {
 	assert.True(t, isUnauthorized(err), "got %v", err)
 }
 
-// The loop holds a reader's 403 answer as a fatal failure ends the tail. The tail takes
+// A reader's 403 answer is still out as a fatal failure ends the tail. The tail takes
 // the answer first: the instance's lines, then its stream-excluded notice, so the
 // caller holds the exclusion.
-func TestATailThatEndsTakesAHeldRefusal(t *testing.T) {
+func TestATailThatEndsFatallyTakesARefusalStillOut(t *testing.T) {
 	t.Parallel()
 	file, row := readerFile(t)
 	tl := liveTailOf(liveReader(file, row, web1Stream(), liveEnd, logstore.Oldest))
@@ -5848,7 +5907,10 @@ func TestATailThatEndsTakesAHeldRefusal(t *testing.T) {
 	d := logsync.Demand{}
 	tr.demand = &d
 	denied := fmt.Errorf("read failed: %w", &kubelet.StatusError{Code: http.StatusForbidden})
-	tl.heldAnswers = []demandAnswer{{reader: tr, demand: &d, outcome: logsync.Outcome{Ending: logsync.Failed, Cause: denied}}}
+	tl.demands = 1
+	go func() {
+		tl.answers <- demandAnswer{reader: tr, demand: &d, outcome: logsync.Outcome{Ending: logsync.Failed, Cause: denied}}
+	}()
 	tl.fatal = unauthorized()
 	out := make(chan TailFrame, 10)
 
@@ -5862,7 +5924,7 @@ func TestATailThatEndsTakesAHeldRefusal(t *testing.T) {
 	require.NotNil(t, last)
 	assert.Equal(t, refusal.CodeStreamExcluded, last.Code)
 	assert.Equal(t, refusal.CodeDenied, tr.exclusion.Reason)
-	assert.Empty(t, tl.heldAnswers)
+	assert.Zero(t, tl.demands)
 }
 
 // web-1 is excluded live with three lines saved, and its follow, which reads on, saves
@@ -5874,7 +5936,7 @@ func TestAnExcludedReaderSendsNothingSavedAfterItsReadsSettled(t *testing.T) {
 	commit(t, file, row, 0, 2)
 	tl := liveTailOf(liveReader(file, row, web1Stream(), liveCoverer{}, logstore.Oldest))
 	tr := tl.containers[web1App].readers[0]
-	tr.state = readerExcluding
+	tr.state = readerLeaving
 	tr.exclusion = Exclusion{Stream: tr.r.st.lineKey(), Reason: refusal.CodeReadFailed}
 	demandDone := make(chan struct{})
 	close(demandDone)
@@ -5883,7 +5945,7 @@ func TestAnExcludedReaderSendsNothingSavedAfterItsReadsSettled(t *testing.T) {
 	commit(t, file, row, 3, 4)
 	out := make(chan TailFrame, 10)
 
-	require.NoError(t, tl.sendExcluded(t.Context(), out, tr, true))
+	require.NoError(t, tl.sendLeaving(t.Context(), out, tr, true))
 
 	close(out)
 	var records []logline.Record
@@ -5971,7 +6033,7 @@ func TestAnExcludedReaderWhoseSettleCannotReadTheFileFailsItsDrain(t *testing.T)
 	file, row := readerFile(t)
 	tl := liveTailOf(liveReader(file, row, web1Stream(), liveCoverer{}, logstore.Oldest))
 	tr := tl.containers[web1App].readers[0]
-	tr.state = readerExcluding
+	tr.state = readerLeaving
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	demandDone := make(chan struct{})
@@ -6060,16 +6122,17 @@ func TestAJoinerRefusedThatComesBackBeforeItsAnswerIsTakenIsExcluded(t *testing.
 	assert.Equal(t, refusal.CodeDenied, tr.exclusion.Reason)
 }
 
-// The loop holds a demand's 401 it took while an excluded reader settled. It takes the
-// answer at its next step, and the tail ends unauthorized.
-func TestALiveTailEndsWithAHeldFatalAnswer(t *testing.T) {
+// A demand's 401 comes back to the loop, which takes the answer, and the tail ends
+// unauthorized.
+func TestALiveTailEndsWithAFatalAnswer(t *testing.T) {
 	t.Parallel()
 	file, row := readerFile(t)
 	tl := liveTailOf(liveReader(file, row, web1Stream(), liveEnd, logstore.Oldest))
 	tr := tl.containers[web1App].readers[0]
 	d := logsync.Demand{}
 	tr.demand = &d
-	tl.heldAnswers = []demandAnswer{{reader: tr, demand: &d, err: unauthorized()}}
+	tl.demands = 1
+	go func() { tl.answers <- demandAnswer{reader: tr, demand: &d, err: unauthorized()} }()
 
 	err := tl.live(t.Context(), make(chan TailFrame, 10))
 
@@ -6077,22 +6140,20 @@ func TestALiveTailEndsWithAHeldFatalAnswer(t *testing.T) {
 }
 
 // An excluded reader's settle cannot read the newest line the file holds of it. Its
-// turn fails with that error, with lines to send or none.
+// turn fails with that error.
 func TestAnExcludedReaderWhoseSettleCannotReadTheFileFailsItsTurn(t *testing.T) {
 	t.Parallel()
-	for _, lines := range []bool{true, false} {
-		file, row := readerFile(t)
-		tl := liveTailOf(liveReader(file, row, web1Stream(), liveCoverer{}, logstore.Oldest))
-		tr := tl.containers[web1App].readers[0]
-		tr.state = readerExcluding
-		ctx, cancel := context.WithCancel(t.Context())
-		cancel()
-		demandDone := make(chan struct{})
-		close(demandDone)
-		tr.settled = tl.settle(ctx, tr, nil, demandDone)
+	file, row := readerFile(t)
+	tl := liveTailOf(liveReader(file, row, web1Stream(), liveCoverer{}, logstore.Oldest))
+	tr := tl.containers[web1App].readers[0]
+	tr.state = readerLeaving
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	demandDone := make(chan struct{})
+	close(demandDone)
+	tr.settled = tl.settle(ctx, tr, nil, demandDone)
 
-		err := tl.sendExcluded(t.Context(), make(chan TailFrame, 10), tr, lines)
+	err := tl.sendLeaving(t.Context(), make(chan TailFrame, 10), tr, true)
 
-		assert.ErrorIs(t, err, context.Canceled, "lines %v", lines)
-	}
+	assert.ErrorIs(t, err, context.Canceled)
 }
