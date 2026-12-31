@@ -26,6 +26,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -1234,6 +1235,41 @@ func TestAnEndedTailsWatchEndsItWithItsCancel(t *testing.T) {
 	testutil.WaitClosed(t, w.Frames, "the watch's end")
 
 	assert.ErrorIs(t, watchEnd(ctx, w), context.Canceled)
+}
+
+// A view's stop returns only once its watches' forwards have, each having told the
+// view that its watch ended.
+func TestAViewsStopWaitsForItsForwards(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		held := make(chan struct{})
+		// The watch stays open past its context's end until held closes, as one still
+		// draining does.
+		w := cluster.NewStream(ctx, func(ctx context.Context, _ chan<- objectFrame) error {
+			<-ctx.Done()
+			<-held
+			return nil
+		})
+		v := &view{cancel: cancel, ended: make(chan objectWatch, 1)}
+		v.forwardMoves(w, make(chan struct{}, 1))
+		stopped := make(chan struct{})
+		go func() {
+			v.stop()
+			close(stopped)
+		}()
+
+		synctest.Wait()
+		select {
+		case <-stopped:
+			t.Fatal("stop returned while a forward was running")
+		default:
+		}
+
+		close(held)
+		<-stopped
+		assert.Same(t, w, <-v.ended)
+	})
 }
 
 // web3 is a third pod under web's replica set, on node-a.

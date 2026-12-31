@@ -136,6 +136,9 @@ type fakeService struct {
 	frames     chan cluster.ClusterCollectionWatchFrame
 	watchErr   error
 	acquireErr error
+	// held, when set, keeps a watch that sends nothing open past its context's end,
+	// until held closes.
+	held chan struct{}
 }
 
 func (f *fakeService) set(change func()) {
@@ -162,7 +165,7 @@ type fakeClusters struct {
 
 func (fc fakeClusters) WatchCollectionByID(ctx context.Context, _ cluster.ClusterID) (*cluster.Stream[cluster.ClusterCollectionWatchFrame], error) {
 	fc.f.mu.Lock()
-	frames, err := fc.f.frames, fc.f.watchErr
+	frames, err, held := fc.f.frames, fc.f.watchErr, fc.f.held
 	fc.f.mu.Unlock()
 	if err != nil {
 		return nil, err
@@ -170,6 +173,9 @@ func (fc fakeClusters) WatchCollectionByID(ctx context.Context, _ cluster.Cluste
 	return cluster.NewStream(ctx, func(ctx context.Context, out chan<- cluster.ClusterCollectionWatchFrame) error {
 		if frames == nil {
 			<-ctx.Done()
+			if held != nil {
+				<-held
+			}
 			return nil
 		}
 		for {

@@ -83,8 +83,8 @@ makes them end on time, and makes everything shut down clean. It removes the las
 - **`Service.Close` ends every page and tail.** The service counts each page it admits, and
   each tail until its stream has ended, and refuses one that arrives after the close. Closing
   cancels them, a tail blocked on a frame nobody takes included, and waits for them outside
-  the service's lock. It does not wait for the goroutines of a tail's watches: the view's
-  forwarders and the claim's watch of the cluster's record (#2997).
+  the service's lock. A tail's stream ends only after the goroutines of its watches have
+  returned: the view's forwarders and the claim's watch of the cluster's record.
 
 ### 5. No panic is left
 

@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster"
@@ -48,16 +49,25 @@ type view struct {
 	// ended carries each watch that ended. It has room for them all, so none waits for
 	// the loop to take it.
 	ended chan objectWatch
-	// stop ends every watch.
-	stop context.CancelFunc
+	// cancel ends every watch.
+	cancel context.CancelFunc
+	// forwarding counts the watches' forward goroutines.
+	forwarding sync.WaitGroup
+}
+
+// stop ends every watch and returns once each one's forward has. The wait is short: a
+// watch's Frames closes with its context, and ended has room for every watch.
+func (v *view) stop() {
+	v.cancel()
+	v.forwarding.Wait()
 }
 
 // watch opens the view's watches on the cache cacheID, which last until the tail
 // closes. Each pings the tail's moved for a frame that can move the view
 // (view.forwardMoves), and goes to the view's ended once it ends.
 func (t *tail) watch(ctx context.Context, cacheID cluster.ClusterCacheID) error {
-	ctx, stop := context.WithCancel(ctx)
-	v := &view{stop: stop}
+	ctx, cancel := context.WithCancel(ctx)
+	v := &view{cancel: cancel}
 	t.view = v
 	data := t.s.clusters.CachedData()
 	scope := t.start.scope
@@ -97,7 +107,7 @@ func (v *view) forwardMoves(w objectWatch, moved chan<- struct{}) {
 	if w == v.nodes {
 		moves = nodeMoves()
 	}
-	go v.forward(w, moved, moves)
+	v.forwarding.Go(func() { v.forward(w, moved, moves) })
 }
 
 // forward pings moved for the bookmark that closes w's opening snapshot, and for each
