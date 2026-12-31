@@ -834,6 +834,53 @@ func TestAFollowWhoseGETEndsWhileItsContainerRunsTriesAgain(t *testing.T) {
 	})
 }
 
+// The node restarted the container before the mirror showed it: the follow's next GET
+// of the current log is the next instance's, and the previous log holds the line it
+// went on from. It hands nothing, and tries again until the mirror shows the restart.
+func TestAFollowOfARestartTheMirrorDoesNotShowHandsNothing(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		b := backendUpTo(30)
+		file, row := testFile(t, noJanitor)
+		reg, _ := followRegistry(t, file, b, servesWeb1, noGrace)
+		hf := followOn(t, handleOn(t, reg, row, b), nil)
+		tick()
+		require.Equal(t, new(posAt(30)), committed(hf))
+
+		b.Restart(web1Text(40))
+		synctest.Wait()
+		time.Sleep(noGrace.Retry)
+		tick()
+
+		assert.ErrorIs(t, hf.State().Failure, errRestartUnseen)
+		assert.Equal(t, new(posAt(30)), committed(hf))
+		assert.False(t, ended(hf))
+	})
+}
+
+// A fatal failure of the read of the previous log, which the follow makes to look for
+// a restart the mirror does not show, ends the follow by it.
+func TestAFollowWhoseLookForARestartFailsFatallyEnds(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		b := backendUpTo(30)
+		file, row := testFile(t, noJanitor)
+		reg, _ := followRegistry(t, file, b, servesWeb1, noGrace)
+		hf := followOn(t, handleOn(t, reg, row, b), nil)
+		tick()
+
+		b.Script(logstest.Answer{}, logstest.Answer{Deny: &logstest.Denial{Code: 401, Message: "Unauthorized"}})
+		b.Restart(web1Text(40))
+		synctest.Wait()
+		time.Sleep(noGrace.Retry)
+		tick()
+
+		require.True(t, ended(hf))
+		assert.ErrorContains(t, hf.State().EndedBy, "Unauthorized")
+		assert.Equal(t, new(posAt(30)), committed(hf))
+	})
+}
+
 // A locate that fails, before the GET or before a write, fails the try: the follow
 // tries again from the last line it saved, holding no line meanwhile.
 func TestAFollowWhoseLocateFailsTriesAgain(t *testing.T) {

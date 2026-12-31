@@ -393,6 +393,10 @@ const (
 // errFollowEnded is a follow's GET that ended clean while its instance runs on.
 var errFollowEnded = errors.New("logsync: the cluster ended the follow of a running container")
 
+// errRestartUnseen is a follow's GET that served an instance the mirror does not show
+// yet (restartedPast).
+var errRestartUnseen = errors.New("logsync: the cluster serves a restart the mirror does not show")
+
 // run is the follow's read over claim and its tries, until its grace runs out, its writer
 // falls behind in the grace, its instance finishes or moves, or a failure is one no try
 // mends. Another server the claim met is one, whatever the try made of its GET:
@@ -553,7 +557,7 @@ func (f *follow) try(ctx context.Context, s *syncer, b kubelet.Backend) (end try
 	// hand gives the writer buf, which holds a line, once the mirror shows the instance
 	// where the GET asked for it.
 	hand := func() error {
-		if err := s.servesAsRead(wctx, nil, log); err != nil {
+		if err := s.servesLines(wctx, nil, log, buf); err != nil {
 			return err
 		}
 		if err := f.write(wctx, ret.WriteWait, buf); err != nil {
@@ -585,9 +589,9 @@ func (f *follow) try(ctx context.Context, s *syncer, b kubelet.Backend) (end try
 		// The locate failed: the next try reads on from the last line handed.
 		return tryFailed, err
 	}
-	// joined is the read's first line having been looked at. skip is the moment whose
-	// lines this try leaves to a demand: the one it could not join at.
-	joined, skip := !from.line, int64(math.MinInt64)
+	// first is the read's first line yet to come. skip is the moment whose lines this
+	// try leaves to a demand: the one it could not join at.
+	first, skip := true, int64(math.MinInt64)
 	var steady <-chan time.Time
 	// lines is nil once the read's lines have closed.
 	lines := r.Lines.Chan()
@@ -647,16 +651,27 @@ func (f *follow) try(ctx context.Context, s *syncer, b kubelet.Backend) (end try
 			continue
 		}
 		l := lineOf(it)
-		if !joined {
-			joined = true
-			if l.Pos == *from.at && l.Message == from.message {
+		if first {
+			first = false
+			if from.line && l.Pos == *from.at && l.Message == from.message {
 				continue
 			}
-			// The line it went on from is gone, or another took its place: the rest of
-			// its moment is a demand's, which can replace it.
-			skip = from.at.TS
-			if f.cutAt(s, logstore.EndOf(skip), false) != nil {
-				return tryEnded, nil // coverage:ignore only the registry's close or the file's ends a settle
+			// The GET stays open meanwhile, and holds its lines.
+			switch restarted, err := restartedFrom(ctx, b, log, from, s.reg.timing.AnswerWait); {
+			case err != nil:
+				return tryFailed, err
+			case restarted:
+				// The next try reads the previous log, or ends the follow, once the
+				// mirror shows the restart.
+				return tryFailed, errRestartUnseen
+			}
+			if from.line {
+				// The line it went on from is gone, or another took its place: the rest
+				// of its moment is a demand's, which can replace it.
+				skip = from.at.TS
+				if f.cutAt(s, logstore.EndOf(skip), false) != nil {
+					return tryEnded, nil // coverage:ignore only the registry's close or the file's ends a settle
+				}
 			}
 		}
 		if l.TS <= skip {
@@ -695,6 +710,18 @@ func (f *follow) try(ctx context.Context, s *syncer, b kubelet.Backend) (end try
 		return tryEnded, nil
 	}
 	return tryFailed, errFollowEnded
+}
+
+// restartedFrom is whether the node restarted the container past the instance of log,
+// so a GET of it from from that did not begin at from's line is a later instance's
+// (restartedPast). answerWait bounds the wait for the previous log's answer.
+func restartedFrom(ctx context.Context, b kubelet.Backend, log kubelet.Log, from place, answerWait time.Duration) (bool, error) {
+	var at *logstore.Pos
+	if from.line {
+		at = from.at
+	}
+	joins := func(l logstore.Line) bool { return l.Message == from.message }
+	return restartedPast(ctx, b, log, kubelet.Options{AnswerWait: answerWait}, at, joins)
 }
 
 // failedGet is how a try ends whose GET of log failed with err. A 403 is one no try

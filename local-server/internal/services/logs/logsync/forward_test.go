@@ -812,6 +812,76 @@ func TestALogThatMovedNoLongerServesAsRead(t *testing.T) {
 	assert.NoError(t, newSyncer(reg, row, web1).servesAsRead(t.Context(), nil, web1Log))
 }
 
+// A node that restarted the container past the instance whose current log a GET serves
+// holds that instance's log as the previous one: a line from past the second the
+// instance started in, or the line the GET went on from. A previous log, or one the
+// node holds no such line in, proves no restart; a fatal failure of its read is the
+// answer.
+func TestARestartPastTheInstanceIsFoundInThePreviousLog(t *testing.T) {
+	t.Parallel()
+	startedAt := func(n int) kubelet.Log {
+		log := web1Log
+		log.StartedAt = posAt(n).TS
+		return log
+	}
+	previous := web1Log
+	previous.Previous = true
+	at := posAt(9)
+	joins := func(l logstore.Line) bool { return l.Message == "line 9" }
+	restarted := func() *logstest.Backend {
+		b := backendUpTo(9)
+		b.Restart(stamped(12*time.Second, "next"))
+		return b
+	}
+	for name, tc := range map[string]struct {
+		log  kubelet.Log
+		b    *logstest.Backend
+		at   *logstore.Pos
+		want bool
+	}{
+		"a previous log":                       {log: previous, b: restarted(), at: &at},
+		"a line past the start":                {log: startedAt(0), b: restarted(), want: true},
+		"no line past the start":               {log: startedAt(0), b: backendUpTo(9)},
+		"the line in the second it started in": {log: startedAt(9), b: restarted(), at: &at, want: true},
+		"no start and no line":                 {log: web1Log, b: restarted()},
+		"no start and the line":                {log: web1Log, b: restarted(), at: &at, want: true},
+		"no start and the line not held":       {log: web1Log, b: backendUpTo(9), at: &at},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := restartedPast(t.Context(), kubelet.New(tc.b.Get), tc.log, kubelet.Options{}, tc.at, joins)
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+	t.Run("refused", func(t *testing.T) {
+		t.Parallel()
+		b := restarted()
+		b.Script(logstest.Answer{Deny: &logstest.Denial{Code: 401, Message: "Unauthorized"}})
+
+		_, err := restartedPast(t.Context(), kubelet.New(b.Get), startedAt(0), kubelet.Options{}, nil, joins)
+
+		require.ErrorContains(t, err, "Unauthorized")
+	})
+}
+
+// Lines stamped past the second a finished instance ended in are a later instance's,
+// which a node that restarted the container again before the mirror showed it serves
+// as the previous log: they no longer serve as read.
+func TestLinesPastTheInstancesFinishNoLongerServeAsRead(t *testing.T) {
+	t.Parallel()
+	previous := web1Log
+	previous.Previous, previous.Finished, previous.FinishedAt = true, true, posAt(9).TS+int64(500*time.Millisecond)
+	locate := func(context.Context, Instance) (kubelet.Log, bool, error) { return previous, true, nil }
+	reg, row := testRegistry(t, noJanitor, locate)
+	s := newSyncer(reg, row, web1)
+
+	assert.NoError(t, s.servesLines(t.Context(), nil, previous, web1Lines(9, 12)), "from the second it finished in")
+	assert.ErrorIs(t, s.servesLines(t.Context(), nil, previous, web1Lines(10, 12)), ErrMoved)
+}
+
 // A demand from 10:00:00 over 200 lines whose query's bytes run out part way ends Cut
 // at the last line it saved, with the rest a live gap (G24).
 func TestADemandWhoseBytesRunOutPartWayEndsCutAtItsLastLine(t *testing.T) {
@@ -1006,7 +1076,8 @@ func TestADemandPastARotationInsideItsLinesSecondLeavesALostGap(t *testing.T) {
 	assert.Equal(t, []logstore.Span{{From: posAt(0), To: posAt(9)}, {From: halfPast, To: posAt(10)}}, cov.Spans)
 	gap, _ := cov.GapAt(posAt(9).Next())
 	assert.True(t, gap.Lost)
-	assert.Len(t, b.Requests(), 1)
+	// The read, and the previous log's, which holds no restart past the line.
+	assert.Len(t, b.Requests(), 2)
 }
 
 // A log emptied under a saved line holds nothing from its second on: the chunk past the
@@ -1068,18 +1139,23 @@ func TestADemandOverALogEmptiedUnderItsLine(t *testing.T) {
 // x and y share a timestamp, and a reader went on from y. The node rotates x away, so
 // the kubelet serves y where x was, and nothing at y's position. The read cannot join:
 // it reads the timestamp whole and writes y over what the file holds there, in a chunk
-// marked replaced (G47). It does so whether a later line follows or not.
+// marked replaced (G47). It does so whether a later line follows or not. A later line
+// is one the read met in y's place, so it first asks the previous log whether the node
+// restarted past y.
 func TestADemandThatCannotJoinReplacesTheTimestamp(t *testing.T) {
 	t.Parallel()
 	x, y := logstore.Line{Pos: posAt(1), Message: "x"}, logstore.Line{TS: posAt(1).TS, Ord: 1, Message: "y"}
-	for name, log := range map[string][]string{
-		"a line after":  {stamped(time.Second, "y"), stamped(2*time.Second, "z")},
-		"no line after": {stamped(time.Second, "y")},
+	for name, tc := range map[string]struct {
+		log      []string
+		requests int
+	}{
+		"a line after":  {log: []string{stamped(time.Second, "y"), stamped(2*time.Second, "z")}, requests: 3},
+		"no line after": {log: []string{stamped(time.Second, "y")}, requests: 2},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			reg, row := savedRegistry(t, noJanitor, servesWeb1, logstore.Fill{Lines: []logstore.Line{x, y}})
-			b := logstest.NewBackend(log...)
+			b := logstest.NewBackend(tc.log...)
 
 			o, err := handleOn(t, reg, row, b).Cover(t.Context(), Demand{At: y.Pos, From: passed(y), Want: 100, Keep: keepAll})
 			require.NoError(t, err)
@@ -1089,9 +1165,45 @@ func TestADemandThatCannotJoinReplacesTheTimestamp(t *testing.T) {
 			assert.Equal(t, []logstore.Line{{Pos: posAt(1), Message: "y"}}, lines)
 			require.Len(t, chunks, 1)
 			assert.True(t, chunks[0].Replaced)
-			assert.Len(t, b.Requests(), 2)
+			assert.Len(t, b.Requests(), tc.requests)
 		})
 	}
+}
+
+// The node restarted the container before the mirror showed it: the current log is the
+// next instance's, which begins past the line the demand goes on from, and the previous
+// log holds that line. The read writes nothing and ends Replaced, for the reader to ask
+// again once the mirror shows the restart. A fatal failure of the previous log's read
+// fails the demand.
+func TestADemandOfARestartTheMirrorDoesNotShowWritesNothing(t *testing.T) {
+	t.Parallel()
+	restarted := func() *logstest.Backend {
+		b := backendUpTo(9)
+		b.Restart(stamped(12*time.Second, "next"))
+		return b
+	}
+	d := Demand{At: posAt(9), From: passed(web1Line(9)), Want: 100, Keep: keepAll}
+	t.Run("restarted", func(t *testing.T) {
+		t.Parallel()
+		reg, row := savedRegistry(t, noJanitor, servesWeb1, logstore.Fill{Lines: web1Lines(0, 9)})
+
+		o, err := handleOn(t, reg, row, restarted()).Cover(t.Context(), d)
+		require.NoError(t, err)
+
+		assert.Equal(t, Outcome{Ending: Replaced}, o)
+		_, lines := saved(t, reg, row)
+		assert.Equal(t, web1Lines(0, 9), lines)
+	})
+	t.Run("refused", func(t *testing.T) {
+		t.Parallel()
+		reg, row := savedRegistry(t, noJanitor, servesWeb1, logstore.Fill{Lines: web1Lines(0, 9)})
+		b := restarted()
+		b.Script(logstest.Answer{}, logstest.Answer{Deny: &logstest.Denial{Code: 401, Message: "Unauthorized"}})
+
+		_, err := handleOn(t, reg, row, b).Cover(t.Context(), d)
+
+		require.ErrorContains(t, err, "Unauthorized")
+	})
 }
 
 // The chunk past a demand's gap begins with a line the kubelet serves as another: the
