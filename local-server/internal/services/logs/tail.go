@@ -329,6 +329,13 @@ func fatalOf(err error) error {
 	return kubelet.FatalError(err)
 }
 
+// keepFatal keeps err for the tail's ending where it is fatal, and the first.
+func (t *tail) keepFatal(err error) {
+	if fatal := fatalOf(err); fatal != nil && t.fatal == nil {
+		t.fatal = fatal
+	}
+}
+
 // newTail is the tail of req from start, over claim, which it owes back, and reg, the
 // log file's registry.
 func newTail(s *Service, id cluster.ClusterID, claim *kubelet.Claim, reg *logsync.Registry, start pageCursor, grep *regexp.Regexp, req TailRequest) *tail {
@@ -1802,9 +1809,7 @@ func (t *tail) end(ctx context.Context, out chan<- TailFrame, err error) error {
 		return err
 	}
 	t.refused = err
-	if fatal := fatalOf(err); fatal != nil && t.fatal == nil {
-		t.fatal = fatal
-	}
+	t.keepFatal(err)
 	if err := t.collect(ctx, out); err != nil {
 		return err // coverage:ignore only a cancel as a tail ends
 	}
@@ -1863,9 +1868,7 @@ func (t *tail) collect(ctx context.Context, out chan<- TailFrame) error {
 		case <-ctx.Done(): // coverage:ignore only a cancel as a tail ends
 			return ctx.Err() // coverage:ignore only a cancel as a tail ends
 		}
-		if fatal := fatalOf(err); fatal != nil && t.fatal == nil {
-			t.fatal = fatal
-		}
+		t.keepFatal(err)
 		if ctx.Err() != nil {
 			return ctx.Err() // coverage:ignore only a cancel as a tail ends
 		}
@@ -1980,9 +1983,7 @@ func (t *tail) drainTo(ctx context.Context, out chan<- TailFrame, tr *tailReader
 // was taken, can beat the follow's change to the loop. A refusal that ended the follow
 // of a reader that left is its instance's exclusion (excludeLeft).
 func (t *tail) release(following *logsync.Following, syncer *logsync.Handle) {
-	if err := followFailure(following); err != nil && t.fatal == nil {
-		t.fatal = err
-	}
+	t.keepFatal(followFailure(following))
 	if following != nil || syncer != nil {
 		t.running.Go(func() { t.releaseNow(following, syncer) })
 	}
