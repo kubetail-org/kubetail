@@ -304,7 +304,7 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
      demand waiting in the syncer's queue, save nothing of the demand's.
    - A live `Failed` answer whose tries are spent on a failure a try may mend
      (`outageFailed`) walks what the read saved, and the next demand of the gap waits
-     (`outage.retryLater`). While its follow tries, it waits `Timing.RetryCap`: a quiet
+     (`tailReader.retryLater`). While its follow tries, it waits `Timing.RetryCap`: a quiet
      follow may commit nothing to wake the reader. With no follow trying, none or one
      that has ended, the failure holds the clock (`outage.demandFailed`) and the next
      demand goes at once. Either way a `Retry-After` its tries had no time for holds the

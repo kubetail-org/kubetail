@@ -163,7 +163,9 @@ func TestAnOutageAfterARecoveryHasItsOwnLimit(t *testing.T) {
 func TestAnOutageItsDemandsHold(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		var o outage
+		tl := liveTailOf(liveReader(nil, 0, web1Stream(), nil, logstore.Oldest))
+		tr := tl.containers[web1App].readers[0]
+		o := &tr.outage
 		o.observe(failing(time.Now(), false), testOutageLimit, time.Now())
 		time.Sleep(time.Minute)
 		first := time.Now()
@@ -171,21 +173,21 @@ func TestAnOutageItsDemandsHold(t *testing.T) {
 		o.demandFailed(errBroken, testOutageLimit, first)
 		assert.Equal(t, demandsHold, o.holder)
 		assert.Equal(t, first.Add(testOutageLimit), o.deadline())
-		assert.False(t, o.beforeRetry(first))
+		assert.False(t, tr.beforeRetry(first))
 
 		time.Sleep(time.Minute)
 		throttled := &kubelet.StatusError{Code: http.StatusTooManyRequests, RetryAfter: 30 * time.Second}
 		o.demandFailed(throttled, testOutageLimit, time.Now())
-		o.retryLater(throttled, time.Now(), 10*time.Second)
+		tr.retryLater(throttled, time.Now(), 10*time.Second)
 		assert.Equal(t, first.Add(testOutageLimit), o.deadline(), "a second failure of the demands")
-		assert.True(t, o.beforeRetry(time.Now()))
-		assert.Equal(t, time.Now().Add(30*time.Second), o.wakeAt(), "the longer of the waits")
+		assert.True(t, tr.beforeRetry(time.Now()))
+		assert.Equal(t, time.Now().Add(30*time.Second), tl.nextWake(), "the longer of the waits")
 		o.observe(logsync.FollowState{Connected: true}, testOutageLimit, time.Now())
-		assert.True(t, o.beforeRetry(time.Now()), "a follow that works stops the clock, not the wait")
+		assert.True(t, tr.beforeRetry(time.Now()), "a follow that works stops the clock, not the wait")
 		assert.Zero(t, o.deadline())
 
 		time.Sleep(30 * time.Second)
-		assert.False(t, o.beforeRetry(time.Now()))
+		assert.False(t, tr.beforeRetry(time.Now()))
 	})
 }
 
@@ -797,7 +799,7 @@ func TestADemandThatFailsAfterItsFollowEndedStartsItsOwnClock(t *testing.T) {
 		tr.state = readerReading
 		passFor(time.Second)
 		tl.observeFollow(tr, time.Now())
-		followDeadline := tl.outageWake()
+		followDeadline := tl.nextWake()
 		require.False(t, followDeadline.IsZero())
 		passFor(testOutageLimit - 10*time.Second)
 
@@ -808,11 +810,11 @@ func TestADemandThatFailsAfterItsFollowEndedStartsItsOwnClock(t *testing.T) {
 		walk, err := tl.answered(t.Context(), demandAnswer{reader: tr, demand: &d, outcome: logsync.Outcome{Ending: logsync.Failed, Cause: errBroken}})
 		require.NoError(t, err)
 		assert.True(t, walk, "a reader with no follow tries again")
-		assert.Equal(t, failed.Add(testOutageLimit), tl.outageWake())
-		assert.True(t, tl.outageWake().After(followDeadline))
+		assert.Equal(t, failed.Add(testOutageLimit), tl.nextWake())
+		assert.True(t, tl.nextWake().After(followDeadline))
 
 		tl.observeFollow(tr, time.Now())
-		assert.Equal(t, failed.Add(testOutageLimit), tl.outageWake(), "the follow's last change")
+		assert.Equal(t, failed.Add(testOutageLimit), tl.nextWake(), "the follow's last change")
 		assert.Equal(t, readerReading, tr.state)
 	})
 }
@@ -891,7 +893,7 @@ func TestALiveDemandThatFailsWithAnEdgeWalksWhatItSaved(t *testing.T) {
 		require.NoError(t, err)
 		assert.True(t, walk)
 		assert.Zero(t, tr.outage.holder, "the follow holds the clock")
-		assert.Equal(t, time.Now().Add(logsync.DefaultTiming.RetryCap), tr.outage.retryAt)
+		assert.Equal(t, time.Now().Add(logsync.DefaultTiming.RetryCap), tr.retryAt)
 	})
 }
 
@@ -985,7 +987,7 @@ func TestADemandInFlightEndsWhenItsOutageRunsOut(t *testing.T) {
 		tl.observeOverdue(time.Now())
 		require.True(t, tr.outage.ranOut)
 		requireResolveAsked(t, tl)
-		assert.True(t, tl.outageWake().IsZero(), "no wake once the outage ran out")
+		assert.True(t, tl.nextWake().IsZero(), "no wake once the outage ran out")
 
 		require.NoError(t, tl.reconcile(t.Context(), nil))
 		assert.Equal(t, readerLeaving, tr.state)

@@ -18,6 +18,7 @@ package logs
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"sync/atomic"
 	"time"
@@ -164,12 +165,41 @@ type liveState struct {
 	// outage is the clock of the instance's failing follow or, with no follow trying,
 	// of its failing demands: the zero outage while none runs.
 	outage outage
+	// retryAt is when the reader's next demand may be sent after one whose tries were
+	// spent, whoever holds the clock: zero for at once.
+	retryAt time.Time
 }
 
 // demandHasSaved is whether tr's last demand's own read has written a line
 // (liveState.demandSaved).
 func (tr *tailReader) demandHasSaved() bool {
 	return tr.demandSaved != nil && tr.demandSaved.Load()
+}
+
+// retryLater holds the reader's next demand back after one that failed at now by
+// cause, its tries spent: for wait, or longer where the server asked for longer
+// (kubelet.StatusError.RetryAfter).
+func (tr *tailReader) retryLater(cause error, now time.Time, wait time.Duration) {
+	if se, ok := errors.AsType[*kubelet.StatusError](cause); ok {
+		wait = max(wait, se.RetryAfter)
+	}
+	tr.retryAt = time.Time{}
+	if wait > 0 {
+		tr.retryAt = now.Add(wait)
+	}
+}
+
+// beforeRetry is whether now is too soon for the instance's next demand (retryAt).
+func (tr *tailReader) beforeRetry(now time.Time) bool {
+	return now.Before(tr.retryAt)
+}
+
+// demandsWorked ends what the reader's demands set: a demand worked, or met an answer
+// the tail waits out. Its next demand goes at once, and the clock ends where its
+// demands hold it.
+func (tr *tailReader) demandsWorked() {
+	tr.retryAt = time.Time{}
+	tr.outage.endDemands()
 }
 
 // ready is whether tr has a walk to make now: it reads, with no demand in flight, and

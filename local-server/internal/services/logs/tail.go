@@ -1248,7 +1248,7 @@ func (t *tail) live(ctx context.Context, out chan<- TailFrame) error {
 		// due is the wait for the first outage to run out, or for its next demand's
 		// time, nil while none asks.
 		var due <-chan time.Time
-		if at := t.outageWake(); !at.IsZero() {
+		if at := t.nextWake(); !at.IsZero() {
 			due = time.After(time.Until(at))
 		}
 		select {
@@ -1456,7 +1456,7 @@ func (t *tail) followUnserved(ctx context.Context, out chan<- TailFrame, tr *tai
 // outage ends.
 func (t *tail) unfollow(tr *tailReader) {
 	t.release(tr.following, nil)
-	tr.following, tr.outage = nil, outage{}
+	tr.following, tr.outage, tr.retryAt = nil, outage{}, time.Time{}
 	tr.r.lookAgain()
 }
 
@@ -1588,10 +1588,10 @@ func (t *tail) followsFailure() error {
 // once more, as a page's is, and a third fails the tail: the reader would never leave
 // the gap. Each demand reads under limits of its own (demandLimits). A reader that
 // stops cancels it (tailReader.stopDemand). A demand the server asked to wait for is
-// not sent (outage.beforeRetry): the reader waits at the gap, and the loop wakes it
+// not sent (tailReader.beforeRetry): the reader waits at the gap, and the loop wakes it
 // when the time has come (observeOverdue).
 func (t *tail) demand(ctx context.Context, tr *tailReader, d logsync.Demand) error {
-	if tr.outage.ranOut || tr.outage.beforeRetry(time.Now()) {
+	if tr.outage.ranOut || tr.beforeRetry(time.Now()) {
 		tr.idle = true
 		return nil
 	}
@@ -1680,11 +1680,11 @@ func (t *tail) answered(ctx context.Context, a demandAnswer) (walk bool, err err
 			return false, errCutWithNoEdge
 		}
 		tr.r.proved, tr.covered = o.Proved, &at
-		tr.outage.endDemands()
+		tr.demandsWorked()
 		return true, nil
 	case logsync.Live:
 		tr.covered, tr.idle = nil, !woken
-		tr.outage.endDemands()
+		tr.demandsWorked()
 		return woken, nil
 	case logsync.Ended, logsync.Failed:
 		// The walk that follows, an exclusion's drain, the next resolve's or the next
@@ -1699,7 +1699,7 @@ func (t *tail) answered(ctx context.Context, a demandAnswer) (walk bool, err err
 			t.unfollow(tr)
 			return true, nil
 		case failureMoved:
-			tr.outage.endDemands()
+			tr.demandsWorked()
 			return t.awaitView(tr, woken), nil
 		case failureExcludes:
 			switch kubelet.FailureKind(o.Cause) {
@@ -1707,7 +1707,7 @@ func (t *tail) answered(ctx context.Context, a demandAnswer) (walk bool, err err
 				return t.outageFailed(tr, o), nil
 			case kubelet.FailDenied, kubelet.FailEnded:
 				if o.Stale {
-					tr.outage.endDemands()
+					tr.demandsWorked()
 					return t.awaitView(tr, woken), nil
 				}
 				t.exclude(ctx, tr, readExclusion(tr.r.st, o.Cause))
@@ -1716,7 +1716,7 @@ func (t *tail) answered(ctx context.Context, a demandAnswer) (walk bool, err err
 		}
 	case logsync.Replaced:
 		tr.covered = nil
-		tr.outage.endDemands()
+		tr.demandsWorked()
 		// The read proved the stretch up to the lines it saved.
 		tr.r.proved = o.Proved
 		if tr.r.st.ask() != tr.asked {
@@ -1738,7 +1738,7 @@ var errUnknownEnding = errors.New("logs: a demand ended as none does")
 
 // outageFailed takes o, the answer to tr's demand whose tries are spent on a failure a
 // try may mend, and answers whether the reader walks again now. It walks what the read
-// saved, and its next demand of the gap waits (outage.retryLater). With its follow
+// saved, and its next demand of the gap waits (tailReader.retryLater). With its follow
 // trying, the follow holds the clock (observeFollow), and the demand waits the
 // follow's longest backoff, since a quiet follow may commit nothing to wake the
 // reader. With no follow trying, none or one that has ended, the failure holds the
@@ -1751,7 +1751,7 @@ func (t *tail) outageFailed(tr *tailReader, o logsync.Outcome) bool {
 		if tr.demandHasSaved() {
 			// It saved a line before it failed: a try that worked, so the failure starts
 			// a clock of its own.
-			tr.outage.endDemands()
+			tr.demandsWorked()
 		}
 		tr.outage.demandFailed(o.Cause, t.s.set.outageLimit, now)
 		if tr.outage.runOut(now) {
@@ -1763,7 +1763,7 @@ func (t *tail) outageFailed(tr *tailReader, o logsync.Outcome) bool {
 		}
 		wait = 0
 	}
-	tr.outage.retryLater(o.Cause, now, wait)
+	tr.retryLater(o.Cause, now, wait)
 	return true
 }
 
