@@ -196,7 +196,7 @@ overrides:
   lodash: ^4.18.0
   minimatch: ^11.0.25
   immutable: ^4.3.9
-  js-yaml: ^4.3.2
+  js-yaml: ^4.3.3
   picomatch: ^4.0.4
   postcss: ^8.5.23
   rollup: ^4.59.0
@@ -204,7 +204,7 @@ overrides:
   source-map-js: ^1.2.2
   tmp: ^0.2.5
   undici: ^7.30.1
-  ws: ^8.23.0
+  ws: ^8.23.4
   yaml: ^2.8.3
   zod: ^4.6.7
 
@@ -214,7 +214,7 @@ importers:
     dependencies:
       '@apollo/client':
         specifier: 4.3.12
-        version: 4.3.12(graphql-ws@6.5.0(graphql@17.1.0)(ws@8.23.0))(graphql@17.1.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(rxjs@7.8.2)
+        version: 4.3.12(graphql-ws@6.5.0(graphql@17.1.0)(ws@8.23.4))(graphql@17.1.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(rxjs@7.8.2)
       '@base-ui/react':
         specifier: ^1.10.0
         version: 1.10.0(@date-fns/tz@1.5.0)(@types/react@19.3.4)(date-fns@4.4.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -253,7 +253,7 @@ importers:
         version: 17.1.0
       graphql-ws:
         specifier: ^6.5.0
-        version: 6.5.0(graphql@17.1.0)(ws@8.23.0)
+        version: 6.5.0(graphql@17.1.0)(ws@8.23.4)
       jotai:
         specifier: ^3.1.0
         version: 3.1.0(@types/react@19.3.4)(react@19.3.1)
@@ -2453,7 +2453,7 @@ packages:
       '@fastify/websocket': ^10 || ^11
       crossws: ~0.3 || ~0.4
       graphql: ^15.10.1 || ^16 || ^17
-      ws: ^8.23.0
+      ws: ^8.23.4
     peerDependenciesMeta:
       '@fastify/websocket':
         optional: true
@@ -2556,12 +2556,12 @@ packages:
   isomorphic-ws@5.0.0:
     resolution: {integrity: sha512-muId7Zzn9ywDsyXgTIafTry2sV3nySZeUDe6YedVd1Hvuuep5AsIlqK+XefWpYTyJG5e503F2xIuT2lcU6rCSw==}
     peerDependencies:
-      ws: ^8.23.0
+      ws: ^8.23.4
 
   isows@1.0.7:
     resolution: {integrity: sha512-I1fSfDCZL5P0v33sVqeTDSpcstAg/N+wF5HS033mogOVIp4B+oHC7oOCsA3axAbBSGTJ8QubbNmnIRN/h8U7hg==}
     peerDependencies:
-      ws: ^8.23.0
+      ws: ^8.23.4
 
   jiti@2.7.0:
     resolution: {integrity: sha512-AC/7JofJvZGrrneWNaEnJeOLUx+JlGt7tNa0wZiRPT4MY1wmfKjt2+6O2p2uz2+skll8OZZmJMNqeke7kKbNgQ==}
@@ -2591,8 +2591,8 @@ packages:
   js-tokens@4.0.0:
     resolution: {integrity: sha512-RdJUflcE3cUzKiMqQgsCu06FPu9UdIJO0beYbPhHN4k6apgJtifcoCtT9bcxOpYBtpD2kCM6Sbzg4CausW/PKQ==}
 
-  js-yaml@4.3.2:
-    resolution: {integrity: sha512-SFNOvSJ+Dgf/9An904Yx+CgSlIPCkIpao4qo51lpee25TIRejdH3rhR4EZMGoNx3/TP3O+wzWuiTFl4sqbltzA==}
+  js-yaml@4.3.3:
+    resolution: {integrity: sha512-Ba8qCsNXxvfnGJyExbqwstn5IFwq8XC2HkzWmJasttDy0B+wDPhZ6CfwcSpSUcgjChic8VBPQG0yumFhofT0rQ==}
     hasBin: true
 
   jsdom@31.3.0:
@@ -3408,8 +3408,8 @@ packages:
     resolution: {integrity: sha512-42AtmgqjV+X1VpdOfyTGOYRi0/zsoLqtXQckTmqTeybT+BDIbM/Guxo7x3pE2vtpr1ok6xRqM9OpBe+Jyoqyww==}
     engines: {node: '>=18'}
 
-  ws@8.23.0:
-    resolution: {integrity: sha512-wCkmX8QMOrKjgO8HW2WyDbTSGeqkocxgDzS9iR79rEAexty6/2qzilx3Ag8Tqf9ykop3irLKle0MtVn5qjVnoQ==}
+  ws@8.23.4:
+    resolution: {integrity: sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw==}
     engines: {node: '>=10.0.0'}
     peerDependencies:
       bufferutil: ^4.0.1
@@ -3458,7 +3458,7 @@ snapshots:
 
   '@adobe/css-tools@4.5.0': {}
 
-  '@apollo/client@4.3.12(graphql-ws@6.5.0(graphql@17.1.0)(ws@8.23.0))(graphql@17.1.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(rxjs@7.8.2)':
+  '@apollo/client@4.3.12(graphql-ws@6.5.0(graphql@17.1.0)(ws@8.23.4))(graphql@17.1.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(rxjs@7.8.2)':
     dependencies:
       '@graphql-typed-document-node/core': 3.3.0(graphql@17.1.0)
       '@wry/caches': 1.0.1
@@ -3470,7 +3470,7 @@ snapshots:
       rxjs: 7.8.2
       tslib: 2.8.1
     optionalDependencies:
-      graphql-ws: 6.5.0(graphql@17.1.0)(ws@8.23.0)
+      graphql-ws: 6.5.0(graphql@17.1.0)(ws@8.23.4)
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
 
@@ -3954,10 +3954,10 @@ snapshots:
       '@graphql-tools/utils': 12.1.0(graphql@17.1.0)
       '@whatwg-node/disposablestack': 0.0.6
       graphql: 17.1.0
-      graphql-ws: 6.5.0(graphql@17.1.0)(ws@8.23.0)
-      isows: 1.0.7(ws@8.23.0)
+      graphql-ws: 6.5.0(graphql@17.1.0)(ws@8.23.4)
+      isows: 1.0.7(ws@8.23.4)
       tslib: 2.8.1
-      ws: 8.23.0
+      ws: 8.23.4
     transitivePeerDependencies:
       - '@fastify/websocket'
       - bufferutil
@@ -3984,9 +3984,9 @@ snapshots:
       '@graphql-tools/utils': 13.2.1(graphql@17.1.0)
       '@types/ws': 8.18.2
       graphql: 17.1.0
-      isomorphic-ws: 5.0.0(ws@8.23.0)
+      isomorphic-ws: 5.0.0(ws@8.23.4)
       tslib: 2.8.1
-      ws: 8.23.0
+      ws: 8.23.4
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
@@ -4121,10 +4121,10 @@ snapshots:
       '@whatwg-node/fetch': 0.12.1
       '@whatwg-node/promise-helpers': 2.0.1
       graphql: 17.1.0
-      isomorphic-ws: 5.0.0(ws@8.23.0)
+      isomorphic-ws: 5.0.0(ws@8.23.4)
       sync-fetch: 0.7.1
       tslib: 2.8.1
-      ws: 8.23.0
+      ws: 8.23.4
     transitivePeerDependencies:
       - '@fastify/websocket'
       - '@types/node'
@@ -5041,7 +5041,7 @@ snapshots:
   cosmiconfig@8.3.6(typescript@7.1.2):
     dependencies:
       import-fresh: 3.3.1
-      js-yaml: 4.3.2
+      js-yaml: 4.3.3
       parse-json: 5.2.0
       path-type: 4.0.0
     optionalDependencies:
@@ -5051,7 +5051,7 @@ snapshots:
     dependencies:
       env-paths: 2.2.1
       import-fresh: 3.3.1
-      js-yaml: 4.3.2
+      js-yaml: 4.3.3
       parse-json: 5.2.0
     optionalDependencies:
       typescript: 7.1.2
@@ -5285,11 +5285,11 @@ snapshots:
       graphql: 17.1.0
       tslib: 2.8.1
 
-  graphql-ws@6.5.0(graphql@17.1.0)(ws@8.23.0):
+  graphql-ws@6.5.0(graphql@17.1.0)(ws@8.23.4):
     dependencies:
       graphql: 17.1.0
     optionalDependencies:
-      ws: 8.23.0
+      ws: 8.23.4
 
   graphql@17.1.0: {}
 
@@ -5369,13 +5369,13 @@ snapshots:
 
   is-windows@1.0.2: {}
 
-  isomorphic-ws@5.0.0(ws@8.23.0):
+  isomorphic-ws@5.0.0(ws@8.23.4):
     dependencies:
-      ws: 8.23.0
+      ws: 8.23.4
 
-  isows@1.0.7(ws@8.23.0):
+  isows@1.0.7(ws@8.23.4):
     dependencies:
-      ws: 8.23.0
+      ws: 8.23.4
 
   jiti@2.7.0: {}
 
@@ -5392,7 +5392,7 @@ snapshots:
 
   js-tokens@4.0.0: {}
 
-  js-yaml@4.3.2:
+  js-yaml@4.3.3:
     dependencies:
       argparse: 2.0.1
 
@@ -6112,7 +6112,7 @@ snapshots:
       string-width: 7.2.0
       strip-ansi: 7.2.0
 
-  ws@8.23.0: {}
+  ws@8.23.4: {}
 
   xml-name-validator@5.0.0: {}
 
