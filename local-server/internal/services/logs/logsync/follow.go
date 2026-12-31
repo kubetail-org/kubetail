@@ -253,8 +253,8 @@ func (s *syncer) startFollow(ctx context.Context, from *Edge, b kubelet.Backend,
 	defer reg.mu.Unlock()
 	// A caller that gave up while the start waited publishes none.
 	err = ctx.Err()
-	if reg.closed {
-		err = errClosing
+	if refused := reg.refuses_UNSAFE(); refused != nil {
+		err = refused
 	}
 	if err != nil {
 		_ = tail.Close(ctx, nil)
@@ -281,21 +281,23 @@ func (s *syncer) startFollow(ctx context.Context, from *Edge, b kubelet.Backend,
 	return f, nil
 }
 
-// errClosing is a follow asked for once the registry's close has begun.
+// errClosing is a follow asked for, or a read cut, once the registry's close has
+// begun.
 var errClosing = fmt.Errorf("logsync: the registry is closing: %w", logstore.ErrClosed)
 
 // joinFollow takes a hold on the syncer's running follow and returns it, nil with
 // none. It joins no follow that is ending: stopping is then that follow's done, which
-// closes once the follow has left its syncer. Once the registry's close has begun it
-// takes none: the close ends that follow. Nor does a caller whose ctx has ended,
+// closes once the follow has left its syncer. Once the registry's close has begun, or
+// its file has closed, it takes none: either ends that follow. Nor does a caller whose ctx has ended,
 // however long it waited for its turn or the lock.
 func (s *syncer) joinFollow(ctx context.Context) (f *follow, stopping <-chan struct{}, err error) {
 	s.reg.mu.Lock()
 	defer s.reg.mu.Unlock()
 	f = s.follow.Load()
+	refused := s.reg.refuses_UNSAFE()
 	switch {
-	case s.reg.closed:
-		return nil, nil, errClosing
+	case refused != nil:
+		return nil, nil, refused
 	case ctx.Err() != nil:
 		return nil, nil, ctx.Err()
 	case f == nil:

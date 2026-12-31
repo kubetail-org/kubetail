@@ -79,7 +79,7 @@ func (p *modelPager) Fetch(_ context.Context, _ cluster.ClusterID, req FetchRequ
 	if short && (cur.dir == logline.Newer && req.Cursor == nil || cur.dir == logline.Older && !page.more) {
 		notices = append(notices, Notice{Code: refusal.CodePaddingShort, Message: "fewer lines lie before since than the padding asks for"})
 	}
-	return FetchResponse{Request: ran, ResolvedAt: cur.resolvedAt, Records: page.records, Notices: notices, Page: p.cursorsOf(view, cur, page, req.Cursor == nil)}, nil
+	return FetchResponse{Request: ran, ResolvedAt: cur.resolvedAt, Dir: cur.dir, Records: page.records, Notices: notices, Page: p.cursorsOf(view, cur, page, req.Cursor == nil)}, nil
 }
 
 // copyWindow is window with moments of its own, so a change to one does not change

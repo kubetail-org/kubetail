@@ -58,6 +58,8 @@ import (
 //   - A read that l or a loud second cuts ends Cut (backwardRead.cut). The read
 //     spends its limits, and reads one window past them: the one-second window, so a
 //     demand whose limits are spent still reads one.
+//   - A read the connection's retirement cuts past a completed window ends Cut there,
+//     as kubelet.ErrRetired.
 //   - A read that fails drops the window it is in, and answers a failedTry, which
 //     tried judges: its edge is the oldest line written, or the start of the empty
 //     windows that completed below it, which it proves, and the next try links up
@@ -182,6 +184,10 @@ func (s *syncer) backward(ctx context.Context, h *Handle, d Demand, e edges, l *
 	}
 	switch {
 	case kubelet.FailureKind(r.Err) == kubelet.FailLimit, r.Err == nil && r.Short:
+		return b.cut(r), nil
+	case errors.Is(r.Err, kubelet.ErrRetired) && !r.Stop.IsZero():
+		// The connection's retirement cut the read past a completed window: the page
+		// ends there. One cut before any window is a failure, which tried reads again.
 		return b.cut(r), nil
 	case r.Err != nil:
 		// The completed windows are written. The window the read failed inside is
@@ -334,12 +340,13 @@ func (b *backwardRead) unjoined(ctx, rctx context.Context, nj *notJoined) (Outco
 	return out, ctx.Err()
 }
 
-// cut is the outcome of r, a read a limit or a loud second cut: Cut, at r's stop. The
-// windows that completed are written, the one the read stopped inside dropped.
+// cut is the outcome of r, a read a limit, a loud second or the connection's
+// retirement cut: Cut, at r's stop. The windows that completed are written, the one
+// the read stopped inside dropped.
 //
-//   - A limit cuts the read between windows. Its edge is the oldest line of the last
-//     window to complete, or where that window held no line, the window's start, which
-//     Proved holds up to the oldest line written.
+//   - A limit cuts the read between windows, a retirement inside one. Its edge is the
+//     oldest line of the last window to complete, or where that window held no line,
+//     the window's start, which Proved holds up to the oldest line written.
 //   - A loud second cuts it at the second's top, the edge's: the page is cut there, and
 //     the next reads on below it. Proved holds the second up to the oldest line written,
 //     though the read left lines there, so the walk to the edge passes over them.

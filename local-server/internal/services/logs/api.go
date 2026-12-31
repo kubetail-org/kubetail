@@ -122,10 +122,13 @@ type Page struct {
 // the page cursor holds. ResolvedAt is the first page's clock. Notices is never
 // nil: empty with nothing to say. Excluded is every exclusion in effect, the
 // request's, its cursor's and the page's own, nil with none. One of an instance the
-// view no longer reads is in effect nowhere, and is left out.
+// view no longer reads is in effect nowhere, and is left out. Dir is the way the page
+// read: a page of fewer lines keeps those at the end it read from, the oldest going
+// Newer and the newest going Older.
 type FetchResponse struct {
 	Request    FetchRequest
 	ResolvedAt time.Time
+	Dir        logline.Direction
 	Page       Page
 	Records    []logline.Record
 	Notices    []Notice

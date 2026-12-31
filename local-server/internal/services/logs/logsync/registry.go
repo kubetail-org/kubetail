@@ -14,11 +14,9 @@
 
 package logsync
 
-//lint:file-ignore U1000 the engine's skeleton: a body not built yet is what calls this
-
 import (
+	"cmp"
 	"context"
-	"fmt"
 	"sync"
 	"time"
 
@@ -26,6 +24,7 @@ import (
 
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/kubelet"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstore"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/refusal"
 )
 
 // Timing is every wait a registry's syncers keep beside a caller's tries, each a field
@@ -85,9 +84,15 @@ type Registry struct {
 	locate Locate
 	open   OpenBackend
 	timing Timing
-	// ctx ends every syncer's read when the registry closes, with the close's cause.
-	ctx    context.Context
-	cancel context.CancelCauseFunc
+	// ctx ends every syncer's read when the registry closes, with the close's cause, or
+	// when the file under it closes, with errFileClosed. unwatch stops the file's close
+	// ending it.
+	ctx     context.Context
+	cancel  context.CancelCauseFunc
+	unwatch func() bool
+	// fileCtx is the file's own context. It ends as the file's close begins, and ctx
+	// some time after: the watch runs on a goroutine of its own.
+	fileCtx context.Context
 	// mu guards syncers, each syncer's handles and closed.
 	mu      sync.Mutex
 	syncers map[int64]*syncer
@@ -106,13 +111,23 @@ type Registry struct {
 // claim on the log file, and closes it in Close. It owes a Close.
 func NewRegistry(file *logstore.Store, locate Locate, open OpenBackend, timing Timing) *Registry {
 	ctx, cancel := context.WithCancelCause(context.Background())
+	unwatch := func() bool { return false }
+	fileCtx, err := file.Context()
+	if err != nil {
+		cancel(errFileClosed)
+		fileCtx = ctx
+	} else {
+		// The file closing under the registry, as a cache's clear closes it, ends every
+		// syncer, and so every demand waiting on one.
+		unwatch = context.AfterFunc(fileCtx, func() { cancel(errFileClosed) })
+	}
 	after := timing.After
 	if after == nil {
 		after = time.After
 	}
 	return &Registry{
-		file: file, locate: locate, open: open, timing: timing, ctx: ctx, cancel: cancel, syncers: map[int64]*syncer{},
-		after: after,
+		file: file, locate: locate, open: open, timing: timing, ctx: ctx, cancel: cancel, unwatch: unwatch, fileCtx: fileCtx,
+		syncers: map[int64]*syncer{}, after: after,
 	}
 }
 
@@ -132,13 +147,14 @@ func (r *Registry) PutStreams(ctx context.Context, rows []logstore.Stream) ([]in
 // Handle is caller's handle on the syncer of inst, filed at row, starting the syncer
 // if none runs. A syncer ends when it has no request, no follow and no handle: once
 // its last handle is released it removes itself from the registry under mu, so the
-// next caller starts another. Once Close has begun it starts nothing and refuses with
-// logstore.ErrClosed, so no goroutine starts behind Close's wait.
+// next caller starts another. Once Close has begun, or the file has closed, it starts
+// nothing and refuses with the close's cause (refuses_UNSAFE), so no goroutine starts
+// behind Close's wait.
 func (r *Registry) Handle(row int64, inst Instance, caller Caller) (*Handle, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.closed {
-		return nil, fmt.Errorf("logsync: the registry is closing: %w", logstore.ErrClosed)
+	if err := r.refuses_UNSAFE(); err != nil {
+		return nil, err
 	}
 	s, ok := r.syncers[row]
 	if !ok {
@@ -166,25 +182,75 @@ func (r *Registry) Stamp(ctx context.Context, chunks []logstore.Chunk) error {
 	return r.file.Stamp(ctx, chunks)
 }
 
-// Context ends once the registry's close has begun, with the close's cause: the file is
-// closing or closed under its callers.
+// Context ends once the registry's close has begun, with the close's cause, or once the
+// file has closed under it, with errFileClosed: the file is closing or closed under its
+// callers.
 func (r *Registry) Context() context.Context {
 	return r.ctx
 }
 
+// cause is why the registry has ended, nil while it runs: its close's cause, or
+// errFileClosed once the file has closed under it. It reads the file's own context,
+// which ends before ctx does.
+func (r *Registry) cause() error {
+	if err := context.Cause(r.ctx); err != nil {
+		return err
+	}
+	if r.fileCtx.Err() != nil {
+		return errFileClosed
+	}
+	return nil
+}
+
+// refuses_UNSAFE is why the registry starts no syncer and no follow, and lets none be
+// joined, nil while it does: its close's cause once the close has begun, errFileClosed
+// once the file has closed under it.
+func (r *Registry) refuses_UNSAFE() error {
+	if err := r.cause(); err != nil {
+		return err
+	}
+	if r.closed {
+		return errClosing
+	}
+	return nil
+}
+
+// callerEnded is the error of a demand whose ctx has ended: the registry's cause where
+// it has ended too, since a tail's ctx ends with its registry, else ctx's own.
+func (r *Registry) callerEnded(ctx context.Context) error {
+	return cmp.Or(r.cause(), ctx.Err())
+}
+
+// endedBy is the error of a demand the registry's end cut, whose read ended with err,
+// nil for a demand that was waiting: the registry's cause. A refusal or a fatal failure
+// the read met first (kubelet.FatalError) stays the demand's answer, as it does ahead
+// of a caller's cancel.
+func (r *Registry) endedBy(err error) error {
+	if _, refused := refusal.As(err); refused || kubelet.FatalError(err) != nil {
+		return err
+	}
+	return cmp.Or(r.cause(), errSyncerEnded)
+}
+
 // Close cancels every syncer's read, waits for every goroutine of the registry, then
-// closes the file. A waiting demand gets an error.
+// closes the file. A waiting demand gets an error. The wait is bounded only where each
+// call under a read's write honours its context: Store.WriteHeld behind a sweep, a
+// Locate's reopen of the mirror and Tail.Close's closing batch do not.
 func (r *Registry) Close() error {
 	return r.CloseWith(nil)
 }
 
-// CloseWith is Close, with cause as why: what Context ends with.
+// CloseWith is Close, with cause as why: what Context ends with, errClosing for nil.
 func (r *Registry) CloseWith(cause error) error {
+	if cause == nil {
+		cause = errClosing
+	}
 	r.mu.Lock()
 	r.closed = true
 	// Under mu, so a caller refused for the close finds its cause.
 	r.cancel(cause)
 	r.mu.Unlock()
+	r.unwatch()
 	r.running.Wait()
 	return r.file.Close()
 }

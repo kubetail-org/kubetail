@@ -72,17 +72,19 @@ var (
 
 // Tool is LogsRead, over the cluster service whose mirror it checks against and
 // the log service it reads through. now is the clock a duration is measured back
-// from and readTimeout the page's deadline: time.Now and readTimeout, or a test's.
+// from, readTimeout the page's deadline and inlineLimit the most bytes a result
+// carries: time.Now, readTimeout and tools.InlineLimit, or a test's.
 type Tool struct {
 	svc         cluster.Service
 	logs        Fetcher
 	now         func() time.Time
 	readTimeout time.Duration
+	inlineLimit int
 }
 
 // New is the tool over svc and logs.
 func New(svc cluster.Service, logs Fetcher) *Tool {
-	return &Tool{svc: svc, logs: logs, now: time.Now, readTimeout: readTimeout}
+	return &Tool{svc: svc, logs: logs, now: time.Now, readTimeout: readTimeout, inlineLimit: tools.InlineLimit}
 }
 
 func (t *Tool) Definition() llm.ToolDefinition {
@@ -128,20 +130,41 @@ func (t *Tool) RunShown(ctx context.Context, rt tools.Runtime, raw json.RawMessa
 	defer cancel()
 	req := in.request(view.LogsScopeInput)
 	req.ServerUID = rt.ServerUID
-	resp, err := t.logs.Fetch(readCtx, rt.ClusterID, req)
-	switch {
-	// Before the deadline: a server move ends the run however the read ended.
-	case errors.Is(err, cluster.ErrIdentityMismatch):
-		return logsinput.RefusalIn(rt, err), true, nil
-	case err != nil && errors.Is(readCtx.Err(), context.DeadlineExceeded):
-		return `{"error":"timed-out"}`, true, nil
-	case err != nil:
-		return logsinput.RefusalIn(rt, err), true, nil
+	for {
+		resp, err := t.logs.Fetch(readCtx, rt.ClusterID, req)
+		switch {
+		// Before the deadline: a server move ends the run however the read ended.
+		case errors.Is(err, cluster.ErrIdentityMismatch):
+			return logsinput.RefusalIn(rt, err), true, nil
+		case err != nil && errors.Is(readCtx.Err(), context.DeadlineExceeded):
+			return `{"error":"timed-out"}`, true, nil
+		case err != nil:
+			return logsinput.RefusalIn(rt, err), true, nil
+		}
+		s := sampleOf(resp)
+		header := s.header(in, notes)
+		if text := s.output(header); len(text) <= t.inlineLimit {
+			read := s.action()
+			return text, false, &tools.Action{Description: in.Description, LogsRead: &read}
+		}
+		// The header's tokens are printed whole, a line per stream each, so a wide
+		// page's lines get what the header leaves of the limit: the page is read again
+		// with as many lines as fit, which its request line then prints. The count is
+		// always under the page's, so the loop ends.
+		fit := s.fitting(t.inlineLimit - len(header))
+		if fit == 0 && len(s.records) <= 1 {
+			// Not one line fits beside the header. A token cut to fit reads on from
+			// nowhere, so the page is refused.
+			return logsinput.Result(map[string]any{"error": "too-large", "message": tooLarge}), true, nil
+		}
+		// A page of one line prints shorter tokens than this one, so it is tried
+		// before the page is refused.
+		req.PageSize = max(fit, 1)
 	}
-	s := sampleOf(resp)
-	read := s.action()
-	return s.output(in, notes), false, &tools.Action{Description: in.Description, LogsRead: &read}
 }
+
+// tooLarge is what the model reads of a page whose header leaves no room for a line.
+const tooLarge = "not one line of this page fits beside its header: lower max_message_bytes, or start a new read of fewer pods"
 
 // Run is RunShown with the action dropped.
 func (t *Tool) Run(ctx context.Context, rt tools.Runtime, raw json.RawMessage) (string, bool) {

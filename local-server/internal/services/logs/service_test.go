@@ -17,12 +17,32 @@ package logs
 import (
 	"errors"
 	"testing"
+	"time"
 
-	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster"
-	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstore"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/kubetail-org/kubetail/local-server/internal/lib/testutil"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstest"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstore"
 )
+
+// A tail whose open panics gives back its place in the service, so Close does not wait
+// for it.
+func TestATailWhoseOpenPanicsLeavesTheService(t *testing.T) {
+	t.Parallel()
+	svc, _ := serviceOver(t, sharedMirror(t), newLogServer())
+	svc.set.now = func() time.Time { panic("boom") }
+
+	assert.PanicsWithValue(t, "boom", func() {
+		_, _ = svc.TailFromCursor(t.Context(), "7", TailRequest{Scope: web1Scope})
+	})
+
+	closed := make(chan error, 1)
+	go func() { closed <- svc.Close() }()
+	assert.NoError(t, testutil.Recv(t, closed, "the service's close"))
+}
 
 // A pod is gone when the cache's own mirror, read active and trusted, lacks it.
 // Anything less sure — another cache active, one still syncing, one that holds no
@@ -90,22 +110,52 @@ func TestASweepRemovesTheStreamsOfGonePods(t *testing.T) {
 	assert.Len(t, rowsOf(t, svc, f, "web-1"), 1)
 }
 
-// Only a panic of code not built yet is recovered: any other goes on, and a call that
-// does not panic keeps its own answer.
-func TestRecoverUnbuiltLetsAnyOtherPanicGoOn(t *testing.T) {
+// Close ends a page and a tail that are open, and returns once the page has answered
+// and the tail's stream has ended: the page fails with the close, the tail's frames
+// close though nobody takes them, with an error and no Ended frame (G42), and a page or
+// a tail asked for after is refused.
+func TestCloseEndsAnOpenPageAndTail(t *testing.T) {
 	t.Parallel()
-	recovered := func(p any) (err error) {
-		defer recoverUnbuilt(&err)
-		if p == nil {
-			return errors.New("its own")
+	server := newLogServer()
+	server.Add("prod/web-1/app", logstest.LineEvery(3)...)
+	server.Add("prod/web-2/app", logstest.LineEvery(3)...)
+	// The page's first GET is held until the test ends: the page waits on it.
+	held, release := make(chan struct{}), make(chan struct{})
+	server.OnRequest = func(n int) {
+		if n == 0 {
+			close(held)
+			<-release
 		}
-		panic(p)
 	}
+	svc, _ := serviceOver(t, sharedMirror(t), server)
+	t.Cleanup(func() { close(release) })
+	page := make(chan error, 1)
+	go func() {
+		_, err := svc.Fetch(t.Context(), "7", FetchRequest{Sources: podSource("web-2", false, "app").Sources, PageFrom: PageFromFirst, Since: timeAt(0)})
+		page <- err
+	}()
+	testutil.RecvClosed(t, held, "the page's GET")
+	tail, err := svc.TailFromCursor(t.Context(), "7", TailRequest{Scope: web1Scope, Since: timeAt(0)})
+	require.NoError(t, err)
 
-	assert.EqualError(t, recovered(nil), "its own")
-	assert.EqualError(t, recovered("not implemented: step 9"), "logs: not implemented: step 9")
-	assert.PanicsWithValue(t, "index out of range", func() { _ = recovered("index out of range") })
-	assert.PanicsWithValue(t, 7, func() { _ = recovered(7) })
+	require.NoError(t, svc.Close())
+
+	assert.ErrorIs(t, testutil.Recv(t, page, "the page's end"), errServiceClosed)
+	// Close waited for the tail's stream, so its frames are closed already.
+	for open := true; open; {
+		var f TailFrame
+		select {
+		case f, open = <-tail.Frames.Frames:
+			assert.Nil(t, f.Ended)
+		default:
+			t.Fatal("Close returned before the tail's frames closed")
+		}
+	}
+	assert.ErrorIs(t, tail.Frames.Err(), logstore.ErrClosed)
+	_, err = svc.Fetch(t.Context(), "7", FetchRequest{Sources: web1Scope.Sources, PageFrom: PageFromFirst})
+	assert.ErrorIs(t, err, logstore.ErrClosed)
+	_, err = svc.TailFromCursor(t.Context(), "7", TailRequest{Scope: web1Scope})
+	assert.ErrorIs(t, err, logstore.ErrClosed)
 }
 
 // Clear empties a cache's log file and leaves it usable; Remove retires it for good.

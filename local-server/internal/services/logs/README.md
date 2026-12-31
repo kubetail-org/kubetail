@@ -5,8 +5,7 @@ This document is the contract of Local-Server's log service. It says what a call
 engine works is in `CLAUDE.md`.
 
 On `wip/logging-refactor` it describes the engine being built. The spec in
-`docs/specs/logging-refactor/` says which steps are done. A request that needs a step not built
-yet returns an error.
+`docs/specs/logging-refactor/` says which steps are done.
 
 ## What you can rely on
 
@@ -1163,7 +1162,7 @@ sends a notice that names `web-1`'s previous log, then A's lines up to 10:00:04,
 | Every source is finished or gone | `Ended`, `finished`, after their last lines, naming each gone source once |
 | The view grows past 100 containers | `Ended`, `too-many` |
 | The view no longer fits the read limits of the cluster cache | `Ended`, `too-many` |
-| The log file closes or fails, or a watch of the cluster cache fails | An error, with no frame |
+| The log file closes or fails, a watch of the cluster cache fails, or Local-Server shuts down | An error, with no frame |
 | The caller cancels | Nothing: no frame and no error |
 
 A tail delivers what the log file holds of each instance it reads before it ends, a hole

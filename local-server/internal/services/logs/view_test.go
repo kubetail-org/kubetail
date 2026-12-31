@@ -669,7 +669,7 @@ func TestAReconcileOverAClearedLogFileFailsTheTail(t *testing.T) {
 }
 
 // A joiner whose handle cannot be taken, its log file cleared after its row was
-// filed, fails the tail with the file's error: it reads nothing.
+// filed, fails the tail with the clear's refusal: it reads nothing.
 func TestAJoinerWhoseHandleCannotBeTakenFailsTheTail(t *testing.T) {
 	t.Parallel()
 	svc, f := followService(t, webServer())
@@ -681,7 +681,7 @@ func TestAJoinerWhoseHandleCannotBeTakenFailsTheTail(t *testing.T) {
 	tr := tl.newReader(web1Stream(), ids[0])
 	require.NoError(t, svc.Clear(int64(f.active.Cache.ID)))
 
-	require.ErrorIs(t, tl.readLive(t.Context(), tr), logstore.ErrClosed)
+	require.ErrorIs(t, tl.readLive(t.Context(), tr), errCacheCleared)
 	assert.Nil(t, tr.syncer)
 	assert.Empty(t, tl.ready)
 }

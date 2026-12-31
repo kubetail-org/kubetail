@@ -16,6 +16,7 @@ package logsread
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -48,14 +49,36 @@ func sampleOf(resp logs.FetchResponse) sample {
 	return s
 }
 
-// output is the sample as the model reads it: the header, then one line per
-// record, each marked with its place in the window.
-func (s sample) output(in input, notes []logsinput.Note) string {
-	lines := []string{s.header(in, notes)}
-	for _, rec := range s.records {
-		lines = append(lines, logsinput.LineText(rec, logsinput.PlaceOf(rec, s.resp)))
+// lines is each record as the model reads it, marked with its place in the window.
+func (s sample) lines() []string {
+	lines := make([]string, len(s.records))
+	for i, rec := range s.records {
+		lines[i] = logsinput.LineText(rec, logsinput.PlaceOf(rec, s.resp))
 	}
-	return strings.Join(lines, "\n")
+	return lines
+}
+
+// output is the sample as the model reads it: header, then one line per record.
+func (s sample) output(header string) string {
+	return strings.Join(append([]string{header}, s.lines()...), "\n")
+}
+
+// fitting is how many of the sample's records print within room bytes, each with the
+// newline before it, counted from the end a page of fewer lines keeps
+// (logs.FetchResponse.Dir). It counts a record whole: its hole's line, timestamp,
+// stream and marks as well as its message.
+func (s sample) fitting(room int) int {
+	lines := s.lines()
+	if s.resp.Dir == logline.Older {
+		slices.Reverse(lines)
+	}
+	for i, line := range lines {
+		room -= len("\n") + len(line)
+		if room < 0 {
+			return i
+		}
+	}
+	return len(lines)
 }
 
 // header is the lines before the records: the read in words, the request as it

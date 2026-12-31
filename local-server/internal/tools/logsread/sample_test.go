@@ -12,13 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//go:build pending
-
 package logsread
 
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -27,19 +26,22 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstest"
 	"github.com/kubetail-org/kubetail/local-server/internal/tools"
 	"github.com/kubetail-org/kubetail/local-server/internal/tools/internal/logsinput"
 	"github.com/kubetail-org/kubetail/local-server/internal/tools/internal/logsinput/logsinputtest"
 )
 
-// The widest page prints both its tokens whole, next reading on, and its header
-// leaves the lines their whole budget under tools.InlineLimit. The page is a
-// realistic worst case: 100 pods named as a Deployment names them, a 30-character
-// namespace, 64-hex runtime ids, a page in the middle of the window, so prev and
-// next both carry a line per stream, its messages filling max_page_bytes. Each
-// line's stamp and stream take it past the limit, and the result is saved to a
-// file, as every tool's is.
+// The widest page prints both its tokens whole, and its lines get what the header
+// leaves of tools.InlineLimit: the whole result fits it, the page holds fewer lines
+// than it asked for, its request line says how many, and next reads on from where it
+// ended.
+// The page is a realistic worst case: 100 pods named as a Deployment names them,
+// a 30-character namespace, 64-hex runtime ids, a page in the middle of the
+// window, so prev and next both carry a line per stream, its messages filling
+// max_page_bytes.
 func TestTheWidestPagePrintsItsTokensWhole(t *testing.T) {
 	t.Parallel()
 	ns, deployment := strings.Repeat("n", 30), strings.Repeat("d", 30)
@@ -67,12 +69,97 @@ func TestTheWidestPagePrintsItsTokensWhole(t *testing.T) {
 
 	text, read := readOf(t, l, `{"cursor":"`+next+`","page_size":100}`)
 
-	require.Len(t, read.Lines, 100)
 	prev, next, _ := pageOf(t, text)
 	require.NotEmpty(t, prev)
 	require.NotEmpty(t, next)
 	header, _, _ := strings.Cut(text, "\n2026-")
-	assert.LessOrEqual(t, len(header)+logsinput.SampleBudget, tools.InlineLimit, "header %d bytes", len(header))
-	after, _ := readOf(t, l, `{"cursor":"`+next+`","page_size":100}`)
-	assert.Len(t, messagesOf(after), 100)
+	n := len(read.Lines)
+	require.NotZero(t, n)
+	assert.Less(t, n, 100, "header %d bytes", len(header))
+	assert.LessOrEqual(t, len(text), tools.InlineLimit)
+	assert.Contains(t, header, fmt.Sprintf(" page_size=%d ", n))
+	// Each second holds a line per pod, a millisecond apart: the next page starts at
+	// the line after this one's last.
+	_, after := readOf(t, l, `{"cursor":"`+next+`","page_size":100}`)
+	require.NotEmpty(t, after.Lines)
+	nth := func(at time.Time) int { return at.Second()*100 + at.Nanosecond()/int(time.Millisecond) }
+	assert.Equal(t, nth(read.Lines[n-1].Timestamp)+1, nth(after.Lines[0].Timestamp))
+}
+
+// A page over the limit is read again with fewer lines: every line is counted as it
+// prints, its timestamp and stream as well as its message. The limit sits half a line
+// under the whole page, so a token a few bytes longer or shorter changes nothing.
+func TestAPageOverTheLimitIsReadAgainWithFewerLines(t *testing.T) {
+	t.Parallel()
+	msg := strings.Repeat("x", 2000)
+	l := webappLogs(t, msg, msg, msg, msg)
+	whole, read := readOf(t, l, webapp+`}`)
+	require.Len(t, read.Lines, 4)
+	tool := New(l.Service, l.Logs)
+	tool.now = func() time.Time { return clock }
+	tool.readTimeout = time.Hour
+	tool.inlineLimit = len(whole) - 1000
+
+	text, isError, shown := tool.RunShown(t.Context(), tools.Runtime{ClusterID: "7"}, json.RawMessage(webapp+`}`))
+
+	require.False(t, isError, text)
+	n := len(shown.LogsRead.Lines)
+	assert.Less(t, n, 4)
+	assert.NotZero(t, n)
+	assert.LessOrEqual(t, len(text), tool.inlineLimit)
+	assert.Contains(t, text, fmt.Sprintf(" page_size=%d ", n))
+	prev, _, _ := pageOf(t, text)
+	assert.NotEmpty(t, prev, "the lines left out are the next page's")
+}
+
+// A page read toward older lines keeps its newest when it is read again, so the lines
+// that fit are counted from there: one long old line costs the page that line, not
+// every line after it.
+func TestAPageReadOlderKeepsTheNewestLinesThatFit(t *testing.T) {
+	t.Parallel()
+	l := webappLogs(t, strings.Repeat("x", 2000), "one", "two", "three")
+	whole, read := readOf(t, l, webapp+`}`)
+	require.Len(t, read.Lines, 4)
+	tool := New(l.Service, l.Logs)
+	tool.now = func() time.Time { return clock }
+	tool.readTimeout = time.Hour
+	tool.inlineLimit = len(whole) - 100
+
+	text, isError, shown := tool.RunShown(t.Context(), tools.Runtime{ClusterID: "7"}, json.RawMessage(webapp+`}`))
+
+	require.False(t, isError, text)
+	assert.Equal(t, []string{"one", "two", "three"}, messagesOf(text))
+	assert.Len(t, shown.LogsRead.Lines, 3)
+	assert.LessOrEqual(t, len(text), tool.inlineLimit)
+}
+
+// A sample counts every record that prints within room, each with the newline before
+// it, and one fewer a byte short of that.
+func TestASampleCountsTheRecordsThatFit(t *testing.T) {
+	t.Parallel()
+	s := sampleOf(logs.FetchResponse{Records: []logline.Record{
+		{Timestamp: clock, Message: "one", Stream: logline.StreamKey{Namespace: "prod", PodName: "web-1", ContainerName: "app"}},
+		{Timestamp: clock.Add(time.Second), Message: "two", Stream: logline.StreamKey{Namespace: "prod", PodName: "web-1", ContainerName: "app"}},
+	}})
+	room := len(s.output(""))
+
+	assert.Equal(t, 2, s.fitting(room))
+	assert.Equal(t, 1, s.fitting(room-1))
+}
+
+// A page whose header leaves no room for one line is refused, never cut: a cut token
+// reads on from nowhere.
+func TestAPageWithNoRoomForALineIsRefused(t *testing.T) {
+	t.Parallel()
+	l := webappLogs(t, "one", "two")
+	tool := New(l.Service, l.Logs)
+	tool.now = func() time.Time { return clock }
+	tool.readTimeout = time.Hour
+	tool.inlineLimit = 100
+
+	text, isError, shown := tool.RunShown(t.Context(), tools.Runtime{ClusterID: "7"}, json.RawMessage(webapp+`}`))
+
+	assert.True(t, isError)
+	assert.Nil(t, shown)
+	assert.JSONEq(t, `{"error":"too-large","message":"`+tooLarge+`"}`, text)
 }

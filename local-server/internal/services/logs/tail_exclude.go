@@ -14,8 +14,6 @@
 
 package logs
 
-//lint:file-ignore U1000 the engine's skeleton: a body not built yet is what calls this
-
 import (
 	"context"
 

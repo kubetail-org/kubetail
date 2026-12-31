@@ -18,8 +18,10 @@ import (
 	"context"
 	"errors"
 	"math"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -293,7 +295,7 @@ func TestARegistryThatClosesWritesWhatItsReadReceived(t *testing.T) {
 	testutil.RecvClosed(t, received, "the read's fifth line")
 	require.NoError(t, reg.Close())
 
-	assert.ErrorIs(t, testutil.Recv(t, done, "the demand's end"), context.Canceled)
+	assert.ErrorIs(t, testutil.Recv(t, done, "the demand's end"), logstore.ErrClosed)
 	again, _ := web1File(t, files)
 	after := NewRegistry(again, servesWeb1, nil, DefaultTiming)
 	t.Cleanup(func() { assert.NoError(t, after.Close()) })
@@ -549,6 +551,96 @@ func TestAClosedRegistryStartsNoSyncer(t *testing.T) {
 	_, err := reg.Handle(row, web1, Caller{})
 
 	assert.ErrorIs(t, err, logstore.ErrClosed)
+}
+
+// A registry made over a file that has closed starts no syncer.
+func TestARegistryOverAClosedFileStartsNoSyncer(t *testing.T) {
+	t.Parallel()
+	files := testFiles(t, noJanitor)
+	file, row := web1File(t, files)
+	require.NoError(t, files.Clear(1))
+	reg := NewRegistry(file, servesWeb1, nil, DefaultTiming)
+	t.Cleanup(func() { _ = reg.Close() })
+
+	_, err := reg.Handle(row, web1, Caller{})
+
+	assert.ErrorIs(t, err, logstore.ErrClosed)
+}
+
+// The file closing under a syncer, as a cache's clear closes it, ends the syncer: a
+// demand waiting on its read and one waiting in its queue each end with an error, and
+// the registry starts no syncer after.
+func TestTheFilesCloseEndsEveryWaitingDemand(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		files := testFiles(t, noJanitor)
+		file, row := web1File(t, files)
+		reg := NewRegistry(file, servesWeb1, nil, DefaultTiming)
+		t.Cleanup(func() { _ = reg.Close() })
+		b := web1Backend()
+		b.Script(logstest.Answer{Hold: make(chan struct{})})
+		reading, queued := make(chan error, 1), make(chan error, 1)
+		go func() {
+			_, err := handleOn(t, reg, row, b).Cover(t.Context(), Demand{At: from(10), Want: 10, Keep: keepAll})
+			reading <- err
+		}()
+		synctest.Wait()
+		go func() {
+			_, err := handleOn(t, reg, row, b).Cover(t.Context(), Demand{At: from(30), Want: 10, Keep: keepAll})
+			queued <- err
+		}()
+		synctest.Wait()
+		require.Len(t, b.Requests(), 1, "the second demand waits behind the first")
+
+		require.NoError(t, files.Clear(1))
+
+		assert.ErrorIs(t, <-reading, logstore.ErrClosed)
+		assert.ErrorIs(t, <-queued, logstore.ErrClosed)
+		_, err := reg.Handle(row, web1, Caller{})
+		assert.ErrorIs(t, err, logstore.ErrClosed)
+	})
+}
+
+// The registry's close waits for a write stalled in a Locate that does not honour its
+// context, as the mirror's reopen does not, past WriteGrace, then returns once the
+// Locate does, with no goroutine of the registry left (synctest's end checks it).
+func TestTheRegistrysCloseWaitsForAStalledLocateThenReturns(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		b := web1Backend()
+		stalled, release := make(chan struct{}), make(chan struct{})
+		var once sync.Once
+		locate := func(context.Context, Instance) (kubelet.Log, bool, error) {
+			// The locate before the read's write, its GET sent, stalls.
+			if len(b.Requests()) > 0 {
+				once.Do(func() { close(stalled) })
+				<-release
+			}
+			return web1Log, true, nil
+		}
+		reg, row := testRegistry(t, noJanitor, locate)
+		done := make(chan error, 1)
+		go func() {
+			_, err := handleOn(t, reg, row, b).Cover(t.Context(), Demand{At: from(10), Want: 10, Keep: keepAll})
+			done <- err
+		}()
+		<-stalled
+		closed := make(chan error, 1)
+		go func() { closed <- reg.Close() }()
+
+		// Fake time, past the write's grace: the close still waits.
+		time.Sleep(2 * DefaultTiming.WriteGrace)
+		synctest.Wait()
+		select {
+		case <-closed:
+			t.Fatal("the close returned under a stalled locate")
+		default:
+		}
+		close(release)
+
+		require.NoError(t, <-closed)
+		assert.ErrorIs(t, <-done, logstore.ErrClosed)
+	})
 }
 
 // A file that fails a read fails the demand.

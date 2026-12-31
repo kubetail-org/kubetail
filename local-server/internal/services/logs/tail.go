@@ -14,8 +14,6 @@
 
 package logs
 
-//lint:file-ignore U1000 the engine's skeleton: a body not built yet is what calls this
-
 import (
 	"context"
 	"iter"
@@ -41,15 +39,26 @@ import (
 // then excluded, and the tail goes on. An ending the user can read is an Ended frame;
 // a cancel ends it with no frame and no error.
 func (s *Service) TailFromCursor(ctx context.Context, id cluster.ClusterID, req TailRequest) (resp TailResponse, err error) {
-	// Deferred before the recover, so it runs after it and sees an unbuilt panic's
-	// error: a tail that does not open gives back what it holds.
+	// The stream reads the end of the caller's ctx as no failure. The tail's own ends
+	// with the service's close too, which is one.
+	caller := ctx
+	ctx, leave, err := s.admit(ctx)
+	if err != nil {
+		return TailResponse{}, err
+	}
+	// A tail that opens hands on what it holds. Keyed on handing over, not on err, so
+	// a panic gives back too.
 	var tl *tail
+	handed := false
 	defer func() {
-		if err != nil && tl != nil {
+		if handed {
+			return
+		}
+		if tl != nil {
 			tl.close()
 		}
+		leave()
 	}()
-	defer recoverUnbuilt(&err)
 
 	req, c, grep, err := tailStartCursor(req, s.set.now())
 	if err != nil {
@@ -74,10 +83,20 @@ func (s *Service) TailFromCursor(ctx context.Context, id cluster.ClusterID, req 
 	if err := tl.open(ctx, resolved); err != nil {
 		return TailResponse{}, err
 	}
-	frames := cluster.NewStream(ctx, func(ctx context.Context, out chan<- TailFrame) (err error) {
-		defer recoverUnbuilt(&err)
-		return sendEnded(ctx, out, tl.runWhileOpen(ctx, out))
+	frames := cluster.NewStream(caller, func(_ context.Context, out chan<- TailFrame) error {
+		err := sendEnded(ctx, out, tl.runWhileOpen(ctx, out))
+		if err != nil && ctx.Err() != nil {
+			return context.Cause(ctx)
+		}
+		return err
 	})
+	handed = true
+	// The tail leaves once its stream has recorded its ending and closed its frames,
+	// so Close returns with no stream still ending.
+	go func() {
+		<-frames.Done()
+		leave()
+	}()
 	return TailResponse{Request: tl.req, ResolvedAt: c.window.resolvedAt, Frames: frames}, nil
 }
 

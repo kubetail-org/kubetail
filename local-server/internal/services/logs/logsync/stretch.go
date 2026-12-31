@@ -35,7 +35,7 @@ var errUnsaved = errors.New("logsync: the follow did not save the lines it held"
 // tries, with no failure to name.
 var errDisconnected = errors.New("logsync: the follow is not connected")
 
-// errFileClosed is a demand waiting for a commit when the file closed.
+// errFileClosed is a demand, or a registry, that the file's close ended.
 var errFileClosed = fmt.Errorf("logsync: the file closed: %w", logstore.ErrClosed)
 
 // since is the place the follow's stretch lies past: Committed, else start before the
@@ -171,7 +171,7 @@ type demandLook struct {
 	// unsaved is the commit wait's timer having fired, and disconnected the timer of
 	// the wait for a follow that is not connected.
 	unsaved, disconnected bool
-	// ended is the syncer or the file having ended, nil before.
+	// ended is why the registry has ended (Registry.cause), nil before.
 	ended error
 }
 
@@ -256,7 +256,7 @@ func (h *Handle) atFollow(ctx context.Context, d Demand) (Outcome, bool, error) 
 	// A closed file refuses the demand, though its follow is still there.
 	file, err := h.s.reg.file.Context()
 	if err != nil {
-		return Outcome{}, true, err
+		return Outcome{}, true, h.s.reg.endedBy(err)
 	}
 	// commits is the file's bus, listened to from the first wait on.
 	var commits *conflate.Receiver[int64, struct{}]
@@ -265,10 +265,13 @@ func (h *Handle) atFollow(ctx context.Context, d Demand) (Outcome, bool, error) 
 	var read *followRead
 	for {
 		// A demand whose ctx has ended gets no answer, whatever the follow would give.
-		if err := ctx.Err(); err != nil {
-			return Outcome{}, true, err
+		if ctx.Err() != nil {
+			return Outcome{}, true, h.s.reg.callerEnded(ctx)
 		}
-		v.ended = h.ended(file)
+		// The registry's cause is there as its close begins, or its file's: the syncer
+		// ends some time after, and the bus's receivers learn of a closed file later
+		// still.
+		v.ended = h.s.reg.cause()
 		l := f.look()
 		v.connected, v.since, v.held, v.failure = l.connected, l.since, l.held, l.failure
 		// Checked after the look: a follow takes itself from its syncer before it
@@ -323,23 +326,9 @@ func (h *Handle) atFollow(ctx context.Context, d Demand) (Outcome, bool, error) 
 		case <-disconnected:
 			v.disconnected = true
 		case <-ctx.Done():
-		case <-h.s.done:
+		case <-h.s.reg.ctx.Done():
 		}
 	}
-}
-
-// ended is the error a demand at the follow's stretch ends with once its syncer or
-// its file has, nil before. file is the file's context: it ends as the close begins,
-// where the bus's receivers learn of the close some time after.
-func (h *Handle) ended(file context.Context) error {
-	select {
-	case <-h.s.done:
-		return errSyncerEnded
-	case <-file.Done():
-		return errFileClosed
-	default:
-	}
-	return nil
 }
 
 // failedAtFollow is a demand at the follow's stretch ending Failed for cause.
