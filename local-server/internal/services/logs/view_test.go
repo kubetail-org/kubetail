@@ -1028,6 +1028,35 @@ func TestATailThatEndsWhileAReaderJoinsGivesBackItsFollow(t *testing.T) {
 	followClosed(t, s)
 }
 
+// The tail ends while a reader in the view joins, before its loop takes the follow's
+// answer. The ask then owns the follow and the handle and gives each back: the tail's
+// close gives the handle back no second time.
+func TestATailThatEndsWhileAReaderJoinsGivesBackItsHandleOnce(t *testing.T) {
+	t.Parallel()
+	s := webServer()
+	svc, f := followService(t, s)
+	tl, tr, _, end := joiningTail(t, svc, f, s)
+	h := tr.syncer
+	var mu sync.Mutex
+	releases := 0
+	release := tl.releaseHandle
+	tl.releaseHandle = func(got *logsync.Handle) {
+		release(got)
+		mu.Lock()
+		defer mu.Unlock()
+		if got == h {
+			releases++
+		}
+	}
+
+	end()
+
+	mu.Lock()
+	defer mu.Unlock()
+	assert.Equal(t, 1, releases)
+	followClosed(t, s)
+}
+
 // A reader that read its instance to its end still holds its handle and its follow.
 // Once its pod is deleted, the tail drops it and gives both back.
 func TestATailGivesBackWhatADeletedPodsDoneReaderHolds(t *testing.T) {

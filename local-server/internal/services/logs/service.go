@@ -42,6 +42,9 @@ type Service struct {
 	set      settings
 	// covering wraps the syncer of each page reader of a row, nil outside tests.
 	covering func(row int64, c coverer) coverer
+	// tookHandle and gaveHandle are told of each handle a tail takes and each it gives
+	// back, nil outside tests.
+	tookHandle, gaveHandle func(*logsync.Handle)
 
 	// mu guards caches and closed.
 	mu     sync.Mutex

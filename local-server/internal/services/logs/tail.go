@@ -289,6 +289,13 @@ func newTail(s *Service, id cluster.ClusterID, claim *kubelet.Claim, reg *logsyn
 
 		releaseHandle: (*logsync.Handle).Release,
 	}
+	// A tail built by a test may have no service.
+	if s != nil && s.gaveHandle != nil {
+		t.releaseHandle = func(h *logsync.Handle) {
+			s.gaveHandle(h)
+			h.Release()
+		}
+	}
 	t.resolve = func(ctx context.Context) (resolvedScope, error) {
 		return resolveWith(ctx, t.s.clusters, t.id, t.serverUID, t.start.scope, true, t.podsHeld())
 	}
@@ -382,6 +389,9 @@ func (t *tail) take(tr *tailReader) error {
 		return err
 	}
 	tr.syncer, tr.r.syncer = h, h
+	if t.s.tookHandle != nil {
+		t.s.tookHandle(h)
+	}
 	if t.s.covering != nil {
 		tr.r.syncer = t.s.covering(tr.r.row, h)
 	}
@@ -607,10 +617,15 @@ func (t *tail) releaseNow(following *logsync.Following, syncer *logsync.Handle) 
 }
 
 // close releases what the tail holds: its follows, its syncers, its watches and the
-// claim.
+// claim. A joining reader's handle is its ask's, which gave it back as the loop ended
+// (readLive).
 func (t *tail) close() {
 	for tr := range t.readers() {
-		t.releaseNow(tr.following, tr.syncer)
+		syncer := tr.syncer
+		if tr.state == readerJoining {
+			syncer = nil
+		}
+		t.releaseNow(tr.following, syncer)
 	}
 	if t.view != nil {
 		t.view.stop()
