@@ -39,7 +39,9 @@ type follow struct {
 	view atomic.Pointer[followView]
 	// holders counts the Followings not yet released, under the registry's mu. Beside
 	// it, unheldSince is when the last of them was released, and grace the timer that
-	// stops the follow once it has gone Timing.Grace with none, nil with none running.
+	// stops the follow once it has gone Timing.Grace with none, nil with none armed.
+	// An armed timer is counted in the registry's running until it is stopped or its
+	// call returns, so Close waits for a grace that ran out as it began.
 	holders     int
 	unheldSince time.Time
 	grace       *time.Timer
@@ -312,16 +314,29 @@ func (s *syncer) joinFollow(ctx context.Context) (f *follow, stopping <-chan str
 		return nil, f.done, nil
 	}
 	f.holders++
-	f.stopGrace_UNSAFE()
+	f.stopGrace_UNSAFE(s.reg)
 	return f, nil, nil
 }
 
-// stopGrace_UNSAFE stops the follow's grace, if one runs.
-func (f *follow) stopGrace_UNSAFE() {
-	if f.grace != nil {
-		f.grace.Stop()
-		f.grace = nil
+// startGrace_UNSAFE arms the follow's grace: stopUnheld runs once it has gone d with
+// no holder. The follow is still its syncer's, so its run is counted in reg.running
+// and the count is not at zero.
+func (f *follow) startGrace_UNSAFE(s *syncer, d time.Duration) {
+	f.stopGrace_UNSAFE(s.reg)
+	s.reg.running.Add(1)
+	f.grace = time.AfterFunc(d, func() {
+		defer s.reg.running.Done()
+		f.stopUnheld(s)
+	})
+}
+
+// stopGrace_UNSAFE stops the follow's grace, if one is armed. A timer that has fired
+// gives back its own count.
+func (f *follow) stopGrace_UNSAFE(reg *Registry) {
+	if f.grace != nil && f.grace.Stop() {
+		reg.running.Done()
 	}
+	f.grace = nil
 }
 
 // followStart is where a new follow reads on from: the later of from and the row's
@@ -401,6 +416,9 @@ func (f *follow) run(ctx context.Context, s *syncer, b kubelet.Backend) {
 			wait = backoff(s.reg.timing, f.stalls-1)
 		default:
 			if fatal := kubelet.FatalError(err); fatal != nil {
+				// A try whose first locate failed marked nothing: no caller joins the
+				// follow once its state says it ended by this.
+				f.markEnding(s)
 				f.failed(fatal, err)
 				return
 			}
@@ -463,7 +481,7 @@ func (f *follow) leave(s *syncer) {
 	s.keepSaved(f.read())
 	s.reg.mu.Lock()
 	s.follow.CompareAndSwap(f, nil)
-	f.stopGrace_UNSAFE()
+	f.stopGrace_UNSAFE(s.reg)
 	s.reg.mu.Unlock()
 	f.publish(func(v *followView) {
 		v.state.Ended = true
@@ -671,16 +689,23 @@ func (f *follow) try(ctx context.Context, s *syncer, b kubelet.Backend) (end try
 // mends, however the instance is served: the try is refused. So is another status
 // under 500 that answers for the instance: a previous log's as the stream-skipped
 // refusal of a log the node removed (unservedCause), a plain one where the mirror
-// bears it out (answersInstance). Any other failure is run's to end the follow by or
-// try again.
+// bears it out (answersFor). Any other failure is run's to end the follow by or try
+// again. A fatal failure of the mirror's lookup is the try's, in place of the status:
+// the follow ends by a cluster that answers as another server.
 func (s *syncer) failedGet(ctx context.Context, log kubelet.Log, err error) (tryEnd, error) {
 	switch kind := kubelet.FailureKind(err); {
 	case kind == kubelet.FailDenied:
 		return tryRefused, err
 	case kind == kubelet.FailEnded && log.Previous:
 		return tryRefused, unservedCause(err)
-	case kind == kubelet.FailEnded && s.answersInstance(ctx, nil, log):
-		return tryRefused, err
+	case kind == kubelet.FailEnded:
+		now, ok, lerr := s.locate(ctx, nil)
+		switch {
+		case kubelet.FatalError(lerr) != nil:
+			return tryFailed, lerr
+		case lerr == nil && ok && answersFor(log, now):
+			return tryRefused, err
+		}
 	}
 	return tryFailed, err
 }
@@ -823,7 +848,7 @@ func (h *Following) ReadReplaced() <-chan struct{} {
 }
 
 // Release lets go of the follow. The last holder's release starts its grace
-// (Timing.Grace), or with none ends it and waits for its chunk's close. A second
+// (Timing.Grace), or with none, zero or less, ends it and waits for its chunk's close. A second
 // release does nothing.
 func (h *Following) Release() {
 	h.released.Do(func() {
@@ -837,11 +862,11 @@ func (h *Following) Release() {
 			f.unheldSince = time.Now()
 			// A follow that has left its syncer has ended, and has no grace to run out.
 			if grace > 0 && s.follow.Load() == f {
-				f.grace = time.AfterFunc(grace, func() { f.stopUnheld(s) })
+				f.startGrace_UNSAFE(s, grace)
 			}
 		}
 		s.reg.mu.Unlock()
-		if last && grace == 0 {
+		if last && grace <= 0 {
 			f.stopUnheld(s)
 		}
 	})

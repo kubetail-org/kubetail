@@ -5369,3 +5369,25 @@ func TestAPageCutByTheServicesCloseFailsWithTheClose(t *testing.T) {
 		})
 	}
 }
+
+// A fatal failure a reader met first stays the page's error though the page's context
+// ends while its other readers stop, as the service's close ends it.
+func TestAReadersFatalFailureOutlivesThePagesCancel(t *testing.T) {
+	t.Parallel()
+	pq := &pageQuery{req: FetchRequest{PageSize: 3}}
+	ctx, cancel := context.WithCancelCause(t.Context())
+	defer cancel(nil)
+	unauthorized := refusal.New(refusal.CodeUnauthorized, "the cluster refused to show this log")
+	failing := scriptedReader(func(context.Context, int) (readerResult, error) { return readerResult{}, unauthorized })
+	// It stops for the failure, and the close cuts the page before it has.
+	stopping := scriptedReader(func(readCtx context.Context, _ int) (readerResult, error) {
+		<-readCtx.Done()
+		cancel(errServiceClosed)
+		return readerResult{}, readCtx.Err()
+	})
+
+	_, err := pq.readAll(ctx, []lineReader{stopping, failing})
+
+	assert.Equal(t, unauthorized, err)
+	assert.Equal(t, unauthorized, endedByClose(ctx, err))
+}

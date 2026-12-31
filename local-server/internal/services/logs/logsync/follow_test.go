@@ -1125,7 +1125,7 @@ func TestTheRegistrysCloseEndsAFollow(t *testing.T) {
 	})
 }
 
-// The registry's close, or its file's, ends a follow in its grace at once, its keep
+// The registry's close, or its file's, ends a follow in its grace at once, its timer
 // with it: the registry's close does not wait for the grace to run out.
 func TestTheRegistrysCloseEndsAFollowInItsGrace(t *testing.T) {
 	t.Parallel()
@@ -1158,6 +1158,82 @@ func TestTheRegistrysCloseEndsAFollowInItsGrace(t *testing.T) {
 			})
 		})
 	}
+}
+
+// A grace that runs out as the registry closes is the close's to wait for: its end
+// waits for the follow's turn, and returns once the close has ended the follow.
+func TestTheRegistrysCloseOverlapsAGraceThatRanOut(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		b := backendUpTo(30)
+		file, row := testFile(t, noJanitor)
+		reg, c := followRegistry(t, file, b, servesWeb1, DefaultTiming)
+		h := handleOn(t, reg, row, b)
+		hf, err := h.Follow(t.Context(), nil)
+		require.NoError(t, err)
+		synctest.Wait()
+		// The grace's end finds the follow's turn taken.
+		h.s.followTurn <- struct{}{}
+		hf.Release()
+		time.Sleep(DefaultTiming.Grace)
+		synctest.Wait()
+		require.False(t, ended(hf), "its end waits for the turn")
+
+		require.NoError(t, reg.Close())
+
+		assert.True(t, ended(hf))
+		assert.Equal(t, int32(0), c.out.Load())
+		<-h.s.followTurn
+	})
+}
+
+// A grace below zero ends the follow in its last release, as zero does.
+func TestAGraceBelowZeroEndsTheFollowInItsLastRelease(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		timing := DefaultTiming
+		timing.Grace = -time.Second
+		b := backendUpTo(30)
+		file, row := testFile(t, noJanitor)
+		reg, c := followRegistry(t, file, b, servesWeb1, timing)
+		hf, err := handleOn(t, reg, row, b).Follow(t.Context(), nil)
+		require.NoError(t, err)
+		synctest.Wait()
+
+		hf.Release()
+
+		assert.True(t, ended(hf))
+		assert.Equal(t, int32(0), c.out.Load())
+	})
+}
+
+// A follow whose GET a status under 500 failed, and whose mirror then answers as
+// another server, ends by the server: the status is not tried again.
+func TestAFollowEndsByAServerMoveMetWhileItJudgesAStatus(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		var located atomic.Int32
+		b := backendUpTo(30)
+		b.Script(logstest.Answer{Deny: &logstest.Denial{Code: http.StatusBadRequest, Message: "no"}})
+		file, row := testFile(t, noJanitor)
+		// The second locate is the one that judges the status.
+		reg, c := followRegistry(t, file, b, func(context.Context, Instance) (kubelet.Log, bool, error) {
+			if located.Add(1) == 2 {
+				return kubelet.Log{}, false, cluster.ErrIdentityMismatch
+			}
+			return web1Log, true, nil
+		}, noGrace)
+		saveUpTo(t, reg, row, 30)
+		hf := followOn(t, handleOn(t, reg, row, b), nil)
+		synctest.Wait()
+
+		require.True(t, ended(hf))
+		assert.ErrorIs(t, hf.State().EndedBy, cluster.ErrIdentityMismatch)
+		assert.Equal(t, int32(0), c.out.Load())
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		assert.Len(t, b.Requests(), 1)
+	})
 }
 
 // A follow does not start on a closed registry, nor once its close has begun while

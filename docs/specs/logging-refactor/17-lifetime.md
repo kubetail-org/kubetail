@@ -107,7 +107,8 @@ Built in this order. Each is one PR into `wip/logging-refactor`.
      through its grace. A `Following` holds the follow alone.
    - The last holder's release starts the grace, a timer (`follow.grace`) that stops the
      follow once it has gone `Timing.Grace` (`Retention.TailGrace`) with no holder. A join
-     or the follow's end stops the timer. A grace of zero ends the follow in the release.
+     or the follow's end stops the timer, and the registry's close waits for one that has
+     fired. A grace of zero or less ends the follow in the release.
      Either way `follow.stopUnheld` is the one place that stops it, under the follow's turn.
    - A follow in its grace whose writer falls behind or fails ends, in a try or in a
      backoff, where a held one reads again from now.

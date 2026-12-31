@@ -643,8 +643,8 @@ func (r endedReader) next(context.Context, int) (readerResult, error) {
 // readAll runs readers side by side, each until it has the page's lines plus one, and
 // answers how each went, in the readers' order. A reader's error or panic fails the
 // page and cancels the readers still going, as ctx's end does; a reader that has its
-// lines cancels none. The page's error is ctx's where ctx has ended, else the first
-// reader's to fail. It takes its readers so a test scripts them.
+// lines cancels none. The page's error is the first reader's to fail where that is
+// fatal (fatalOf), else ctx's where ctx has ended, else the first reader's to fail. It takes its readers so a test scripts them.
 func (pq *pageQuery) readAll(ctx context.Context, readers []lineReader) ([]readerResult, error) {
 	readCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -680,6 +680,11 @@ func (pq *pageQuery) readAll(ctx context.Context, readers []lineReader) ([]reade
 		if p != nil {
 			panic(p)
 		}
+	}
+	// A fatal failure a reader met first is the page's error though ctx has ended
+	// since, as it is a demand's.
+	if fatalOf(firstErr) != nil {
+		return nil, firstErr
 	}
 	// The caller's context ending is the page's error, whatever else a reader answered
 	// as it stopped.

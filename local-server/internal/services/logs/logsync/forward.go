@@ -619,7 +619,13 @@ func (s *syncer) locateServed(ctx context.Context, h *Handle) (kubelet.Log, erro
 // cannot bear out.
 func (s *syncer) answersInstance(ctx context.Context, h *Handle, log kubelet.Log) bool {
 	now, ok, err := s.locate(ctx, h)
-	return err == nil && ok && now.Key == log.Key && now.Previous == log.Previous && !log.Waiting && !now.Waiting
+	return err == nil && ok && answersFor(log, now)
+}
+
+// answersFor is whether a status that failed a plain GET of log answers for its
+// instance, which the mirror shows served as now after it (answersInstance).
+func answersFor(log, now kubelet.Log) bool {
+	return now.Key == log.Key && now.Previous == log.Previous && !log.Waiting && !now.Waiting
 }
 
 // ErrMoved is a read whose instance the mirror no longer shows where the read asked
