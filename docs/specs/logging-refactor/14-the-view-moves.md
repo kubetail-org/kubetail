@@ -18,7 +18,7 @@ Every example uses a Deployment `web` with two pods, `web-1` and `web-2`.
 | Layer | File | What |
 | --- | --- | --- |
 | Tail | `view.go` | The settle, `reconcile` |
-| Tail | `tail.go` | Mirror events in the loop. A source that is gone. `end`, for a view with no source left or over `MaxStreams` |
+| Tail | `tail_live.go`, `tail_ending.go`, `outlook.go` | Mirror events in the loop. A source that is gone. `end`, for a view with no source left or over `MaxStreams` |
 
 Nothing in the reader or the syncer changes.
 
@@ -129,7 +129,7 @@ Built in this order. Each is one PR into `wip/logging-refactor`.
      to 9 are task 2's, 11 to 14 task 3's.
 2. **A source that is gone.** Status: Done.
 
-   - `noteSources` (`gone.go`) reads each resolve for its sources. A pod named by itself is
+   - `noteSources` (`outlook.go`) reads each resolve for its sources. A pod named by itself is
      bound to its UID, in the tail's own copy of the scope, once the mirror shows it: a pod
      recreated under its name resolves as missing and is not read. A source bound to a UID,
      by the request or by the tail, is deleted while `deleted_objects` holds a deletion the
@@ -147,7 +147,7 @@ Built in this order. Each is one PR into `wip/logging-refactor`.
    - `end` ends a view whose every source is gone `finished`, naming each once, after the
      hole of each reader that left with one, and each hole the start cursor owes an instance
      the tail never read (`tail.unread`). The loop asks it after each `reconcile`, and
-     `endWith` sends its frame. `run` asks before catching up, so a view already gone at
+     `sendEnded` sends its frame. `run` asks before catching up, so a view already gone at
      open ends at once.
    - Cases 2 and 7 to 10, and a Deployment bound to its UID that is deleted before its pods,
      are tested through `TailFromCursor`; the rules on the resolve, on `end`, and on a
@@ -159,8 +159,8 @@ Built in this order. Each is one PR into `wip/logging-refactor`.
      for a cache's clear or removal, and `errServiceClosed` for its own close.
      `tail.runWhileOpen` runs the whole tail, catching up, going live and live, under a
      context the registry's ends (`Registry.Context`), so a tail with no reader, or one
-     waiting on a demand, ends too. Once the file has closed, `tail.ending` answers the
-     close's cause in place of whichever error the loop met it as. An ending the tail
+     waiting on a demand, ends too. Once the file has closed, `tail.endingAtClose` answers
+     the close's cause in place of whichever error the loop met it as. An ending the tail
      had reached stands: a refusal, one whose drain the close cut short too
      (`tail.refused`), and `ErrIdentityMismatch`, which the caller must not resume on.
      So does the tail's own cancel. `runWhileOpen` gives back the tail's claim and
@@ -182,13 +182,13 @@ Built in this order. Each is one PR into `wip/logging-refactor`.
      newest line the file holds of each reader before it sends any, and sends none past
      it: the follows still save, so a busy stream would keep the drain going for good.
      Each of its walks reads under bytes of its own, as a live turn does.
-   - `endWith` turns the refusal that ends the tail's loop into the `Ended` frame, and the
+   - `sendEnded` turns the refusal that ends the tail's loop into the `Ended` frame, and the
      tail ends with no error. It is the one place that does, and it reads
      `ErrIdentityMismatch` as `errIdentityMoved`, wherever the tail met it: a catch-up
      page's read, a live demand or a resolve.
    - Cases 11 to 14, the identity case and a source gone while a retry waits are tested
-     through `TailFromCursor`; `watchEnd`, `ending`, `retryResolve`, `end` and `endWith` each
-     on its own, and the turns a retry holds back on `live`.
+     through `TailFromCursor`; `watchEnd`, `endingAtClose`, `retryResolve`, `end` and
+     `sendEnded` each on its own, and the turns a retry holds back on `live`.
 
 ## Acceptance cases
 

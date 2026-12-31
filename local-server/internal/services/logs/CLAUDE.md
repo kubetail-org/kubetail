@@ -152,7 +152,7 @@ owns the log store and is the cluster service's `CacheFileOwner`.
 - **A timestamp a read replaced** (`is_replaced`) is given again, its oldest line with a hole
   (G47).
 
-### Tails (`tail.go`)
+### Tails (`tail*.go`)
 
 - **Either start is one page cursor** (`tailStartCursor`): a first page from `Since` or now, or
   the cursor with its `Until` and padding cleared. `Seen` merges in past the window too.
@@ -162,8 +162,7 @@ owns the log store and is the cluster service's `CacheFileOwner`.
   worked out from the latest resolve, never kept.
 - **A container's instances are sent in restart order**, which only the pod's status tells. No
   line is dropped to keep it.
-- **A done reader stays done; a stopped one keeps its watermark** and reads on at another
-  generation.
+- **A done reader stays done.**
 - **A later instance, excluded or not, waits until each earlier stops.**
 - A reader ended by an error sends one `stream-skipped` notice a generation, unless
   waiting to start or gone. An unserved previous log is named when found

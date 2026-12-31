@@ -18,7 +18,7 @@ Every example uses one container, `web-1`, whose old instance is A and whose new
 | Layer | File | What |
 | --- | --- | --- |
 | Tail | `instances.go` | A container's readers, in restart order. Whose turn it is |
-| Tail | `tail.go` | The wait for an earlier instance. The notice for a previous log |
+| Tail | `tail_live.go`, `tail.go` | The wait for an earlier instance. The notice for a previous log |
 
 Nothing in the reader changes; in the syncer, a follow that ends pings its row, as a commit does.
 Each instance has its own reader and its own syncer.
@@ -104,7 +104,7 @@ Built in this order. Each is one PR into `wip/logging-refactor`.
    - `instances.turn` is the earliest reader reading or joining. A reader done, stopped or left
      passes the turn on. It changes no state.
    - Acceptance cases 1 to 3.
-2. **An instance that holds up the next.** `tail.go`, with the turn in `instances.go`. Status:
+2. **An instance that holds up the next.** `tail_live.go`, with the turn in `instances.go`. Status:
    Done.
 
    - The live loop gives each container's turn by `instances.turn` (`takeTurn`). A later reader
@@ -170,7 +170,7 @@ Built in this order. Each is one PR into `wip/logging-refactor`.
      catching up, so the live part reads it from its place; one that read lines reads on from
      the page's cut.
    - A previous instance ends nothing and keeps nothing open: an unserved one is never
-     excluded, and `allGone` counts sources alone.
+     excluded, and whether every source is gone reads the sources alone (`tail.outlooks`).
    - Acceptance cases 6, 9, 10 and 13. Case 6 runs through `TailFromCursor` over a restart the
      mirror drives under an open tail, A's follow held until the tail has resolved it. Case 9
      runs over an opened tail and a pod that joins. Case 10 runs through `TailFromCursor` from

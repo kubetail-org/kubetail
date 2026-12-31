@@ -18,6 +18,7 @@ package logs
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"sync/atomic"
 	"time"
@@ -44,10 +45,6 @@ const (
 	// readerSkipped is a reader whose instance the tail is past (tail.past). It
 	// sent none of its lines.
 	readerSkipped
-	// readerStopped is a reader whose log is gone from the node. It keeps its place,
-	// and reads on when the view shows its instance at another generation. A reader a
-	// 403 ended is excluded, and is done.
-	readerStopped
 	// readerLeft is a reader whose instance left the view. It holds no handle and no
 	// follow, keeps its place, and reads on past the last line it sent when the view
 	// shows its instance again.
@@ -55,11 +52,13 @@ const (
 	// readerJoining is a reader whose instance joined the view, and whose follow is
 	// being asked for. It holds its handle, and reads once the follow is taken.
 	readerJoining
-	// readerExcluding is a reader whose instance the live part has excluded
-	// (tailReader.exclusion), and whose saved lines and notice are still to send, at
-	// its container's turn (tail.sendExcluded). It holds its handle and no follow, and
-	// asks the cluster nothing. Then it is readerExcluded.
-	readerExcluding
+	// readerLeaving is a reader the live part reads no more: its instance is excluded
+	// (tailReader.exclusion), or its pod deleted (tailReader.podDeleted). Its saved
+	// lines, and an excluded instance's notice, are still to send, at its container's
+	// turn (tail.sendLeaving). It holds its handle, no follow but an excluded one's
+	// until its turn, and asks the cluster nothing. Then it is readerExcluded, or
+	// readerLeft.
+	readerLeaving
 )
 
 // tailReader is one instance a tail reads: its reader, its edge, what it holds of the
@@ -71,15 +70,17 @@ type tailReader struct {
 	// edge is where catching up ends on the instance, nil for an empty log. With an
 	// edge that is a moment, the reader owes its first live line a hole (reader.hole).
 	edge *logsync.Edge
-	// exclusion is the exclusion of a readerExcluding or readerExcluded reader's
+	// exclusion is the exclusion of a readerLeaving or readerExcluded reader's
 	// instance.
 	exclusion Exclusion
 	// settled closes once the file holds every line the reads of a reader excluded
 	// live had to save (tail.settle), nil for any other reader. Its drain waits for it.
-	// settledAt is the newest line the file held of the instance then, which its drain
-	// sends nothing past: settle writes it before settled closes, and nil where it could
-	// not read the file.
+	// settling is whether the loop has yet to take the settle's end (tail.takeSettle):
+	// until then the reader waits for no turn. settledAt is the newest line the file
+	// held of the instance then, which its drain sends nothing past: settle writes it
+	// before settled closes, and nil where it could not read the file.
 	settled   <-chan struct{}
+	settling  bool
 	settledAt *logstore.Pos
 	// settleErr is why settle could not read settledAt: the drain fails with it, since
 	// without the bound it would send lines past the exclusion.
@@ -95,6 +96,10 @@ type tailReader struct {
 	// named is whether the tail has named the instance's previous log, which the cluster
 	// no longer serves (reader.unserved), in a notice.
 	named bool
+	// podDeleted is whether a resolve found the instance's pod deleted (noteSources). A
+	// deleted pod never comes back, and the mirror may forget it before the reader's
+	// turn comes.
+	podDeleted bool
 	// asked is the request that served the reader's instance when its demand was sent.
 	asked ask
 	catchUpState
@@ -156,12 +161,41 @@ type liveState struct {
 	// outage is the clock of the instance's failing follow or, with no follow trying,
 	// of its failing demands: the zero outage while none runs.
 	outage outage
+	// retryAt is when the reader's next demand may be sent after one whose tries were
+	// spent, whoever holds the clock: zero for at once.
+	retryAt time.Time
 }
 
 // demandHasSaved is whether tr's last demand's own read has written a line
 // (liveState.demandSaved).
 func (tr *tailReader) demandHasSaved() bool {
 	return tr.demandSaved != nil && tr.demandSaved.Load()
+}
+
+// retryLater holds the reader's next demand back after one that failed at now by
+// cause, its tries spent: for wait, or longer where the server asked for longer
+// (kubelet.StatusError.RetryAfter).
+func (tr *tailReader) retryLater(cause error, now time.Time, wait time.Duration) {
+	if se, ok := errors.AsType[*kubelet.StatusError](cause); ok {
+		wait = max(wait, se.RetryAfter)
+	}
+	tr.retryAt = time.Time{}
+	if wait > 0 {
+		tr.retryAt = now.Add(wait)
+	}
+}
+
+// beforeRetry is whether now is too soon for the instance's next demand (retryAt).
+func (tr *tailReader) beforeRetry(now time.Time) bool {
+	return now.Before(tr.retryAt)
+}
+
+// demandsWorked ends what the reader's demands set: a demand worked, or met an answer
+// the tail waits out. Its next demand goes at once, and the clock ends where its
+// demands hold it.
+func (tr *tailReader) demandsWorked() {
+	tr.retryAt = time.Time{}
+	tr.outage.endDemands()
 }
 
 // ready is whether tr has a walk to make now: it reads, with no demand in flight, and
@@ -179,7 +213,12 @@ func (tr *tailReader) active() bool {
 // sending is whether tr has lines still to send: it is active, or waits for its turn
 // to send what the file holds of an excluded instance.
 func (tr *tailReader) sending() bool {
-	return tr.active() || tr.state == readerExcluding
+	return tr.active() || tr.state == readerLeaving
+}
+
+// excluded is whether an exclusion of tr's instance is known (tailReader.exclusion).
+func (tr *tailReader) excluded() bool {
+	return tr.exclusion != (Exclusion{})
 }
 
 // done is whether tr reads no more, for good: its instance was read to its end, is
@@ -201,8 +240,8 @@ func (tr *tailReader) exclude(e Exclusion, hole *logline.Gap) {
 type prospect int
 
 const (
-	// prospectUnknown is a reader that says nothing: it left, its log is gone from
-	// the node, or the tail does not read its instance.
+	// prospectUnknown is a reader that says nothing: it left, or the tail does not read
+	// its instance.
 	prospectUnknown prospect = iota
 	// prospectReading is a reader with lines still to send (tailReader.sending).
 	prospectReading
@@ -220,7 +259,7 @@ const (
 // instance (stream.ask), the same answer its reads go by.
 func (tr *tailReader) prospect() prospect {
 	switch tr.state {
-	case readerReading, readerJoining, readerExcluding:
+	case readerReading, readerJoining, readerLeaving:
 		return prospectReading
 	case readerExcluded:
 		return prospectExcluded
@@ -280,8 +319,7 @@ func startedAfter(id string, st stream) bool {
 // turn is the reader whose lines go out now, nil with none: the earliest one with
 // lines still to send (sending). A joining reader keeps the turn while its follow is
 // asked for: its lines go before a later instance's. So does an excluded one until it
-// has sent its saved lines and its notice. A reader done, stopped or left passes the
-// turn on.
+// has sent its saved lines and its notice. A reader done or left passes the turn on.
 func (in *instances) turn() *tailReader {
 	for _, tr := range in.readers {
 		if tr.sending() {
@@ -304,4 +342,43 @@ func (in *instances) release() *tailReader {
 	}
 	tr.held = false
 	return tr
+}
+
+// standAtEdge stands tr's reader where the live part reads on from: at its edge's
+// line, or, at an edge that is a moment, before the moment, owing its first live line
+// the hole the follow leaves there (G21). start is where catching up left the
+// instance, whose hole the reader still owes. With no edge, an empty log, or a start
+// past the edge, the reader stands at start: the file may hold lines before the window
+// or lines a resumed tail sent, and a line written later may be stamped before the
+// window, none of which the live part may send. A reader given up short of its edge
+// stands at start too, and reads on from there. It hands the reader to the live part
+// ready to walk, with no far bound: the edge ends catching up, not the reader.
+func (tr *tailReader) standAtEdge(start readerStart) {
+	r, e := tr.r, tr.edge
+	r.from, r.hole, r.lookFrom, r.far = nil, start.hole, nil, nil
+	tr.idle, tr.demand = false, nil
+	switch {
+	case e == nil || tr.short || start.at.Compare(e.At) > 0:
+		r.at, r.from, r.lookFrom = start.at, start.from, start.lookFrom()
+	case e.Moment:
+		r.at = e.At
+	default:
+		r.at = e.At
+		r.from = new(logsync.PassedLineOf(logstore.Line{Pos: r.at, Message: e.Message}))
+	}
+	if e != nil && e.Moment {
+		// A start inside the moment has not passed all of it.
+		moment := e.At.Next().TS
+		if r.at.Compare(logstore.EndOf(moment)) < 0 {
+			r.hole = joinHoles(r.hole, holeOver(moment, moment))
+		}
+	}
+}
+
+// standAt stands tr's reader at start, where the pages a tail sent left its instance
+// short of its edge, ready to walk with no far bound.
+func (tr *tailReader) standAt(start readerStart) {
+	r := tr.r
+	r.at, r.from, r.hole, r.lookFrom, r.far = start.at, start.from, start.hole, start.lookFrom(), nil
+	tr.idle, tr.demand = false, nil
 }

@@ -16,10 +16,13 @@ package logs
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstore"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logsync"
 )
 
 // instanceStream is instance id of web-1's app container, as a resolve that names
@@ -98,23 +101,6 @@ func TestInstancesJoinBetweenTwoIsRead(t *testing.T) {
 	assert.Equal(t, readerReading, b.state)
 }
 
-// Acceptance case 2.
-func TestInstancesTurnPassesAStoppedReaderUntilAnotherGeneration(t *testing.T) {
-	in := &instances{}
-	a := instanceReader("A", "B", "A")
-	b := instanceReader("B", "B", "A")
-	in.join(a)
-	in.join(b)
-	assert.Same(t, a, in.turn())
-
-	a.state = readerStopped
-	assert.Same(t, b, in.turn())
-
-	// Another generation shows A, which reads again.
-	a.state = readerReading
-	assert.Same(t, a, in.turn())
-}
-
 // A reader read to its end says its container's next instance would be read only where
 // a plain request serves its instance: the current one, or the last one while the
 // container waits to restart (G42).
@@ -127,14 +113,13 @@ func TestAReadersProspectGoesByTheRequestThatServesIt(t *testing.T) {
 	}{
 		{"reading", "B", "B", "A", readerReading, prospectReading},
 		{"joining", "B", "B", "A", readerJoining, prospectReading},
-		{"excluded, its notice to send", "B", "B", "A", readerExcluding, prospectReading},
+		{"excluded, its notice to send", "B", "B", "A", readerLeaving, prospectReading},
 		{"excluded", "B", "B", "A", readerExcluded, prospectExcluded},
 		{"the current instance, read", "B", "B", "A", readerEnded, prospectRestarts},
 		{"the last instance of a waiting container, read", "A", "", "A", readerEnded, prospectRestarts},
 		{"the previous instance, read", "A", "B", "A", readerEnded, prospectRead},
 		{"an instance no request serves, read", "Z", "B", "A", readerEnded, prospectRead},
 		{"skipped", "A", "B", "A", readerSkipped, prospectUnknown},
-		{"stopped", "B", "B", "A", readerStopped, prospectUnknown},
 		{"left", "B", "B", "A", readerLeft, prospectUnknown},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -155,11 +140,10 @@ func TestInstancesTurnIsTheEarliestWithLinesToSend(t *testing.T) {
 		"no readers":         {want: -1},
 		"all reading":        {readers: []tailReader{{}, {}}, want: 0},
 		"done passes":        {readers: []tailReader{{state: readerEnded}, {}}, want: 1},
-		"stopped passes":     {readers: []tailReader{{state: readerStopped}, {}}, want: 1},
 		"left passes":        {readers: []tailReader{{state: readerLeft}, {}}, want: 1},
-		"none reading":       {readers: []tailReader{{state: readerEnded}, {state: readerStopped}}, want: -1},
+		"none reading":       {readers: []tailReader{{state: readerEnded}, {state: readerLeft}}, want: -1},
 		"joining keeps it":   {readers: []tailReader{{state: readerJoining}, {}}, want: 0},
-		"excluding keeps it": {readers: []tailReader{{state: readerExcluding}, {}}, want: 0},
+		"excluding keeps it": {readers: []tailReader{{state: readerLeaving}, {}}, want: 0},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -236,4 +220,46 @@ func TestTheTurnPassesToTheHeldReaderNext(t *testing.T) {
 
 	b.state = readerEnded
 	assert.Same(t, c, in.release())
+}
+
+// A reader stands at its edge owing the hole catching up left it. At an edge that is
+// a moment alone it stands before the moment, and owes its first live line the hole
+// over the moment too. A start past the edge, the window's or a resumed tail's, is
+// where it stands instead, still owing the moment's hole until it has passed the whole
+// moment (G21, G37).
+func TestAReaderStandsAtItsEdgeOwingItsHoles(t *testing.T) {
+	t.Parallel()
+	edgeAt := logstore.Pos{TS: at(3 * time.Second).UnixNano()}
+	owed := &logline.Gap{After: at(time.Second), Before: at(2 * time.Second)}
+	moment := &logline.Gap{After: at(3 * time.Second), Before: at(3 * time.Second)}
+	since := logstore.Pos{TS: at(3 * time.Second).UnixNano(), Ord: -1}
+	past := logstore.Pos{TS: at(4 * time.Second).UnixNano(), Ord: -1}
+	lineEdge := logsync.Edge{At: edgeAt, Message: "c"}
+	momentEdge := logsync.Edge{At: edgeAt.Prev(), Moment: true}
+	for name, tc := range map[string]struct {
+		edge  logsync.Edge
+		start readerStart
+		at    logstore.Pos
+		from  *logsync.PassedLine
+		hole  *logline.Gap
+	}{
+		"a line":                    {lineEdge, readerStart{}, edgeAt, new(logsync.PassedLineOf(logstore.Line{Pos: edgeAt, Message: "c"})), nil},
+		"a line, a hole owed":       {lineEdge, readerStart{hole: owed}, edgeAt, new(logsync.PassedLineOf(logstore.Line{Pos: edgeAt, Message: "c"})), owed},
+		"a moment":                  {momentEdge, readerStart{}, momentEdge.At, nil, moment},
+		"a moment, a hole owed":     {momentEdge, readerStart{hole: owed}, momentEdge.At, nil, &logline.Gap{After: at(time.Second), Before: at(3 * time.Second)}},
+		"a line before the start":   {lineEdge, readerStart{at: past, hole: owed}, past, nil, owed},
+		"a moment at the start":     {momentEdge, readerStart{at: since}, since, nil, moment},
+		"a moment before the start": {momentEdge, readerStart{at: past}, past, nil, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			tr := &tailReader{r: &reader{}, edge: &tc.edge}
+
+			tr.standAtEdge(tc.start)
+
+			assert.Equal(t, tc.at, tr.r.at)
+			assert.Equal(t, tc.from, tr.r.from)
+			assert.Equal(t, tc.hole, tr.r.hole)
+		})
+	}
 }

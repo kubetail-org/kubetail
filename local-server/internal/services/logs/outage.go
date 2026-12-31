@@ -15,19 +15,18 @@
 package logs
 
 import (
-	"errors"
 	"time"
 
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/kubelet"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logsync"
 )
 
-// holder is who holds an outage's clock, zero while no outage runs.
-type holder int
+// outageHolder is who holds an outage's clock, zero while no outage runs.
+type outageHolder int
 
 const (
 	// followHolds is the follow's tries failing: the clock is its FailingSince.
-	followHolds holder = iota + 1
+	followHolds outageHolder = iota + 1
 	// demandsHold is the reader's demands failing, with no follow trying: the clock
 	// starts at the first that failed.
 	demandsHold
@@ -39,7 +38,7 @@ const (
 // instance is excluded. One that ends in recovery sends nothing. The zero outage is
 // none.
 type outage struct {
-	holder holder
+	holder outageHolder
 	// expires is the limit after the holder's first failed try.
 	expires time.Time
 	// connected is whether a try of the follow's is connected, and may yet work.
@@ -48,9 +47,6 @@ type outage struct {
 	connected, ranOut bool
 	// cause is the holder's last failure.
 	cause error
-	// retryAt is when the reader's next demand may be sent after one whose tries were
-	// spent, whoever holds the clock: zero for at once.
-	retryAt time.Time
 }
 
 // observe takes the follow's state at now, which holds the clock from here, and
@@ -65,14 +61,13 @@ func (o *outage) observe(state logsync.FollowState, limit time.Duration, now tim
 	}
 	// The follow's clock, not the tail's: a follow the tail joined may have failed
 	// before the tail held it.
-	*o = outage{holder: followHolds, expires: state.FailingSince.Add(limit), connected: state.Connected, cause: state.Failure, retryAt: o.retryAt}
-	return o.runOut(now)
+	*o = outage{holder: followHolds, expires: state.FailingSince.Add(limit), connected: state.Connected, cause: state.Failure}
+	return o.overdue(now)
 }
 
-// stop ends the outage's clock. The time the next demand waits for stands: it is the
-// server's, or the demand's own pace.
+// stop ends the outage's clock.
 func (o *outage) stop() {
-	*o = outage{retryAt: o.retryAt}
+	*o = outage{}
 }
 
 // demandFailed takes cause, the failure at now of a demand of an instance no follow
@@ -80,36 +75,16 @@ func (o *outage) stop() {
 // since the demands' tries do not go on from the follow's.
 func (o *outage) demandFailed(cause error, limit time.Duration, now time.Time) {
 	if o.holder != demandsHold {
-		*o = outage{holder: demandsHold, expires: now.Add(limit), retryAt: o.retryAt}
+		*o = outage{holder: demandsHold, expires: now.Add(limit)}
 	}
 	o.cause = cause
 }
 
-// retryLater holds the reader's next demand back after one that failed at now by
-// cause, its tries spent: for wait, or longer where the server asked for longer
-// (kubelet.StatusError.RetryAfter).
-func (o *outage) retryLater(cause error, now time.Time, wait time.Duration) {
-	if se, ok := errors.AsType[*kubelet.StatusError](cause); ok {
-		wait = max(wait, se.RetryAfter)
-	}
-	o.retryAt = time.Time{}
-	if wait > 0 {
-		o.retryAt = now.Add(wait)
-	}
-}
-
-// endDemands ends what the reader's demands set: a demand worked, or met an answer the
-// tail waits out. The clock ends where they hold it.
+// endDemands ends the clock where the reader's demands hold it.
 func (o *outage) endDemands() {
-	o.retryAt = time.Time{}
 	if o.holder == demandsHold {
 		*o = outage{}
 	}
-}
-
-// beforeRetry is whether now is too soon for the instance's next demand (retryAt).
-func (o *outage) beforeRetry(now time.Time) bool {
-	return now.Before(o.retryAt)
 }
 
 // deadline is when the outage runs out, zero while none runs or once it has. It is
@@ -122,20 +97,10 @@ func (o *outage) deadline() time.Time {
 	return o.expires
 }
 
-// runOut is whether the outage has run out at now.
-func (o *outage) runOut(now time.Time) bool {
+// overdue is whether the outage has run out at now.
+func (o *outage) overdue(now time.Time) bool {
 	at := o.deadline()
 	return !at.IsZero() && !now.Before(at)
-}
-
-// wakeAt is when the loop next looks at the outage, zero for never: when it runs out,
-// or before then when its next demand may be sent.
-func (o *outage) wakeAt() time.Time {
-	at := o.deadline()
-	if !o.retryAt.IsZero() && (at.IsZero() || o.retryAt.Before(at)) {
-		return o.retryAt
-	}
-	return at
 }
 
 // observeFollow looks at the state of tr's follow at now: at each of its changes
@@ -183,8 +148,8 @@ func (t *tail) observeDemands(tr *tailReader, now time.Time) {
 	case o.holder != demandsHold:
 		o.stop()
 	case tr.demand != nil && tr.demandHasSaved():
-		o.endDemands()
-	case o.runOut(now):
+		tr.demandsWorked()
+	case o.overdue(now):
 		t.ranOutBy(tr, o.cause)
 	}
 }
@@ -202,13 +167,16 @@ func (t *tail) ranOutBy(tr *tailReader, cause error) {
 	}
 }
 
-// outageWake is when the loop next looks at its readers' outages (outage.wakeAt),
-// zero while none asks.
-func (t *tail) outageWake() time.Time {
+// nextWake is when the loop next looks at its readers, zero while none asks: the
+// first outage to run out (outage.deadline), or the first next demand's time
+// (liveState.retryAt).
+func (t *tail) nextWake() time.Time {
 	var first time.Time
 	for tr := range t.readers() {
-		if at := tr.outage.wakeAt(); !at.IsZero() && (first.IsZero() || at.Before(first)) {
-			first = at
+		for _, at := range []time.Time{tr.outage.deadline(), tr.retryAt} {
+			if !at.IsZero() && (first.IsZero() || at.Before(first)) {
+				first = at
+			}
 		}
 	}
 	return first
@@ -218,12 +186,11 @@ func (t *tail) outageWake() time.Time {
 // and wakes each whose next demand may now be sent.
 func (t *tail) observeOverdue(now time.Time) {
 	for tr := range t.readers() {
-		o := &tr.outage
 		switch {
-		case o.runOut(now):
+		case tr.outage.overdue(now):
 			t.observeFollow(tr, now)
-		case !o.retryAt.IsZero() && !o.beforeRetry(now):
-			o.retryAt = time.Time{}
+		case !tr.retryAt.IsZero() && !tr.beforeRetry(now):
+			tr.retryAt = time.Time{}
 			t.wake(tr)
 		}
 	}

@@ -25,7 +25,7 @@ Every example uses a tail of `web-1` and `web-2`.
 | Webview | `apps/desktop/src/lib/log-viewer/`, `logs-client.ts` | Exclusions from a tail's frames. `Ended`'s code |
 | Tools | `internal/tools/logswatch` | `LogsWatch` tells the model what was excluded, and why a tail ended |
 | Tail | `outage.go` | The clock for one failing container |
-| Tail | `tail.go` | The notices, the exclusion, the endings |
+| Tail | `tail_exclude.go`, `tail_ending.go` | The notices, the exclusion, the endings |
 
 The syncer's follow already reports a failure and tries again (step 12). This step is what a tail
 does about it.
@@ -162,7 +162,7 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
    - Acceptance cases 1 to 3.
 2. **The endings.** Section 4, and the `Ended` frame. Status: Done.
 
-   - `tail.ending` says when nothing more can come from the view: each source is gone, or no
+   - `viewEnding` says when nothing more can come from the view: each source is gone, or no
      reader of it still reads and it is finished or a pod whose instances are all excluded and
      none starting (`reading.starting`, by source). It reads each reader by its `prospect`
      alone. A previous instance that is done says nothing of whether its pod can give more,
@@ -183,8 +183,8 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
      or a fatal failure that ended a follow (`FollowState.EndedBy`), which the loop hears of
      through `Following.Changed`. A follow the loop gives back leaves such a failure with the
      tail (`tail.release`, the one way it does), and `tail.end` asks for it ahead of the
-     view's ending, so neither a reader's last turn nor a joiner that left can lose it. So every ending drains each
-     reader before `Ended`.
+     view's ending, so neither a reader's last turn nor a joiner that left can lose it. So
+     every ending drains each reader before `Ended`.
    - A refusal while catching up leaves each reader at its place in the pages sent
      (`tail.stand`), and the drain sends what the file holds past them.
    - A live demand that ends `Ended` because its pod is gone waits for the view's next resolve
@@ -208,7 +208,10 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
    - The read that met a status says whether it answers for the instance
      (`syncer.answersInstance`): the mirror shows it served as the GET asked, and its
      container not waiting to start again (`kubelet.Log.Waiting`). A demand's answer that does
-     not is `Outcome.Stale`, and a follow tries such a status again. A 403 answers however the
+     not is `Outcome.Stale`, which `demandFailure` reads as `failureStale`, and a follow tries
+     such a status again. A failure a try may mend, its tries spent, is `failureRetryable`:
+     a live demand's runs the outage, and any other read's excludes as `failureExcludes`
+     does. A 403 answers however the
      instance is served. A probe that meets such a status fails as `logsync.ErrStale`, which
      `failureOf` reads as `failureStale`.
    - A follow ends by a status no try mends and keeps it (`FollowState.EndedBy`), as it keeps a
@@ -222,8 +225,8 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
    - A previous log's follow that ends `stream-skipped` excludes nothing: the tail names the
      log at once, and once the follow has ended gives it back and reads the file's lines to
      the end (`followUnserved`), so the container's next instance gets its turn.
-   - `tail.exclude` queues the reader for its container's turn (`readerExcluding`). There
-     `sendExcluded` sends what the file holds of the instance, a notice for a hole no line
+   - `tail.exclude` queues the reader for its container's turn (`readerLeaving`). There
+     `sendLeaving` sends what the file holds of the instance, a notice for a hole no line
      carried, then the `stream-excluded` notice, and the reader is `readerExcluded`. An
      instance behind an earlier one waits for that turn, so lines stay in restart order and
      none is lost. A tail that ends, or a reconcile that sees the pod deleted, sends all three
@@ -239,19 +242,23 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
      for its turn. A settle that cannot read that line fails the tail rather than drop the
      bound. The reader keeps its follow until its turn, so a
      fatal failure the follow meets meanwhile still ends the tail.
-   - A demand hands its answer to the loop before it counts as returned, and the loop takes
-     answers while it waits for a reader to settle (`tail.awaitSettled`). It holds each for
-     its next step, and keeps a fatal one for the tail's ending too (`tail.fatal`). A pod
-     that leaves the view waits for the settle too, though it sends no lines.
+   - A settle is one of the loop's events (`tail.settles`): the reader queues for its turn
+     only once its reads have settled, and the loop goes on with every other reader
+     meanwhile. A demand hands its answer to the loop before it counts as returned, so the
+     loop has taken it by then. A reconcile that sees the pod deleted while the reads
+     settle leaves the reader, and each later instance of its container, to its turn, so
+     lines keep restart order; the reader keeps the deletion, which the mirror may forget
+     first (`tailReader.podDeleted`). A pod that leaves the view another way sends its
+     notice at once, without waiting.
    - An ending is what the tail knew when it began to end. It reports every refusal and
      exclusion met by then, and the answer of each piece of work still out, as the work
      answers: before it ends, the tail cancels each demand and each joiner's ask for a
-     follow, and takes every answer, held or still to come, as the loop does
+     follow, and takes every answer still to come, as the loop does
      (`tail.collect`). A refusal first met after that, as a follow's during the drain,
      is past the ending, as a line past an exclusion is. A fatal failure the tail knows of
      by its drain, the one that began the ending, one the answers it takes hold (a
      cancelled read's whose GET met it first too) or one a follow ended with, ends the tail in place of the ending it had,
-     though the drain fails after it (`tail.ending`). One met after that is past the
+     though the drain fails after it (`tail.endingAtClose`). One met after that is past the
      ending too: the caller's next request meets it. An answer dropped because its
      reader left still ends the tail when it is fatal.
    - A live exclusion is its reader's alone. `viewEnding` reads it by the reader's `prospect`,
@@ -300,7 +307,7 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
      demand waiting in the syncer's queue, save nothing of the demand's.
    - A live `Failed` answer whose tries are spent on a failure a try may mend
      (`outageFailed`) walks what the read saved, and the next demand of the gap waits
-     (`outage.retryLater`). While its follow tries, it waits `Timing.RetryCap`: a quiet
+     (`tailReader.retryLater`). While its follow tries, it waits `Timing.RetryCap`: a quiet
      follow may commit nothing to wake the reader. With no follow trying, none or one
      that has ended, the failure holds the clock (`outage.demandFailed`) and the next
      demand goes at once. Either way a `Retry-After` its tries had no time for holds the
