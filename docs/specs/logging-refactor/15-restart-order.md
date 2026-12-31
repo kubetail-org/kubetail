@@ -170,7 +170,7 @@ Built in this order. Each is one PR into `wip/logging-refactor`.
      catching up, so the live part reads it from its place; one that read lines reads on from
      the page's cut.
    - A previous instance ends nothing and keeps nothing open: an unserved one is never
-     excluded, and `allGone` counts sources alone.
+     excluded, and whether every source is gone reads the sources alone (`tail.outlooks`).
    - Acceptance cases 6, 9, 10 and 13. Case 6 runs through `TailFromCursor` over a restart the
      mirror drives under an open tail, A's follow held until the tail has resolved it. Case 9
      runs over an opened tail and a pod that joins. Case 10 runs through `TailFromCursor` from

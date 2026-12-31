@@ -115,11 +115,6 @@ func (t *tail) podsHeld() []string {
 	return pods
 }
 
-// allGone is whether every source of the tail's view is gone.
-func (t *tail) allGone() bool {
-	return len(t.outlooks) > 0 && !slices.ContainsFunc(t.outlooks, func(o outlook) bool { return o != outlookGone })
-}
-
 // sourceName names src as kubectl names an object: "pods/web-1 in prod".
 func sourceName(src ScopeSource) string {
 	return mirrorKinds[src.Kind].resource + "/" + src.Name + " in " + src.Namespace

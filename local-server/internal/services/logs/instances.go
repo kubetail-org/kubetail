@@ -45,10 +45,6 @@ const (
 	// readerSkipped is a reader whose instance the tail is past (tail.past). It
 	// sent none of its lines.
 	readerSkipped
-	// readerStopped is a reader whose log is gone from the node. It keeps its place,
-	// and reads on when the view shows its instance at another generation. A reader a
-	// 403 ended is excluded, and is done.
-	readerStopped
 	// readerLeft is a reader whose instance left the view. It holds no handle and no
 	// follow, keeps its place, and reads on past the last line it sent when the view
 	// shows its instance again.
@@ -244,8 +240,8 @@ func (tr *tailReader) exclude(e Exclusion, hole *logline.Gap) {
 type prospect int
 
 const (
-	// prospectUnknown is a reader that says nothing: it left, its log is gone from
-	// the node, or the tail does not read its instance.
+	// prospectUnknown is a reader that says nothing: it left, or the tail does not read
+	// its instance.
 	prospectUnknown prospect = iota
 	// prospectReading is a reader with lines still to send (tailReader.sending).
 	prospectReading
@@ -323,8 +319,7 @@ func startedAfter(id string, st stream) bool {
 // turn is the reader whose lines go out now, nil with none: the earliest one with
 // lines still to send (sending). A joining reader keeps the turn while its follow is
 // asked for: its lines go before a later instance's. So does an excluded one until it
-// has sent its saved lines and its notice. A reader done, stopped or left passes the
-// turn on.
+// has sent its saved lines and its notice. A reader done or left passes the turn on.
 func (in *instances) turn() *tailReader {
 	for _, tr := range in.readers {
 		if tr.sending() {

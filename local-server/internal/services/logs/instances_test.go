@@ -98,23 +98,6 @@ func TestInstancesJoinBetweenTwoIsRead(t *testing.T) {
 	assert.Equal(t, readerReading, b.state)
 }
 
-// Acceptance case 2.
-func TestInstancesTurnPassesAStoppedReaderUntilAnotherGeneration(t *testing.T) {
-	in := &instances{}
-	a := instanceReader("A", "B", "A")
-	b := instanceReader("B", "B", "A")
-	in.join(a)
-	in.join(b)
-	assert.Same(t, a, in.turn())
-
-	a.state = readerStopped
-	assert.Same(t, b, in.turn())
-
-	// Another generation shows A, which reads again.
-	a.state = readerReading
-	assert.Same(t, a, in.turn())
-}
-
 // A reader read to its end says its container's next instance would be read only where
 // a plain request serves its instance: the current one, or the last one while the
 // container waits to restart (G42).
@@ -134,7 +117,6 @@ func TestAReadersProspectGoesByTheRequestThatServesIt(t *testing.T) {
 		{"the previous instance, read", "A", "B", "A", readerEnded, prospectRead},
 		{"an instance no request serves, read", "Z", "B", "A", readerEnded, prospectRead},
 		{"skipped", "A", "B", "A", readerSkipped, prospectUnknown},
-		{"stopped", "B", "B", "A", readerStopped, prospectUnknown},
 		{"left", "B", "B", "A", readerLeft, prospectUnknown},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -155,9 +137,8 @@ func TestInstancesTurnIsTheEarliestWithLinesToSend(t *testing.T) {
 		"no readers":         {want: -1},
 		"all reading":        {readers: []tailReader{{}, {}}, want: 0},
 		"done passes":        {readers: []tailReader{{state: readerEnded}, {}}, want: 1},
-		"stopped passes":     {readers: []tailReader{{state: readerStopped}, {}}, want: 1},
 		"left passes":        {readers: []tailReader{{state: readerLeft}, {}}, want: 1},
-		"none reading":       {readers: []tailReader{{state: readerEnded}, {state: readerStopped}}, want: -1},
+		"none reading":       {readers: []tailReader{{state: readerEnded}, {state: readerLeft}}, want: -1},
 		"joining keeps it":   {readers: []tailReader{{state: readerJoining}, {}}, want: 0},
 		"excluding keeps it": {readers: []tailReader{{state: readerLeaving}, {}}, want: 0},
 	}

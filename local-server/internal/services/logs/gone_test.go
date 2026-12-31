@@ -70,7 +70,7 @@ func TestAPodSourceIsGoneOnceItsUIDIs(t *testing.T) {
 	keys := noteAgain(t, tl, f)
 	assert.Equal(t, []bool{true, false}, goneOf(tl))
 	assert.Equal(t, []logline.StreamKey{{Namespace: "prod", PodName: "web-2", ContainerName: "app"}}, keys)
-	assert.False(t, tl.allGone())
+	assert.NotEqual(t, outlookGone, tl.outlooks[1])
 
 	f.store.Apply(t, pod("web-1", "uid-web-1b", "node-a", nil, container{name: "app"}))
 	keys = noteAgain(t, tl, f)
@@ -79,7 +79,7 @@ func TestAPodSourceIsGoneOnceItsUIDIs(t *testing.T) {
 
 	f.store.Delete(t, objects[3])
 	assert.Empty(t, noteAgain(t, tl, f))
-	assert.True(t, tl.allGone())
+	assert.Equal(t, []outlook{outlookGone, outlookGone}, tl.outlooks)
 }
 
 // A pod named by itself that the mirror does not show yet is not gone: the tail waits
@@ -128,7 +128,7 @@ func TestAWorkloadIsNeverGone(t *testing.T) {
 	keys := noteAgain(t, tl, f)
 	assert.Equal(t, []logline.StreamKey{{Namespace: "prod", PodName: "web-3", ContainerName: "app"}}, keys)
 	assert.Equal(t, []bool{false, true}, tl.deleted)
-	assert.False(t, tl.allGone())
+	assert.NotContains(t, tl.outlooks, outlookGone)
 }
 
 // A workload bound to its UID is deleted with its object. The view reads the pods it
@@ -151,7 +151,7 @@ func TestADeletedWorkloadIsReadWhileItsPodsStandAndIsNotGone(t *testing.T) {
 	f.store.Delete(t, objects[3])
 	assert.Empty(t, noteAgain(t, tl, f))
 	assert.Equal(t, []bool{true}, tl.deleted)
-	assert.False(t, tl.allGone())
+	assert.NotContains(t, tl.outlooks, outlookGone)
 }
 
 // A deleted workload of the view is named in one source-deleted notice, however many
@@ -293,7 +293,7 @@ func TestASourceTheMirrorShowsAgainIsNotGone(t *testing.T) {
 // A view with no source never has every source gone.
 func TestAViewWithNoSourceIsNotAllGone(t *testing.T) {
 	t.Parallel()
-	assert.False(t, newTail(nil, "7", nil, nil, pageCursor{}, nil, TailRequest{}).allGone())
+	assert.Empty(t, newTail(nil, "7", nil, nil, pageCursor{}, nil, TailRequest{}).outlooks)
 }
 
 // The ending of a view whose sources finished or are gone names each once: those that
