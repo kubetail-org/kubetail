@@ -79,15 +79,15 @@ export function SampleWindow({
       <TitleBar>{realOmnibox ? <Omnibox cluster={cluster} /> : <SkeletonOmnibox />}</TitleBar>
       <Sidebar />
       <ContextPanel />
-      <div className="absolute top-[33px] right-[130px] bottom-0 left-[149px]">
+      <div className="absolute top-[33px] right-[129px] bottom-0 left-[149px]">
         {scene === 'question' ? (
-          <p className="absolute top-13 left-1/2 w-37.5 -translate-x-1/2 text-center text-[13px] leading-[15px] whitespace-nowrap text-foreground">
+          <p className="absolute top-13 inset-x-0 mx-auto w-37.5 text-center text-[13px] leading-[15px] whitespace-nowrap text-foreground">
             Ask your cluster anything.
           </p>
         ) : (
-          <Skeleton className="absolute top-14 left-1/2 h-[9px] w-37.5 -translate-x-1/2 animate-none rounded-sm" />
+          <Skeleton className="absolute top-14 inset-x-0 mx-auto h-[9px] w-37.5 animate-none rounded-sm" />
         )}
-        <div className="absolute top-21 left-1/2 h-19 w-100 -translate-x-1/2 rounded-lg border border-border bg-background">
+        <div className="absolute top-21 inset-x-0 mx-auto h-19 w-100 rounded-lg border border-border bg-background">
           {scene === 'question' && question ? (
             <p className="absolute top-2 left-[9px] w-95 truncate text-[10.5px]/3  text-foreground">
               <VisibleText text={question} />
@@ -97,7 +97,7 @@ export function SampleWindow({
           )}
           <Skeleton className="absolute top-[61px] left-[9px] size-[7px] animate-none rounded-[2px]" />
         </div>
-        <div className="absolute top-[166px] left-1/2 h-3.5 w-100 -translate-x-1/2">
+        <div className="absolute top-[166px] inset-x-0 mx-auto h-3.5 w-100">
           <Skeleton className="absolute top-1 left-1 h-1.5 w-11.5 animate-none rounded-[3px]" />
           <ModelSlot model={realModel ? model : undefined} outline={MODEL_OUTLINE[scene]}>
             {scene === 'steps' && <Marker className="top-[-9px] left-[-9px]">1</Marker>}
@@ -158,7 +158,7 @@ function TitleBar({ children }: { children: React.ReactNode }) {
 
 function SkeletonOmnibox() {
   return (
-    <div className="absolute top-1.5 left-1/2 h-5.5 w-35 -translate-x-1/2 rounded-[11px] border border-border bg-background">
+    <div className="absolute top-1.5 inset-x-0 mx-auto h-5.5 w-35 rounded-[11px] border border-border bg-background">
       <Bar className="top-[7px] left-[9px] h-1.5 w-15 rounded-[3px]" />
       <Bar className="top-[3px] left-[103px] h-3.5 w-7.5 rounded-[7px]" />
     </div>
@@ -167,7 +167,7 @@ function SkeletonOmnibox() {
 
 function Omnibox({ cluster }: { cluster: string }) {
   return (
-    <div className="absolute top-1.5 left-1/2 h-5.5 w-35 -translate-x-1/2 rounded-[11px] border border-border bg-background">
+    <div className="absolute top-1.5 inset-x-0 mx-auto h-5.5 w-35 rounded-[11px] border border-border bg-background">
       <span className="absolute top-[5px] left-[9px] size-2.5 rounded-[2px] bg-input" />
       <span className="absolute top-3 left-4 size-[5px] rounded-full bg-success" />
       <span className="absolute top-1 left-[25px] w-19 truncate text-[10px]/3  font-semibold text-foreground">
@@ -248,7 +248,7 @@ function ModelSlot({
 
 function ClusterPicker({ clusters, cluster }: { clusters: SampleCluster[]; cluster?: string }) {
   return (
-    <div className="absolute top-[33px] left-1/2 flex w-35 -translate-x-1/2 flex-col gap-0.5 rounded-lg border border-border bg-popover p-1.5">
+    <div className="absolute top-[33px] inset-x-0 mx-auto flex w-35 flex-col gap-0.5 rounded-lg border border-border bg-popover p-1.5">
       {clusters.map((c) => (
         <div
           key={c.id}

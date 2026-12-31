@@ -36,6 +36,8 @@ describe('SampleWindow', () => {
   it('numbers where each of the three steps lands', () => {
     render(<SampleWindow scene="steps" model={MODEL} cluster="minikube" />);
     expect(sample()).toHaveTextContent('123');
+    // A transform would start a stacking context, sinking a marker under the outlines.
+    expect(sample().querySelector('[class*="translate"]')).toBeNull();
     // The preview draws no choice yet.
     expect(sample()).not.toHaveTextContent('GPT-5.5');
   });
