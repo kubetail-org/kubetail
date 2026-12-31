@@ -29,8 +29,8 @@ import (
 )
 
 // Every way a tail meets a failed read answers it by one classification: a fatal one
-// ends the tail, an unserved previous log and a gone pod are no failure, and any other
-// excludes the instance (G27, G42).
+// ends the tail, an unserved previous log and a gone pod are no failure, one a try may
+// mend is retryable, and any other excludes the instance (G27, G42).
 func TestAFailedReadAsksOneThingOfItsTail(t *testing.T) {
 	t.Parallel()
 	status := func(code int) error { return &kubelet.StatusError{Code: code} }
@@ -50,7 +50,10 @@ func TestAFailedReadAsksOneThingOfItsTail(t *testing.T) {
 		{"a 403", status(http.StatusForbidden), failureExcludes},
 		{"a 404 of another kind", status(http.StatusNotFound), failureExcludes},
 		{"a 400", status(http.StatusBadRequest), failureExcludes},
-		{"tries spent", errors.New("the connection broke"), failureExcludes},
+		{"tries spent", errors.New("the connection broke"), failureRetryable},
+		{"a 503", status(http.StatusServiceUnavailable), failureRetryable},
+		{"a 429", status(http.StatusTooManyRequests), failureRetryable},
+		{"a too-loud second", fmt.Errorf("reading: %w", kubelet.LoudSecond{}), failureRetryable},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -78,4 +81,16 @@ func TestAReadExclusionSaysWhy(t *testing.T) {
 	// A demand's cause with no status keeps its words, said once.
 	spent := fmt.Errorf("%w: %w", refusal.New(refusal.CodeReadFailed, "reading this log failed"), errors.New("the connection broke"))
 	assert.Equal(t, failed, readExclusion(st, spent))
+}
+
+// A demand's status that excludes, but does not answer for the instance, is stale: the
+// view's next resolve says how the instance is served. One that answers for it
+// excludes, and a stale answer of another kind keeps its class.
+func TestADemandsStaleFailureIsStale(t *testing.T) {
+	t.Parallel()
+	ended := &kubelet.StatusError{Code: http.StatusBadRequest}
+
+	assert.Equal(t, failureStale, demandFailure(logsync.Outcome{Ending: logsync.Ended, Cause: ended, Stale: true}))
+	assert.Equal(t, failureExcludes, demandFailure(logsync.Outcome{Ending: logsync.Ended, Cause: ended}))
+	assert.Equal(t, failureRetryable, demandFailure(logsync.Outcome{Ending: logsync.Failed, Cause: errors.New("the connection broke"), Stale: true}))
 }

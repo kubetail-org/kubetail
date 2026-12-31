@@ -903,13 +903,12 @@ func (t *tail) probe(ctx context.Context, tr *tailReader) error {
 		return kubelet.FatalError(err)
 	case failureUnserved:
 		return t.markUnserved(ctx, tr, err)
-	case failureMoved, failureStale:
-		return nil
+	case failureExcludes, failureRetryable:
+		st := tr.r.st
+		excluded := readExclusion(st, err)
+		t.excluded = mergeExclusions(t.excluded, []Exclusion{excluded})
+		tr.exclude(excluded, t.start.startOf(st).hole)
 	}
-	st := tr.r.st
-	excluded := readExclusion(st, err)
-	t.excluded = mergeExclusions(t.excluded, []Exclusion{excluded})
-	tr.exclude(excluded, t.start.startOf(st).hole)
 	return nil
 }
 
@@ -1427,9 +1426,11 @@ func (t *tail) followEnded(ctx context.Context, out chan<- TailFrame, tr *tailRe
 		return false, followFailure(tr.following)
 	case failureUnserved:
 		return false, t.followUnserved(ctx, out, tr, s)
+	case failureExcludes, failureRetryable:
+		t.exclude(ctx, tr, readExclusion(tr.r.st, s.EndedBy))
+		return true, nil
 	}
-	t.exclude(ctx, tr, readExclusion(tr.r.st, s.EndedBy))
-	return true, nil
+	return false, nil // coverage:ignore a follow ends by no other class of failure (logsync's failedGet)
 }
 
 // followUnserved takes s, the state of tr's follow, which ended by the answer that the
@@ -1692,10 +1693,13 @@ func (t *tail) answered(ctx context.Context, a demandAnswer) (walk bool, err err
 		tr.demandsWorked()
 		return woken, nil
 	case logsync.Ended, logsync.Failed:
+		if o.Cause == nil {
+			return false, errUnknownEnding
+		}
 		// The walk that follows, an exclusion's drain, the next resolve's or the next
 		// try's, crosses what the read proved.
 		tr.r.proved, tr.covered = o.Proved, nil
-		switch failureOf(o.Cause) {
+		switch demandFailure(o) {
 		case failureFatal:
 			// A demand at the follow's stretch fails by the follow's own failure.
 			return false, kubelet.FatalError(o.Cause) // coverage:ignore takeAnswer ends the tail on a fatal answer before it calls answered
@@ -1703,21 +1707,14 @@ func (t *tail) answered(ctx context.Context, a demandAnswer) (walk bool, err err
 			tr.r.unserved = unservedBy(o, at)
 			t.unfollow(tr)
 			return true, nil
-		case failureMoved:
+		case failureMoved, failureStale:
 			tr.demandsWorked()
 			return t.awaitView(tr, woken), nil
+		case failureRetryable:
+			return t.outageFailed(tr, o), nil
 		case failureExcludes:
-			switch kubelet.FailureKind(o.Cause) {
-			case kubelet.FailTransient, kubelet.FailLimit:
-				return t.outageFailed(tr, o), nil
-			case kubelet.FailDenied, kubelet.FailEnded:
-				if o.Stale {
-					tr.demandsWorked()
-					return t.awaitView(tr, woken), nil
-				}
-				t.exclude(ctx, tr, readExclusion(tr.r.st, o.Cause))
-				return false, nil
-			}
+			t.exclude(ctx, tr, readExclusion(tr.r.st, o.Cause))
+			return false, nil
 		}
 	case logsync.Replaced:
 		tr.covered = nil

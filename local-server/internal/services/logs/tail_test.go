@@ -2385,8 +2385,9 @@ func TestALiveTailWalksOnPastACut(t *testing.T) {
 }
 
 // A live tail ends with an error where it cannot go on: a demand that leaves its reader
-// in the gap, a demand cut with no edge or failed by no cause, a demand failed by its
-// follow's fatal failure, a demand's error, a file it cannot listen to or read.
+// in the gap, a demand cut with no edge, failed by no cause or ended as none does, a
+// demand failed by its follow's fatal failure, a demand's error, a file it cannot
+// listen to or read.
 func TestALiveTailEndsOnAnError(t *testing.T) {
 	t.Parallel()
 	boom := errors.New("boom")
@@ -2402,6 +2403,7 @@ func TestALiveTailEndsOnAnError(t *testing.T) {
 		{"no progress", answer(logsync.Outcome{Ending: logsync.Covered}, nil), nil, errNoProgress.Error()},
 		{"a cut with no edge", answer(logsync.Outcome{Ending: logsync.Cut}, nil), nil, errCutWithNoEdge.Error()},
 		{"an ending no demand has", answer(logsync.Outcome{Ending: logsync.Failed}, nil), nil, errUnknownEnding.Error()},
+		{"an ending logsync does not have", answer(logsync.Outcome{Ending: logsync.Ending(99)}, nil), nil, errUnknownEnding.Error()},
 		{"a demand failed by a revoked follow", answer(logsync.Outcome{Ending: logsync.Failed, Cause: fmt.Errorf("read failed: %w", kubelet.ErrRevoked)}, nil), nil, kubelet.ErrRevoked.Error()},
 		{"a demand's error", answer(logsync.Outcome{}, boom), nil, "boom"},
 		{"a closed file", liveEnd, func(t *testing.T, _ string, file *logstore.Store, _ *reader) {

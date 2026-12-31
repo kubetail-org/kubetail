@@ -208,7 +208,10 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
    - The read that met a status says whether it answers for the instance
      (`syncer.answersInstance`): the mirror shows it served as the GET asked, and its
      container not waiting to start again (`kubelet.Log.Waiting`). A demand's answer that does
-     not is `Outcome.Stale`, and a follow tries such a status again. A 403 answers however the
+     not is `Outcome.Stale`, which `demandFailure` reads as `failureStale`, and a follow tries
+     such a status again. A failure a try may mend, its tries spent, is `failureRetryable`:
+     a live demand's runs the outage, and any other read's excludes as `failureExcludes`
+     does. A 403 answers however the
      instance is served. A probe that meets such a status fails as `logsync.ErrStale`, which
      `failureOf` reads as `failureStale`.
    - A follow ends by a status no try mends and keeps it (`FollowState.EndedBy`), as it keeps a

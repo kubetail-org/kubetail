@@ -511,15 +511,15 @@ func (t *tail) excludeLeft(ctx context.Context, out chan<- TailFrame, tr *tailRe
 		return nil
 	}
 	switch failureOf(cause) {
-	case failureFatal, failureUnserved:
-		return nil
+	case failureExcludes, failureRetryable:
+		tr.exclusion = readExclusion(tr.r.st, cause)
+		if tr.state == readerLeaving {
+			return nil
+		}
+		tr.state = readerExcluded
+		return sendTailFrame(ctx, out, TailFrame{Notice: new(excludedNotice(tr.exclusion))})
 	}
-	tr.exclusion = readExclusion(tr.r.st, cause)
-	if tr.state == readerLeaving {
-		return nil
-	}
-	tr.state = readerExcluded
-	return sendTailFrame(ctx, out, TailFrame{Notice: new(excludedNotice(tr.exclusion))})
+	return nil
 }
 
 // awaitTurn has tr, whose pod is deleted, send what is left of its instance at its

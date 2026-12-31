@@ -30,8 +30,10 @@ import (
 type readFailure int
 
 const (
-	// failureExcludes is a read that excludes its instance, and the tail goes on:
-	// denied where the cluster refused it, else read-failed (readExclusion).
+	// failureExcludes is a read the cluster refused for good, a 403 or another status
+	// under 500 (kubelet.FailDenied, kubelet.FailEnded): it excludes its instance, and
+	// the tail goes on, denied where the cluster refused it, else read-failed
+	// (readExclusion).
 	failureExcludes readFailure = iota
 	// failureFatal ends the tail: a 401, a revoked claim or a cluster that answers as
 	// another server (kubelet.FatalError).
@@ -48,6 +50,10 @@ const (
 	// that waits to start again (logsync.ErrStale): it is neither failed nor excluded,
 	// and the view's next resolve says how it is served.
 	failureStale
+	// failureRetryable is a failure a later try may mend, its tries spent
+	// (kubelet.FailTransient, kubelet.FailLimit). A live demand's runs the instance's
+	// outage; anywhere else it excludes the instance, as failureExcludes does.
+	failureRetryable
 )
 
 // failureOf is what err, a failed read of one instance or the failure its follow ended
@@ -56,17 +62,31 @@ const (
 // follow tries a stale status again.
 func failureOf(err error) readFailure {
 	rf, _ := refusal.As(err)
+	kind := kubelet.FailureKind(err)
 	switch {
 	case kubelet.FatalError(err) != nil:
 		return failureFatal
 	case rf.Code == refusal.CodeStreamSkipped:
 		return failureUnserved
-	case kubelet.FailureKind(err) == kubelet.FailGone, errors.Is(err, logsync.ErrMoved):
+	case kind == kubelet.FailGone, errors.Is(err, logsync.ErrMoved):
 		return failureMoved
 	case errors.Is(err, logsync.ErrStale):
 		return failureStale
+	case kind == kubelet.FailTransient, kind == kubelet.FailLimit:
+		return failureRetryable
 	}
 	return failureExcludes
+}
+
+// demandFailure is what a demand's failed read, o, asks of its tail: its cause's
+// (failureOf), but stale where the status that excludes does not answer for the
+// instance (logsync.Outcome.Stale).
+func demandFailure(o logsync.Outcome) readFailure {
+	f := failureOf(o.Cause)
+	if f == failureExcludes && o.Stale {
+		return failureStale
+	}
+	return f
 }
 
 // readExclusion is the exclusion of st's instance by err, a read that excludes it
