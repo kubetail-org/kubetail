@@ -5133,6 +5133,8 @@ func TestATailFromNowSendsNoOldLineOfAnInstanceTheMirrorLosesForAMoment(t *testi
 	t.Parallel()
 	s := webServer()
 	svc, f := serviceOver(t, webMirror(t), s)
+	// As followService: a held line's commit has a test's timeout.
+	svc.set.timing.Flush = testutil.Timeout
 	var calls atomic.Int32
 	f.set(func() {
 		f.beforeReading = func(context.Context) {
