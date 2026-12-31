@@ -1077,6 +1077,7 @@ func TestWhatALiveDemandsAnswerDoesToItsInstance(t *testing.T) {
 			frames := runLive(t, tl)
 
 			if tc.reason == "" {
+				require.Eventually(t, func() bool { return demands.Load() == 1 }, testutil.Timeout, time.Millisecond, "the reader's demand")
 				noFrame(t, frames)
 				assert.Equal(t, int32(1), demands.Load())
 				return
