@@ -142,9 +142,9 @@ func TestAPodThatJoinsIsReadFromTheTailsStart(t *testing.T) {
 			svc, _ := movingService(t, f, s)
 
 			tl, _ := tailOf(t, svc, tc.req(t))
-			caught := takeRecords(t, tl.Frames.Frames, len(tc.caught))
+			caught := takeRecords(t, tl.Frames, len(tc.caught))
 			joinWeb3(t, f)
-			joined := takeRecords(t, tl.Frames.Frames, len(tc.web3))
+			joined := takeRecords(t, tl.Frames, len(tc.web3))
 
 			assert.Equal(t, tc.caught, secondsOf(caught))
 			assert.Equal(t, tc.web3, secondsOf(joined))
@@ -161,11 +161,11 @@ func TestAPodDeletedUnderATailLeavesTheOthersRead(t *testing.T) {
 	f := webMirror(t)
 	svc, resolves := movingService(t, f, s)
 	tl, _ := tailOf(t, svc, TailRequest{Scope: webScope, Since: timeAt(0)})
-	takeRecords(t, tl.Frames.Frames, 4)
+	takeRecords(t, tl.Frames, 4)
 	// A line of web-1 sent live: its follow found it in the mirror. One that looks
 	// once the pod is gone ends, its reader having left the view.
 	writeWeb(s, "web-1", 21)
-	takeRecords(t, tl.Frames.Frames, 1)
+	takeRecords(t, tl.Frames, 1)
 	resolves.Drain()
 
 	f.store.Delete(t, webPod("web-1", "node-a", container{name: "app"}, container{name: "istio-proxy"}))
@@ -175,10 +175,10 @@ func TestAPodDeletedUnderATailLeavesTheOthersRead(t *testing.T) {
 	writeWeb(s, "web-1", 22)
 	writeWeb(s, "web-2", 23)
 
-	live := takeRecords(t, tl.Frames.Frames, 1)
+	live := takeRecords(t, tl.Frames, 1)
 	assert.Equal(t, []string{"web-2"}, podsOfRecords(live))
 	assert.Equal(t, []int{23}, secondsOf(live))
-	noFrame(t, tl.Frames.Frames)
+	noFrame(t, tl.Frames)
 }
 
 // unsentWeb1 is heldWeb1 whose mirror has lost web-1.
@@ -439,13 +439,13 @@ func TestAPodThatJoinedBeforeTheWatchIsReadOnceItsSnapshotCloses(t *testing.T) {
 	f := webMirror(t)
 	svc, _ := movingService(t, f, web3Server())
 	tl, _ := tailOf(t, svc, TailRequest{Scope: webScope, Since: timeAt(0)})
-	takeRecords(t, tl.Frames.Frames, 4)
+	takeRecords(t, tl.Frames, 4)
 
 	f.store.Apply(t, webPod("web-3", "node-a", container{name: "app"}))
 	tell(t, f.pods, podFrame(cluster.CollectionWatchFrameAdded, "web-3"))
 	tell(t, f.pods, bookmark)
 
-	assert.Equal(t, []int{0, 2, 8}, secondsOf(takeRecords(t, tl.Frames.Frames, 3)))
+	assert.Equal(t, []int{0, 2, 8}, secondsOf(takeRecords(t, tl.Frames, 3)))
 }
 
 // The bookmark that closes the snapshot and ten pod frames past it, in a burst, cause
@@ -457,7 +457,7 @@ func TestABurstOfPodFramesCausesOneResolve(t *testing.T) {
 	// Long beside eleven sends on a channel, so the burst falls inside one settle.
 	svc.set.settle = 200 * time.Millisecond
 	tl, _ := tailOf(t, svc, TailRequest{Scope: webScope, Since: timeAt(0)})
-	takeRecords(t, tl.Frames.Frames, 4)
+	takeRecords(t, tl.Frames, 4)
 	resolves.Drain()
 
 	tell(t, f.pods, bookmark)
@@ -529,21 +529,21 @@ func TestAPodThatLeavesAndComesBackIsReadPastItsLastLine(t *testing.T) {
 	f := webMirror(t)
 	svc, resolves := movingService(t, f, s)
 	tl, _ := tailOf(t, svc, TailRequest{Scope: zoneScope, Since: timeAt(0)})
-	require.Equal(t, []int{0, 5}, secondsOf(takeRecords(t, tl.Frames.Frames, 2)))
+	require.Equal(t, []int{0, 5}, secondsOf(takeRecords(t, tl.Frames, 2)))
 	resolves.Drain()
 
 	moveNode(t, f, node("node-a", "eu", "eu-1c", "linux", "amd64"))
 	resolves.Await(t, "the resolve after node-a left the zone")
 	writeWeb(s, "web-1", 21)
-	noFrame(t, tl.Frames.Frames)
+	noFrame(t, tl.Frames)
 	moveNode(t, f, node("node-a", "eu", "eu-1a", "linux", "amd64"))
-	back := takeRecords(t, tl.Frames.Frames, 1)
+	back := takeRecords(t, tl.Frames, 1)
 	writeWeb(s, "web-1", 22)
-	more := takeRecords(t, tl.Frames.Frames, 1)
+	more := takeRecords(t, tl.Frames, 1)
 
 	assert.Equal(t, []int{21}, secondsOf(back))
 	assert.Equal(t, []int{22}, secondsOf(more))
-	noFrame(t, tl.Frames.Frames)
+	noFrame(t, tl.Frames)
 }
 
 // Under a filter on eu-1a, node-a leaves the zone and node-b enters it. web-1's stream
@@ -554,20 +554,20 @@ func TestANodeThatMovesZoneMovesItsPodsStreams(t *testing.T) {
 	f := webMirror(t)
 	svc, _ := movingService(t, f, s)
 	tl, _ := tailOf(t, svc, TailRequest{Scope: zoneScope, Since: timeAt(0)})
-	takeRecords(t, tl.Frames.Frames, 2)
+	takeRecords(t, tl.Frames, 2)
 
 	f.store.Apply(t, node("node-a", "eu", "eu-1c", "linux", "amd64"))
 	moveNode(t, f, node("node-b", "eu", "eu-1a", "linux", "arm64"))
-	joined := takeRecords(t, tl.Frames.Frames, 2)
+	joined := takeRecords(t, tl.Frames, 2)
 	writeWeb(s, "web-1", 21)
 	writeWeb(s, "web-2", 22)
-	live := takeRecords(t, tl.Frames.Frames, 1)
+	live := takeRecords(t, tl.Frames, 1)
 
 	assert.Equal(t, []int{3, 12}, secondsOf(joined))
 	assert.Equal(t, []string{"web-2", "web-2"}, podsOfRecords(joined))
 	assert.Equal(t, []string{"web-2"}, podsOfRecords(live))
 	assert.Equal(t, []int{22}, secondsOf(live))
-	noFrame(t, tl.Frames.Frames)
+	noFrame(t, tl.Frames)
 }
 
 // node-a's architecture label moves under a tail filtered on its zone. web-1 keeps
@@ -578,17 +578,17 @@ func TestAPodWhoseNodesLabelsMoveKeepsItsReader(t *testing.T) {
 	f := webMirror(t)
 	svc, resolves := movingService(t, f, s)
 	tl, _ := tailOf(t, svc, TailRequest{Scope: zoneScope, Since: timeAt(0)})
-	takeRecords(t, tl.Frames.Frames, 2)
+	takeRecords(t, tl.Frames, 2)
 	resolves.Drain()
 
 	moveNode(t, f, node("node-a", "eu", "eu-1a", "linux", "arm64"))
 	resolves.Await(t, "the resolve after node-a's labels moved")
 	writeWeb(s, "web-1", 21)
-	live := takeRecords(t, tl.Frames.Frames, 1)
+	live := takeRecords(t, tl.Frames, 1)
 
 	assert.Equal(t, []int{21}, secondsOf(live))
 	assert.Equal(t, "arm64", live[0].Place.Arch)
-	noFrame(t, tl.Frames.Frames)
+	noFrame(t, tl.Frames)
 }
 
 // A tail of the Deployment while it has no pod is not refused. It waits, and reads
@@ -601,7 +601,7 @@ func TestATailOfAViewWithNoPodWaitsForOne(t *testing.T) {
 	s := newLogServer()
 	svc, _ := movingService(t, f, s)
 	tl, _ := tailOf(t, svc, TailRequest{Scope: webScope, Since: timeAt(time.Second)})
-	noFrame(t, tl.Frames.Frames)
+	noFrame(t, tl.Frames)
 
 	for _, second := range []int{0, 2, 8} {
 		writeWeb(s, "web-1", second)
@@ -610,7 +610,7 @@ func TestATailOfAViewWithNoPodWaitsForOne(t *testing.T) {
 	tell(t, f.pods, bookmark)
 	tell(t, f.pods, podFrame(cluster.CollectionWatchFrameAdded, "web-1"))
 
-	assert.Equal(t, []int{2, 8}, secondsOf(takeRecords(t, tl.Frames.Frames, 2)))
+	assert.Equal(t, []int{2, 8}, secondsOf(takeRecords(t, tl.Frames, 2)))
 }
 
 // A pod that joins as an instance the tail's start excludes is not read, and the tail
@@ -622,15 +622,15 @@ func TestAPodThatJoinsExcludedIsNotRead(t *testing.T) {
 	svc, resolves := movingService(t, f, s)
 	web3 := Exclusion{Stream: logline.StreamKey{Namespace: "prod", PodName: "web-3", ContainerName: "app"}, Instance: containerID("uid-web-3", "app", 0), Reason: refusal.CodeReadFailed}
 	tl, _ := tailOf(t, svc, TailRequest{Scope: webScope, Since: timeAt(0), Excluded: []string{web3.Encode()}})
-	takeRecords(t, tl.Frames.Frames, 4)
+	takeRecords(t, tl.Frames, 4)
 	resolves.Drain()
 
 	joinWeb3(t, f)
 	resolves.Await(t, "the resolve after web-3 joined")
 	writeWeb(s, "web-2", 22)
 
-	assert.Equal(t, []int{22}, secondsOf(takeRecords(t, tl.Frames.Frames, 1)))
-	noFrame(t, tl.Frames.Frames)
+	assert.Equal(t, []int{22}, secondsOf(takeRecords(t, tl.Frames, 1)))
+	noFrame(t, tl.Frames)
 }
 
 // A pod that joins whose follow cannot claim the cluster fails the tail.
@@ -640,10 +640,10 @@ func TestAPodThatJoinsWithNoFollowFailsTheTail(t *testing.T) {
 	s := web3Server()
 	svc, _ := movingService(t, f, s)
 	tl, _ := tailOf(t, svc, TailRequest{Scope: webScope, Since: timeAt(0)})
-	takeRecords(t, tl.Frames.Frames, 4)
+	takeRecords(t, tl.Frames, 4)
 	// A line sent live: the tail's own follows hold their claims.
 	writeWeb(s, "web-2", 21)
-	takeRecords(t, tl.Frames.Frames, 1)
+	takeRecords(t, tl.Frames, 1)
 	f.set(func() { f.acquireErr = errors.New("boom") })
 
 	// One frame: the tail that fails takes no other.
@@ -891,7 +891,7 @@ func TestAJoinerWhoseFollowWaitsHoldsUpNoOtherReader(t *testing.T) {
 	releaseRead := sync.OnceFunc(func() { close(release) })
 	t.Cleanup(releaseRead)
 	tl, _ := tailOf(t, svc, TailRequest{Scope: webScope, Since: timeAt(0)})
-	takeRecords(t, tl.Frames.Frames, 4)
+	takeRecords(t, tl.Frames, 4)
 	resolves.Drain()
 
 	f.store.Apply(t, webPod("web-3", "node-a", container{name: "app"}))
@@ -910,9 +910,9 @@ func TestAJoinerWhoseFollowWaitsHoldsUpNoOtherReader(t *testing.T) {
 	joinWeb3(t, f)
 	resolves.Await(t, "the resolve after web-3 joined")
 	writeWeb(s, "web-2", 22)
-	meanwhile := takeRecords(t, tl.Frames.Frames, 1)
+	meanwhile := takeRecords(t, tl.Frames, 1)
 	releaseRead()
-	joined := takeRecords(t, tl.Frames.Frames, 3)
+	joined := takeRecords(t, tl.Frames, 3)
 
 	assert.Equal(t, []string{"web-2"}, podsOfRecords(meanwhile))
 	assert.Equal(t, []int{22}, secondsOf(meanwhile))
@@ -1133,7 +1133,7 @@ func TestAReconcileThatFailsEndsTheLiveTail(t *testing.T) {
 	svc.set.settle = 0
 	svc.set.now = func() time.Time { return at(20 * time.Second) }
 	tl, _ := tailOf(t, svc, TailRequest{Scope: webScope, Since: timeAt(0)})
-	takeRecords(t, tl.Frames.Frames, 4)
+	takeRecords(t, tl.Frames, 4)
 	db, err := sql.Open("sqlite", filepath.Join(dir, fmt.Sprint(f.active.Cache.ID)+".db"))
 	require.NoError(t, err)
 	_, err = db.Exec(`CREATE TRIGGER refuse_streams BEFORE INSERT ON streams BEGIN SELECT RAISE(ABORT, 'refused'); END`)
@@ -1250,7 +1250,7 @@ func TestAPodThatJoinsWhileTheMirrorSyncsIsFollowedOnceItIsReady(t *testing.T) {
 	f := webMirror(t)
 	svc, f := serviceOver(t, f, s)
 	tl, _ := tailOf(t, svc, TailRequest{Scope: webScope, Since: timeAt(0)})
-	takeRecords(t, tl.Frames.Frames, 4)
+	takeRecords(t, tl.Frames, 4)
 	syncing := testutil.NewProbe[cluster.ClusterCacheHealth](8)
 	f.set(func() {
 		f.health = cluster.ClusterCacheHealth{Reason: "Connecting"}
@@ -1267,7 +1267,7 @@ func TestAPodThatJoinsWhileTheMirrorSyncsIsFollowedOnceItIsReady(t *testing.T) {
 
 	f.set(func() { f.health = cluster.ClusterCacheHealth{Reason: "Watching"} })
 
-	rec := takeRecords(t, tl.Frames.Frames, 1)[0]
+	rec := takeRecords(t, tl.Frames, 1)[0]
 	assert.Equal(t, "web-3", rec.Stream.PodName)
 	assert.Equal(t, "e", rec.Message)
 }
@@ -1278,7 +1278,7 @@ func TestATailWhosePodsWatchEndsCleanEndsAsReplaced(t *testing.T) {
 	t.Parallel()
 	svc, f := serviceOver(t, sharedMirror(t), twoWebs())
 	tl, _ := tailOf(t, svc, TailRequest{Scope: webScope, Since: timeAt(0)})
-	takeRecords(t, tl.Frames.Frames, 4)
+	takeRecords(t, tl.Frames, 4)
 
 	endWatch(f, "pods", nil)
 
@@ -1294,7 +1294,7 @@ func TestATailWhoseWatchFailsEndsWithItsReason(t *testing.T) {
 	f.podsErr = boom
 	svc, f := serviceOver(t, f, twoWebs())
 	tl, _ := tailOf(t, svc, TailRequest{Scope: webScope, Since: timeAt(0)})
-	takeRecords(t, tl.Frames.Frames, 4)
+	takeRecords(t, tl.Frames, 4)
 
 	endWatch(f, "pods", boom)
 
@@ -1344,7 +1344,7 @@ func TestATailWhoseMirrorBrieflyHoldsNoNodesGoesOn(t *testing.T) {
 	f := webMirror(t)
 	svc, resolves := movingService(t, f, s)
 	tl, _ := tailOf(t, svc, TailRequest{Scope: zoneScope, Since: timeAt(0)})
-	takeRecords(t, tl.Frames.Frames, 2)
+	takeRecords(t, tl.Frames, 2)
 	resolves.Drain()
 
 	f.betweenReadings(func() {
@@ -1355,15 +1355,15 @@ func TestATailWhoseMirrorBrieflyHoldsNoNodesGoesOn(t *testing.T) {
 	tell(t, f.nodes, bookmark)
 	resolves.Await(t, "the resolve that finds no nodes")
 	writeWeb(s, "web-1", 21)
-	noFrame(t, tl.Frames.Frames)
+	noFrame(t, tl.Frames)
 	f.betweenReadings(func() {
 		for _, n := range webNodes() {
 			f.store.Apply(t, n)
 		}
 	})
 
-	assert.Equal(t, []int{21}, secondsOf(takeRecords(t, tl.Frames.Frames, 1)))
-	noFrame(t, tl.Frames.Frames)
+	assert.Equal(t, []int{21}, secondsOf(takeRecords(t, tl.Frames, 1)))
+	noFrame(t, tl.Frames)
 }
 
 // A tail whose mirror holds no nodes for its zone filter waits for the retry. A pod
@@ -1374,7 +1374,7 @@ func TestATailWaitingToResolveEndsOnceItsSourceIsGone(t *testing.T) {
 	f := webMirror(t)
 	svc, resolves := movingService(t, f, webServer())
 	tl, _ := tailOf(t, svc, TailRequest{Sources: web1Scope.Sources, Filters: zoneScope.Filters, Since: timeAt(0)})
-	takeRecords(t, tl.Frames.Frames, 2)
+	takeRecords(t, tl.Frames, 2)
 	resolves.Drain()
 
 	f.betweenReadings(func() {
@@ -1396,7 +1396,7 @@ func TestATailWhoseClusterIdentityMovesEndsAsRevoked(t *testing.T) {
 	f := sharedMirror(t)
 	svc, f := serviceOver(t, f, twoWebs())
 	tl, _ := tailOf(t, svc, TailRequest{Scope: webScope, Since: timeAt(0)})
-	takeRecords(t, tl.Frames.Frames, 4)
+	takeRecords(t, tl.Frames, 4)
 
 	f.set(func() { f.active.Cluster = recordAt("uid-2") })
 	tell(t, f.pods, bookmark)
@@ -1489,7 +1489,7 @@ func TestAPodThatJoinsAfterARestartIsNotAskedForAPreviousLogBeforeTheStart(t *te
 	f := webMirror(t)
 	svc, resolves := movingService(t, f, s)
 	tl, _ := tailOf(t, svc, TailRequest{Scope: webScope, Since: timeAt(10 * time.Second)})
-	takeRecords(t, tl.Frames.Frames, 1)
+	takeRecords(t, tl.Frames, 1)
 	resolves.Drain()
 
 	body := pod("web-3", "uid-web-3", "node-a", webReplicaSet(), container{name: "app", restarted: true})
@@ -1500,7 +1500,7 @@ func TestAPodThatJoinsAfterARestartIsNotAskedForAPreviousLogBeforeTheStart(t *te
 	resolves.Await(t, "the resolve after web-3 joined")
 	writeWeb(s, "web-3", 21)
 
-	live := takeRecords(t, tl.Frames.Frames, 1)
+	live := takeRecords(t, tl.Frames, 1)
 	assert.Equal(t, []string{"web-3"}, podsOfRecords(live))
 	assert.Equal(t, []int{21}, secondsOf(live))
 	assert.Empty(t, s.RequestsOf("prod/web-3/app/previous"))
@@ -1516,7 +1516,7 @@ func TestAPodThatJoinsWithItsPreviousLogRemovedIsNamedAndReadOn(t *testing.T) {
 	f := webMirror(t)
 	svc, resolves := movingService(t, f, s)
 	tl, _ := tailOf(t, svc, TailRequest{Scope: webScope, Since: timeAt(10 * time.Second)})
-	takeRecords(t, tl.Frames.Frames, 1)
+	takeRecords(t, tl.Frames, 1)
 	resolves.Drain()
 
 	body := pod("web-3", "uid-web-3", "node-a", webReplicaSet(), container{name: "app", restarted: true})
@@ -1527,11 +1527,11 @@ func TestAPodThatJoinsWithItsPreviousLogRemovedIsNamedAndReadOn(t *testing.T) {
 	resolves.Await(t, "the resolve after web-3 joined")
 	writeWeb(s, "web-3", 21)
 
-	n := takeFrame(t, tl.Frames.Frames)
+	n := takeFrame(t, tl.Frames)
 	require.NotNil(t, n.Notice, "a frame that is not a notice: %+v", n)
 	assert.Equal(t, refusal.CodeStreamSkipped, n.Notice.Code)
 	assert.Equal(t, &refusal.Stream{Namespace: "prod", PodName: "web-3", ContainerName: "app", Previous: true}, n.Notice.Stream)
-	live := takeRecords(t, tl.Frames.Frames, 1)
+	live := takeRecords(t, tl.Frames, 1)
 	assert.Equal(t, []string{"web-3"}, podsOfRecords(live))
 	assert.Equal(t, []int{21}, secondsOf(live))
 	assert.NotEmpty(t, s.RequestsOf("prod/web-3/app/previous"))
@@ -1553,7 +1553,7 @@ func TestAJoinerWhosePreviousLogIsUnauthorizedEndsTheTail(t *testing.T) {
 	f := webMirror(t)
 	svc, resolves := movingService(t, f, refusing)
 	tl, _ := tailOf(t, svc, TailRequest{Scope: webScope, Since: timeAt(10 * time.Second)})
-	takeRecords(t, tl.Frames.Frames, 1)
+	takeRecords(t, tl.Frames, 1)
 	resolves.Drain()
 
 	body := pod("web-3", "uid-web-3", "node-a", webReplicaSet(), container{name: "app", restarted: true})
@@ -1612,7 +1612,7 @@ func TestAFinishedContainerIsReadToItsEndOnce(t *testing.T) {
 	f.store.Apply(t, stopped())
 	svc, resolves := movingService(t, f, s)
 	tl, _ := tailOf(t, svc, TailRequest{Scope: web1Scope, Since: timeAt(0)})
-	assert.Equal(t, []int{0, 1}, secondsOf(takeRecords(t, tl.Frames.Frames, 2)))
+	assert.Equal(t, []int{0, 1}, secondsOf(takeRecords(t, tl.Frames, 2)))
 	// The follow's end wakes the reader, whose read past the follow finds the end.
 	require.Eventually(t, func() bool {
 		asked := s.RequestsOf(key)
@@ -1628,7 +1628,7 @@ func TestAFinishedContainerIsReadToItsEndOnce(t *testing.T) {
 	tell(t, f.pods, podFrame(cluster.CollectionWatchFrameModified, "web-1"))
 	resolves.Await(t, "the resolve after web-1's labels moved")
 
-	noFrame(t, tl.Frames.Frames)
+	noFrame(t, tl.Frames)
 	assert.Len(t, s.RequestsOf(key), asked)
 	assert.Equal(t, 1, s.FollowsOpened(key))
 }
