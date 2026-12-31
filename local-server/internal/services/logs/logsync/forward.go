@@ -172,7 +172,7 @@ func (f *forwardRead) open(ctx context.Context, limits *kubelet.Limits) error {
 	f.r = f.h.caller.Backend.Forward(ctx, log, o)
 
 	f.b = &batcher{
-		s: f.s, h: f.h, log: log, ret: f.s.reg.file.Retention(),
+		s: f.s, h: f.h, log: log, ret: f.s.reg.file.Retention(), d: d,
 		// A read with no lower bound starts at the log's first line.
 		fill: logstore.Fill{Stream: f.s.row, AtBeginning: d.At == logstore.Oldest},
 	}
@@ -502,6 +502,8 @@ type batcher struct {
 	bytes int64
 	// first and last are the first and the last line written, nil before the first.
 	first, last *logstore.Pos
+	// d is the demand the batches are written for (Demand.Saved).
+	d Demand
 }
 
 // add puts l in the batch. A full batch is written only once the next line comes, so
@@ -528,6 +530,7 @@ func (b *batcher) flush(ctx context.Context, atEnd bool) error {
 	if err := b.s.write(ctx, b.h, b.log, b.fill); err != nil {
 		return err
 	}
+	b.d.saved(b.fill)
 	if n == 0 {
 		return nil
 	}

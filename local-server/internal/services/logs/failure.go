@@ -71,8 +71,8 @@ func failureOf(err error) readFailure {
 
 // readExclusion is the exclusion of st's instance by err, a read that excludes it
 // (failureExcludes), in the words of a page's demand that ends the same way (logsync's
-// tried). The words of a demand's cause already wrap the status it met, so the
-// message is the status's own.
+// tried). A demand's cause has those words already, and the message says them once:
+// before the status it met, or with no status, as the cause has them.
 func readExclusion(st stream, err error) Exclusion {
 	reason, message := refusal.CodeReadFailed, "reading this log failed: "
 	if kubelet.FailureKind(err) == kubelet.FailDenied {
@@ -80,6 +80,8 @@ func readExclusion(st stream, err error) Exclusion {
 	}
 	if se, ok := errors.AsType[*kubelet.StatusError](err); ok {
 		err = se
+	} else if rf, ok := refusal.As(err); ok && rf.Code == reason {
+		message = ""
 	}
 	return Exclusion{Stream: st.lineKey(), Instance: st.gen.instance, Reason: reason, Message: message + err.Error()}
 }

@@ -236,6 +236,8 @@ type tail struct {
 	view    *view
 	// serverUID is the server every resolve of the view reads.
 	serverUID string
+	// resolve resolves the view's scope on serverUID, as the mirror stands (reconcile).
+	resolve func(context.Context) (resolvedScope, error)
 	// outlooks is what can still come from each source of the view, and deleted whether
 	// its object is deleted, by its index in the start's scope, and deletedPods each
 	// pod read whose deletion the mirror records, as of the last resolve (noteSources).
@@ -248,8 +250,6 @@ type tail struct {
 	unread map[InstanceKey]logline.Gap
 	// containers are each container's readers, in restart order.
 	containers map[podContainer]*instances
-	// outages are the clocks of the instances whose follow fails.
-	outages map[InstanceKey]*outage
 	// excluded is the exclusions the probes made, and once the tail has caught up,
 	// the start cursor's and catching up's too. A live exclusion is its reader's
 	// (tailReader.exclusion).
@@ -343,7 +343,7 @@ func newTail(s *Service, id cluster.ClusterID, claim *kubelet.Claim, reg *logsyn
 			unread[key] = *p.hole
 		}
 	}
-	return &tail{
+	t := &tail{
 		s:          s,
 		id:         id,
 		claim:      claim,
@@ -357,7 +357,6 @@ func newTail(s *Service, id cluster.ClusterID, claim *kubelet.Claim, reg *logsyn
 		told:       make([]bool, len(start.scope.Sources)),
 		unread:     unread,
 		containers: map[podContainer]*instances{},
-		outages:    map[InstanceKey]*outage{},
 		batch:      liveBatch,
 		batchBytes: liveBatchBytes,
 		heldWait:   liveHeldWait,
@@ -369,6 +368,10 @@ func newTail(s *Service, id cluster.ClusterID, claim *kubelet.Claim, reg *logsyn
 
 		releaseHandle: (*logsync.Handle).Release,
 	}
+	t.resolve = func(ctx context.Context) (resolvedScope, error) {
+		return resolveWith(ctx, t.s.clusters, t.id, t.serverUID, t.start.scope, true, t.podsHeld())
+	}
+	return t
 }
 
 // open readies the tail over resolved, its view, which TailFromCursor has checked: it
@@ -1176,15 +1179,19 @@ func sendTailFrame(ctx context.Context, out chan<- TailFrame, f TailFrame) error
 
 // live is the tail's live part. Every reading reader listens to its row's commits,
 // then the loop takes one thing at a time: a reader's wake, a demand's answer, a
-// joiner's follow, a follow's change, a ping of the view's watches, the end of a
-// settle, a watch's end, the retry of a view that did not resolve, or the turn of the
-// first reader with a walk to make. A reader at the live end waits for its wake, and one at a gap for its
-// demand's answer. The watches' pings settle: the first of a burst arms one wait of
+// joiner's follow, a follow's change, an outage's time, a ping of the view's watches,
+// the end of a settle, a watch's end, the retry of a view that did not resolve, or the
+// turn of the first reader with a walk to make. A reader at the live end waits for its
+// wake, and one at a gap for its demand's answer. The watches' pings settle: the first of a burst arms one wait of
 // settings.settle, those after it share it, and one reconcile follows. While the view
 // is unresolved, no reader takes a turn.
 //
 // A container's readers take their turns in restart order (takeTurn): a later
 // instance's is held until the earlier ones stop reading.
+//
+// The loop holds the clock of each instance whose follow fails (observeFollow), or
+// with no follow trying, whose demands fail (outageFailed): one whose tries fail for
+// settings.outageLimit is excluded, and the tail goes on with the others.
 //
 // A turn, an answer, a joiner's follow or a reconcile can leave the view with nothing
 // more to give, and the tail ends after it (end). So does a revoked claim, its cluster
@@ -1241,6 +1248,12 @@ func (t *tail) live(ctx context.Context, out chan<- TailFrame) error {
 		if len(t.ready) > 0 && t.retry == nil {
 			turns = turn
 		}
+		// due is the wait for the first outage to run out, or for its next demand's
+		// time, nil while none asks.
+		var due <-chan time.Time
+		if at := t.outageWake(); !at.IsZero() {
+			due = time.After(time.Until(at))
+		}
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
@@ -1261,10 +1274,11 @@ func (t *tail) live(ctx context.Context, out chan<- TailFrame) error {
 				return err
 			}
 		case tr := <-t.changed:
-			_, err := t.followEnded(ctx, out, tr)
-			if err := t.end(ctx, out, err); err != nil {
+			if err := t.end(ctx, out, t.followChanged(ctx, out, tr)); err != nil {
 				return err
 			}
+		case <-due:
+			t.observeOverdue(time.Now())
 		case <-t.claim.Revoked:
 			return t.end(ctx, out, kubelet.ErrRevoked)
 		case <-t.moved:
@@ -1304,8 +1318,8 @@ func (t *tail) live(ctx context.Context, out chan<- TailFrame) error {
 // the reader, until ctx ends or the listen closes, which the loop is told. So does its
 // follow reading from a new place: the follow leaves the lines before it to a demand,
 // and may commit nothing to say so. A change of its follow's state is told to the loop
-// apart (tail.changed), one that came before the listen too: a follow that has ended
-// hands out a channel already closed.
+// apart (tail.changed), and once as the listen opens: a follow the reader joins may
+// be failing already, and one that has ended hands out a channel already closed.
 func (t *tail) listen(ctx context.Context, tr *tailReader) error {
 	rx, err := tr.r.file.ListenForStreamChanges(tr.r.row)
 	if err != nil {
@@ -1326,6 +1340,13 @@ func (t *tail) listen(ctx context.Context, tr *tailReader) error {
 		change = following.Changed()
 	}
 	t.running.Go(func() {
+		if following != nil {
+			select {
+			case t.changed <- tr:
+			case <-ctx.Done():
+				return
+			}
+		}
 		for {
 			to := t.woke
 			select {
@@ -1354,6 +1375,16 @@ func (t *tail) listen(ctx context.Context, tr *tailReader) error {
 		}
 	})
 	return nil
+}
+
+// followChanged takes a change of tr's follow: its end (followEnded), then, unless
+// that excluded the reader, its state (observeFollow).
+func (t *tail) followChanged(ctx context.Context, out chan<- TailFrame, tr *tailReader) error {
+	excluded, err := t.followEnded(ctx, out, tr)
+	if err == nil && !excluded {
+		t.observeFollow(tr, time.Now())
+	}
+	return err
 }
 
 // followFailure is the fatal failure that ended following, for every tail that holds
@@ -1417,10 +1448,11 @@ func (t *tail) followUnserved(ctx context.Context, out chan<- TailFrame, tr *tai
 
 // unfollow gives back the follow of tr, whose previous log the cluster no longer
 // serves: it would ask for the log again. The gap the reader's first look stopped at
-// is lost now, and its first line carries the hole.
+// is lost now, and its first line carries the hole. No try is left to fail, so its
+// outage ends.
 func (t *tail) unfollow(tr *tailReader) {
 	t.release(tr.following, nil)
-	tr.following = nil
+	tr.following, tr.outage = nil, outage{}
 	tr.r.lookAgain()
 }
 
@@ -1534,16 +1566,23 @@ func (t *tail) followsFailure() error {
 // the loop. A demand at the place where the one before it ended Covered or Cut is sent
 // once more, as a page's is, and a third fails the tail: the reader would never leave
 // the gap. Each demand reads under limits of its own (demandLimits). A reader that
-// stops cancels it (tailReader.stopDemand).
+// stops cancels it (tailReader.stopDemand). A demand the server asked to wait for is
+// not sent (outage.beforeRetry): the reader waits at the gap, and the loop wakes it
+// when the time has come (observeOverdue).
 func (t *tail) demand(ctx context.Context, tr *tailReader, d logsync.Demand) error {
+	if tr.outage.ranOut || tr.outage.beforeRetry(time.Now()) {
+		tr.idle = true
+		return nil
+	}
 	repeat := tr.covered != nil && *tr.covered == d.At
 	if repeat && tr.resent {
 		return errNoProgress
 	}
 	demandCtx, stop := context.WithCancel(ctx)
-	done := make(chan struct{})
+	done, saved := make(chan struct{}), new(atomic.Bool)
+	d.Saved = func() { saved.Store(true) }
 	tr.resent, tr.demand, tr.stopDemand, tr.asked = repeat, &d, stop, tr.r.st.ask()
-	tr.demandDone = done
+	tr.demandDone, tr.demandSaved = done, saved
 	t.demands++
 	syncer := tr.r.syncer
 	t.running.Go(func() {
@@ -1596,11 +1635,15 @@ func (t *tail) takeAnswer(ctx context.Context, out chan<- TailFrame, a demandAns
 // and the tail goes on with the others. An answer the cluster explained, a 403 or
 // another status under 500, excludes the instance (exclude), unless it does
 // not answer for the instance (logsync.Outcome.Stale), as of a container that waits to
-// start again: the reader then waits for the view's next resolve too. An answer to a
-// demand the reader no longer waits on, since it left the view or was excluded, is
-// dropped. A demand Replaced because its instance's container restarted is asked again
-// as the previous log, at once where a resolve has shown the restart, else once one
-// does. Either way the reader keeps what the read proved for its next walk.
+// start again: the reader then waits for the view's next resolve too. A failure a try
+// may mend spent the demand's tries, and is the outage's (outageFailed). A demand that
+// worked, or met a failure the tail waits out, ends the clock the reader's demands
+// held. A demand failed by its follow's fatal failure ends the tail, and an answer
+// logsync gives no demand is an error (errUnknownEnding). An answer to a demand the
+// reader no longer waits on, since it left the view or was excluded, is dropped. A
+// demand Replaced because its instance's container restarted is asked again as the
+// previous log, at once where a resolve has shown the restart, else once one does.
+// Either way the reader keeps what the read proved for its next walk.
 func (t *tail) answered(ctx context.Context, a demandAnswer) (walk bool, err error) {
 	tr, o := a.reader, a.outcome
 	if a.demand != tr.demand {
@@ -1617,35 +1660,43 @@ func (t *tail) answered(ctx context.Context, a demandAnswer) (walk bool, err err
 			return false, errCutWithNoEdge
 		}
 		tr.r.proved, tr.covered = o.Proved, &at
+		tr.outage.endDemands()
 		return true, nil
 	case logsync.Live:
 		tr.covered, tr.idle = nil, !woken
+		tr.outage.endDemands()
 		return woken, nil
 	case logsync.Ended, logsync.Failed:
+		// The walk that follows, an exclusion's drain, the next resolve's or the next
+		// try's, crosses what the read proved.
+		tr.r.proved, tr.covered = o.Proved, nil
 		switch failureOf(o.Cause) {
+		case failureFatal:
+			// A demand at the follow's stretch fails by the follow's own failure.
+			return false, kubelet.FatalError(o.Cause) // coverage:ignore takeAnswer ends the tail on a fatal answer before it calls answered
 		case failureUnserved:
-			tr.r.unserved, tr.r.proved, tr.covered = unservedBy(o, at), o.Proved, nil
+			tr.r.unserved = unservedBy(o, at)
 			t.unfollow(tr)
 			return true, nil
 		case failureMoved:
-			tr.r.proved, tr.covered = o.Proved, nil
+			tr.outage.endDemands()
 			return t.awaitView(tr, woken), nil
 		case failureExcludes:
-			if kind := kubelet.FailureKind(o.Cause); kind != kubelet.FailDenied && kind != kubelet.FailEnded {
-				// Its tries spent: the outage's.
-				break
+			switch kubelet.FailureKind(o.Cause) {
+			case kubelet.FailTransient, kubelet.FailLimit:
+				return t.outageFailed(tr, o), nil
+			case kubelet.FailDenied, kubelet.FailEnded:
+				if o.Stale {
+					tr.outage.endDemands()
+					return t.awaitView(tr, woken), nil
+				}
+				t.exclude(ctx, tr, readExclusion(tr.r.st, o.Cause))
+				return false, nil
 			}
-			// The walk that follows, the exclusion's drain or the next resolve's, crosses
-			// what the read proved.
-			tr.r.proved, tr.covered = o.Proved, nil
-			if o.Stale {
-				return t.awaitView(tr, woken), nil
-			}
-			t.exclude(ctx, tr, readExclusion(tr.r.st, o.Cause))
-			return false, nil
 		}
 	case logsync.Replaced:
 		tr.covered = nil
+		tr.outage.endDemands()
 		// The read proved the stretch up to the lines it saved.
 		tr.r.proved = o.Proved
 		if tr.r.st.ask() != tr.asked {
@@ -1658,7 +1709,42 @@ func (t *tail) answered(ctx context.Context, a demandAnswer) (walk bool, err err
 		// sends what the read saved (drain).
 		return t.awaitView(tr, woken), nil
 	}
-	panic("not implemented: step 16") // coverage:ignore step 16's outage (task 4) builds a live demand whose tries are spent
+	return false, errUnknownEnding
+}
+
+// errUnknownEnding is an answer logsync gives no demand: an ending it does not have,
+// or a failure with no cause.
+var errUnknownEnding = errors.New("logs: a demand ended as none does")
+
+// outageFailed takes o, the answer to tr's demand whose tries are spent on a failure a
+// try may mend, and answers whether the reader walks again now. It walks what the read
+// saved, and its next demand of the gap waits (outage.retryLater). With its follow
+// trying, the follow holds the clock (observeFollow), and the demand waits the
+// follow's longest backoff, since a quiet follow may commit nothing to wake the
+// reader. With no follow trying, none or one that has ended, the failure holds the
+// clock (outage.demandFailed), and the next demand is the next try, sent at once or
+// when the server asked. A clock run out sends none (ranOutBy).
+func (t *tail) outageFailed(tr *tailReader, o logsync.Outcome) bool {
+	now := time.Now()
+	wait := t.s.set.timing.RetryCap
+	if tr.following == nil || tr.following.State().Ended {
+		if tr.demandHasSaved() {
+			// It saved a line before it failed: a try that worked, so the failure starts
+			// a clock of its own.
+			tr.outage.endDemands()
+		}
+		tr.outage.demandFailed(o.Cause, t.s.set.outageLimit, now)
+		if tr.outage.runOut(now) {
+			t.ranOutBy(tr, o.Cause)
+		}
+		if tr.outage.ranOut {
+			tr.idle = true
+			return false
+		}
+		wait = 0
+	}
+	tr.outage.retryLater(o.Cause, now, wait)
+	return true
 }
 
 // awaitView has tr wait for the view's next resolve (stay), which it asks for, and

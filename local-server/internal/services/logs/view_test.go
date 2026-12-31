@@ -1913,3 +1913,27 @@ func TestAJoinerThatLeavesBeforeItsFollowIsTakenKeepsItsRefusal(t *testing.T) {
 	require.NoError(t, tl.followed(ctx, out, followAnswer{reader: tr, syncer: a.syncer, following: observer}))
 	assert.Empty(t, out)
 }
+
+// web-1 has no follow, and the outage its demands hold has run out. Its pod is deleted
+// before the view's next resolve, which drains web-1 and excludes nothing; one that
+// still shows it excludes it (case 12, G27).
+func TestAResolveExcludesAnInstanceWhoseOutageRanOutOnlyWhileTheViewShowsIt(t *testing.T) {
+	t.Parallel()
+	for name, deleted := range map[string]bool{"shown": false, "deleted": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			tl, f := heldWeb1(t, webScope)
+			tr := tailReaderOf(t, tl, "web-1")
+			tl.release(tr.following, nil)
+			tr.following = nil
+			tr.outage = outage{holder: demandsHold, ranOut: true, cause: errBroken}
+			if deleted {
+				f.store.Delete(t, webObjects()[2])
+			}
+
+			reconciled(t, tl)
+
+			assert.Equal(t, !deleted, tr.state == readerExcluding, "state %v", tr.state)
+		})
+	}
+}
