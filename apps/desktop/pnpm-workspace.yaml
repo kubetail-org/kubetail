@@ -39,7 +39,7 @@ minimumReleaseAgeExclude:
   - '@tauri-apps/cli-win32-arm64-msvc@2.12.4'
   - '@tauri-apps/cli-win32-ia32-msvc@2.12.4'
   - '@tauri-apps/cli-win32-x64-msvc@2.12.4'
-  - '@kubetail/ui@3.2.2'
+  - '@kubetail/ui@3.3.0'
   - minimatch@11.0.25
   - '@isaacs/nonrecursive-glob-match@1.1.13'
   - fancy-ansi@0.3.0
