@@ -319,6 +319,96 @@ func TestAFollowWhoseConnectionBreaksGoesOnFromTheLastLineSaved(t *testing.T) {
 	})
 }
 
+// retiredBody is a body the connection's retirement cuts once it has sent lines lines,
+// as kubelet.Claim cuts one.
+type retiredBody struct {
+	io.ReadCloser
+	lines int
+}
+
+func (b *retiredBody) Read(p []byte) (int, error) {
+	if b.lines == 0 {
+		return 0, kubelet.ErrRetired
+	}
+	// A byte a read, so the cut falls at a line's end.
+	n, err := b.ReadCloser.Read(p[:1])
+	if n == 1 && p[0] == '\n' {
+		b.lines--
+	}
+	return n, err
+}
+
+// retiredRegistry is a registry over file whose follows read b, the first GET's body
+// cut by the connection's retirement once it has sent lines lines, or with lines
+// negative, the first GET refused by it before any answer. It is closed when the test
+// ends.
+func retiredRegistry(t *testing.T, file *logstore.Store, b *logstest.Backend, lines int) *Registry {
+	t.Helper()
+	var retired atomic.Bool
+	get := func(ctx context.Context, path string, q url.Values) (io.ReadCloser, error) {
+		first := retired.CompareAndSwap(false, true)
+		if first && lines < 0 {
+			return nil, kubelet.ErrRetired
+		}
+		body, err := b.Get(ctx, path, q)
+		if err != nil || !first {
+			return body, err
+		}
+		return &retiredBody{ReadCloser: body, lines: lines}, nil
+	}
+	open := func(context.Context) (kubelet.Backend, func(), error) { return kubelet.New(get), func() {}, nil }
+	reg := NewRegistry(file, servesWeb1, open, noGrace)
+	t.Cleanup(func() { _ = reg.Close() })
+	return reg
+}
+
+// A follow whose connection is retired under its open GET reads on at once from the
+// last line it handed over: the retirement is no failure, and waits for no backoff.
+func TestAFollowWhoseConnectionIsRetiredReadsOnAtOnce(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		b := backendUpTo(31)
+		file, row := testFile(t, noJanitor)
+		// The GET sends 10:00:30, which it joins, and 10:00:31, then is retired.
+		reg := retiredRegistry(t, file, b, 2)
+		saveUpTo(t, reg, row, 30)
+		hf := followOn(t, handleOn(t, reg, row, b), nil)
+		synctest.Wait()
+
+		// No time has passed in the bubble.
+		require.Len(t, b.Requests(), 2)
+		assert.Equal(t, "2026-10-18T10:00:31Z", b.Requests()[1].Get("sinceTime"))
+		assert.Equal(t, FollowState{Connected: true}, hf.State())
+		b.Add(web1Text(32))
+		tick()
+		chunks, lines := saved(t, reg, row)
+		assert.Equal(t, web1Lines(0, 32), lines)
+		assert.Len(t, chunks, 1)
+	})
+}
+
+// A follow whose connection is retired before its GET answers has failed a try, and
+// waits its backoff: a pool that keeps replacing its connection is not asked in a loop.
+func TestAFollowRetiredBeforeItsGETAnswersBacksOff(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		b := backendUpTo(30)
+		file, row := testFile(t, noJanitor)
+		reg := retiredRegistry(t, file, b, -1)
+		saveUpTo(t, reg, row, 30)
+		hf := followOn(t, handleOn(t, reg, row, b), nil)
+		synctest.Wait()
+
+		assert.ErrorIs(t, hf.State().Failure, kubelet.ErrRetired)
+		assert.Empty(t, b.Requests())
+
+		time.Sleep(noGrace.Retry)
+		synctest.Wait()
+		assert.Len(t, b.Requests(), 1)
+		assert.True(t, hf.State().Connected)
+	})
+}
+
 // A follow answered that its container waits to start, then that the node is
 // unreachable, reports the second failure as begun when it came: the wait is no part
 // of the run of failures a holder's outage counts.
@@ -1095,7 +1185,7 @@ func TestAClosedRegistryStartsNoFollow(t *testing.T) {
 			out.Add(1)
 			// Close's first step, which refuses every start from then on.
 			reg.mu.Lock()
-			reg.closed = true
+			reg.cancel(errClosing)
 			reg.mu.Unlock()
 			return kubelet.New(b.Get), func() { out.Add(-1) }, nil
 		}
@@ -1328,7 +1418,7 @@ func TestAClosingRegistryJoinsNoFollow(t *testing.T) {
 		synctest.Wait()
 		// Close's first step, which refuses every start and every join from then on.
 		reg.mu.Lock()
-		reg.closed = true
+		reg.cancel(errClosing)
 		reg.mu.Unlock()
 
 		_, err := h.Follow(t.Context(), nil)

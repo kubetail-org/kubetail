@@ -49,16 +49,13 @@ func (s *Service) Fetch(ctx context.Context, id cluster.ClusterID, req FetchRequ
 	// move is the claim's, nil until the page has one.
 	var move *kubelet.ServerMove
 	defer func() {
-		switch moved := move.Err(); {
-		case moved != nil:
+		if moved := move.Err(); moved != nil {
 			// The read that met the move may have answered a cancel instead, or been
 			// taken as a stale status and read past.
 			resp, err = FetchResponse{}, moved
-		case err != nil && errors.Is(context.Cause(ctx), errServiceClosed):
-			// A read the close cut may end with its cancel or with its registry's cause,
-			// whichever it saw first.
-			err = errServiceClosed
+			return
 		}
+		err = endedByClose(ctx, err)
 	}()
 
 	req, err = normalizeRequest(req)
@@ -102,6 +99,17 @@ func (s *Service) Fetch(ctx context.Context, id cluster.ClusterID, req FetchRequ
 	place := pq.nextCursors(records, cutAt, viewMoved, handedOn, now)
 	notices = append(notices, pq.holesLeft(place)...)
 	return pq.answer(records, place, notices, handedOn), nil
+}
+
+// endedByClose is err, a page's error under ctx, or errServiceClosed where the
+// service's close cut the page: its read may end with its cancel or with its
+// registry's cause, whichever it saw first. A fatal failure the page met first stays
+// its answer.
+func endedByClose(ctx context.Context, err error) error {
+	if err == nil || fatalOf(err) != nil || !errors.Is(context.Cause(ctx), errServiceClosed) {
+		return err
+	}
+	return errServiceClosed
 }
 
 // acquirePageQuery resolves spec's scope, claims the cluster and takes each stream's

@@ -70,7 +70,7 @@ func TestCallersOfOneInstanceShareItsSyncer(t *testing.T) {
 
 	a.Release()
 	a.Release()
-	assert.Equal(t, 1, a.s.handles, "a second release does nothing")
+	assert.Equal(t, 1, a.s.holds, "a second release does nothing")
 	other.Release()
 	testutil.Wait(t, a.s.done, "the syncer's end")
 

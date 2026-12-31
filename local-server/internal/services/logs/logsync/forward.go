@@ -127,30 +127,30 @@ const (
 	endCut
 	// endLoud is a loud second cutting the read.
 	endLoud
+	// endRetired is the connection's retirement cutting the read once it has written
+	// a line: the read is cut there, not failed.
+	endRetired
 )
 
 // endOf is how a read whose lines stopped at loop ended, r once drained: a failure, a
-// limit or a loud second stands in for a body that ended short of what the demand
-// asks.
+// limit, a loud second or a retirement stands in for a body that ended short of what
+// the demand asks. wrote is whether the read wrote a line.
 func endOf(loop forwardEnd, r *kubelet.Read, wrote bool) forwardEnd {
 	loud := kubelet.FailureKind(r.Err) == kubelet.FailLimit
+	retired := wrote && errors.Is(r.Err, kubelet.ErrRetired)
 	switch {
 	case loop == endFilled:
 		return endFilled
-	case r.Err != nil && !loud && !retiredAfterALine(r, wrote):
+	case r.Err != nil && !loud && !retired:
 		return endFailed
 	case loop != endReached && r.Short && loud:
 		return endLoud
+	case loop != endReached && r.Short && retired:
+		return endRetired
 	case loop != endReached && r.Short:
 		return endCut
 	}
 	return loop
-}
-
-// retiredAfterALine is whether the connection's retirement cut r once it had written
-// a line: the read is cut there, not failed.
-func retiredAfterALine(r *kubelet.Read, wrote bool) bool {
-	return wrote && errors.Is(r.Err, kubelet.ErrRetired)
 }
 
 // open locates the instance, starts the GET and readies the batcher. It answers
@@ -269,8 +269,7 @@ func (f *forwardRead) finish(ctx, wctx context.Context) (Outcome, error) {
 	if err := kubelet.FatalError(r.Err); err != nil {
 		return Outcome{}, err
 	}
-	wrote := b.first != nil || len(b.fill.Lines) > 0
-	f.end = endOf(f.end, r, wrote)
+	f.end = endOf(f.end, r, b.first != nil || len(b.fill.Lines) > 0)
 	if f.unjoinedAtEnd() {
 		switch began := f.began.Load(); {
 		case began != 0 && began <= e.from.Pos.TS:
@@ -324,11 +323,11 @@ func (f *forwardRead) finish(ctx, wctx context.Context) (Outcome, error) {
 		proved := out.Proved
 		out = cutAt(edge, r.Err)
 		out.Proved = proved
-	case f.end == endCut:
+	case f.end == endCut, f.end == endRetired:
 		// The read is never cut before its first line past the one it joined, so it
 		// wrote a line.
 		cause := errSpent
-		if retiredAfterALine(r, wrote) {
+		if f.end == endRetired {
 			cause = r.Err
 		}
 		proved := out.Proved

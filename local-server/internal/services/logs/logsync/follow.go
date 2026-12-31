@@ -37,12 +37,12 @@ type follow struct {
 	// view is the follow as of now. run's goroutine alone replaces it (publish), and
 	// anyone loads it.
 	view atomic.Pointer[followView]
-	// holders counts the Followings not yet released, under the registry's mu. unheld
-	// is told when the last of them is released, and the follow's grace starts (keep).
-	// unheldSince is when that was, beside holders.
+	// holders counts the Followings not yet released, under the registry's mu. Beside
+	// it, unheldSince is when the last of them was released, and grace the timer that
+	// stops the follow once it has gone Timing.Grace with none, nil with none running.
 	holders     int
 	unheldSince time.Time
-	unheld      chan struct{}
+	grace       *time.Timer
 	// ending is set, under the registry's mu, once the follow's stop is decided, and
 	// before the GET's close, which may block. No caller joins it from then on: one
 	// waits for done and starts another. A stop for having no holders is decided in
@@ -107,7 +107,7 @@ type followRead struct {
 // newFollow is a follow that reads on from next, its first read from next's place
 // written by tail.
 func newFollow(next place, tail *logstore.Tail) *follow {
-	f := &follow{next: next, unheld: make(chan struct{}, 1), done: make(chan struct{})}
+	f := &follow{next: next, done: make(chan struct{})}
 	f.view.Store(&followView{read: &followRead{start: next.at, tail: tail, replaced: make(chan struct{})}, changed: make(chan struct{})})
 	return f
 }
@@ -182,11 +182,13 @@ type Following struct {
 //
 // A follow holds the registry's claim until it ends, and pings its row once more when
 // it ends, after its syncer has dropped it. A failed try is tried again under Timing's
-// backoff from the last line handed to the file. One no try mends, a fatal failure or
-// a status the cluster refuses the instance's log with (failedGet), ends the follow,
-// which keeps it (FollowState.EndedBy). A finished instance's follow, or one whose
-// instance moved, ends with its chunk closed at its last line. One the file's writer
-// cannot keep up with, or whose write fails, closes its chunk and reads again from now.
+// backoff from the last line handed to the file. A GET the connection's retirement cuts
+// once it has answered is no failure: the follow reads on at once. One no try mends, a
+// fatal failure or a status the cluster refuses the instance's log with (failedGet),
+// ends the follow, which keeps it (FollowState.EndedBy). A finished instance's follow,
+// or one whose instance moved, ends with its chunk closed at its last line. One the
+// file's writer cannot keep up with, or whose write fails, closes its chunk and reads
+// again from now.
 //
 // A follow outlives its last holder by Timing.Grace, reading on: a holder that comes
 // back inside the grace joins it. With no holder it tries a failed GET again as a
@@ -258,8 +260,8 @@ func (s *syncer) startFollow(ctx context.Context, from *Edge, b kubelet.Backend,
 	defer reg.mu.Unlock()
 	// A caller that gave up while the start waited publishes none.
 	err = ctx.Err()
-	if refused := reg.refuses_UNSAFE(); refused != nil {
-		err = refused
+	if ended := reg.Cause(); ended != nil {
+		err = ended
 	}
 	if err != nil {
 		_ = tail.Close(ctx, nil)
@@ -270,7 +272,7 @@ func (s *syncer) startFollow(ctx context.Context, from *Edge, b kubelet.Backend,
 	s.follow.Store(f)
 	// The follow holds its syncer, and so its row, until it ends: through its grace,
 	// whatever handle its holders have released.
-	s.handles++
+	s.holds++
 	reg.running.Go(func() {
 		// A follow that ends on its own would otherwise stay the registry context's
 		// child until the registry closes.
@@ -282,7 +284,6 @@ func (s *syncer) startFollow(ctx context.Context, from *Edge, b kubelet.Backend,
 		defer release()
 		f.run(runCtx, s, b)
 	})
-	reg.running.Go(func() { f.keep(s) })
 	return f, nil
 }
 
@@ -299,10 +300,10 @@ func (s *syncer) joinFollow(ctx context.Context) (f *follow, stopping <-chan str
 	s.reg.mu.Lock()
 	defer s.reg.mu.Unlock()
 	f = s.follow.Load()
-	refused := s.reg.refuses_UNSAFE()
+	ended := s.reg.Cause()
 	switch {
-	case refused != nil:
-		return nil, nil, refused
+	case ended != nil:
+		return nil, nil, ended
 	case ctx.Err() != nil:
 		return nil, nil, ctx.Err()
 	case f == nil:
@@ -311,7 +312,16 @@ func (s *syncer) joinFollow(ctx context.Context) (f *follow, stopping <-chan str
 		return nil, f.done, nil
 	}
 	f.holders++
+	f.stopGrace_UNSAFE()
 	return f, nil, nil
+}
+
+// stopGrace_UNSAFE stops the follow's grace, if one runs.
+func (f *follow) stopGrace_UNSAFE() {
+	if f.grace != nil {
+		f.grace.Stop()
+		f.grace = nil
+	}
 }
 
 // followStart is where a new follow reads on from: the later of from and the row's
@@ -357,6 +367,9 @@ const (
 	// tryRefused is a GET the cluster refused with a status no try mends: the follow
 	// ends by it.
 	tryRefused
+	// tryRetired is a GET the connection's retirement cut once it had answered: the
+	// follow reads on at once, over the connection that took its place.
+	tryRetired
 )
 
 // errFollowEnded is a follow's GET that ended clean while its instance runs on.
@@ -380,7 +393,7 @@ func (f *follow) run(ctx context.Context, s *syncer, b kubelet.Backend) {
 		case end == tryRefused:
 			f.failed(err, err)
 			return
-		case end == tryAgain && f.stalls == 0:
+		case end == tryRetired, end == tryAgain && f.stalls == 0:
 			continue
 		case end == tryAgain:
 			// The read it left saved nothing either: the writer is failing, and a GET
@@ -388,7 +401,6 @@ func (f *follow) run(ctx context.Context, s *syncer, b kubelet.Backend) {
 			wait = backoff(s.reg.timing, f.stalls-1)
 		default:
 			if fatal := kubelet.FatalError(err); fatal != nil {
-				f.markEnding(s)
 				f.failed(fatal, err)
 				return
 			}
@@ -418,7 +430,7 @@ func (f *follow) rest(ctx context.Context, s *syncer, d time.Duration) error {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-f.read().tail.Failed():
-			if f.endsUnheld(s) {
+			if f.markEndingUnheld(s) {
 				// No holder waits for the lines from now on.
 				return errBehind
 			}
@@ -451,6 +463,7 @@ func (f *follow) leave(s *syncer) {
 	s.keepSaved(f.read())
 	s.reg.mu.Lock()
 	s.follow.CompareAndSwap(f, nil)
+	f.stopGrace_UNSAFE()
 	s.reg.mu.Unlock()
 	f.publish(func(v *followView) {
 		v.state.Ended = true
@@ -529,7 +542,7 @@ func (f *follow) try(ctx context.Context, s *syncer, b kubelet.Backend) (end try
 		switch {
 		case errors.Is(err, ErrMoved), ctx.Err() != nil:
 			return tryEnded, nil
-		case errors.Is(err, errBehind) && f.endsUnheld(s):
+		case errors.Is(err, errBehind) && f.markEndingUnheld(s):
 			// No holder waits for the lines from now on.
 			return tryEnded, nil
 		case errors.Is(err, errBehind):
@@ -627,6 +640,17 @@ func (f *follow) try(ctx context.Context, s *syncer, b kubelet.Backend) (end try
 	drain(r)
 	if ctx.Err() != nil {
 		return tryEnded, nil
+	}
+	if errors.Is(r.Err, kubelet.ErrRetired) {
+		select {
+		case <-answer:
+			// The pool replaced the connection under an open GET, which says nothing
+			// of the log. One retired before it answered is a failed try, so a pool
+			// that keeps replacing its connection is not asked without a wait.
+			f.setConnected(false)
+			return tryRetired, nil
+		default:
+		}
 	}
 	if r.Err != nil {
 		return s.failedGet(ctx, log, r.Err)
@@ -805,29 +829,28 @@ func (h *Following) Release() {
 	h.released.Do(func() {
 		s, f := h.h.s, h.f
 		h.h.holdFollow(f, -1)
+		grace := s.reg.timing.Grace
 		s.reg.mu.Lock()
 		f.holders--
 		last := f.holders == 0
 		if last {
 			f.unheldSince = time.Now()
+			// A follow that has left its syncer has ended, and has no grace to run out.
+			if grace > 0 && s.follow.Load() == f {
+				f.grace = time.AfterFunc(grace, func() { f.stopUnheld(s) })
+			}
 		}
 		s.reg.mu.Unlock()
-		switch {
-		case !last:
-		case s.reg.timing.Grace > 0:
-			select {
-			case f.unheld <- struct{}{}:
-			default: // coverage:ignore a wake is already pending, which only a release racing keep leaves
-			}
-		default:
-			f.endUnheld(s)
+		if last && grace == 0 {
+			f.stopUnheld(s)
 		}
 	})
 }
 
-// endsUnheld is whether the follow ends for want of a holder. With none it is marked
-// ending in the same lock section, so no caller joins it between the two.
-func (f *follow) endsUnheld(s *syncer) bool {
+// markEndingUnheld marks the follow ending for want of a holder, and is whether it
+// did. With none it is marked in the same lock section, so no caller joins it between
+// the two.
+func (f *follow) markEndingUnheld(s *syncer) bool {
 	s.reg.mu.Lock()
 	defer s.reg.mu.Unlock()
 	if f.holders > 0 {
@@ -837,10 +860,9 @@ func (f *follow) endsUnheld(s *syncer) bool {
 	return true
 }
 
-// endsAfterGrace is whether the follow ends for having gone Timing.Grace with no
-// holder since its last release. Then it is marked ending in the same lock section, as
-// endsUnheld marks it.
-func (f *follow) endsAfterGrace(s *syncer) bool {
+// markEndingAfterGrace marks the follow ending for having gone Timing.Grace with no
+// holder since its last release, and is whether it did, as markEndingUnheld is.
+func (f *follow) markEndingAfterGrace(s *syncer) bool {
 	s.reg.mu.Lock()
 	defer s.reg.mu.Unlock()
 	if f.holders > 0 || time.Since(f.unheldSince) < s.reg.timing.Grace {
@@ -850,36 +872,18 @@ func (f *follow) endsAfterGrace(s *syncer) bool {
 	return true
 }
 
-// keep ends the follow once it has gone Timing.Grace with no holder, counted from its
-// last holder's release. It returns once the follow has ended.
-func (f *follow) keep(s *syncer) {
-	grace := time.NewTimer(s.reg.timing.Grace)
-	grace.Stop()
-	for {
-		select {
-		case <-f.unheld:
-			grace.Reset(s.reg.timing.Grace)
-		case <-grace.C:
-			// A holder that came back inside the grace keeps the follow, as does one
-			// that has let go since: its release is on unheld, and starts the grace again.
-			f.endUnheld(s)
-		case <-f.done:
-			return
-		}
-	}
-}
-
-// endUnheld ends the follow and waits for its chunk's close, unless it has a holder or
-// had one within the grace. It takes the follow's turn, so a start waits for the close
-// and finds every line the follow saved.
-func (f *follow) endUnheld(s *syncer) {
+// stopUnheld stops the follow and waits for its chunk's close, unless it has a holder
+// or had one within the grace: a holder that came back keeps the follow, and one that
+// has let go since started a grace of its own. It takes the follow's turn, so a start
+// waits for the close and finds every line the follow saved.
+func (f *follow) stopUnheld(s *syncer) {
 	select {
 	case s.followTurn <- struct{}{}:
 	case <-f.done: // coverage:ignore a follow that ends while this waits for its turn, or ended before
 		return
 	}
 	defer func() { <-s.followTurn }()
-	if !f.endsAfterGrace(s) {
+	if !f.markEndingAfterGrace(s) {
 		return
 	}
 	f.stop()

@@ -117,8 +117,8 @@ func New(clusters cluster.Service, dir string, ret logstore.Retention) *Service 
 	return s
 }
 
-// cache is the cache cacheID's entry, made on first use and kept for the service's
-// life.
+// cache is the cache cacheID's entry, made on first use and kept until the cache is
+// removed.
 func (s *Service) cache(cacheID int64) *cacheFile {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -224,30 +224,45 @@ func (s *Service) admit(ctx context.Context) (_ context.Context, leave func(), _
 }
 
 // Close ends every page and tail, closes every registry, then the log files, and
-// refuses any request or registry after. It waits for the requests outside s.mu, which
-// a request's registry takes. The cluster service's cache pass may still clear or
-// remove a file after it.
+// refuses any request or registry after. The registries close side by side: each
+// waits for its own reads' writes to end, and one after another the waits would add
+// up. It waits for the requests outside s.mu, which a request's registry takes. The
+// cluster service's cache pass may still clear or remove a file after it.
 func (s *Service) Close() error {
 	s.mu.Lock()
 	s.closed = true
 	caches := slices.Collect(maps.Values(s.caches))
 	s.mu.Unlock()
 	s.cancel()
-	var errs []error
-	for _, c := range caches {
-		c.mu.Lock()
-		errs = append(errs, c.closeRegistryLocked(errServiceClosed))
-		c.mu.Unlock()
+	errs := make([]error, len(caches)+1)
+	var closing sync.WaitGroup
+	for i, c := range caches {
+		closing.Go(func() {
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			errs[i] = c.closeRegistryLocked(errServiceClosed)
+		})
 	}
+	closing.Wait()
 	s.requests.Wait()
-	return errors.Join(append(errs, s.files.Close())...)
+	errs[len(caches)] = s.files.Close()
+	return errors.Join(errs...)
 }
 
 // Clear empties the cache cacheID's log file, and Remove deletes it for good: the
 // cluster service calls them with the cache's clear and removal. Each first closes the
 // file's registry, so no syncer writes into the file as it goes.
-func (s *Service) Clear(cacheID int64) error  { return s.retire(cacheID, s.files.Clear) }
-func (s *Service) Remove(cacheID int64) error { return s.retire(cacheID, s.files.Remove) }
+func (s *Service) Clear(cacheID int64) error { return s.retire(cacheID, s.files.Clear) }
+
+// Remove also drops the cache's entry. The manager opens no file of a removed cache,
+// failed removal or not, so no entry of it holds a registry from here on.
+func (s *Service) Remove(cacheID int64) error {
+	err := s.retire(cacheID, s.files.Remove)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.caches, cacheID)
+	return err
+}
 
 var _ cluster.CacheFileOwner = (*Service)(nil)
 

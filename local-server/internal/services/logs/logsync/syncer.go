@@ -84,18 +84,18 @@ type syncer struct {
 	reg  *Registry
 	row  int64
 	inst Instance
-	// handles counts the handles not yet released, and the follow until it ends, under
+	// holds counts the handles not yet released, and the follow until it ends, under
 	// reg.mu. A syncer with none removes itself from the registry under reg.mu, so no
 	// caller takes it as it ends, and one that a caller took meanwhile goes on.
-	handles int
-	queue   chan request
+	holds int
+	queue chan request
 	// turns are run on the loop, each between two requests.
 	turns chan func()
-	// idle is told when the last handle is released: run then ends unless a caller
-	// has taken another.
+	// idle is told when the last hold is let go: run then ends unless a caller has
+	// taken another.
 	idle chan struct{}
 	// follow is the instance's live read, nil with none. It is stored under reg.mu,
-	// beside handles, and read with no lock. followTurn, held while it holds a value,
+	// beside holds, and read with no lock. followTurn, held while it holds a value,
 	// makes its starts and its end for want of a holder one at a time: a caller that
 	// comes during a start joins it, and one that comes as it ends starts another once
 	// its chunk has closed. A start waits for it under its ctx, then for a follow
@@ -461,8 +461,8 @@ func (h *Handle) Release() {
 func (s *syncer) letGo() {
 	s.reg.mu.Lock()
 	defer s.reg.mu.Unlock()
-	s.handles--
-	if s.handles == 0 {
+	s.holds--
+	if s.holds == 0 {
 		select {
 		case s.idle <- struct{}{}:
 		default:

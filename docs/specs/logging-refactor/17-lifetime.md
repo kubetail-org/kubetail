@@ -64,7 +64,9 @@ makes them end on time, and makes everything shut down clean. It removes the las
 
 - **A connection the cluster service retires** cuts a read with `kubelet.ErrRetired`. A read cut
   before its first line is tried again as a transient failure is. One cut after lines ends the
-  page where it stopped.
+  page where it stopped. A follow whose GET is cut once it has answered reads on at once from
+  the last line it handed over, with no failure reported; one cut before the answer is a
+  failed try.
 - **The file closing under a syncer**, as a cache's clear closes it, ends the syncer with an
   error, and every waiting demand gets it.
 - **Closing the registry** cancels every read and waits for every goroutine. A read's writes
@@ -103,10 +105,10 @@ Built in this order. Each is one PR into `wip/logging-refactor`.
    - The registry per log file, the shared syncer and its hold on its row came with the
      syncer. A follow holds its syncer from its start until it ends, so its row stays held
      through its grace. A `Following` holds the follow alone.
-   - The last holder's release starts the grace, and `follow.keep` ends the follow once it
-     has gone `Timing.Grace` (`Retention.TailGrace`) with no holder. A grace of zero ends
-     the follow in the release. Either way `follow.endUnheld` is the one place that stops
-     it, under the follow's turn.
+   - The last holder's release starts the grace, a timer (`follow.grace`) that stops the
+     follow once it has gone `Timing.Grace` (`Retention.TailGrace`) with no holder. A join
+     or the follow's end stops the timer. A grace of zero ends the follow in the release.
+     Either way `follow.stopUnheld` is the one place that stops it, under the follow's turn.
    - A follow in its grace whose writer falls behind or fails ends, in a try or in a
      backoff, where a held one reads again from now.
    - A tail's reader that reads its instance to its end releases its follow and its handle
@@ -124,15 +126,15 @@ Built in this order. Each is one PR into `wip/logging-refactor`.
      follow only at its end, and gives back what it took when it fails. `followSince` reads
      the follow with no lock.
    - A follow whose stop is decided is marked `ending` under the registry's lock. The lock
-     section that finds it with no holder marks it (`follow.endsUnheld`), whether its grace
+     section that finds it with no holder marks it (`follow.markEndingUnheld`), whether its grace
      ran out or its writer fell behind in the grace. So does a try that decides the end,
      before its GET closes, and a run as it returns, whatever ended it.
    - `joinFollow` joins no follow that is ending. The caller keeps its turn, waits for the
      follow's `done` under its ctx, then starts another. No caller joins a follow as its
      chunk closes, so none gets the ended follow of a running container.
    - The last release under a grace leaves the follow joinable. A holder that joins and
-     releases between the grace's end and `endUnheld` taking the turn gets no grace of its
-     own: the follow ends then, and the next holder starts one.
+     releases between the grace's end and `stopUnheld` taking the turn starts a grace of
+     its own: the follow runs on until that one ends.
    - Case 5 runs under `testing/synctest` with the claim held open. Case 6 does too, with
      the stopping follow's claim held back and a grace of zero, so the last release stops
      it. A follow in its grace whose writer fails is not joined as it ends, under
@@ -144,8 +146,9 @@ Built in this order. Each is one PR into `wip/logging-refactor`.
    - A read the connection's retirement cuts past a line it wrote ends Cut there, its cause
      `kubelet.ErrRetired`: forward at the last line written, backward at the oldest line of
      the last window that completed. One cut before that is a failure, tried again.
-   - The registry watches its file's context: the file closing under it cancels every read
-     with `errFileClosed`, as `Close` does with `errClosing`. A demand cut so, or waiting on
+   - The registry's context is a child of its file's: the file closing under it cancels
+     every read in the same step, with `errFileClosed` (`Registry.Cause`), as `Close` does
+     with `errClosing`. A demand cut so, or waiting on
      an ended syncer in the queue or at the follow, gets that cause, never its own
      context's error (`Registry.endedBy`). A refusal or a fatal failure its read met first
      stays its answer: a read that found another server still says so when a cache's clear
@@ -178,13 +181,16 @@ Built in this order. Each is one PR into `wip/logging-refactor`.
      `logstore` pins a held write waiting behind an eviction whatever its context. Case 10
      runs over the service's HTTP fixtures, outside `testing/synctest`: it checks that the
      page has answered and the tail's frames are closed once `Close` returns.
-   - A follow in its grace, and its `keep`, end on the registry's close or its file's, as
-     a held one does: its run reads under the registry's context, and `keep` returns with
-     the follow. The close does not wait out the grace, under `testing/synctest`.
+   - A follow in its grace ends on the registry's close or its file's, as a held one
+     does: its run reads under the registry's context, and its end stops the grace's
+     timer. The close does not wait out the grace, under `testing/synctest`.
+   - `Service.Close` closes the registries side by side, so their waits do not add up.
+     `Service.Remove` drops the cache's entry.
 
 ## Acceptance cases
 
-All run under `testing/synctest`.
+Each runs under `testing/synctest`, but for those a task above places on the real clock or
+over the service's HTTP fixtures.
 
 1. Two callers of one row get the same syncer.
 2. A follow whose last holder leaves runs on for the grace, then ends. A holder that returns

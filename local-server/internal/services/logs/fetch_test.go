@@ -5340,3 +5340,32 @@ func TestAPageWhoseInstanceRestartsBeforeItsFirstWriteHandsOnBoth(t *testing.T) 
 	assert.Equal(t, []string{"a1", "a2", "b1"}, messages)
 	assert.True(t, second.Records[0].Stream.Previous)
 }
+
+// A page the service's close cut fails with the close, whichever error its read ended
+// with. A fatal failure the page met first stays its answer, and a page of an open
+// service keeps its own error.
+func TestAPageCutByTheServicesCloseFailsWithTheClose(t *testing.T) {
+	t.Parallel()
+	closed, cancel := context.WithCancelCause(t.Context())
+	cancel(errServiceClosed)
+	open := t.Context()
+	unauthorized := refusal.New(refusal.CodeUnauthorized, "the cluster refused to show this log")
+	for _, tc := range []struct {
+		name string
+		ctx  context.Context
+		err  error
+		want error
+	}{
+		{"a page that answered", closed, nil, nil},
+		{"a read the close cancelled", closed, context.Canceled, errServiceClosed},
+		{"a read that failed", closed, errors.New("boom"), errServiceClosed},
+		{"a read the cluster refused", closed, unauthorized, unauthorized},
+		{"a read whose claim was revoked", closed, kubelet.ErrRevoked, kubelet.ErrRevoked},
+		{"a page of an open service", open, context.Canceled, context.Canceled},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, endedByClose(tc.ctx, tc.err))
+		})
+	}
+}

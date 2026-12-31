@@ -67,8 +67,8 @@ func (t *tail) endingAtClose(ctx context.Context, err error) error {
 	if t.fatal != nil {
 		return t.fatal
 	}
-	file := t.reg.Context()
-	if file.Err() == nil {
+	closed := t.reg.Cause()
+	if closed == nil {
 		return err
 	}
 	if _, ok := refusal.As(err); ok {
@@ -77,7 +77,7 @@ func (t *tail) endingAtClose(ctx context.Context, err error) error {
 	if t.refused != nil {
 		return t.refused
 	}
-	return context.Cause(file)
+	return closed
 }
 
 // fatalOf is err where it is fatal, nil otherwise: a 401, a revoked claim or a cluster
