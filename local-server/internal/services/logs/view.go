@@ -325,12 +325,12 @@ func (t *tail) stay(tr *tailReader, st stream) {
 	}
 }
 
-// retire drops each reader of left, those the resolve has not shown, with no line
-// still to send (sending), whose pod the mirror no longer holds, and gives back what it holds: a done
-// reader can still hold its handle and its follow. A deleted pod never joins again,
-// and a tail of pods that come and go would keep every reader. A hole such a reader
-// kept for its next line is a stream-skipped notice to out. A pod the mirror holds
-// keeps its readers, which read on when it joins again. A mirror that cannot say
+// retire drops each reader of left, those the resolve has not shown, with no line still
+// to send (sending), whose pod the mirror no longer holds, and gives back what it
+// holds: a done reader can still hold its handle and its follow. A deleted pod never
+// joins again, and a tail of pods that come and go would keep every reader. A hole such
+// a reader kept for its next line is a stream-skipped notice to out. A pod the mirror
+// holds keeps its readers, which read on when it joins again. A mirror that cannot say
 // keeps them until the next reconcile.
 func (t *tail) retire(ctx context.Context, out chan<- TailFrame, cacheID cluster.ClusterCacheID, left map[InstanceKey]*tailReader) error {
 	if len(left) == 0 {

@@ -121,15 +121,16 @@ func sourceName(src ScopeSource) string {
 }
 
 // viewEnding is the refusal that ends the tail once nothing more can come from its
-// view, nil while something can. Each source says what can still come from it (outlook),
-// and each reader what became of its instance (prospect), for every source that
-// leads to it. Nothing more comes from a source that is gone, or that no reader still
-// reads and that is finished, or a pod whose instances are all excluded, though one of
-// its containers could restart: no new pod joins a pod (G42). A previous instance read
-// to its end says nothing of whether its pod can give more, and a reader that left,
-// was skipped, or whose instance the view no longer shows says nothing at all. A view whose every source ends by its exclusions, a
-// finished pod only where none of its instances was read, ends as excludedEnding says,
-// any other as finishedEnding does.
+// view, nil while something can. Each source says what can still come from it
+// (outlook), and each reader what became of its instance (prospect), for every source
+// that leads to it. Nothing more comes from a source that is gone, or that no reader
+// still reads and that is finished, or a pod whose instances are all excluded, though
+// one of its containers could restart: no new pod joins a pod (G42). A previous
+// instance read to its end says nothing of whether its pod can give more, and a reader
+// that left, was skipped, or whose instance the view no longer shows says nothing at
+// all. A view whose every source ends by its exclusions, a finished pod only where none
+// of its instances was read, ends as excludedEnding says, any other as finishedEnding
+// does.
 func (t *tail) viewEnding() error {
 	sources := t.start.scope.Sources
 	if len(sources) == 0 {

@@ -183,8 +183,8 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
      or a fatal failure that ended a follow (`FollowState.EndedBy`), which the loop hears of
      through `Following.Changed`. A follow the loop gives back leaves such a failure with the
      tail (`tail.release`, the one way it does), and `tail.end` asks for it ahead of the
-     view's ending, so neither a reader's last turn nor a joiner that left can lose it. So every ending drains each
-     reader before `Ended`.
+     view's ending, so neither a reader's last turn nor a joiner that left can lose it. So
+     every ending drains each reader before `Ended`.
    - A refusal while catching up leaves each reader at its place in the pages sent
      (`tail.stand`), and the drain sends what the file holds past them.
    - A live demand that ends `Ended` because its pod is gone waits for the view's next resolve
