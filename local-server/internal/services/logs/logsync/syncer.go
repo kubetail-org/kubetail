@@ -102,9 +102,9 @@ type syncer struct {
 	// whose stop is decided (follow.ending).
 	follow     atomic.Pointer[follow]
 	followTurn chan struct{}
-	// saved is the last line a follow had saved through a writer it has left, nil with
-	// none (keepSaved).
-	saved atomic.Pointer[logstore.Pos]
+	// commits is how many commits the follows that have left landed. The next follow
+	// counts on from it (FollowCommits).
+	commits atomic.Uint64
 	// done closes once run has returned.
 	done chan struct{}
 }

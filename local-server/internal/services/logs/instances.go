@@ -107,10 +107,10 @@ type tailReader struct {
 // catchUpState is what catching up keeps of a reader, dead once the tail is live.
 type catchUpState struct {
 	// waitUntil is when catching up gives the reader up short of its edge, unless its
-	// follow saves a line first. Zero while it waits for no follow. waitAt is the last
-	// line the follow had saved when the wait began, nil with none.
+	// follow saves a line first. Zero while it waits for no follow. waitAt is the
+	// follow's commits when the wait began.
 	waitUntil time.Time
-	waitAt    *logstore.Pos
+	waitAt    uint64
 	// owed is the hole catching up left the reader owing, where the cursor holds no
 	// position of its instance to carry it.
 	owed *logline.Gap

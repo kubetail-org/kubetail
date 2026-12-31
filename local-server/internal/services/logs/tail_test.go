@@ -301,17 +301,17 @@ func TestATailTakesTheRequestsExclusions(t *testing.T) {
 	assert.Equal(t, []Exclusion{web1, web2}, c.excluded)
 }
 
-// savedTo is the newest line the file holds of row, nil with none: where a follow a
-// test fakes by writing to the file has saved up to.
-func savedTo(t *testing.T, file *logstore.Store, row int64) func() *logstore.Pos {
-	return func() (at *logstore.Pos) {
+// savesOf is how many lines the file holds of row: the commits of a follow a test
+// fakes by writing one line to the file at a time.
+func savesOf(t *testing.T, file *logstore.Store, row int64) func() uint64 {
+	return func() (n uint64) {
 		assert.NoError(t, file.Read(t.Context(), func(rd logstore.Reader) error {
-			return rd.Lines(row, logstore.Newest, logstore.Oldest, func(l logstore.Line) bool {
-				at = &l.Pos
-				return false
+			return rd.Lines(row, logstore.Oldest, logstore.Newest, func(logstore.Line) bool {
+				n++
+				return true
 			})
 		}))
-		return at
+		return n
 	}
 }
 
@@ -677,15 +677,15 @@ func TestATailFromNowThatCannotReadTheFileFailsToOpen(t *testing.T) {
 }
 
 // liveOnce answers the first demand of row's page readers as a follow at its live end
-// does, after before has run, and passes every other demand on. The follow has saved
-// up to since.
-func liveOnce(row int64, since func() *logstore.Pos, before func(ctx context.Context)) func(int64, coverer) coverer {
+// does, after before has run, and passes every other demand on. The follow's commits
+// are commits'.
+func liveOnce(row int64, commits func() uint64, before func(ctx context.Context)) func(int64, coverer) coverer {
 	var once sync.Once
 	return func(r int64, c coverer) coverer {
 		if r != row {
 			return c
 		}
-		return coverFunc{h: c.(*logsync.Handle), since: since, cover: func(ctx context.Context, d logsync.Demand) (logsync.Outcome, error) {
+		return coverFunc{h: c.(*logsync.Handle), commits: commits, cover: func(ctx context.Context, d logsync.Demand) (logsync.Outcome, error) {
 			live := false
 			once.Do(func() {
 				live = true
@@ -720,7 +720,7 @@ func TestAFailureIsKeptWhileCatchingUpWaitsForAFollow(t *testing.T) {
 	web1, web2 := tailReaderOf(t, tl, "web-1").r.row, tailReaderOf(t, tl, "web-2").r.row
 	file := fileOf(t, svc, f)
 	// web-1's first demand finds the follow at its live end, which then saves a line.
-	live := liveOnce(web1, savedTo(t, file, web1), func(ctx context.Context) {
+	live := liveOnce(web1, savesOf(t, file, web1), func(ctx context.Context) {
 		_, err := file.Write(ctx, []logstore.Fill{{Stream: web1, Lines: []logstore.Line{{TS: at(0).UnixNano(), Message: "a"}}, AtBeginning: true}}, false)
 		assert.NoError(t, err)
 	})
@@ -791,7 +791,7 @@ func TestAReadersWaitOutlastsAnothersProgress(t *testing.T) {
 	// web-1's follow saves nothing, and web-2's saves a line at each demand.
 	save := savingFollow(t, file, web2.r.row)
 	svc.covering = func(r int64, c coverer) coverer {
-		return coverFunc{h: c.(*logsync.Handle), since: savedTo(t, file, r), cover: func(ctx context.Context, d logsync.Demand) (logsync.Outcome, error) {
+		return coverFunc{h: c.(*logsync.Handle), commits: savesOf(t, file, r), cover: func(ctx context.Context, d logsync.Demand) (logsync.Outcome, error) {
 			if r == web2.r.row {
 				save(ctx)
 			}
@@ -820,21 +820,17 @@ func TestAReadersWaitOutlastsAnothersProgress(t *testing.T) {
 }
 
 // waitingWebs is a tail of the two webs opened to catch up, its two readers waiting
-// for their follows, each of which has saved up to 10:00:00: web-1's wait has passed,
-// and web-2's has an hour to go. saves has a reader's follow save a line, and write
-// writes one to its row as a read that is not its follow's does.
+// for their follows, neither of which has saved a line: web-1's wait has passed, and
+// web-2's has an hour to go. saves has a reader's follow save a line, and write writes
+// one to its row as a read that is not its follow's does.
 func waitingWebs(t *testing.T) (tl *tail, web1, web2 *tailReader, rx *conflate.Receiver[int64, struct{}], saves, write func(*tailReader)) {
 	t.Helper()
 	svc, f := serviceOver(t, sharedMirror(t), twoWebs())
 	tl = catchingUp(t, svc, webScope, 0)
 	web1, web2 = tailReaderOf(t, tl, "web-1"), tailReaderOf(t, tl, "web-2")
-	saved := map[int64]logstore.Pos{}
-	for _, tr := range []*tailReader{web1, web2} {
-		saved[tr.r.row] = logstore.Pos{TS: at(0).UnixNano()}
-		tr.waitAt = new(saved[tr.r.row])
-	}
+	commits := map[int64]uint64{}
 	svc.covering = func(r int64, c coverer) coverer {
-		return coverFunc{h: c.(*logsync.Handle), since: func() *logstore.Pos { return new(saved[r]) }}
+		return coverFunc{h: c.(*logsync.Handle), commits: func() uint64 { return commits[r] }}
 	}
 	file := fileOf(t, svc, f)
 	rx, err := file.ListenForStreamChanges(web1.r.row, web2.r.row)
@@ -851,7 +847,7 @@ func waitingWebs(t *testing.T) (tl *tail, web1, web2 *tailReader, rx *conflate.R
 	saves = func(tr *tailReader) {
 		t.Helper()
 		write(tr)
-		saved[tr.r.row] = logstore.Pos{TS: next.UnixNano()}
+		commits[tr.r.row]++
 	}
 	return tl, web1, web2, rx, saves, write
 }
@@ -868,7 +864,7 @@ func (c liveCoverer) Cover(ctx context.Context, d logsync.Demand) (logsync.Outco
 
 func (liveCoverer) Walked() {}
 
-func (liveCoverer) FollowSaved() *logstore.Pos { return nil }
+func (liveCoverer) FollowCommits() uint64 { return 0 }
 
 // liveEnd is a syncer whose follow has saved every line it received.
 var liveEnd = liveCoverer{cover: func(context.Context, logsync.Demand) (logsync.Outcome, error) {

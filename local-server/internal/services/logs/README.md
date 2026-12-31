@@ -1037,8 +1037,9 @@ Example: a tail from a page's `Follow` takes the page's scope and ignores its `U
   hole too, since nothing shows the two parts met.
 - An instance whose follow another tail opened is caught up only as far as that follow has
   saved. When the follow saves nothing more for about 30 seconds (a target) short of the edge,
-  catching up goes on without the rest. The lines the follow saves later are sent live, each
-  once, and may be stamped before lines already sent.
+  catching up goes on without the rest. A line the follow saves again, after the file evicted
+  it, counts as saved. The lines the follow saves later are sent live, each once, and may be
+  stamped before lines already sent.
 - No frame marks the change from catching up to live.
 - A line written past an instance's edge never adds to catching up: an edge does not move. So
   a tail whose reads and whose caller keep going reaches live delivery, however fast a
