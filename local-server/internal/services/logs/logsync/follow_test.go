@@ -1529,7 +1529,8 @@ func TestAFollowWhoseFirstLocateFailsFatallyIsNotJoinedAsItEnds(t *testing.T) {
 		reg, _ := followRegistry(t, file, b, locate, noGrace)
 		held := make(chan struct{})
 		letEnd := sync.OnceFunc(func() { close(held) })
-		t.Cleanup(letEnd)
+		// Before the cleanups: the follow's release waits for the follow's end.
+		defer letEnd()
 		reg.afterFatal = func() { <-held }
 		h := handleOn(t, reg, row, b)
 		hf := followOn(t, h, nil)
