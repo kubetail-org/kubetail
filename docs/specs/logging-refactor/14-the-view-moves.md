@@ -147,7 +147,7 @@ Built in this order. Each is one PR into `wip/logging-refactor`.
    - `end` ends a view whose every source is gone `finished`, naming each once, after the
      hole of each reader that left with one, and each hole the start cursor owes an instance
      the tail never read (`tail.unread`). The loop asks it after each `reconcile`, and
-     `endWith` sends its frame. `run` asks before catching up, so a view already gone at
+     `sendEnded` sends its frame. `run` asks before catching up, so a view already gone at
      open ends at once.
    - Cases 2 and 7 to 10, and a Deployment bound to its UID that is deleted before its pods,
      are tested through `TailFromCursor`; the rules on the resolve, on `end`, and on a
@@ -159,8 +159,8 @@ Built in this order. Each is one PR into `wip/logging-refactor`.
      for a cache's clear or removal, and `errServiceClosed` for its own close.
      `tail.runWhileOpen` runs the whole tail, catching up, going live and live, under a
      context the registry's ends (`Registry.Context`), so a tail with no reader, or one
-     waiting on a demand, ends too. Once the file has closed, `tail.ending` answers the
-     close's cause in place of whichever error the loop met it as. An ending the tail
+     waiting on a demand, ends too. Once the file has closed, `tail.endingAtClose` answers
+     the close's cause in place of whichever error the loop met it as. An ending the tail
      had reached stands: a refusal, one whose drain the close cut short too
      (`tail.refused`), and `ErrIdentityMismatch`, which the caller must not resume on.
      So does the tail's own cancel. `runWhileOpen` gives back the tail's claim and
@@ -182,13 +182,13 @@ Built in this order. Each is one PR into `wip/logging-refactor`.
      newest line the file holds of each reader before it sends any, and sends none past
      it: the follows still save, so a busy stream would keep the drain going for good.
      Each of its walks reads under bytes of its own, as a live turn does.
-   - `endWith` turns the refusal that ends the tail's loop into the `Ended` frame, and the
+   - `sendEnded` turns the refusal that ends the tail's loop into the `Ended` frame, and the
      tail ends with no error. It is the one place that does, and it reads
      `ErrIdentityMismatch` as `errIdentityMoved`, wherever the tail met it: a catch-up
      page's read, a live demand or a resolve.
    - Cases 11 to 14, the identity case and a source gone while a retry waits are tested
-     through `TailFromCursor`; `watchEnd`, `ending`, `retryResolve`, `end` and `endWith` each
-     on its own, and the turns a retry holds back on `live`.
+     through `TailFromCursor`; `watchEnd`, `endingAtClose`, `retryResolve`, `end` and
+     `sendEnded` each on its own, and the turns a retry holds back on `live`.
 
 ## Acceptance cases
 

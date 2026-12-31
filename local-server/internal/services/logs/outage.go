@@ -21,12 +21,12 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logsync"
 )
 
-// holder is who holds an outage's clock, zero while no outage runs.
-type holder int
+// outageHolder is who holds an outage's clock, zero while no outage runs.
+type outageHolder int
 
 const (
 	// followHolds is the follow's tries failing: the clock is its FailingSince.
-	followHolds holder = iota + 1
+	followHolds outageHolder = iota + 1
 	// demandsHold is the reader's demands failing, with no follow trying: the clock
 	// starts at the first that failed.
 	demandsHold
@@ -38,7 +38,7 @@ const (
 // instance is excluded. One that ends in recovery sends nothing. The zero outage is
 // none.
 type outage struct {
-	holder holder
+	holder outageHolder
 	// expires is the limit after the holder's first failed try.
 	expires time.Time
 	// connected is whether a try of the follow's is connected, and may yet work.
@@ -62,7 +62,7 @@ func (o *outage) observe(state logsync.FollowState, limit time.Duration, now tim
 	// The follow's clock, not the tail's: a follow the tail joined may have failed
 	// before the tail held it.
 	*o = outage{holder: followHolds, expires: state.FailingSince.Add(limit), connected: state.Connected, cause: state.Failure}
-	return o.runOut(now)
+	return o.overdue(now)
 }
 
 // stop ends the outage's clock.
@@ -97,8 +97,8 @@ func (o *outage) deadline() time.Time {
 	return o.expires
 }
 
-// runOut is whether the outage has run out at now.
-func (o *outage) runOut(now time.Time) bool {
+// overdue is whether the outage has run out at now.
+func (o *outage) overdue(now time.Time) bool {
 	at := o.deadline()
 	return !at.IsZero() && !now.Before(at)
 }
@@ -149,7 +149,7 @@ func (t *tail) observeDemands(tr *tailReader, now time.Time) {
 		o.stop()
 	case tr.demand != nil && tr.demandHasSaved():
 		tr.demandsWorked()
-	case o.runOut(now):
+	case o.overdue(now):
 		t.ranOutBy(tr, o.cause)
 	}
 }
@@ -187,7 +187,7 @@ func (t *tail) nextWake() time.Time {
 func (t *tail) observeOverdue(now time.Time) {
 	for tr := range t.readers() {
 		switch {
-		case tr.outage.runOut(now):
+		case tr.outage.overdue(now):
 			t.observeFollow(tr, now)
 		case !tr.retryAt.IsZero() && !tr.beforeRetry(now):
 			tr.retryAt = time.Time{}

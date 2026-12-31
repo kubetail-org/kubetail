@@ -162,7 +162,7 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
    - Acceptance cases 1 to 3.
 2. **The endings.** Section 4, and the `Ended` frame. Status: Done.
 
-   - `tail.ending` says when nothing more can come from the view: each source is gone, or no
+   - `viewEnding` says when nothing more can come from the view: each source is gone, or no
      reader of it still reads and it is finished or a pod whose instances are all excluded and
      none starting (`reading.starting`, by source). It reads each reader by its `prospect`
      alone. A previous instance that is done says nothing of whether its pod can give more,
@@ -258,7 +258,7 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
      is past the ending, as a line past an exclusion is. A fatal failure the tail knows of
      by its drain, the one that began the ending, one the answers it takes hold (a
      cancelled read's whose GET met it first too) or one a follow ended with, ends the tail in place of the ending it had,
-     though the drain fails after it (`tail.ending`). One met after that is past the
+     though the drain fails after it (`tail.endingAtClose`). One met after that is past the
      ending too: the caller's next request meets it. An answer dropped because its
      reader left still ends the tail when it is fatal.
    - A live exclusion is its reader's alone. `viewEnding` reads it by the reader's `prospect`,

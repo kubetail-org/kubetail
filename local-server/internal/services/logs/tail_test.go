@@ -2537,7 +2537,7 @@ func TestATailEndsWithTheCauseOfItsLogFilesClose(t *testing.T) {
 				cancel()
 			}
 
-			assert.Equal(t, tc.want, tl.ending(ctx, tc.err))
+			assert.Equal(t, tc.want, tl.endingAtClose(ctx, tc.err))
 		})
 	}
 }
@@ -3389,7 +3389,7 @@ func TestARevokedTailWhoseDrainItsLogFilesCloseCutsShortEndsRevoked(t *testing.T
 	err = tl.end(t.Context(), make(chan TailFrame), errIdentityMoved)
 
 	require.ErrorIs(t, err, logstore.ErrClosed)
-	assert.Equal(t, errIdentityMoved, tl.ending(t.Context(), err))
+	assert.Equal(t, errIdentityMoved, tl.endingAtClose(t.Context(), err))
 }
 
 // A tail that ends past MaxStreams has taken a demand's 401 (tail.fatal), and its log
@@ -3408,7 +3408,7 @@ func TestATailThatTookAFatalFailureEndsWithItThoughItsDrainIsCutShort(t *testing
 	err = tl.end(t.Context(), make(chan TailFrame), refusal.New(refusal.CodeTooMany, "too many"))
 
 	require.ErrorIs(t, err, logstore.ErrClosed)
-	assert.True(t, isUnauthorized(tl.ending(t.Context(), err)))
+	assert.True(t, isUnauthorized(tl.endingAtClose(t.Context(), err)))
 }
 
 // A tail that ends past MaxStreams finds a follow ended 401 the loop had yet to take,
@@ -3438,7 +3438,7 @@ func TestATailThatFindsAFatalFollowAsItEndsEndsWithItThoughItsDrainIsCutShort(t 
 	err := tl.end(t.Context(), make(chan TailFrame), ErrTooMany)
 
 	require.ErrorIs(t, err, logstore.ErrClosed)
-	assert.True(t, isUnauthorized(tl.ending(t.Context(), err)))
+	assert.True(t, isUnauthorized(tl.endingAtClose(t.Context(), err)))
 }
 
 // A tail ends with a demand's 401. The 401 is kept for the ending (tail.fatal), so a
@@ -3452,7 +3452,7 @@ func TestATailThatEndsUnauthorizedEndsSoThoughItsDrainFails(t *testing.T) {
 	err := tl.end(t.Context(), make(chan TailFrame, 10), unauthorized())
 
 	assert.True(t, isUnauthorized(err), "got %v", err)
-	assert.True(t, isUnauthorized(tl.ending(t.Context(), errors.New("the drain failed"))))
+	assert.True(t, isUnauthorized(tl.endingAtClose(t.Context(), errors.New("the drain failed"))))
 }
 
 // A tail with a source left goes on, and sends nothing; one whose reconcile failed
@@ -3826,7 +3826,7 @@ func TestATailEndsOnARefusalWithAnEndedFrame(t *testing.T) {
 			t.Parallel()
 			out := make(chan TailFrame, 1)
 
-			err := endWith(t.Context(), out, tc.err)
+			err := sendEnded(t.Context(), out, tc.err)
 			close(out)
 
 			assert.Equal(t, tc.want, err)
@@ -4971,7 +4971,7 @@ func TestATailNamesAHoleCrossedByThePageThatExcludesItsReader(t *testing.T) {
 	}
 	out := make(chan TailFrame, 10)
 
-	require.NoError(t, endWith(t.Context(), out, tl.run(t.Context(), out)))
+	require.NoError(t, sendEnded(t.Context(), out, tl.run(t.Context(), out)))
 	close(out)
 
 	require.Len(t, out, 3)

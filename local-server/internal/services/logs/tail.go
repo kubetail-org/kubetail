@@ -80,16 +80,16 @@ func (s *Service) TailFromCursor(ctx context.Context, id cluster.ClusterID, req 
 	}
 	frames := cluster.NewStream(ctx, func(ctx context.Context, out chan<- TailFrame) (err error) {
 		defer recoverUnbuilt(&err)
-		return endWith(ctx, out, tl.runWhileOpen(ctx, out))
+		return sendEnded(ctx, out, tl.runWhileOpen(ctx, out))
 	})
 	return TailResponse{Request: tl.req, ResolvedAt: c.window.resolvedAt, Frames: frames}, nil
 }
 
-// endWith ends a tail whose loop ended with err. A refusal is the Ended frame the
+// sendEnded ends a tail whose loop ended with err. A refusal is the Ended frame the
 // user reads, and no error of the tail's. So is a cluster that answers as another
 // server than the tail's, wherever the tail met it: revoked. Any other err is the
 // tail's.
-func endWith(ctx context.Context, out chan<- TailFrame, err error) error {
+func sendEnded(ctx context.Context, out chan<- TailFrame, err error) error {
 	if errors.Is(err, cluster.ErrIdentityMismatch) {
 		err = errIdentityMoved
 	}
@@ -111,17 +111,17 @@ func (t *tail) runWhileOpen(ctx context.Context, out chan<- TailFrame) error {
 	defer cancel()
 	stop := context.AfterFunc(t.reg.Context(), cancel)
 	defer stop()
-	return t.ending(ctx, t.run(open, out))
+	return t.endingAtClose(ctx, t.run(open, out))
 }
 
-// ending is err, how the tail's loop ended under ctx, or the cause of its log file's
-// close once the file has closed: the loop then met the close as whichever error came
-// first. An ending the tail had reached before the close stands: a refusal, one whose
-// drain the close cut short too (tail.refused), and a cluster that answers as another
-// server, which the caller must not resume on. So does the tail's own cancel. A fatal
-// failure the tail met (tail.fatal) ends it in place of any other ending, though the
-// ending's drain failed after it.
-func (t *tail) ending(ctx context.Context, err error) error {
+// endingAtClose is err, how the tail's loop ended under ctx, or the cause of its log
+// file's close once the file has closed: the loop then met the close as whichever error
+// came first. An ending the tail had reached before the close stands: a refusal, one
+// whose drain the close cut short too (tail.refused), and a cluster that answers as
+// another server, which the caller must not resume on. So does the tail's own cancel. A
+// fatal failure the tail met (tail.fatal) ends it in place of any other ending, though
+// the ending's drain failed after it.
+func (t *tail) endingAtClose(ctx context.Context, err error) error {
 	if ctx.Err() != nil || errors.Is(err, cluster.ErrIdentityMismatch) {
 		return err
 	}
@@ -1756,7 +1756,7 @@ func (t *tail) outageFailed(tr *tailReader, o logsync.Outcome) bool {
 			tr.demandsWorked()
 		}
 		tr.outage.demandFailed(o.Cause, t.s.set.outageLimit, now)
-		if tr.outage.runOut(now) {
+		if tr.outage.overdue(now) {
 			t.ranOutBy(tr, o.Cause)
 		}
 		if tr.outage.ranOut {
@@ -1786,7 +1786,7 @@ func (t *tail) awaitView(tr *tailReader, woken bool) bool {
 // (followsFailure), ahead of a view from which nothing more can come (viewEnding): a
 // reader's last turn can come before its follow's change. A refusal, as a view past MaxStreams, a 401, a revoked claim or a
 // cluster that answers as another server, wherever a step met it, ends the tail as the
-// user reads it (endWith). Either way the tail first sends what it holds: what the
+// user reads it (sendEnded). Either way the tail first sends what it holds: what the
 // file holds of each instance with lines still to send (drain).
 // A reconcile stops a deleted pod's reader itself, but one that waits for the retry
 // stops none. A hole no line will carry is a stream-skipped notice first: one a
