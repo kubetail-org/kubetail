@@ -168,10 +168,10 @@ overrides:
   brace-expansion@1: ^1.1.21
   brace-expansion@5: ^5.0.12
   browserslist: ^4.28.8
-  js-yaml@4: ^4.3.2
+  js-yaml@4: ^4.3.3
   minimatch: ^11.0.25
   shell-quote: ^1.11.0
-  ws: ^8.23.0
+  ws: ^8.23.4
   zod@4: ^4.6.6
 
 packageExtensionsChecksum: sha256-9dgIJTys0nPQ3X4969P8wDhNaXiDEcl6hRtSuM+v078=
@@ -2523,7 +2523,7 @@ packages:
       '@fastify/websocket': ^10 || ^11
       crossws: ~0.3
       graphql: ^15.10.1 || ^16 || ^17
-      ws: ^8.23.0
+      ws: ^8.23.4
     peerDependenciesMeta:
       '@fastify/websocket':
         optional: true
@@ -2657,12 +2657,12 @@ packages:
   isomorphic-ws@5.0.0:
     resolution: {integrity: sha512-muId7Zzn9ywDsyXgTIafTry2sV3nySZeUDe6YedVd1Hvuuep5AsIlqK+XefWpYTyJG5e503F2xIuT2lcU6rCSw==}
     peerDependencies:
-      ws: ^8.23.0
+      ws: ^8.23.4
 
   isows@1.0.7:
     resolution: {integrity: sha512-I1fSfDCZL5P0v33sVqeTDSpcstAg/N+wF5HS033mogOVIp4B+oHC7oOCsA3axAbBSGTJ8QubbNmnIRN/h8U7hg==}
     peerDependencies:
-      ws: ^8.23.0
+      ws: ^8.23.4
 
   istanbul-lib-coverage@3.2.2:
     resolution: {integrity: sha512-O8dpsF+r0WV/8MNRKfnmrtCWhuKjxrq2w+jpzBL5UZKTi2LeVWnWOmWRxFlesJONmc+wLAGvKQZEOanko0LFTg==}
@@ -2686,8 +2686,8 @@ packages:
   js-tokens@4.0.0:
     resolution: {integrity: sha512-RdJUflcE3cUzKiMqQgsCu06FPu9UdIJO0beYbPhHN4k6apgJtifcoCtT9bcxOpYBtpD2kCM6Sbzg4CausW/PKQ==}
 
-  js-yaml@4.3.2:
-    resolution: {integrity: sha512-SFNOvSJ+Dgf/9An904Yx+CgSlIPCkIpao4qo51lpee25TIRejdH3rhR4EZMGoNx3/TP3O+wzWuiTFl4sqbltzA==}
+  js-yaml@4.3.3:
+    resolution: {integrity: sha512-Ba8qCsNXxvfnGJyExbqwstn5IFwq8XC2HkzWmJasttDy0B+wDPhZ6CfwcSpSUcgjChic8VBPQG0yumFhofT0rQ==}
     hasBin: true
 
   jsdom@31.3.0:
@@ -3718,8 +3718,8 @@ packages:
     resolution: {integrity: sha512-42AtmgqjV+X1VpdOfyTGOYRi0/zsoLqtXQckTmqTeybT+BDIbM/Guxo7x3pE2vtpr1ok6xRqM9OpBe+Jyoqyww==}
     engines: {node: '>=18'}
 
-  ws@8.23.0:
-    resolution: {integrity: sha512-wCkmX8QMOrKjgO8HW2WyDbTSGeqkocxgDzS9iR79rEAexty6/2qzilx3Ag8Tqf9ykop3irLKle0MtVn5qjVnoQ==}
+  ws@8.23.4:
+    resolution: {integrity: sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw==}
     engines: {node: '>=10.0.0'}
     peerDependencies:
       bufferutil: ^4.0.1
@@ -4275,10 +4275,10 @@ snapshots:
       '@graphql-tools/utils': 12.1.0(graphql@17.1.0)
       '@whatwg-node/disposablestack': 0.0.6
       graphql: 17.1.0
-      graphql-ws: 6.2.1(graphql@17.1.0)(ws@8.23.0)
-      isows: 1.0.7(ws@8.23.0)
+      graphql-ws: 6.2.1(graphql@17.1.0)(ws@8.23.4)
+      isows: 1.0.7(ws@8.23.4)
       tslib: 2.8.1
-      ws: 8.23.0
+      ws: 8.23.4
     transitivePeerDependencies:
       - '@fastify/websocket'
       - bufferutil
@@ -4305,9 +4305,9 @@ snapshots:
       '@graphql-tools/utils': 13.2.2(graphql@17.1.0)
       '@types/ws': 8.18.2
       graphql: 17.1.0
-      isomorphic-ws: 5.0.0(ws@8.23.0)
+      isomorphic-ws: 5.0.0(ws@8.23.4)
       tslib: 2.8.1
-      ws: 8.23.0
+      ws: 8.23.4
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
@@ -4442,10 +4442,10 @@ snapshots:
       '@whatwg-node/fetch': 0.12.1
       '@whatwg-node/promise-helpers': 2.0.2
       graphql: 17.1.0
-      isomorphic-ws: 5.0.0(ws@8.23.0)
+      isomorphic-ws: 5.0.0(ws@8.23.4)
       sync-fetch: 0.7.1
       tslib: 2.8.1
-      ws: 8.23.0
+      ws: 8.23.4
     transitivePeerDependencies:
       - '@fastify/websocket'
       - '@types/node'
@@ -5505,7 +5505,7 @@ snapshots:
   cosmiconfig@8.3.6(typescript@7.1.2):
     dependencies:
       import-fresh: 3.3.1
-      js-yaml: 4.3.2
+      js-yaml: 4.3.3
       parse-json: 5.2.0
       path-type: 4.0.0
     optionalDependencies:
@@ -5515,7 +5515,7 @@ snapshots:
     dependencies:
       env-paths: 2.2.1
       import-fresh: 3.3.1
-      js-yaml: 4.3.2
+      js-yaml: 4.3.3
       parse-json: 5.2.0
     optionalDependencies:
       typescript: 7.1.2
@@ -5743,11 +5743,11 @@ snapshots:
       graphql: 17.1.0
       tslib: 2.9.1
 
-  graphql-ws@6.2.1(graphql@17.1.0)(ws@8.23.0):
+  graphql-ws@6.2.1(graphql@17.1.0)(ws@8.23.4):
     dependencies:
       graphql: 17.1.0
     optionalDependencies:
-      ws: 8.23.0
+      ws: 8.23.4
 
   graphql@17.1.0: {}
 
@@ -5862,13 +5862,13 @@ snapshots:
 
   isbot@5.2.2: {}
 
-  isomorphic-ws@5.0.0(ws@8.23.0):
+  isomorphic-ws@5.0.0(ws@8.23.4):
     dependencies:
-      ws: 8.23.0
+      ws: 8.23.4
 
-  isows@1.0.7(ws@8.23.0):
+  isows@1.0.7(ws@8.23.4):
     dependencies:
-      ws: 8.23.0
+      ws: 8.23.4
 
   istanbul-lib-coverage@3.2.2: {}
 
@@ -5889,7 +5889,7 @@ snapshots:
 
   js-tokens@4.0.0: {}
 
-  js-yaml@4.3.2:
+  js-yaml@4.3.3:
     dependencies:
       argparse: 2.0.1
 
@@ -7083,7 +7083,7 @@ snapshots:
       string-width: 7.2.0
       strip-ansi: 7.2.0
 
-  ws@8.23.0: {}
+  ws@8.23.4: {}
 
   xml-name-validator@5.0.0: {}
 

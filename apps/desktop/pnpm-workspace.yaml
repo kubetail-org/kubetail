@@ -11,11 +11,11 @@ overrides:
   brace-expansion@1: ^1.1.21
   brace-expansion@5: ^5.0.12
   browserslist: ^4.28.8
-  js-yaml@4: ^4.3.2
+  js-yaml@4: ^4.3.3
   # Patched major (GHSA-g3hv-75wg-m249); graphql-config asks for ^10 but calls only `minimatch()`.
   minimatch: ^11.0.25
   shell-quote: ^1.11.0
-  ws: ^8.23.0
+  ws: ^8.23.4
   zod@4: ^4.6.6
 packageExtensions:
   # Its client.d.ts imports react without declaring it, so in pnpm's global
