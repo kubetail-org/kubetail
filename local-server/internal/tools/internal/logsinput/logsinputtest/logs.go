@@ -83,9 +83,11 @@ func (l *Logs) Restart(t *testing.T, pod, container string, lines ...string) {
 	first := status["containerID"].(string)
 	status["containerID"] = first + "-new"
 	status["lastState"] = map[string]any{"terminated": map[string]any{"containerID": first}}
-	l.Store.Apply(t, body)
 	key := "prod/" + pod + "/" + container
-	l.Server.End(key)
+	// The previous log is served before the mirror names it, as the node serves it
+	// before the pod's status tells of the restart.
+	l.Server.Exit(key)
+	l.Store.Apply(t, body)
 	require.Eventually(t, func() bool { return l.Server.FollowsClosed(key) == l.Server.FollowsOpened(key) }, testutil.Timeout, time.Millisecond, "the first instance's follows closed")
 	l.Server.Restart(key, lines...)
 	l.Server.Resume(key)
