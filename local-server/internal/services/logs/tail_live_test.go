@@ -506,16 +506,16 @@ func TestACancelledTailEndsClean(t *testing.T) {
 		name string
 		// started is the tail of row, and a wait for it to reach what the cancel
 		// interrupts.
-		started func(t *testing.T, file *logstore.Store, row int64) (*tail, func(frames <-chan TailFrame))
+		started func(t *testing.T, file *logstore.Store, row int64) (*tail, func(frames *cluster.Stream[TailFrame]))
 	}{
-		{"a send its caller does not take", func(t *testing.T, file *logstore.Store, row int64) (*tail, func(<-chan TailFrame)) {
+		{"a send its caller does not take", func(t *testing.T, file *logstore.Store, row int64) (*tail, func(*cluster.Stream[TailFrame])) {
 			// More lines than the caller takes and the stream holds for it.
 			_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 5)}, false)
 			require.NoError(t, err)
 			tl := liveTailOf(liveReader(file, row, web1Stream(), liveEnd, fromStart))
-			return tl, func(frames <-chan TailFrame) { takeRecords(t, frames, 1) }
+			return tl, func(frames *cluster.Stream[TailFrame]) { takeRecords(t, frames, 1) }
 		}},
-		{"a demand in flight", func(t *testing.T, file *logstore.Store, row int64) (*tail, func(<-chan TailFrame)) {
+		{"a demand in flight", func(t *testing.T, file *logstore.Store, row int64) (*tail, func(*cluster.Stream[TailFrame])) {
 			asked := testutil.NewSignal()
 			held := liveCoverer{cover: func(ctx context.Context, _ logsync.Demand) (logsync.Outcome, error) {
 				asked.Fire()
@@ -523,7 +523,7 @@ func TestACancelledTailEndsClean(t *testing.T) {
 				return logsync.Outcome{}, ctx.Err()
 			}}
 			tl := liveTailOf(liveReader(file, row, web1Stream(), held, logstore.Oldest))
-			return tl, func(<-chan TailFrame) { asked.Wait(t, "the demand") }
+			return tl, func(*cluster.Stream[TailFrame]) { asked.Wait(t, "the demand") }
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -538,7 +538,7 @@ func TestACancelledTailEndsClean(t *testing.T) {
 				return tl.live(ctx, out)
 			})
 
-			wait(frames.Frames)
+			wait(frames)
 			cancel()
 			// The frames are taken once the tail has ended, so the cancel is all that
 			// can end a send.

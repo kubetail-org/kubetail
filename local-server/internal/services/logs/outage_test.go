@@ -1181,11 +1181,11 @@ func TestALiveTailReadsAnInstanceThatRestartsAfterItsExclusion(t *testing.T) {
 	svc, resolves := movingService(t, f, s)
 	svc.set.timing.Retry = time.Millisecond
 	resp, _ := tailOf(t, svc, TailRequest{Scope: webScope, Since: timeAt(0)})
-	takeRecords(t, resp.Frames.Frames, 4)
+	takeRecords(t, resp.Frames, 4)
 	resolves.Drain()
 	s.SetRefusal(key, &logstest.Denial{Code: http.StatusForbidden, Message: "forbidden"})
 	s.End(key)
-	n := takeFrame(t, resp.Frames.Frames).Notice
+	n := takeFrame(t, resp.Frames).Notice
 	require.NotNil(t, n)
 	require.Equal(t, refusal.CodeStreamExcluded, n.Code)
 	require.Equal(t, containerID("uid-web-1", "app", 0), n.Exclusion.Instance)
@@ -1197,7 +1197,7 @@ func TestALiveTailReadsAnInstanceThatRestartsAfterItsExclusion(t *testing.T) {
 	sendPod(t, f, "web-1")
 	resolves.Await(t, "the resolve after the restart")
 
-	records := takeRecords(t, resp.Frames.Frames, 2)
+	records := takeRecords(t, resp.Frames, 2)
 	assert.Equal(t, []int{10, 11}, secondsOf(records))
 	assert.Equal(t, []string{containerID("uid-web-1", "app", 1), containerID("uid-web-1", "app", 1)}, instancesOf(records))
 }
@@ -1213,7 +1213,7 @@ func TestALiveTailExcludesNothingOfAPodDeletedDuringItsOutage(t *testing.T) {
 	svc, resolves := movingService(t, f, s)
 	svc.set.timing.Retry = time.Millisecond
 	resp, _ := tailOf(t, svc, TailRequest{Scope: webScope, Since: timeAt(0)})
-	takeRecords(t, resp.Frames.Frames, 4)
+	takeRecords(t, resp.Frames, 4)
 	resolves.Drain()
 	s.SetRefusal(key, &logstest.Denial{Code: http.StatusServiceUnavailable, Message: "the node is unreachable"})
 	tried := len(s.RequestsOf(key))
@@ -1226,7 +1226,7 @@ func TestALiveTailExcludesNothingOfAPodDeletedDuringItsOutage(t *testing.T) {
 	require.Eventually(t, func() bool { return s.FollowsOpened(key) == s.FollowsClosed(key) }, testutil.Timeout, time.Millisecond, "web-1's follow given back")
 
 	writeWeb(s, "web-2", 21)
-	records := takeRecords(t, resp.Frames.Frames, 1)
+	records := takeRecords(t, resp.Frames, 1)
 	assert.Equal(t, []string{"web-2"}, podsOfRecords(records))
 	assert.Equal(t, []int{21}, secondsOf(records))
 }

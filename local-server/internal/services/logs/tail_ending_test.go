@@ -171,16 +171,17 @@ func TestATailThatEndsSendsNoLineSavedAfterItsEnding(t *testing.T) {
 	tl := liveTailOf(liveReader(file, row, web1Stream(), liveEnd, fromStart))
 	tl.batch = 2
 	out := make(chan TailFrame)
+	frames := &cluster.Stream[TailFrame]{Frames: out}
 	done := make(chan error, 1)
 	go func() { done <- tl.end(t.Context(), out, ErrTooMany) }()
 
-	records := takeRecords(t, out, 1)
+	records := takeRecords(t, frames, 1)
 	// As a follow saves: on from the last line saved, with no gap between.
 	more := web1Fill(row, 6, 9)
 	more.Prev = new(posAt(5 * time.Second))
 	_, err = file.Write(t.Context(), []logstore.Fill{more}, false)
 	require.NoError(t, err)
-	records = append(records, takeRecords(t, out, 5)...)
+	records = append(records, takeRecords(t, frames, 5)...)
 
 	assert.Equal(t, ErrTooMany, testutil.Recv(t, done, "the ending"))
 	assert.Equal(t, web1Records(0, 5), records)
