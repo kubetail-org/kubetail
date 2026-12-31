@@ -23,6 +23,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -268,6 +269,37 @@ func (endingCtx) Done() <-chan struct{} {
 }
 
 func (endingCtx) Err() error { return nil }
+
+// Close returns only once the record's watch has, and releases the lease after it. A
+// watch that ends with its claim does not revoke it.
+func TestAClaimsCloseWaitsForItsWatch(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		// The watch stays open past its context's end until held closes, as one still
+		// draining does.
+		svc := &fakeService{lease: &fakeLease{serverUID: "uid-1"}, held: make(chan struct{})}
+		c, err := Open(t.Context(), svc, "7", "uid-1", time.Millisecond)
+		require.NoError(t, err)
+		closed := make(chan struct{})
+		go func() {
+			c.Close()
+			close(closed)
+		}()
+
+		synctest.Wait()
+		select {
+		case <-closed:
+			t.Fatal("Close returned while the record's watch was open")
+		default:
+		}
+		assert.Zero(t, svc.lease.released.Load(), "the lease was released under the watch")
+
+		close(svc.held)
+		<-closed
+		assert.False(t, c.IsRevoked())
+		assert.Equal(t, int32(1), svc.lease.released.Load())
+	})
+}
 
 // The body goes on reading while the server goes on writing, and ends when the
 // context does.

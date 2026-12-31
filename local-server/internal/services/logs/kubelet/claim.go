@@ -70,7 +70,8 @@ type Claim struct {
 	serverUID string
 	// revoked is nil for a claim nothing watches, which is never revoked.
 	Revoked <-chan struct{}
-	Stop    context.CancelFunc
+	// Stop ends the record's watch and returns once its goroutine has.
+	Stop func()
 }
 
 // Acquire claims cluster id's connection for the server serverUID, checking
@@ -102,13 +103,20 @@ func Open(ctx context.Context, svc cluster.Service, id cluster.ClusterID, server
 		c.lease.Release()
 		return nil, err
 	}
-	revoked := make(chan struct{})
+	revoked, watched := make(chan struct{}), make(chan struct{})
 	go func() {
+		defer close(watched)
 		if watchRevoked(watchCtx, svc, id, stream, retry) {
 			close(revoked)
 		}
 	}()
-	c.Revoked, c.Stop = revoked, stop
+	c.Revoked = revoked
+	// The wait is short: the watch's Frames closes with watchCtx, and watchRevoked's
+	// retry waits on it too.
+	c.Stop = func() {
+		stop()
+		<-watched
+	}
 	return c, nil
 }
 
@@ -283,7 +291,7 @@ func (b body) Close() error {
 	return b.ReadCloser.Close()
 }
 
-// close ends the record's watch and releases the lease.
+// Close ends the record's watch, then releases the lease.
 func (c *Claim) Close() {
 	c.Stop()
 	c.lease.Release()
