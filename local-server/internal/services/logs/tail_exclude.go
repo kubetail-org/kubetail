@@ -29,8 +29,10 @@ import (
 // stay in restart order and none is lost. Its reads may still be saving lines: it
 // queues once they have settled (settle), and the loop goes on with the others
 // meanwhile. It keeps its follow until its turn, so a fatal failure the follow meets
-// meanwhile still ends the tail. A restart of the container is another instance,
-// which the view's next resolve reads (G28, G29).
+// meanwhile still ends the tail: the follow's syncer may try the log again meanwhile,
+// at its backoff, and the turn comes once the container's earlier instances have sent.
+// A restart of the container is another instance, which the view's next resolve reads
+// (G28, G29).
 func (t *tail) exclude(ctx context.Context, tr *tailReader, e Exclusion) {
 	demandDone := tr.demandDone
 	following := t.quiet(tr, readerLeaving)

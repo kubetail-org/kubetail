@@ -77,13 +77,14 @@ type tailReader struct {
 	// live had to save (tail.settle), nil for any other reader. Its drain waits for it.
 	// settling is whether the loop has yet to take the settle's end (tail.takeSettle):
 	// until then the reader waits for no turn. settledAt is the newest line the file
-	// held of the instance then, which its drain sends nothing past: settle writes it
-	// before settled closes, and nil where it could not read the file.
+	// held of the instance then, which its drain sends nothing past. settle writes it
+	// and settleErr before settled closes.
 	settled   <-chan struct{}
 	settling  bool
 	settledAt *logstore.Pos
-	// settleErr is why settle could not read settledAt: the drain fails with it, since
-	// without the bound it would send lines past the exclusion.
+	// settleErr is why settle could not read the file, and settledAt is then no bound:
+	// the drain fails with it before it reads settledAt, since without the bound it
+	// would send lines past the exclusion.
 	settleErr error
 	// short is whether catching up gave the reader up short of its edge: the follow it
 	// shares went quiet there. It stands where catching up left it, not at its edge.

@@ -497,8 +497,11 @@ func (t *tail) followed(ctx context.Context, out chan<- TailFrame, a followAnswe
 // following, its follow, where a refusal ended the follow as it would exclude a reader
 // that reads (followEnded): the view would otherwise read the instance again when it
 // comes back. An instance out of the view sends no more lines (G39), so its
-// stream-excluded notice goes alone, and may follow a later instance's lines: it names
-// only its own instance's. One whose pod is deleted, with lines still to send
+// stream-excluded notice goes alone, when the answer comes. So does a joiner whose pod
+// was deleted and whose lines were drained at once (reconcile). Either notice may
+// follow a later instance's lines: it names only its own instance, whose lines have
+// all gone, and a caller drops that instance's lines from it on (G32), so no line is
+// lost or misplaced. One whose pod is deleted, with lines still to send
 // (readerLeaving), sends the notice after them, at its turn (sendLeaving).
 func (t *tail) excludeLeft(ctx context.Context, out chan<- TailFrame, tr *tailReader, following *logsync.Following) error {
 	// A reader excluded since keeps its exclusion: the answer is older.

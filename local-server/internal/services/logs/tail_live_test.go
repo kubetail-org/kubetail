@@ -194,6 +194,25 @@ func TestALiveTailSharesAQueryAmongTheInstancesStillRead(t *testing.T) {
 	require.Eventually(t, func() bool { return tl.sharing.Load() == 1 }, time.Second, time.Millisecond)
 }
 
+// web-1's previous log is found unserved while the tail reads it live: it is read from
+// the file alone, asks the cluster nothing, and shares no query, so web-2 is left with
+// a whole one.
+func TestALiveTailSharesNoQueryWithAnUnservedPreviousLog(t *testing.T) {
+	t.Parallel()
+	file, web1, web2 := liveFile(t, t.TempDir())
+	tl := liveTailOf(
+		liveReader(file, web1, web1Stream(), liveEnd, fromStart),
+		liveReader(file, web2, web2Running(), liveEnd, fromStart))
+	tl.share()
+	require.Equal(t, int64(2), tl.sharing.Load())
+	tr := tailReaderOf(t, tl, "web-1")
+
+	tr.r.unserved = &unservedLog{at: logstore.Oldest, cause: errSkipped}
+	tl.unfollow(tr)
+
+	assert.Equal(t, int64(1), tl.sharing.Load())
+}
+
 // web-1 restarted, and A's read past what the file holds is slow to answer. B's saved
 // lines wait for it, however long. Once it answers with A's last line, that line is
 // sent, then B's, with no notice and no hole (case 5, G16).
