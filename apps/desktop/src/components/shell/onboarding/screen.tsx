@@ -53,16 +53,16 @@ type OnboardingScreenProps = {
   onFinish: (finish: Finish) => void;
   /** How long the splash shows. */
   splashMs?: number;
-  /** How long the picture zooms into the app after Ask. */
-  zoomMs?: number;
+  /** How long the picture takes to stretch into the app after Ask. */
+  expandMs?: number;
 };
 
-export function OnboardingScreen({ onFinish, splashMs = 1200, zoomMs = 450 }: OnboardingScreenProps) {
+export function OnboardingScreen({ onFinish, splashMs = 1200, expandMs = 500 }: OnboardingScreenProps) {
   const mac = isMacOS();
   useAppShortcuts(!mac);
   const [step, setStep] = useState<Step>('splash');
   const [question, setQuestion] = useState('');
-  const [zooming, setZooming] = useState<Finish>(null);
+  const [expanding, setExpanding] = useState<Finish>(null);
 
   useEffect(() => {
     if (step !== 'splash') return undefined;
@@ -71,10 +71,10 @@ export function OnboardingScreen({ onFinish, splashMs = 1200, zoomMs = 450 }: On
   }, [step, splashMs]);
 
   useEffect(() => {
-    if (!zooming) return undefined;
-    const timer = setTimeout(() => onFinish(zooming), zoomMs);
+    if (!expanding) return undefined;
+    const timer = setTimeout(() => onFinish(expanding), expandMs);
     return () => clearTimeout(timer);
-  }, [zooming, zoomMs, onFinish]);
+  }, [expanding, expandMs, onFinish]);
 
   // A provider is connected once the catalog serves its models. A catalog held
   // through a reconnect may list a provider since disconnected.
@@ -102,7 +102,7 @@ export function OnboardingScreen({ onFinish, splashMs = 1200, zoomMs = 450 }: On
     if (!target) return;
     const finish = { question: question.trim(), clusterID: target.id };
     if (prefersReducedMotion()) return onFinish(finish);
-    setZooming(finish);
+    setExpanding(finish);
   };
 
   const scene: SampleScene = step === 'welcome' ? 'welcome' : step;
@@ -200,29 +200,33 @@ export function OnboardingScreen({ onFinish, splashMs = 1200, zoomMs = 450 }: On
       <Band mac={mac} />
       <div className="relative h-107.5 shrink-0 overflow-clip bg-app-mark-tile">
         <Watermark />
-        <div
-          className={cn(
-            'absolute inset-0 origin-top transition-transform ease-in-out motion-reduce:transition-none',
-            zooming && 'translate-y-6 scale-[1.6]',
-          )}
-          style={{ transitionDuration: `${zoomMs}ms` }}
-        >
-          <SampleWindow
-            scene={scene}
-            model={model}
-            clusters={sample}
-            cluster={step === 'question' ? target?.name : fallback?.name}
-            switched={named !== undefined}
-            question={question}
-          />
-        </div>
+      </div>
+      {/* Over the hero, which cuts it off, until Ask: then it stretches over the whole
+          screen and becomes the app. */}
+      <div
+        className={cn(
+          'absolute inset-x-0 top-0 overflow-clip transition-[height] ease-in-out motion-reduce:transition-none',
+          expanding ? 'z-20 h-full' : 'h-107.5',
+        )}
+        style={{ transitionDuration: `${expandMs}ms` }}
+      >
+        <SampleWindow
+          scene={scene}
+          model={model}
+          clusters={sample}
+          cluster={step === 'question' ? target?.name : fallback?.name}
+          switched={named !== undefined}
+          question={question}
+          expanded={expanding !== null}
+          durationMs={expandMs}
+        />
       </div>
       <div
         className={cn(
           'flex min-h-0 flex-1 flex-col transition-opacity motion-reduce:transition-none',
-          zooming && 'opacity-0',
+          expanding && 'opacity-0',
         )}
-        style={{ transitionDuration: `${zoomMs}ms` }}
+        style={{ transitionDuration: `${expandMs}ms` }}
       >
         <div className="flex min-h-0 flex-1 flex-col items-center overflow-auto px-6 pt-10">
           <h1 className="text-center text-[30px] leading-[1.2] font-semibold tracking-[-0.015em] text-popover-foreground">

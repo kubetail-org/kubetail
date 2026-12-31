@@ -74,7 +74,7 @@ const button = (name: string) => screen.getByRole('button', { name });
 const scene = () => screen.getByTestId('sample-window').getAttribute('data-scene');
 
 // Renders the screen past its splash and clicks through `path`.
-function renderAt(path: string[], onFinish = vi.fn(), props: { zoomMs?: number } = {}) {
+function renderAt(path: string[], onFinish = vi.fn(), props: { expandMs?: number } = {}) {
   const view = render(<OnboardingScreen onFinish={onFinish} splashMs={10} {...props} />);
   act(() => {
     vi.advanceTimersByTime(10);
@@ -259,8 +259,8 @@ describe('OnboardingScreen', () => {
       expect(footerAsk()).toBeEnabled();
     });
 
-    it('zooms into the app, then finishes on the default cluster', () => {
-      const { onFinish } = renderAt(TO_QUESTION, vi.fn(), { zoomMs: 100 });
+    it('stretches into the app, then finishes on the default cluster', () => {
+      const { onFinish } = renderAt(TO_QUESTION, vi.fn(), { expandMs: 100 });
       fireEvent.change(field(), { target: { value: '  Which pods restarted?  ' } });
       fireEvent.click(footerAsk());
       expect(onFinish).not.toHaveBeenCalled();
@@ -271,7 +271,7 @@ describe('OnboardingScreen', () => {
     });
 
     it('asks a cluster the question names, switching the omnibox to it', () => {
-      const { onFinish } = renderAt(TO_QUESTION, vi.fn(), { zoomMs: 100 });
+      const { onFinish } = renderAt(TO_QUESTION, vi.fn(), { expandMs: 100 });
       fireEvent.change(field(), { target: { value: 'Why is prod-eu-west-1 slow?' } });
       const sample = screen.getByTestId('sample-window');
       expect(within(sample).getByText('Switched to prod-eu-west-1')).toBeInTheDocument();
@@ -311,7 +311,7 @@ describe('OnboardingScreen', () => {
     it('falls back to the first cluster turned on when none is the default', () => {
       clusters.current.defaultClusterID = undefined;
       clusters.current.clusters = [cluster('c', 'staging', { enabled: false }), cluster('b', 'prod')];
-      const { onFinish } = renderAt(TO_QUESTION, vi.fn(), { zoomMs: 1 });
+      const { onFinish } = renderAt(TO_QUESTION, vi.fn(), { expandMs: 1 });
       fireEvent.change(field(), { target: { value: 'Hello' } });
       fireEvent.click(footerAsk());
       act(() => {
