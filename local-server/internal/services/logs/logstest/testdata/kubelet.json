@@ -121,6 +121,17 @@
       ]
     },
     {
+      "id": "waiting-unfinished",
+      "name": "A waiting container's last message, left with no newline, is served as it stands",
+      "steps": [
+        {"write": "a\n"},
+        {"write": "b"},
+        {"wait": true},
+        {"read": {}, "body": "{a} a\n{b} b"},
+        {"read": {"previous": "true"}, "body": "{a} a\n{b} b"}
+      ]
+    },
+    {
       "id": "previous-unreadable",
       "name": "A previous log the kubelet cannot read is a 200 whose body is the failure",
       "steps": [

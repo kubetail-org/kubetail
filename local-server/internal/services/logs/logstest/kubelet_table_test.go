@@ -689,7 +689,14 @@ func (k *fakeKubelet) restart(*testing.T) {
 	k.pending = map[string]string{}
 }
 
+// wait ends the instance as the runtime does when its output closes: a message
+// with no newline yet is written as it stands, a part with no end.
 func (k *fakeKubelet) wait(*testing.T) {
+	for _, stream := range []string{"stdout", "stderr"} {
+		if p := k.pending[stream]; p != "" {
+			k.log.addPart(k.stamp(p))
+		}
+	}
 	k.log.wait()
 	k.pending = map[string]string{}
 }
