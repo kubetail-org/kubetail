@@ -21,6 +21,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -813,15 +814,20 @@ func TestALogThatMovedNoLongerServesAsRead(t *testing.T) {
 }
 
 // A node that restarted the container past the instance whose current log a GET serves
-// holds that instance's log as the previous one: a line from past the second the
-// instance started in, or the line the GET went on from. A previous log, or one the
-// node holds no such line in, proves no restart; a fatal failure of its read is the
-// answer.
+// holds a line in the current log past the second a finished instance finished in, or
+// that instance's log as the previous one: a line from past the second the instance
+// started in, or the line the GET went on from. A previous log, or one the node holds
+// no such line in, proves no restart; a fatal failure of its read is the answer.
 func TestARestartPastTheInstanceIsFoundInThePreviousLog(t *testing.T) {
 	t.Parallel()
 	startedAt := func(n int) kubelet.Log {
 		log := web1Log
 		log.StartedAt = posAt(n).TS
+		return log
+	}
+	finishedAt := func(n int) kubelet.Log {
+		log := web1Log
+		log.Finished, log.FinishedAt = true, posAt(n).TS
 		return log
 	}
 	previous := web1Log
@@ -846,6 +852,8 @@ func TestARestartPastTheInstanceIsFoundInThePreviousLog(t *testing.T) {
 		"no start and no line":                 {log: web1Log, b: restarted()},
 		"no start and the line":                {log: web1Log, b: restarted(), at: &at, want: true},
 		"no start and the line not held":       {log: web1Log, b: backendUpTo(9), at: &at},
+		"a line past the finish":               {log: finishedAt(9), b: backendUpTo(12), want: true},
+		"no line past the finish":              {log: finishedAt(9), b: backendUpTo(9)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -869,7 +877,7 @@ func TestARestartPastTheInstanceIsFoundInThePreviousLog(t *testing.T) {
 
 // Lines stamped past the second a finished instance ended in are a later instance's,
 // which a node that restarted the container again before the mirror showed it serves
-// as the previous log: they no longer serve as read.
+// as the previous log: a batch that holds one no longer serves as read.
 func TestLinesPastTheInstancesFinishNoLongerServeAsRead(t *testing.T) {
 	t.Parallel()
 	previous := web1Log
@@ -878,8 +886,26 @@ func TestLinesPastTheInstancesFinishNoLongerServeAsRead(t *testing.T) {
 	reg, row := testRegistry(t, noJanitor, locate)
 	s := newSyncer(reg, row, web1)
 
-	assert.NoError(t, s.servesLines(t.Context(), nil, previous, web1Lines(9, 12)), "from the second it finished in")
+	assert.NoError(t, s.servesLines(t.Context(), nil, previous, web1Lines(8, 9)), "up to the second it finished in")
+	assert.ErrorIs(t, s.servesLines(t.Context(), nil, previous, web1Lines(9, 12)), ErrMoved, "past it at the end")
 	assert.ErrorIs(t, s.servesLines(t.Context(), nil, previous, web1Lines(10, 12)), ErrMoved)
+}
+
+// A read of the current log that began while the mirror showed the instance running
+// looked for a restart without its finish. Once the mirror shows the finish, even lines
+// from before it no longer serve as read: they may be the next instance's. A read that
+// began under the finish, or has nothing to write, still serves.
+func TestACurrentLogsLinesNoLongerServeOnceItsFinishIsLearned(t *testing.T) {
+	t.Parallel()
+	finished := web1Log
+	finished.Finished, finished.FinishedAt = true, posAt(9).TS
+	locate := func(context.Context, Instance) (kubelet.Log, bool, error) { return finished, true, nil }
+	reg, row := testRegistry(t, noJanitor, locate)
+	s := newSyncer(reg, row, web1)
+
+	assert.ErrorIs(t, s.servesLines(t.Context(), nil, web1Log, web1Lines(8, 9)), ErrMoved, "begun running")
+	assert.NoError(t, s.servesLines(t.Context(), nil, finished, web1Lines(8, 9)), "begun finished")
+	assert.NoError(t, s.servesAsRead(t.Context(), nil, web1Log), "no lines")
 }
 
 // A demand from 10:00:00 over 200 lines whose query's bytes run out part way ends Cut
@@ -1204,6 +1230,55 @@ func TestADemandOfARestartTheMirrorDoesNotShowWritesNothing(t *testing.T) {
 
 		require.ErrorContains(t, err, "Unauthorized")
 	})
+}
+
+// The mirror shows instance A running, which wrote only in the second it started in,
+// while the node already runs B, which wrote at 10:00:09.9 and 10:00:10.1. A demand for
+// one line is served B's first, and the mirror shows A finished at 10:00:09 before the
+// write: the read writes nothing and ends Replaced. The reader's next ask, under the
+// finish, finds B's line past it in the current log and writes nothing either (G25).
+func TestADemandWhoseInstanceFinishesDuringTheReadWritesNoLineOfTheNext(t *testing.T) {
+	t.Parallel()
+	running := web1Log
+	running.StartedAt = posAt(9).TS
+	finished := running
+	finished.Finished, finished.Waiting, finished.FinishedAt = true, true, posAt(9).TS
+	backend := func() *logstest.Backend {
+		b := backendUpTo(9)
+		b.Restart(stamped(9900*time.Millisecond, "b 1"), stamped(10100*time.Millisecond, "b 2"))
+		return b
+	}
+	d := Demand{At: logstore.Oldest, Want: 1, Keep: keepAll}
+	for name, tc := range map[string]struct {
+		opened   kubelet.Log
+		requests int
+	}{
+		// The read, and the previous log's, which holds no line past A's start.
+		"learned during the read": {opened: running, requests: 2},
+		// The read, and the current log's from past A's finish.
+		"known at the read's start": {opened: finished, requests: 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var located atomic.Int32
+			locate := func(context.Context, Instance) (kubelet.Log, bool, error) {
+				if located.Add(1) == 1 {
+					return tc.opened, true, nil
+				}
+				return finished, true, nil
+			}
+			reg, row := testRegistry(t, noJanitor, locate)
+			b := backend()
+
+			o, err := handleOn(t, reg, row, b).Cover(t.Context(), d)
+			require.NoError(t, err)
+
+			assert.Equal(t, Outcome{Ending: Replaced}, o)
+			_, lines := saved(t, reg, row)
+			assert.Empty(t, lines)
+			assert.Len(t, b.Requests(), tc.requests)
+		})
+	}
 }
 
 // The chunk past a demand's gap begins with a line the kubelet serves as another: the
