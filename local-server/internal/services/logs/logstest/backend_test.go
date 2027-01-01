@@ -329,6 +329,22 @@ func TestABackendRotatesAndRestartsAsTheServerDoes(t *testing.T) {
 	NewBackend().ClearPrevious()
 }
 
+// A waiting container's log answers a request for the previous log too, and its
+// follows end.
+func TestAWaitingBackendServesItsLogAsThePreviousToo(t *testing.T) {
+	t.Parallel()
+	lines := []string{Stamped(0, "a"), Stamped(time.Second, "b")}
+	b := newBackend(lines...)
+
+	b.Wait()
+
+	for _, q := range []string{"previous=true", "follow=true"} {
+		text, err := readBackend(t, b, query(q))
+		require.NoError(t, err)
+		assert.Equal(t, body(lines...), text, q)
+	}
+}
+
 // A held answer waits for its gate, then answers with the log as it is then; a
 // request whose context ends first fails with it.
 func TestAHeldAnswerWaitsForItsGate(t *testing.T) {

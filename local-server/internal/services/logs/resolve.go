@@ -101,8 +101,8 @@ func (resolved resolvedScope) instances() []InstanceKey {
 // stream is one instance of a container a view reads: the log it names, the index of
 // each source that leads to it, in the order asked, where its pod runs, and the generation of that log; and the snapshot its file row keeps, since the
 // lines outlive the pod: the pod's labels as a JSON object, whether the container is
-// the pod's default, when the instance read started and finished in unix
-// nanoseconds, zero when unknown or while it runs.
+// the pod's default, when the instance read started and finished and when the
+// instance before it finished, in unix nanoseconds, zero when unknown or while it runs.
 type stream struct {
 	key        logline.StreamKey
 	sources    []int
@@ -112,6 +112,9 @@ type stream struct {
 	isDefault  bool
 	startedAt  int64
 	finishedAt int64
+	// lastFinishedAt is the current instance's alone: the mirror keeps no time for the
+	// one before the last.
+	lastFinishedAt int64
 	// podCreated is when the pod was created, in whole seconds, the epoch when unknown.
 	podCreated time.Time
 	// current and last are the container's two instances as the mirror holds them,
@@ -222,7 +225,7 @@ func (st stream) finished() bool {
 
 // log is st's log as a backend reads it.
 func (st stream) log() kubelet.Log {
-	return kubelet.Log{Key: st.lineKey(), Previous: st.ask() == askPrevious, Place: st.place, Instance: st.gen.instance, Finished: st.finished(), Waiting: st.waiting()}
+	return kubelet.Log{Key: st.lineKey(), Previous: st.ask() == askPrevious, Place: st.place, Instance: st.gen.instance, Finished: st.finished(), StartedAt: st.startedAt, FinishedAt: st.finishedAt, PreviousFinishedAt: st.lastFinishedAt, Waiting: st.waiting()}
 }
 
 // fileRow is st's row in the log file.
@@ -517,22 +520,23 @@ func (r reading) streams(i int, src ScopeSource, filters []ScopeFilter) ([]strea
 		started, finished := instanceTimes(cluster.CellText(row[9]), false)
 		lastStarted, lastFinished := instanceTimes(cluster.CellText(row[9]), true)
 		current := stream{
-			key:          logline.StreamKey{Namespace: src.Namespace, PodName: cluster.CellText(row[0]), ContainerName: cluster.CellText(row[1])},
-			sources:      []int{i},
-			place:        logline.Place{NodeName: cluster.CellText(row[2])},
-			gen:          generation{uid: cluster.CellText(row[3]), instance: cluster.CellText(row[4]), state: cluster.CellText(row[6])},
-			labels:       cluster.CellText(row[7]),
-			isDefault:    cluster.CellInteger(row[8]) == 1,
-			startedAt:    started,
-			finishedAt:   finished,
-			podCreated:   time.UnixMilli(cluster.CellInteger(row[10])),
-			current:      cluster.CellText(row[4]),
-			last:         cluster.CellText(row[5]),
-			fromCurrent:  !src.Previous,
-			fromPrevious: src.Previous,
+			key:            logline.StreamKey{Namespace: src.Namespace, PodName: cluster.CellText(row[0]), ContainerName: cluster.CellText(row[1])},
+			sources:        []int{i},
+			place:          logline.Place{NodeName: cluster.CellText(row[2])},
+			gen:            generation{uid: cluster.CellText(row[3]), instance: cluster.CellText(row[4]), state: cluster.CellText(row[6])},
+			labels:         cluster.CellText(row[7]),
+			isDefault:      cluster.CellInteger(row[8]) == 1,
+			startedAt:      started,
+			finishedAt:     finished,
+			lastFinishedAt: lastFinished,
+			podCreated:     time.UnixMilli(cluster.CellInteger(row[10])),
+			current:        cluster.CellText(row[4]),
+			last:           cluster.CellText(row[5]),
+			fromCurrent:    !src.Previous,
+			fromPrevious:   src.Previous,
 		}
 		last := current
-		last.gen.instance, last.startedAt, last.finishedAt = last.last, lastStarted, lastFinished
+		last.gen.instance, last.startedAt, last.finishedAt, last.lastFinishedAt = last.last, lastStarted, lastFinished, 0
 		instances := []stream{last, current}
 		if src.Previous {
 			instances = instances[:1]

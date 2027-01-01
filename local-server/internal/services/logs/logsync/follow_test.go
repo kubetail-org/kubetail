@@ -62,9 +62,7 @@ func backendUpTo(n int) *logstest.Backend {
 	for k := 0; k <= n; k++ {
 		b.Add(web1Text(k))
 	}
-	b.Refused = func(d logstest.Denial) error {
-		return &kubelet.StatusError{Code: d.Code, Message: d.Message, PodGone: d.PodGone, RetryAfter: d.RetryAfter}
-	}
+	b.Refused = asStatus
 	return b
 }
 
@@ -657,6 +655,7 @@ func TestAFollowWhoseClaimMetAnotherServerEndsThoughItsGETFailedAnotherWay(t *te
 		require.True(t, ended(hf))
 		assert.ErrorIs(t, hf.State().EndedBy, cluster.ErrIdentityMismatch)
 		assert.EqualValues(t, 1, gets.Load())
+		assert.Same(t, &move, hf.f.move, "a demand at the follow reads the claim's move")
 	})
 }
 
@@ -831,6 +830,187 @@ func TestAFollowWhoseGETEndsWhileItsContainerRunsTriesAgain(t *testing.T) {
 		synctest.Wait()
 		assert.Len(t, b.Requests(), 2)
 		assert.False(t, ended(hf))
+	})
+}
+
+// The node restarted the container before the mirror showed it: the follow's next GET
+// of the current log is the next instance's, and the previous log holds the line it
+// went on from. It hands nothing, and tries again until the mirror shows the restart.
+func TestAFollowOfARestartTheMirrorDoesNotShowHandsNothing(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		b := backendUpTo(30)
+		file, row := testFile(t, noJanitor)
+		reg, _ := followRegistry(t, file, b, servesWeb1, noGrace)
+		hf := followOn(t, handleOn(t, reg, row, b), nil)
+		tick()
+		require.Equal(t, new(posAt(30)), committed(hf))
+
+		b.Restart(web1Text(40))
+		synctest.Wait()
+		time.Sleep(noGrace.Retry)
+		tick()
+
+		assert.ErrorIs(t, hf.State().Failure, errRestartUnseen)
+		assert.Equal(t, new(posAt(30)), committed(hf))
+		assert.False(t, ended(hf))
+	})
+}
+
+// A follow whose look for a restart failed and told nothing hands nothing, and tries
+// again.
+func TestAFollowWhoseLookForARestartCannotTellHandsNothing(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		b := backendUpTo(30)
+		file, row := testFile(t, noJanitor)
+		reg, _ := followRegistry(t, file, b, servesWeb1, noGrace)
+		hf := followOn(t, handleOn(t, reg, row, b), nil)
+		tick()
+
+		b.Script(logstest.Answer{}, logstest.Answer{Deny: &logstest.Denial{Code: 503, Message: "unavailable"}})
+		b.Restart(web1Text(40))
+		synctest.Wait()
+		time.Sleep(noGrace.Retry)
+		tick()
+
+		assert.ErrorContains(t, hf.State().Failure, "unavailable")
+		assert.Equal(t, new(posAt(30)), committed(hf))
+		assert.False(t, ended(hf))
+	})
+}
+
+// A follow's look for a restart met another server while the follow's GET, whose close
+// is held, stays open. Its holder learns what the follow ends by at once, before the
+// follow has ended.
+func TestAFollowWhoseLookMetAnotherServerTellsItsHolderBeforeItsGETCloses(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		started := web1Log
+		started.StartedAt = posAt(0).TS
+		locate := func(context.Context, Instance) (kubelet.Log, bool, error) { return started, true, nil }
+		b := backendUpTo(9)
+		var move kubelet.ServerMove
+		closing := make(chan struct{})
+		get := func(ctx context.Context, path string, q url.Values) (io.ReadCloser, error) {
+			if q.Get("previous") == "true" {
+				err := fmt.Errorf("reading: %w", cluster.ErrIdentityMismatch)
+				move.Note(err)
+				return nil, err
+			}
+			body, err := b.Get(ctx, path, q)
+			if err != nil {
+				return nil, err
+			}
+			return heldClose{body, closing}, nil
+		}
+		open := func(context.Context) (FollowClaim, error) {
+			return FollowClaim{Backend: kubelet.New(get), Move: &move, Release: func() {}}, nil
+		}
+		file, row := testFile(t, noJanitor)
+		reg := NewRegistry(file, locate, open, noGrace)
+		t.Cleanup(func() { _ = reg.Close() })
+		letClose := sync.OnceFunc(func() { close(closing) })
+		t.Cleanup(letClose)
+		hf := followOn(t, handleOn(t, reg, row, b), nil)
+		synctest.Wait()
+
+		require.False(t, ended(hf), "the follow's GET is closing")
+		assert.ErrorIs(t, hf.State().EndedBy, cluster.ErrIdentityMismatch)
+
+		letClose()
+		synctest.Wait()
+		assert.True(t, ended(hf))
+		assert.ErrorIs(t, hf.State().EndedBy, cluster.ErrIdentityMismatch)
+	})
+}
+
+// A follow whose look for a restart the cluster refused ends refused, as one whose own
+// GET was.
+func TestAFollowWhoseLookForARestartIsDeniedEndsRefused(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		b := backendUpTo(30)
+		file, row := testFile(t, noJanitor)
+		reg, _ := followRegistry(t, file, b, servesWeb1, noGrace)
+		hf := followOn(t, handleOn(t, reg, row, b), nil)
+		tick()
+
+		b.Script(logstest.Answer{}, logstest.Answer{Deny: &logstest.Denial{Code: 403, Message: "forbidden"}})
+		b.Restart(web1Text(40))
+		synctest.Wait()
+		time.Sleep(noGrace.Retry)
+		tick()
+
+		assert.True(t, ended(hf))
+		assert.Equal(t, new(posAt(30)), committed(hf))
+	})
+}
+
+// A follow's look for a restart fails once the previous log, which answered, has sent
+// nothing for the timing's StallWait: it does not hold the follow for good.
+func TestAFollowsLookForARestartFailsOnceItsLogStalls(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		b := backendUpTo(9)
+		b.Restart(web1Text(12))
+		log := web1Log
+		log.StartedAt = posAt(0).TS
+		start := time.Now()
+
+		_, err := restartedFrom(t.Context(), kubelet.New(stallAfter(b.Get, 0)), log, place{}, Timing{StallWait: 3 * time.Second})
+
+		require.ErrorIs(t, err, kubelet.ErrStalled)
+		assert.Equal(t, 3*time.Second, time.Since(start))
+	})
+}
+
+// A follow let go while it looks for a restart ends, and hands nothing.
+func TestAFollowLetGoWhileItLooksForARestartEnds(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		b := backendUpTo(30)
+		file, row := testFile(t, noJanitor)
+		reg, _ := followRegistry(t, file, b, servesWeb1, noGrace)
+		h := handleOn(t, reg, row, b)
+		hf := followOn(t, h, nil)
+		tick()
+
+		b.Script(logstest.Answer{}, logstest.Answer{Hold: make(chan struct{})})
+		b.Restart(web1Text(40))
+		synctest.Wait()
+		time.Sleep(noGrace.Retry)
+		synctest.Wait()
+		require.Len(t, b.Requests(), 3, "the look is held")
+		hf.Release()
+		tick()
+
+		assert.Nil(t, followOf(h))
+		_, lines := saved(t, reg, row)
+		assert.Equal(t, web1Lines(0, 30), lines)
+	})
+}
+
+// A fatal failure of the read of the previous log, which the follow makes to look for
+// a restart the mirror does not show, ends the follow by it.
+func TestAFollowWhoseLookForARestartFailsFatallyEnds(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		b := backendUpTo(30)
+		file, row := testFile(t, noJanitor)
+		reg, _ := followRegistry(t, file, b, servesWeb1, noGrace)
+		hf := followOn(t, handleOn(t, reg, row, b), nil)
+		tick()
+
+		b.Script(logstest.Answer{}, logstest.Answer{Deny: &logstest.Denial{Code: 401, Message: "Unauthorized"}})
+		b.Restart(web1Text(40))
+		synctest.Wait()
+		time.Sleep(noGrace.Retry)
+		tick()
+
+		require.True(t, ended(hf))
+		assert.ErrorContains(t, hf.State().EndedBy, "Unauthorized")
+		assert.Equal(t, new(posAt(30)), committed(hf))
 	})
 }
 

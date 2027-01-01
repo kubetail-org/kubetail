@@ -201,8 +201,19 @@ func (f *forwardRead) open(ctx context.Context, limits *kubelet.Limits) error {
 // replaced at its first line, or whose write failed.
 func (f *forwardRead) pump(ctx, wctx context.Context) (out Outcome, answered bool, err error) {
 	d, e := f.d, f.e
+	first := true
 	for it := range f.r.Lines.Chan() {
 		line := lineOf(it)
+		if first {
+			first = false
+			switch restarted, err := f.restarted(ctx, line); {
+			case err != nil:
+				return Outcome{}, true, err
+			case restarted:
+				// The reader asks again once its resolve shows the restart.
+				return replacedAt(nil), true, nil
+			}
+		}
 		if f.join == joinPending {
 			// The read's first line.
 			switch {
@@ -246,6 +257,33 @@ func (f *forwardRead) pump(ctx, wctx context.Context) (out Outcome, answered boo
 		}
 	}
 	return Outcome{}, false, nil
+}
+
+// restarted is whether the node restarted the container past the read's instance, so
+// the read, whose first line is first, is a later instance's (restartedPast). A read
+// that joined the line it went on from is the instance's own. A look that could not
+// tell is an error, and the read writes nothing: a fatal failure, the demand's own end,
+// or a failedTry, which tried judges.
+func (f *forwardRead) restarted(ctx context.Context, first logstore.Line) (bool, error) {
+	var from *logstore.Pos
+	if e := f.e; e.from != nil {
+		if first.Pos == e.from.Pos && e.joinsFrom(first) {
+			return false, nil
+		}
+		from = &e.from.Pos
+	}
+	tries := f.h.caller.Tries
+	o := kubelet.Options{AnswerWait: tries.AnswerWait, StallWait: tries.StallWait}
+	restarted, err := restartedPast(ctx, f.h.caller.Backend, f.log, o, from, f.e.joinsFrom)
+	switch fatal := kubelet.FatalError(err); {
+	case err == nil:
+		return restarted, nil
+	case fatal != nil:
+		return false, fatal
+	case ctx.Err() != nil:
+		return false, err
+	}
+	return false, &failedTry{error: err, log: f.log}
 }
 
 // finish writes the last batch once the read's lines close, and answers the demand
@@ -628,6 +666,82 @@ func answersFor(log, now kubelet.Log) bool {
 	return now.Key == log.Key && now.Previous == log.Previous && !log.Waiting && !now.Waiting
 }
 
+// restartedPast is whether the node restarted the container past the instance whose
+// current log a GET of log began to serve. The kubelet names no instance and the mirror
+// can lag the node, so the GET may have served the next instance under this one's name.
+// Any of three lines tells:
+//
+//   - in the current log, one past the second a finished instance finished in;
+//   - in the previous log, then this instance's, one past the second the instance
+//     started in, since the instance before had finished by then, or past the second
+//     that one finished in where it is later: a clock set back between the two stamps
+//     the earlier one's lines past the later one's start (G14);
+//   - in the previous log, the line at from, as joins tells it, which the GET went on
+//     from and did not begin at. from is nil for a GET that went on from none.
+//
+// A waiting container's previous log tells nothing: the node serves its last instance
+// as the current log and the previous one alike. A log the node answers it does not
+// serve proves no restart. A read that could not tell is an error (logHolds). o gives
+// the reads' waits.
+func restartedPast(ctx context.Context, b kubelet.Backend, log kubelet.Log, o kubelet.Options, from *logstore.Pos, joins func(logstore.Line) bool) (bool, error) {
+	if log.Previous {
+		return false, nil
+	}
+	anyLine := func(logstore.Line) bool { return true }
+	if log.FinishedAt != 0 {
+		current := o
+		current.Since = momentAt(logstore.FinishedBy(log.FinishedAt))
+		if found, err := logHolds(ctx, b, log, current, anyLine); found || err != nil {
+			return found, err
+		}
+	}
+	if log.Waiting {
+		return false, nil
+	}
+	log.Previous = true
+	if log.StartedAt != 0 {
+		// From the end of the second the instance started in, or the one the instance
+		// before finished in.
+		o.Since = momentAt(logstore.FinishedBy(max(log.StartedAt, log.PreviousFinishedAt)))
+		if found, err := logHolds(ctx, b, log, o, anyLine); found || err != nil {
+			return found, err
+		}
+	}
+	if from == nil {
+		return false, nil
+	}
+	o.Since, o.Until = momentAt(from.TS), momentAt(from.TS)
+	return logHolds(ctx, b, log, o, func(l logstore.Line) bool { return l.Pos == *from && joins(l) })
+}
+
+// logHolds is whether a read of log under o returns a line that matches. A read that
+// ended short of saying so is an error: ctx's end, which a read ends clean, or any
+// failure but the node's answer that it does not serve the log.
+func logHolds(ctx context.Context, b kubelet.Backend, log kubelet.Log, o kubelet.Options, matches func(logstore.Line) bool) (bool, error) {
+	r := b.Forward(ctx, log, o)
+	defer drain(r)
+	for it := range r.Lines.Chan() {
+		if matches(lineOf(it)) {
+			return true, nil
+		}
+	}
+	// The read's ending is set once its lines close.
+	switch kind := kubelet.FailureKind(r.Err); {
+	case kind == kubelet.FailFatal:
+		return false, r.Err
+	case ctx.Err() != nil:
+		return false, ctx.Err()
+	case kind != kubelet.FailNone && kind != kubelet.FailEnded:
+		return false, r.Err
+	}
+	return false, nil
+}
+
+// momentAt is the bound at the moment ts, inclusive.
+func momentAt(ts int64) logline.Bound {
+	return logline.Bound{At: logline.MomentAt(time.Unix(0, ts).UTC()), Inclusive: true}
+}
+
 // ErrMoved is a read whose instance the mirror no longer shows where the read asked
 // for it. A demand ends Replaced by it, and a probe fails with it.
 var ErrMoved = errors.New("logsync: the instance's log moved")
@@ -641,11 +755,28 @@ func logMoved(err error) bool {
 // servesAsRead is nil while the mirror shows the syncer's instance where read asked
 // for it, ErrMoved once it does not.
 func (s *syncer) servesAsRead(ctx context.Context, h *Handle, read kubelet.Log) error {
+	return s.servesLines(ctx, h, read, nil)
+}
+
+// servesLines is servesAsRead for a read about to write lines, and ErrMoved too once
+// the mirror shows the instance finished:
+//
+//   - before the newest of them. A later instance wrote that line: a node that
+//     restarted twice before the mirror showed it serves the later instance as the
+//     previous log.
+//   - and read, a current log, did not say so. The read's look for a restart
+//     (restartedPast) could not ask the current log for a line past the finish, so its
+//     lines may be the next instance's: the reader asks again, under the finish.
+func (s *syncer) servesLines(ctx context.Context, h *Handle, read kubelet.Log, lines []logstore.Line) error {
 	log, ok, err := s.locate(ctx, h)
 	switch {
 	case err != nil:
 		return err
 	case !ok || log.Key != read.Key || log.Previous != read.Previous:
+		return ErrMoved
+	case len(lines) == 0 || log.FinishedAt == 0:
+		return nil
+	case lines[len(lines)-1].TS >= logstore.FinishedBy(log.FinishedAt), !read.Previous && read.FinishedAt == 0:
 		return ErrMoved
 	}
 	return nil
@@ -661,7 +792,7 @@ func (s *syncer) write(ctx context.Context, h *Handle, read kubelet.Log, f logst
 			err = cause
 		}
 	}()
-	if err := s.servesAsRead(ctx, h, read); err != nil {
+	if err := s.servesLines(ctx, h, read, f.Lines); err != nil {
 		return err
 	}
 	f.Current = !read.Previous

@@ -279,7 +279,7 @@ func TestABackwardTryGoesOnBelowTheEmptyWindowsThatCompleted(t *testing.T) {
 		for _, n := range []int{0, 1, 2, 3, 4, 59} {
 			b.Add(fmt.Sprintf("%s line %d", at(time.Duration(n)*time.Second).Format(logline.KubeletTimeFormat), n))
 		}
-		b.Refused = web1Backend().Refused
+		b.Refused = asStatus
 		// The probe, the window from 10:00:50, the empty window from 10:00:05, then the
 		// window below breaks.
 		b.Script(logstest.Answer{}, logstest.Answer{}, logstest.Answer{}, unavailable())

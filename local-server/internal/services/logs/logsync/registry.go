@@ -50,6 +50,9 @@ type Timing struct {
 	WriteGrace time.Duration
 	// AnswerWait is how long a follow's GET waits for its response to start.
 	AnswerWait time.Duration
+	// StallWait is how long a log a follow reads to look for a restart may send
+	// nothing once it has answered.
+	StallWait time.Duration
 	// After starts each wait of a demand at the follow's stretch: time.After when nil.
 	After func(time.Duration) <-chan time.Time
 }
@@ -63,6 +66,7 @@ var DefaultTiming = Timing{
 	Flush:      50 * time.Millisecond,
 	WriteGrace: 2 * time.Second,
 	AnswerWait: 3 * time.Second,
+	StallWait:  3 * time.Second,
 }
 
 // OpenBackend claims the cluster a log file caches, for a follow: the follow reads over

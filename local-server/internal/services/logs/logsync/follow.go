@@ -34,6 +34,9 @@ import (
 // committed is the file's: a gap the janitor leaves below it is a live gap like any
 // other, since the follow will not send those lines again.
 type follow struct {
+	// move is where the follow's claim notes another server, nil for a claim that
+	// notes none.
+	move *kubelet.ServerMove
 	// view is the follow as of now. run's goroutine alone replaces it (publish), and
 	// anyone loads it.
 	view atomic.Pointer[followView]
@@ -259,6 +262,7 @@ func (s *syncer) startFollow(ctx context.Context, from *Edge, claim FollowClaim)
 		return nil, err
 	}
 	f := newFollow(p, tail, s.commits.Load())
+	f.move = claim.Move
 	f.holders = 1
 
 	reg.mu.Lock()
@@ -392,6 +396,10 @@ const (
 
 // errFollowEnded is a follow's GET that ended clean while its instance runs on.
 var errFollowEnded = errors.New("logsync: the cluster ended the follow of a running container")
+
+// errRestartUnseen is a follow's GET that served an instance the mirror does not show
+// yet (restartedPast).
+var errRestartUnseen = errors.New("logsync: the cluster serves a restart the mirror does not show")
 
 // run is the follow's read over claim and its tries, until its grace runs out, its writer
 // falls behind in the grace, its instance finishes or moves, or a failure is one no try
@@ -553,7 +561,7 @@ func (f *follow) try(ctx context.Context, s *syncer, b kubelet.Backend) (end try
 	// hand gives the writer buf, which holds a line, once the mirror shows the instance
 	// where the GET asked for it.
 	hand := func() error {
-		if err := s.servesAsRead(wctx, nil, log); err != nil {
+		if err := s.servesLines(wctx, nil, log, buf); err != nil {
 			return err
 		}
 		if err := f.write(wctx, ret.WriteWait, buf); err != nil {
@@ -585,9 +593,9 @@ func (f *follow) try(ctx context.Context, s *syncer, b kubelet.Backend) (end try
 		// The locate failed: the next try reads on from the last line handed.
 		return tryFailed, err
 	}
-	// joined is the read's first line having been looked at. skip is the moment whose
-	// lines this try leaves to a demand: the one it could not join at.
-	joined, skip := !from.line, int64(math.MinInt64)
+	// first is the read's first line yet to come. skip is the moment whose lines this
+	// try leaves to a demand: the one it could not join at.
+	first, skip := true, int64(math.MinInt64)
 	var steady <-chan time.Time
 	// lines is nil once the read's lines have closed.
 	lines := r.Lines.Chan()
@@ -647,16 +655,31 @@ func (f *follow) try(ctx context.Context, s *syncer, b kubelet.Backend) (end try
 			continue
 		}
 		l := lineOf(it)
-		if !joined {
-			joined = true
-			if l.Pos == *from.at && l.Message == from.message {
+		if first {
+			first = false
+			if from.line && l.Pos == *from.at && l.Message == from.message {
 				continue
 			}
-			// The line it went on from is gone, or another took its place: the rest of
-			// its moment is a demand's, which can replace it.
-			skip = from.at.TS
-			if f.cutAt(s, logstore.EndOf(skip), false) != nil {
-				return tryEnded, nil // coverage:ignore only the registry's close or the file's ends a settle
+			// The GET stays open meanwhile, and holds its lines.
+			switch restarted, err := restartedFrom(ctx, b, log, from, s.reg.timing); {
+			case ctx.Err() != nil:
+				return tryEnded, nil
+			case err != nil:
+				// The look told nothing: the next try makes it again, unless the node
+				// refused it.
+				return s.failedGet(ctx, log, err)
+			case restarted:
+				// The next try reads the previous log, or ends the follow, once the
+				// mirror shows the restart.
+				return tryFailed, errRestartUnseen
+			}
+			if from.line {
+				// The line it went on from is gone, or another took its place: the rest
+				// of its moment is a demand's, which can replace it.
+				skip = from.at.TS
+				if f.cutAt(s, logstore.EndOf(skip), false) != nil {
+					return tryEnded, nil // coverage:ignore only the registry's close or the file's ends a settle
+				}
 			}
 		}
 		if l.TS <= skip {
@@ -695,6 +718,19 @@ func (f *follow) try(ctx context.Context, s *syncer, b kubelet.Backend) (end try
 		return tryEnded, nil
 	}
 	return tryFailed, errFollowEnded
+}
+
+// restartedFrom is whether the node restarted the container past the instance of log,
+// so a GET of it from from that did not begin at from's line is a later instance's
+// (restartedPast). timing bounds the looks' waits.
+func restartedFrom(ctx context.Context, b kubelet.Backend, log kubelet.Log, from place, timing Timing) (bool, error) {
+	var at *logstore.Pos
+	if from.line {
+		at = from.at
+	}
+	joins := func(l logstore.Line) bool { return l.Message == from.message }
+	o := kubelet.Options{AnswerWait: timing.AnswerWait, StallWait: timing.StallWait}
+	return restartedPast(ctx, b, log, o, at, joins)
 }
 
 // failedGet is how a try ends whose GET of log failed with err. A 403 is one no try
@@ -841,9 +877,14 @@ func (f *follow) worked() {
 }
 
 // State is how the follow's read is going now. The syncer reports; a tail holds the
-// outage clock and decides.
+// outage clock and decides. Another server the follow's claim met is what it ends by
+// from then on: the follow publishes it only once its GET has closed.
 func (h *Following) State() FollowState {
-	return h.f.view.Load().state
+	s := h.f.view.Load().state
+	if moved := h.f.move.Err(); moved != nil && s.EndedBy == nil {
+		s.EndedBy = moved
+	}
+	return s
 }
 
 // Changed closes when the follow next changes: its state, the place it reads from or
