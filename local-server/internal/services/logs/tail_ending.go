@@ -47,7 +47,9 @@ func sendEnded(ctx context.Context, out chan<- TailFrame, err error) error {
 // file's close once the file has closed: the loop then met the close as whichever error
 // came first. This is the one place that ranks a tail's endings:
 //
-//  1. The tail's own cancel: no frame follows it.
+//  1. The tail's own cancel, whatever err is: no frame follows it. The cancel can end
+//     a watch of the view before it reaches the loop, which then ends as one whose
+//     cache was cleared (watchEnd).
 //  2. Another server, met by the loop, by any read of the tail (kubelet.ServerMove) or
 //     by a follow it holds, though the loop ended before it looked. A tail that met a
 //     401 on one pod and another server on a second ends by the server.
@@ -58,7 +60,7 @@ func sendEnded(ctx context.Context, out chan<- TailFrame, err error) error {
 //  5. err.
 func (t *tail) endingAtClose(ctx context.Context, err error) error {
 	if ctx.Err() != nil {
-		return err
+		return ctx.Err()
 	}
 	t.claim.Move.Note(err)
 	for tr := range t.readers() {

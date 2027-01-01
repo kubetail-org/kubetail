@@ -147,6 +147,7 @@ func TestATailEndsWithTheCauseOfItsLogFilesClose(t *testing.T) {
 		{"another server a read met, under the close", context.Canceled, nil, errCacheCleared, false, moved, moved},
 		{"another server a read met, under a refusal", ErrTooMany, ErrTooMany, nil, false, moved, moved},
 		{"another server a read met, under the tail's own cancel", context.Canceled, nil, nil, true, moved, context.Canceled},
+		{"a refusal, under the tail's own cancel", ErrTooMany, ErrTooMany, nil, true, nil, context.Canceled},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -168,6 +169,29 @@ func TestATailEndsWithTheCauseOfItsLogFilesClose(t *testing.T) {
 			assert.Equal(t, tc.want, tl.endingAtClose(ctx, tc.err))
 		})
 	}
+}
+
+// A cancel can end a watch of the view before it reaches the loop, which then ends as
+// one whose cache was cleared. The cancelled tail still sends no frame.
+func TestACancelledTailWhoseWatchEndsFirstSendsNoFrame(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	tl := liveTailOf()
+	tl.view.ended = make(chan objectWatch, 1)
+	tl.view.ended <- &cluster.Stream[objectFrame]{}
+	out := make(chan TailFrame, 1)
+
+	// The loop runs under a context the cancel has yet to reach.
+	loopErr := tl.live(t.Context(), out)
+	require.Equal(t, errCacheCleared, loopErr)
+
+	ending := tl.endingAtClose(ctx, loopErr)
+
+	// Asserted before it is sent: a refusal's frame and the cancel would race.
+	require.Equal(t, context.Canceled, ending)
+	assert.Equal(t, context.Canceled, sendEnded(ctx, out, ending))
+	assert.Empty(t, out)
 }
 
 // A tail that ends sends what the file held of each instance as it ended, and no line
