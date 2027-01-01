@@ -81,7 +81,8 @@ func Refusal(err error) string {
 }
 
 // containersBudget is the most bytes of container names a refusal lists, each name
-// counted as it prints, so the refusal fits tools.InlineLimit whatever the object has.
+// counted as Result prints it, so the refusal fits tools.InlineLimit whatever the
+// object has.
 const containersBudget = tools.InlineLimit / 2
 
 // fitContainers is the first of names that fit containersBudget, and how many it
@@ -89,8 +90,9 @@ const containersBudget = tools.InlineLimit / 2
 func fitContainers(names []string) (fit []string, omitted int) {
 	left := containersBudget
 	for i, name := range names {
-		// Its quotes and its comma.
-		left -= len(name) + 3
+		// Its comma too. A name the server sent with control characters prints up to
+		// six bytes a character.
+		left -= len(Result(name)) + 1
 		if left < 0 {
 			return names[:i], len(names) - i
 		}
