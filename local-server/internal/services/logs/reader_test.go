@@ -129,7 +129,7 @@ func writes(t *testing.T, file *logstore.Store, row int64, lines func(d logsync.
 		if d.From != nil {
 			f.Prev = &d.From.Pos
 		}
-		_, err := file.Write(t.Context(), []logstore.Fill{f}, false)
+		_, err := file.Write(t.Context(), []logstore.Fill{f})
 		require.NoError(t, err)
 		o := logsync.Outcome{Ending: logsync.Covered}
 		if first := f.Lines[0].Pos; d.At.Next().Compare(first) < 0 {
@@ -241,12 +241,11 @@ func TestAReaderHandsOutTheLinesItsTestKeeps(t *testing.T) {
 	assert.Equal(t, new(logsync.PassedLineOf(web1Line(4))), res.last)
 }
 
-// A reader over lines the file holds hands them out with no demand, and the chunk
-// they came from.
+// A reader over lines the file holds hands them out with no demand.
 func TestAReaderReadsSavedLinesWithNoDemand(t *testing.T) {
 	t.Parallel()
 	file, row := readerFile(t)
-	_, err := file.Write(t.Context(), []logstore.Fill{{Stream: row, Lines: web1Lines(fromStart, nil)}}, false)
+	_, err := file.Write(t.Context(), []logstore.Fill{{Stream: row, Lines: web1Lines(fromStart, nil)}})
 	require.NoError(t, err)
 	s := &scriptedSyncer{cover: noDemand(t)}
 
@@ -254,18 +253,16 @@ func TestAReaderReadsSavedLinesWithNoDemand(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Len(t, res.records, 5)
-	require.Len(t, res.chunks, 1)
-	assert.Equal(t, posAt(0), res.chunks[0].From)
 	assert.Equal(t, 1, s.walked)
 }
 
 // A reader that reaches the end of what the file holds demands the gap from the line
-// it goes on from, and hands out the chunks its lines came from, oldest first.
+// it goes on from.
 func TestAReaderDemandsFromTheLastLineItRead(t *testing.T) {
 	t.Parallel()
 	file, row := readerFile(t)
 	upTo := posAt(4 * time.Second)
-	_, err := file.Write(t.Context(), []logstore.Fill{{Stream: row, Lines: web1Lines(fromStart, &upTo)}}, false)
+	_, err := file.Write(t.Context(), []logstore.Fill{{Stream: row, Lines: web1Lines(fromStart, &upTo)}})
 	require.NoError(t, err)
 	s := &scriptedSyncer{}
 	s.cover = writes(t, file, row, func(d logsync.Demand) []logstore.Line { return web1Lines(d.At, d.Far) })
@@ -278,21 +275,18 @@ func TestAReaderDemandsFromTheLastLineItRead(t *testing.T) {
 	assert.Equal(t, upTo, s.demands[0].At)
 	assert.Equal(t, new(logsync.PassedLineOf(web1Line(4))), s.demands[0].From)
 	assert.Equal(t, 5, s.demands[0].Want)
-	require.Len(t, res.chunks, 2)
-	assert.Equal(t, posAt(0), res.chunks[0].From)
-	assert.Equal(t, posAt(5*time.Second), res.chunks[1].From)
 }
 
-// A chunk a demand grows is reported once, as the last walk read it.
-func TestAReaderReportsAGrownChunkOnce(t *testing.T) {
+// A chunk a demand grows is read on from the line the reader stands at, no line twice.
+func TestAReaderReadsAGrownChunkOnce(t *testing.T) {
 	t.Parallel()
 	file, row := readerFile(t)
 	upTo := posAt(4 * time.Second)
-	_, err := file.Write(t.Context(), []logstore.Fill{{Stream: row, Lines: web1Lines(fromStart, &upTo)}}, false)
+	_, err := file.Write(t.Context(), []logstore.Fill{{Stream: row, Lines: web1Lines(fromStart, &upTo)}})
 	require.NoError(t, err)
 	s := &scriptedSyncer{cover: func(d logsync.Demand) (logsync.Outcome, error) {
 		f := logstore.Fill{Stream: row, Lines: web1Lines(d.At, nil), Prev: &d.From.Pos, Merge: true}
-		_, err := file.Write(t.Context(), []logstore.Fill{f}, false)
+		_, err := file.Write(t.Context(), []logstore.Fill{f})
 		require.NoError(t, err)
 		return logsync.Outcome{Ending: logsync.Covered}, nil
 	}}
@@ -300,8 +294,7 @@ func TestAReaderReportsAGrownChunkOnce(t *testing.T) {
 	res, err := web1Reader(file, row, s, fromStart).next(t.Context(), 10)
 	require.NoError(t, err)
 
-	require.Len(t, res.chunks, 1)
-	assert.Equal(t, posAt(59*time.Second), res.chunks[0].To)
+	assert.Equal(t, web1Records(0, 9), res.records)
 }
 
 // A range a demand proved empty is crossed by the walk that follows it alone: past it
@@ -333,7 +326,7 @@ func TestAReaderReadsLinesSavedInsideAProvedRange(t *testing.T) {
 	s := &scriptedSyncer{cover: func(d logsync.Demand) (logsync.Outcome, error) {
 		// Another read saves 10:00:05 to 10:00:07 after this one proved the range empty.
 		after, upTo := posAt(4*time.Second), posAt(7*time.Second)
-		_, err := file.Write(t.Context(), []logstore.Fill{{Stream: row, Lines: web1Lines(after, &upTo)}}, false)
+		_, err := file.Write(t.Context(), []logstore.Fill{{Stream: row, Lines: web1Lines(after, &upTo)}})
 		require.NoError(t, err)
 		return logsync.Outcome{Ending: logsync.Covered, Proved: []logsync.Proved{{From: d.At.Next(), To: posAt(20 * time.Second)}}}, nil
 	}}
@@ -365,7 +358,7 @@ func TestAReaderEndsAtAProofThroughNewest(t *testing.T) {
 					lines = append(lines, web1Line(n))
 				}
 				if len(lines) > 0 {
-					_, err := file.Write(t.Context(), []logstore.Fill{{Stream: row, Lines: lines}}, false)
+					_, err := file.Write(t.Context(), []logstore.Fill{{Stream: row, Lines: lines}})
 					require.NoError(t, err)
 				}
 				return logsync.Outcome{Ending: logsync.Covered, Proved: []logsync.Proved{{From: d.At.Next(), To: logstore.Newest}}}, nil
@@ -409,7 +402,7 @@ func TestAReaderStopsFarPastAProvedRange(t *testing.T) {
 func TestAReaderGoesOnFromItsLastLine(t *testing.T) {
 	t.Parallel()
 	file, row := readerFile(t)
-	_, err := file.Write(t.Context(), []logstore.Fill{{Stream: row, Lines: web1Lines(fromStart, nil)}}, false)
+	_, err := file.Write(t.Context(), []logstore.Fill{{Stream: row, Lines: web1Lines(fromStart, nil)}})
 	require.NoError(t, err)
 	r := web1Reader(file, row, &scriptedSyncer{cover: noDemand(t)}, fromStart)
 
@@ -427,7 +420,7 @@ func TestAReaderThatFailsStaysWhereItStood(t *testing.T) {
 	t.Parallel()
 	file, row := readerFile(t)
 	upTo := posAt(4 * time.Second)
-	_, err := file.Write(t.Context(), []logstore.Fill{{Stream: row, Lines: web1Lines(fromStart, &upTo)}}, false)
+	_, err := file.Write(t.Context(), []logstore.Fill{{Stream: row, Lines: web1Lines(fromStart, &upTo)}})
 	require.NoError(t, err)
 	revoked := errors.New("claim revoked")
 	s := &scriptedSyncer{}
@@ -455,7 +448,7 @@ func TestAReaderDemandsItsFarBoundPastItsGap(t *testing.T) {
 	t.Parallel()
 	file, row := readerFile(t)
 	newer := web1Lines(posAt(9*time.Second), nil)
-	_, err := file.Write(t.Context(), []logstore.Fill{{Stream: row, Lines: newer}}, false)
+	_, err := file.Write(t.Context(), []logstore.Fill{{Stream: row, Lines: newer}})
 	require.NoError(t, err)
 	stopped := errors.New("stopped")
 	s := &scriptedSyncer{cover: func(logsync.Demand) (logsync.Outcome, error) { return logsync.Outcome{}, stopped }}
@@ -525,7 +518,7 @@ func TestAReaderWhoseInstanceWasReplacedStopsAtTheEdge(t *testing.T) {
 func TestAReaderWhoseInstanceWasReplacedBeforeAWriteStopsAtItsLastLine(t *testing.T) {
 	t.Parallel()
 	file, row := readerFile(t)
-	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 2)}, false)
+	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 2)})
 	require.NoError(t, err)
 	s := &scriptedSyncer{cover: func(logsync.Demand) (logsync.Outcome, error) {
 		return logsync.Outcome{Ending: logsync.Replaced}, nil
@@ -543,7 +536,7 @@ func TestAReaderWhoseInstanceWasReplacedBeforeAWriteStopsAtItsLastLine(t *testin
 func TestAReaderWhoseReplacedReadsLinesWereDroppedStopsAtItsLastLine(t *testing.T) {
 	t.Parallel()
 	file, row := readerFile(t)
-	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 2)}, false)
+	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 2)})
 	require.NoError(t, err)
 	edge := posAt(4 * time.Second)
 	s := &scriptedSyncer{cover: func(logsync.Demand) (logsync.Outcome, error) {
@@ -617,7 +610,7 @@ func TestAReaderFailsWhenAWalkCannotReadTheFile(t *testing.T) {
 			dir := t.TempDir()
 			file, row := readerFileIn(t, dir)
 			for _, f := range tc.fills(row) {
-				_, err := file.Write(t.Context(), []logstore.Fill{f}, false)
+				_, err := file.Write(t.Context(), []logstore.Fill{f})
 				require.NoError(t, err)
 			}
 			dropTable(t, dir, tc.table)
@@ -665,7 +658,7 @@ func TestAReaderThatFailsKeepsNoProofOfTheCall(t *testing.T) {
 func followedReader(t *testing.T, s *scriptedSyncer, from int) (*logstore.Store, int64, *reader) {
 	t.Helper()
 	file, row := readerFile(t)
-	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 30, 40)}, false)
+	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 30, 40)})
 	require.NoError(t, err)
 	at := logstore.Pos{TS: posAt(time.Duration(from) * time.Second).TS, Ord: -1}
 	return file, row, web1Reader(file, row, s, at)
@@ -676,7 +669,7 @@ func commit(t *testing.T, file *logstore.Store, row int64, from, upTo int) {
 	t.Helper()
 	f := web1Fill(row, from, upTo)
 	f.Prev = new(posAt(time.Duration(from-1) * time.Second))
-	_, err := file.Write(t.Context(), []logstore.Fill{f}, false)
+	_, err := file.Write(t.Context(), []logstore.Fill{f})
 	require.NoError(t, err)
 }
 
@@ -789,7 +782,7 @@ func TestAReaderDemandsTheStretchBelowAFollowsStart(t *testing.T) {
 		}
 		f := web1Fill(row, 0, 29)
 		f.Next = new(posAt(30 * time.Second))
-		_, err := file.Write(t.Context(), []logstore.Fill{f}, false)
+		_, err := file.Write(t.Context(), []logstore.Fill{f})
 		require.NoError(t, err)
 		return logsync.Outcome{Ending: logsync.Covered}, nil
 	}
@@ -816,7 +809,7 @@ func stopsAfter(t *testing.T, file *logstore.Store, row int64, upTo int, ending 
 	return func(d logsync.Demand) (logsync.Outcome, error) {
 		edge := posAt(time.Duration(upTo) * time.Second)
 		f := logstore.Fill{Stream: row, Lines: web1Lines(d.At, &edge)}
-		_, err := file.Write(t.Context(), []logstore.Fill{f}, false)
+		_, err := file.Write(t.Context(), []logstore.Fill{f})
 		require.NoError(t, err)
 		o := logsync.Outcome{Ending: ending, Edge: &edge, Cause: cause}
 		if first := f.Lines[0].Pos; d.At.Next().Compare(first) < 0 {
@@ -840,8 +833,6 @@ func TestAReaderWhoseDemandFailsHandsOutTheLinesUpToItsEdge(t *testing.T) {
 	assert.Equal(t, web1Records(0, 4), res.records)
 	assert.Equal(t, stop{kind: stopFailed, edge: new(posAt(4 * time.Second)), cause: cause}, res.stop)
 	assert.Len(t, s.demands, 1)
-	require.Len(t, res.chunks, 1)
-	assert.Equal(t, posAt(0), res.chunks[0].From)
 }
 
 // A demand that fails with no edge stops the reader Failed with the lines it had.
@@ -850,7 +841,7 @@ func TestAReaderWhoseDemandFailsWithNoEdgeStopsWhereItStood(t *testing.T) {
 	t.Parallel()
 	file, row := readerFile(t)
 	upTo := posAt(2 * time.Second)
-	_, err := file.Write(t.Context(), []logstore.Fill{{Stream: row, Lines: web1Lines(fromStart, &upTo)}}, false)
+	_, err := file.Write(t.Context(), []logstore.Fill{{Stream: row, Lines: web1Lines(fromStart, &upTo)}})
 	require.NoError(t, err)
 	cause := refusal.New(refusal.CodeReadFailed, "the node sent nothing")
 	s := &scriptedSyncer{cover: func(logsync.Demand) (logsync.Outcome, error) {
@@ -862,7 +853,6 @@ func TestAReaderWhoseDemandFailsWithNoEdgeStopsWhereItStood(t *testing.T) {
 
 	assert.Equal(t, web1Records(0, 2), res.records)
 	assert.Equal(t, stop{kind: stopFailed, cause: cause}, res.stop)
-	assert.Len(t, res.chunks, 1)
 }
 
 // A reader that the lines a failed read saved fill stops Full, and so does one an
@@ -963,8 +953,6 @@ func TestAReaderWhoseDemandEndedHandsOutTheLinesUpToItsEdge(t *testing.T) {
 			assert.Equal(t, web1Records(0, 4), res.records)
 			assert.Equal(t, stop{kind: stopEnd, cause: cause}, res.stop)
 			assert.Len(t, s.demands, 1)
-			require.Len(t, res.chunks, 1)
-			assert.Equal(t, posAt(0), res.chunks[0].From)
 		})
 	}
 }
@@ -1000,7 +988,7 @@ func TestAReaderWhosePreviousLogIsNoLongerServedHandsOutWhatTheFileHolds(t *test
 			t.Parallel()
 			file, row := readerFile(t)
 			if tc.held != nil {
-				_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, tc.held[0], tc.held[1])}, false)
+				_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, tc.held[0], tc.held[1])})
 				require.NoError(t, err)
 			}
 			s := &scriptedSyncer{cover: unserved}
@@ -1063,7 +1051,6 @@ func TestAReaderWhoseDemandIsCutHandsOutTheLinesUpToItsEdge(t *testing.T) {
 	assert.Equal(t, stop{kind: stopCut, edge: new(posAt(4 * time.Second))}, res.stop)
 	assert.Equal(t, new(logsync.PassedLineOf(web1Line(4))), res.last)
 	assert.Len(t, s.demands, 1)
-	require.Len(t, res.chunks, 1)
 }
 
 // A reader whose walk to a cut read's edge meets a gap demands it again: here the
@@ -1080,7 +1067,7 @@ func TestAReaderDemandsAGapBeforeACutEdge(t *testing.T) {
 		if len(s.demands) > 1 {
 			return stopsAfter(t, file, row, 4, logsync.Cut, nil)(d)
 		}
-		_, err := file.Write(t.Context(), []logstore.Fill{{Stream: row, Lines: web1Lines(d.At, &lost)}}, false)
+		_, err := file.Write(t.Context(), []logstore.Fill{{Stream: row, Lines: web1Lines(d.At, &lost)}})
 		require.NoError(t, err)
 		return logsync.Outcome{Ending: logsync.Cut, Edge: &edge}, nil
 	}
@@ -1125,7 +1112,7 @@ func TestAReaderWhoseEndedDemandsLinesAreDroppedKeepsTheEnding(t *testing.T) {
 			edge := posAt(4 * time.Second)
 			s := &scriptedSyncer{cover: func(d logsync.Demand) (logsync.Outcome, error) {
 				if tc.kept >= 0 {
-					_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, tc.kept)}, false)
+					_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, tc.kept)})
 					require.NoError(t, err)
 				}
 				return logsync.Outcome{Ending: tc.ending, Edge: &edge, Cause: tc.cause}, nil
@@ -1149,7 +1136,7 @@ func TestAReaderWhoseEndedDemandsLinesAreDroppedKeepsTheEnding(t *testing.T) {
 func TestAReaderWhoseCutDemandsLinesAreAllDroppedIsCutAtItsLastLine(t *testing.T) {
 	t.Parallel()
 	file, row := readerFile(t)
-	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 2)}, false)
+	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 2)})
 	require.NoError(t, err)
 	edge := posAt(4 * time.Second)
 	s := &scriptedSyncer{cover: func(logsync.Demand) (logsync.Outcome, error) {
@@ -1195,7 +1182,7 @@ func TestAReaderGoingOlderDemandsAGapBeforeACutEdge(t *testing.T) {
 		if len(s.demands) > 1 {
 			return cutOlderAt(t, file, row, 40, 50, 56)(d)
 		}
-		_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 57, 59)}, false)
+		_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 57, 59)})
 		require.NoError(t, err)
 		oldest, newest := posAt(50*time.Second), posAt(59*time.Second)
 		proved := []logsync.Proved{{From: edge, To: oldest.Prev()}, {From: newest.Next(), To: d.At.Prev()}}
@@ -1233,7 +1220,7 @@ func cutOlderAt(t *testing.T, file *logstore.Store, row int64, edge, from, upTo 
 		start := posAt(time.Duration(edge) * time.Second)
 		o := logsync.Outcome{Ending: logsync.Cut, Edge: &start, Proved: []logsync.Proved{{From: start, To: d.At.Prev()}}}
 		if from <= upTo {
-			_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, from, upTo)}, false)
+			_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, from, upTo)})
 			require.NoError(t, err)
 			oldest, newest := posAt(time.Duration(from)*time.Second), posAt(time.Duration(upTo)*time.Second)
 			o.Proved = []logsync.Proved{{From: start, To: oldest.Prev()}, {From: newest.Next(), To: d.At.Prev()}}
@@ -1295,12 +1282,12 @@ func web1Records(from, upTo int) []logline.Record {
 func TestAReaderCrossesFromSpanToSpanThroughLinks(t *testing.T) {
 	t.Parallel()
 	file, row := readerFile(t)
-	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 9), web1Fill(row, 30, 39)}, false)
+	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 9), web1Fill(row, 30, 39)})
 	require.NoError(t, err)
 	s := &scriptedSyncer{cover: func(d logsync.Demand) (logsync.Outcome, error) {
 		f := web1Fill(row, 10, 29)
 		f.Prev, f.Next = &d.From.Pos, new(posAt(30*time.Second))
-		_, err := file.Write(t.Context(), []logstore.Fill{f}, false)
+		_, err := file.Write(t.Context(), []logstore.Fill{f})
 		require.NoError(t, err)
 		return logsync.Outcome{Ending: logsync.Covered}, nil
 	}}
@@ -1319,7 +1306,7 @@ func TestAReaderCrossesFromSpanToSpanThroughLinks(t *testing.T) {
 func TestAReaderDemandsAChunkEvictedBetweenWalks(t *testing.T) {
 	t.Parallel()
 	file, row := readerFile(t)
-	written, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 9), web1Fill(row, 20, 29)}, false)
+	written, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 9), web1Fill(row, 20, 29)})
 	require.NoError(t, err)
 	s := &scriptedSyncer{}
 	s.cover = func(d logsync.Demand) (logsync.Outcome, error) {
@@ -1327,14 +1314,14 @@ func TestAReaderDemandsAChunkEvictedBetweenWalks(t *testing.T) {
 			f := web1Fill(row, 10, 19)
 			f.Prev, f.Next = &d.From.Pos, new(posAt(20*time.Second))
 			// The read links up to 10:00:20's chunk, which the janitor then evicts.
-			_, err := file.Write(t.Context(), []logstore.Fill{f}, false)
+			_, err := file.Write(t.Context(), []logstore.Fill{f})
 			require.NoError(t, err)
-			require.NoError(t, file.Evict(t.Context(), written.Chunks[len(written.Chunks)-1], math.MaxInt64))
+			require.NoError(t, file.Evict(t.Context(), written.Chunks[len(written.Chunks)-1]))
 			return logsync.Outcome{Ending: logsync.Covered}, nil
 		}
 		f := web1Fill(row, 20, 29)
 		f.Prev = &d.From.Pos
-		_, err := file.Write(t.Context(), []logstore.Fill{f}, false)
+		_, err := file.Write(t.Context(), []logstore.Fill{f})
 		require.NoError(t, err)
 		return logsync.Outcome{Ending: logsync.Covered}, nil
 	}
@@ -1374,7 +1361,7 @@ func TestAReaderThatSpendsItsBudgetStopsCut(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			file, row := readerFile(t)
-			_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 9)}, false)
+			_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 9)})
 			require.NoError(t, err)
 			r := web1Reader(file, row, &scriptedSyncer{cover: noDemand(t)}, fromStart)
 			r.budget = budgetOf(tc.left)
@@ -1395,7 +1382,7 @@ func TestAReaderThatSpendsItsBudgetStopsCut(t *testing.T) {
 func TestEveryLineReadSpendsTheBudget(t *testing.T) {
 	t.Parallel()
 	file, row := readerFile(t)
-	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 9)}, false)
+	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 9)})
 	require.NoError(t, err)
 	r := web1Reader(file, row, &scriptedSyncer{cover: noDemand(t)}, fromStart)
 	r.keep = func(int64, string) bool { return false }
@@ -1425,7 +1412,7 @@ func TestALineWithAnEmptyMessageSpendsTheBudget(t *testing.T) {
 	for i := range f.Lines {
 		f.Lines[i].Message = ""
 	}
-	_, err := file.Write(t.Context(), []logstore.Fill{f}, false)
+	_, err := file.Write(t.Context(), []logstore.Fill{f})
 	require.NoError(t, err)
 	r := web1Reader(file, row, &scriptedSyncer{cover: noDemand(t)}, fromStart)
 	r.keep = func(int64, string) bool { return false }
@@ -1443,7 +1430,7 @@ func TestALineWithAnEmptyMessageSpendsTheBudget(t *testing.T) {
 func TestAReaderThatSpendsItsBudgetAtItsFarBoundStopsFar(t *testing.T) {
 	t.Parallel()
 	file, row := readerFile(t)
-	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 9)}, false)
+	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 9)})
 	require.NoError(t, err)
 	r := web1Reader(file, row, &scriptedSyncer{cover: noDemand(t)}, fromStart)
 	r.far = new(posAt(2 * time.Second))
@@ -1470,7 +1457,7 @@ func TestAReaderThatSpendsItsBudgetBeforeItsFarBoundLooksForALine(t *testing.T) 
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			file, row := readerFile(t)
-			_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 9)}, false)
+			_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 9)})
 			require.NoError(t, err)
 			r := web1Reader(file, row, &scriptedSyncer{cover: noDemand(t)}, fromStart)
 			r.far = new(posAt(tc.far))
@@ -1491,7 +1478,7 @@ func TestAReaderThatSpendsItsBudgetCrossesAProvedSuffix(t *testing.T) {
 	file, row := readerFile(t)
 	far := posAt(20 * time.Second)
 	s := &scriptedSyncer{cover: func(d logsync.Demand) (logsync.Outcome, error) {
-		_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 9)}, false)
+		_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 9)})
 		require.NoError(t, err)
 		return logsync.Outcome{Ending: logsync.Covered, Proved: []logsync.Proved{
 			{From: d.At.Next(), To: posAt(0).Prev()},
@@ -1514,7 +1501,7 @@ func TestAReaderThatSpendsItsBudgetCrossesAProvedSuffix(t *testing.T) {
 func TestAReaderThatSpendsItsBudgetBeforeAGapStopsCut(t *testing.T) {
 	t.Parallel()
 	file, row := readerFile(t)
-	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 2)}, false)
+	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 2)})
 	require.NoError(t, err)
 	r := web1Reader(file, row, &scriptedSyncer{cover: noDemand(t)}, fromStart)
 	r.budget = budgetOf(3 * web1LineCost)
@@ -1530,7 +1517,7 @@ func TestAReaderThatSpendsItsBudgetBeforeAGapStopsCut(t *testing.T) {
 func TestAReaderFailsWhenItsLookForALineFails(t *testing.T) {
 	t.Parallel()
 	file, row := readerFile(t)
-	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 9)}, false)
+	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 9)})
 	require.NoError(t, err)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -1579,7 +1566,7 @@ func TestAReaderThatSpendsItsBudgetStopsAtWhatAProofHolds(t *testing.T) {
 				if len(tc.saved) > 0 {
 					fills = append(fills, web1Fill(row, tc.saved[0], tc.saved[len(tc.saved)-1]))
 				}
-				_, err := file.Write(t.Context(), fills, false)
+				_, err := file.Write(t.Context(), fills)
 				require.NoError(t, err)
 				return logsync.Outcome{Ending: logsync.Covered, Proved: []logsync.Proved{
 					{From: d.At.Next(), To: posAt(0).Prev()},
@@ -1606,7 +1593,7 @@ func TestAReaderChargesTheBudgetAnotherReaderSpent(t *testing.T) {
 	t.Parallel()
 	budget := budgetOf(web1LineCost)
 	fileA, rowA := readerFile(t)
-	_, err := fileA.Write(t.Context(), []logstore.Fill{web1Fill(rowA, 0, 9)}, false)
+	_, err := fileA.Write(t.Context(), []logstore.Fill{web1Fill(rowA, 0, 9)})
 	require.NoError(t, err)
 	a := web1Reader(fileA, rowA, &scriptedSyncer{cover: noDemand(t)}, fromStart)
 	a.budget = budget
@@ -1635,7 +1622,7 @@ func TestAReaderChargesTheBudgetAnotherReaderSpent(t *testing.T) {
 func TestAReaderGoesOnWhenItsLinkDownIsEvictedDuringTheRead(t *testing.T) {
 	t.Parallel()
 	file, row := evictingFile(t, 0)
-	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 9)}, false)
+	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 9)})
 	require.NoError(t, err)
 	// A syncer locates after it has read the file, and before its GET.
 	h, b := web1Syncer(t, file, row, func() { assert.NoError(t, file.Sweep(t.Context())) })
@@ -1663,7 +1650,7 @@ func TestAReaderCrossesTheLogsBeginningAfterItsMarkIsEvicted(t *testing.T) {
 		budget += int64(len(l.Message))
 	}
 	file, row := evictingFile(t, budget)
-	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 9)}, false)
+	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 9)})
 	require.NoError(t, err)
 	h, b := web1Syncer(t, file, row, func() {})
 	later := web1Fill(row, 20, 30)
@@ -1672,7 +1659,7 @@ func TestAReaderCrossesTheLogsBeginningAfterItsMarkIsEvicted(t *testing.T) {
 		file: file, st: web1Stream(), row: row, dir: logline.Newer, at: logstore.Oldest,
 		keep: func(int64, string) bool { return true },
 		syncer: coverFunc{h: h, cover: func(ctx context.Context, d logsync.Demand) (logsync.Outcome, error) {
-			_, err := file.Write(ctx, []logstore.Fill{later}, false)
+			_, err := file.Write(ctx, []logstore.Fill{later})
 			require.NoError(t, err)
 			o, err := h.Cover(ctx, d)
 			assert.NoError(t, file.Sweep(ctx))
@@ -1694,7 +1681,7 @@ func TestAReaderCrossesTheLogsBeginningAfterItsMarkIsEvicted(t *testing.T) {
 func TestAReaderGoingOlderEndsAtTheLogsBeginningAfterItsMarkIsEvicted(t *testing.T) {
 	t.Parallel()
 	file, row := evictingFile(t, 0)
-	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 10, 19)}, false)
+	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 10, 19)})
 	require.NoError(t, err)
 	h, b := web1Syncer(t, file, row, func() {})
 	marked := web1Fill(row, 10, 19)
@@ -1704,7 +1691,7 @@ func TestAReaderGoingOlderEndsAtTheLogsBeginningAfterItsMarkIsEvicted(t *testing
 		from: new(logsync.PassedLineOf(web1Line(10))),
 		keep: func(int64, string) bool { return true },
 		syncer: coverFunc{h: h, cover: func(ctx context.Context, d logsync.Demand) (logsync.Outcome, error) {
-			_, err := file.Write(ctx, []logstore.Fill{marked}, false)
+			_, err := file.Write(ctx, []logstore.Fill{marked})
 			require.NoError(t, err)
 			o, err := h.Cover(ctx, d)
 			assert.NoError(t, file.Sweep(ctx))
@@ -1786,7 +1773,7 @@ func TestAReaderCrossesTheLostGapBeforeTheLogsBeginning(t *testing.T) {
 	file, row := readerFile(t)
 	f := web1Fill(row, 5, 9)
 	f.AtBeginning = true
-	_, err := file.Write(t.Context(), []logstore.Fill{f}, false)
+	_, err := file.Write(t.Context(), []logstore.Fill{f})
 	require.NoError(t, err)
 	r := web1Reader(file, row, &scriptedSyncer{cover: noDemand(t)}, logstore.Oldest)
 
@@ -1813,7 +1800,7 @@ func TestAReaderEndsPastAFinishedInstancesLastLine(t *testing.T) {
 			file, row := readerFile(t)
 			f := web1Fill(row, 0, 9)
 			f.AtEnd = true
-			_, err := file.Write(t.Context(), []logstore.Fill{f}, false)
+			_, err := file.Write(t.Context(), []logstore.Fill{f})
 			require.NoError(t, err)
 			r := web1Reader(file, row, &scriptedSyncer{cover: noDemand(t)}, fromStart)
 			r.far = new(posAt(20 * time.Second))
@@ -1865,7 +1852,7 @@ func writesOlder(t *testing.T, file *logstore.Store, row int64) func(logsync.Dem
 		if d.From != nil {
 			f.Next = &d.From.Pos
 		}
-		_, err := file.Write(t.Context(), []logstore.Fill{f}, false)
+		_, err := file.Write(t.Context(), []logstore.Fill{f})
 		require.NoError(t, err)
 		o := logsync.Outcome{Ending: logsync.Covered}
 		if newest := lines[len(lines)-1].Pos.Next(); newest.Compare(d.At.Prev()) <= 0 {
@@ -1880,7 +1867,7 @@ func writesOlder(t *testing.T, file *logstore.Store, row int64) func(logsync.Dem
 func TestAReaderGoingOlderReadsSavedLinesNewestFirst(t *testing.T) {
 	t.Parallel()
 	file, row := readerFile(t)
-	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 59)}, false)
+	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 59)})
 	require.NoError(t, err)
 	s := &scriptedSyncer{cover: noDemand(t)}
 
@@ -1891,7 +1878,6 @@ func TestAReaderGoingOlderReadsSavedLinesNewestFirst(t *testing.T) {
 	assert.Equal(t, stop{kind: stopFull}, res.stop)
 	assert.Equal(t, new(logsync.PassedLineOf(web1Line(59))), res.first)
 	assert.Equal(t, new(logsync.PassedLineOf(web1Line(50))), res.last)
-	require.Len(t, res.chunks, 1)
 	assert.Equal(t, 1, s.walked)
 }
 
@@ -1919,11 +1905,11 @@ func TestAReaderGoingOlderOnAnEmptyFileDemandsItsLines(t *testing.T) {
 }
 
 // A reader going older that reaches the oldest line the file holds demands the gap
-// below it from that line, and hands out the chunks its lines came from, oldest first.
+// below it from that line.
 func TestAReaderGoingOlderDemandsFromTheLastLineItRead(t *testing.T) {
 	t.Parallel()
 	file, row := readerFile(t)
-	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 50, 59)}, false)
+	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 50, 59)})
 	require.NoError(t, err)
 	s := &scriptedSyncer{}
 	s.cover = writesOlder(t, file, row)
@@ -1936,9 +1922,6 @@ func TestAReaderGoingOlderDemandsFromTheLastLineItRead(t *testing.T) {
 	assert.Equal(t, posAt(50*time.Second), s.demands[0].At)
 	assert.Equal(t, new(logsync.PassedLineOf(web1Line(50))), s.demands[0].From)
 	assert.Equal(t, 5, s.demands[0].Want)
-	require.Len(t, res.chunks, 2)
-	assert.Equal(t, posAt(44*time.Second), res.chunks[0].From)
-	assert.Equal(t, posAt(50*time.Second), res.chunks[1].From)
 }
 
 // sinceBound is a page's far bound going older with an inclusive Since at d past
@@ -1986,7 +1969,7 @@ func TestAReaderGoingOlderStopsFarAtASpanThatBeginsAtItsBound(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			file, row := readerFile(t)
-			_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 20, 29)}, false)
+			_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 20, 29)})
 			require.NoError(t, err)
 			r := web1OlderReader(file, row, &scriptedSyncer{cover: noDemand(t)}, pastLine(29))
 			r.far = sinceBound(20 * time.Second)
@@ -2007,7 +1990,7 @@ func TestAReaderGoingOlderStopsFarAtASpanThatBeginsAtItsBound(t *testing.T) {
 func TestAReaderGoingOlderHandsOutTheLinesItsTestKeeps(t *testing.T) {
 	t.Parallel()
 	file, row := readerFile(t)
-	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 59)}, false)
+	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 59)})
 	require.NoError(t, err)
 	r := web1OlderReader(file, row, &scriptedSyncer{cover: noDemand(t)}, pastLine(59))
 	r.keep = func(ts int64, _ string) bool { return time.Unix(0, ts).Second()%2 == 0 }
@@ -2026,12 +2009,12 @@ func TestAReaderGoingOlderHandsOutTheLinesItsTestKeeps(t *testing.T) {
 func TestAReaderGoingOlderDoesNotCrossAnIslandsNewerEdge(t *testing.T) {
 	t.Parallel()
 	file, row := readerFile(t)
-	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 19), web1Fill(row, 30, 59)}, false)
+	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 19), web1Fill(row, 30, 59)})
 	require.NoError(t, err)
 	s := &scriptedSyncer{cover: func(d logsync.Demand) (logsync.Outcome, error) {
 		f := web1Fill(row, 20, 29)
 		f.Prev, f.Next = new(posAt(19*time.Second)), &d.From.Pos
-		_, err := file.Write(t.Context(), []logstore.Fill{f}, false)
+		_, err := file.Write(t.Context(), []logstore.Fill{f})
 		require.NoError(t, err)
 		return logsync.Outcome{Ending: logsync.Covered}, nil
 	}}
@@ -2073,7 +2056,7 @@ func TestAReaderGoingOlderReadsLinesSavedInsideAProvedRange(t *testing.T) {
 	file, row := readerFile(t)
 	s := &scriptedSyncer{cover: func(d logsync.Demand) (logsync.Outcome, error) {
 		// Another read saves 10:00:40 to 10:00:44 after this one proved the range empty.
-		_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 40, 44)}, false)
+		_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 40, 44)})
 		require.NoError(t, err)
 		return logsync.Outcome{Ending: logsync.Covered, Proved: []logsync.Proved{{From: posAt(30 * time.Second), To: d.At.Prev()}}}, nil
 	}}
@@ -2102,7 +2085,7 @@ func TestAReaderGoingOlderThatSpendsItsBudgetStopsCutOrFar(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			file, row := readerFile(t)
-			_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 9)}, false)
+			_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 9)})
 			require.NoError(t, err)
 			r := web1OlderReader(file, row, &scriptedSyncer{cover: noDemand(t)}, pastLine(9))
 			r.far = tc.far
@@ -2121,7 +2104,7 @@ func TestAReaderGoingOlderThatSpendsItsBudgetStopsCutOrFar(t *testing.T) {
 func TestAReaderGoingOlderThatSpendsItsBudgetBeforeAGapStopsCut(t *testing.T) {
 	t.Parallel()
 	file, row := readerFile(t)
-	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 7, 9)}, false)
+	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 7, 9)})
 	require.NoError(t, err)
 	r := web1OlderReader(file, row, &scriptedSyncer{cover: noDemand(t)}, pastLine(9))
 	r.budget = budgetOf(3 * web1LineCost)
@@ -2155,7 +2138,7 @@ func TestAReaderGoingOlderCrossesAndEndsAtLostGaps(t *testing.T) {
 			t.Parallel()
 			file, row := readerFile(t)
 			if tc.fill != nil {
-				_, err := file.Write(t.Context(), tc.fill(row), false)
+				_, err := file.Write(t.Context(), tc.fill(row))
 				require.NoError(t, err)
 			}
 			r := web1OlderReader(file, row, &scriptedSyncer{cover: noDemand(t)}, logstore.Newest)
@@ -2176,7 +2159,7 @@ func TestAReaderGoingOlderCrossesAndEndsAtLostGaps(t *testing.T) {
 func TestAReaderGoingOlderCrossesTheNewestGapOfAnInstanceNoRequestServes(t *testing.T) {
 	t.Parallel()
 	file, row := readerFile(t)
-	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 9)}, false)
+	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 9)})
 	require.NoError(t, err)
 	r := web1OlderReader(file, row, &scriptedSyncer{cover: noDemand(t)}, logstore.Newest)
 	r.st.current = "another"
@@ -2237,7 +2220,7 @@ func TestAReaderGivesAReplacedTimestampAgain(t *testing.T) {
 			fills := []logstore.Fill{web1Fill(row, 0, 4), {Stream: row, Lines: []logstore.Line{c}, Replace: tc.replaced}, web1Fill(row, 6, 9)}
 			fills[2].Prev = &c.Pos
 			for _, f := range fills {
-				_, err := file.Write(t.Context(), []logstore.Fill{f}, false)
+				_, err := file.Write(t.Context(), []logstore.Fill{f})
 				require.NoError(t, err)
 			}
 			from := *tc.from
@@ -2263,7 +2246,7 @@ func TestAReaderGoingOlderGivesAReplacedTimestampCutIntoTwoChunks(t *testing.T) 
 	b := logstore.Line{Pos: posAt(five), Message: strings.Repeat("b", int(testRetention.ChunkBytes))}
 	c := logstore.Line{TS: b.TS, Ord: 1, Message: "c"}
 	file, row := readerFile(t)
-	_, err := file.Write(t.Context(), []logstore.Fill{{Stream: row, Lines: []logstore.Line{b, c}, Replace: true}}, false)
+	_, err := file.Write(t.Context(), []logstore.Fill{{Stream: row, Lines: []logstore.Line{b, c}, Replace: true}})
 	require.NoError(t, err)
 	// The reader's line was at ordinal 2 before the rotation.
 	from := logsync.PassedLine{Pos: logstore.Pos{TS: c.TS, Ord: 2}}
@@ -2306,7 +2289,7 @@ func TestAReaderEnteringAReplacedTimestampOwesItsHole(t *testing.T) {
 			fills := []logstore.Fill{web1Fill(row, 0, 4), {Stream: row, Lines: []logstore.Line{b, c}, Replace: true}, web1Fill(row, 6, 9)}
 			fills[2].Prev = &c.Pos
 			for _, f := range fills {
-				_, err := file.Write(t.Context(), []logstore.Fill{f}, false)
+				_, err := file.Write(t.Context(), []logstore.Fill{f})
 				require.NoError(t, err)
 			}
 			// The read proves the stretch between 10:00:04 and the replaced timestamp.
@@ -2331,7 +2314,7 @@ func TestAReaderGivesAReplacedTimestampsHoleToItsLineInsideAChunk(t *testing.T) 
 	file, row := readerFile(t)
 	x := logstore.Line{Pos: posAt(2 * time.Second), Message: "x"}
 	for _, f := range []logstore.Fill{web1Fill(row, 1, 3), {Stream: row, Lines: []logstore.Line{x}, Replace: true}} {
-		_, err := file.Write(t.Context(), []logstore.Fill{f}, false)
+		_, err := file.Write(t.Context(), []logstore.Fill{f})
 		require.NoError(t, err)
 	}
 	r := web1Reader(file, row, &scriptedSyncer{cover: noDemand(t)}, posAt(time.Second).Prev())
@@ -2351,7 +2334,7 @@ func TestAReaderGoingNewerFromALineTheFileDroppedGivesTheHoleAfterIt(t *testing.
 	file, row := readerFile(t)
 	f := web1Fill(row, 8, 9)
 	f.AtBeginning = true
-	_, err := file.Write(t.Context(), []logstore.Fill{f}, false)
+	_, err := file.Write(t.Context(), []logstore.Fill{f})
 	require.NoError(t, err)
 	r := web1Reader(file, row, &scriptedSyncer{cover: noDemand(t)}, posAt(3*time.Second))
 	r.from = &logsync.PassedLine{Pos: posAt(3 * time.Second)}
@@ -2386,7 +2369,7 @@ func TestPagesOlderOverALogRotatedToEmptyNameTheHoleAboveTheFile(t *testing.T) {
 func TestAReaderCrossesARangeProvedLostWithAHole(t *testing.T) {
 	t.Parallel()
 	file, row := readerFile(t)
-	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 3)}, false)
+	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 3)})
 	require.NoError(t, err)
 	far := posAt(6 * time.Second)
 	s := &scriptedSyncer{cover: func(d logsync.Demand) (logsync.Outcome, error) {

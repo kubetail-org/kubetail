@@ -801,20 +801,16 @@ func rowOf(pod, container string) logstore.Stream {
 // would have, and answers its id.
 func seed(t *testing.T, svc *Service, f *fakeService, row logstore.Stream, fills ...logstore.Fill) int64 {
 	t.Helper()
-	return seedStamped(t, svc, f, row, true, fills...)
-}
-
-func seedStamped(t *testing.T, svc *Service, f *fakeService, row logstore.Stream, stamp bool, fills ...logstore.Fill) int64 {
-	t.Helper()
 	file := fileOf(t, svc, f)
 	ids, err := file.PutStreams(t.Context(), []logstore.Stream{row})
 	require.NoError(t, err)
-	// Callers pass shared fixtures (twoHoles), so stamp a copy: parallel tests would race.
+	// Callers pass shared fixtures (twoHoles), so the stream is set on a copy: parallel
+	// tests would race.
 	fills = slices.Clone(fills)
 	for i := range fills {
 		fills[i].Stream = ids[0]
 	}
-	_, err = file.Write(t.Context(), fills, stamp)
+	_, err = file.Write(t.Context(), fills)
 	require.NoError(t, err)
 	return ids[0]
 }

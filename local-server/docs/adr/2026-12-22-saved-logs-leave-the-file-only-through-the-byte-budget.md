@@ -3,6 +3,8 @@ title: Saved logs leave the file only through the byte budget
 date: 2026-12-22
 scope: local-server
 status: Accepted
+amended_by:
+  - [Hold unread lines, and evict by position](2027-01-01-hold-unread-lines-and-evict-by-position.md)
 ---
 
 # Saved logs leave the file only through the byte budget

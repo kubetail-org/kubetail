@@ -23,17 +23,15 @@ const mib = 1 << 20
 const defaultBytes = 1024 * mib
 
 // Retention is every bound on what a log file holds and on how lines reach it. The
-// janitor sweeps to Bytes, StreamShare and ReadTTL, on SweepBytes and Interval, and
-// vacuums by VacuumPages; a fill closes its chunks at ChunkBytes and ChunkSpan; the
-// tailers and the writer run under the rest.
+// janitor sweeps to Bytes and StreamShare, on SweepBytes and Interval, and vacuums
+// by VacuumPages; a fill closes its chunks at ChunkBytes and ChunkSpan; the tailers and
+// the writer run under the rest.
 type Retention struct {
 	// Bytes is the file's budget, the chunks' bytes summed. Eviction runs while the file
 	// is over it.
 	Bytes int64
 	// StreamShare is one stream's share of Bytes, so a firehose cannot take the file.
 	StreamShare int64
-	// ReadTTL keeps a chunk a page read this recently out of eviction.
-	ReadTTL time.Duration
 	// ChunkBytes and ChunkSpan close a chunk, whichever it reaches first; the next line
 	// opens the next one. A chunk is the unit of eviction.
 	ChunkBytes int64
@@ -73,7 +71,6 @@ type Retention struct {
 var DefaultRetention = Retention{
 	Bytes:           defaultBytes,
 	StreamShare:     defaultBytes / 4,
-	ReadTTL:         10 * time.Minute,
 	ChunkBytes:      mib,
 	ChunkSpan:       5 * time.Minute,
 	TailGrace:       30 * time.Second,

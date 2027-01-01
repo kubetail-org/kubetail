@@ -1249,6 +1249,8 @@ read of the cluster.** Guarantee, any history.
   (G21). With no later line to carry it, the hole is a notice before the tail ends.
 - The waiting tail still uses the log file's budget, so other readers may have to read from
   the cluster again what the file dropped to make room.
+- The log file drops its oldest lines first, whenever they were last shown, so going back can
+  read the cluster again. Lines a page or a tail asked for and has yet to read go last.
 - The tail does not end, and sends no notice for the delay.
 
 Example: a caller stops taking frames for an hour while `web-1` writes without a pause. Other

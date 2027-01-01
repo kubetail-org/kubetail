@@ -400,8 +400,8 @@ Built in this order. Each is one PR into `wip/logging-refactor`.
    ([the README](README.md#5-a-container-instance)). Status: Done ([#2835](https://github.com/kubetail-org/kubetail/pull/2835)).
 
    - `Exclusion.Stream` is a `logline.StreamKey` until step 8 adds `refusal.Stream`.
-   - Every write to the file goes through the registry: the rows (`Registry.PutStreams`), the
-     lines, and the stamp (`Registry.Stamp`). A reader gets `Registry.File`, which cannot write.
+   - Every write to the file goes through the registry: the rows (`Registry.PutStreams`) and the
+     lines. A reader gets `Registry.File`, which cannot write.
    - `Service.locate`, in `resolve.go`, is the registry's `Locate`. Step 4 builds it, since a
      syncer needs it to send any GET.
    - The tail's goroutine recovers a "not implemented" panic too, and ends its stream with it.
@@ -426,7 +426,7 @@ Built in this order. Each is one PR into `wip/logging-refactor`.
    - `pageQuery` knows nothing of a tail. A tail's catch-up builds its pages its own way
      (`tail.catchUp`): each stream's far bound is its edge, its syncers read under a page's
      tries and `kubelet.FollowLimits`, so a loud second is read whole, and its grep holds in the
-     padding too. It stamps nothing.
+     padding too.
    - A page that a restart cut is cut there, a first page too (G20). A restart before the
      first write leaves no edge: the page is cut at that reader's start.
    - A page resolves again after its reads (`Service.viewMoved`). A syncer reads a restarted
@@ -455,9 +455,9 @@ Built in this order. Each is one PR into `wip/logging-refactor`.
      that fails after two batches still hands both over. One that commits after the handle's
      release is let go at once.
    - A syncer counts its handles under the registry's lock, and a `Following` releases once.
-   - `Fetch` calls `pageQuery.stamp` and the reader calls `Handle.Walked` on every page, so step 4
-     builds both, and `Registry.Stamp`. Step 6 builds `cutAtStops`, step 13 opens the tail's
-     watches, and step 14 builds the first endings of `tail.end`.
+   - The reader calls `Handle.Walked` on every page, so step 4 builds it. Step 6 builds
+     `cutAtStops`, step 13 opens the tail's watches, and step 14 builds the first endings of
+     `tail.end`.
    - A restart turns a row's plain request into `previous=true` at the syncer's next `Locate`.
      A read begun on the old request ends `Replaced`, not `Ended`: the page is cut at its edge
      so the next resolves both instances (G20).
@@ -467,8 +467,6 @@ Built in this order. Each is one PR into `wip/logging-refactor`.
    - Liveness is the cursor's (`pageCursor.live`): a counted `After` lives in `owedIn`.
    - A reader takes `Retention.LookBytes`, and a syncer's `Timing.Flush` is
      `Retention.WriteTick`.
-   - A page stamps after its cut (`pageQuery.stamp`), from the chunks its readers report, so a
-     line read past the cut stamps nothing.
    - A backward read locates before every GET its backend sends. Step 7 gives
      `kubelet.Options` the check each GET runs.
    - A syncer reaches the registry's `OpenBackend` for its follow. A follow starts at the later

@@ -27,7 +27,7 @@ import (
 // line in the PR that writes it. Once a desktop release reads the file (schema.go),
 // every installed log cache has run its migrations, so a line never changes again.
 var shippedMigrations = map[string]string{
-	"0001_init.sql": "0dfca4dc1794a3946802d45594bfd313ef3ecabfe1287c8368f7f77408842b9b",
+	"0001_init.sql": "e97e6605a8f9132345413a0b620b1e3736feed916ae5272879978bb54c9f0bfd",
 }
 
 func TestAShippedMigrationIsNeverEdited(t *testing.T) {

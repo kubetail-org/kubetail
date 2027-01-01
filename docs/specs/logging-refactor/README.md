@@ -233,14 +233,10 @@ never correctness. A later change may run them side by side.
 **Who is charged for a read?** The demand that caused it. Its `kubelet.Limits` are the ones the
 GET spends. A demand that finds its gap filled by another's read spends nothing.
 
-**What keeps the janitor from evicting lines before they are read?** Two rules the file already
-has, moved into the syncer:
-
-- Every read is written held (`Store.WriteHeld`), and the hold is released when its caller's
-  walk has returned (`Handle.Walked`).
-- A page then stamps the chunks the lines it shows came from, and the janitor leaves recently
-  read chunks. A chunk read past the page's cut is neither held nor stamped. A tail stamps
-  nothing.
+**What keeps the janitor from evicting lines before they are read?** The hold: every read is
+written held (`Store.WriteHeld`), and the hold is released when its caller's walk has returned
+(`Handle.Walked`). Nothing else protects a chunk, and the janitor evicts by position
+([ADR](../../../local-server/docs/adr/2027-01-01-hold-unread-lines-and-evict-by-position.md)).
 
 If a chunk is evicted anyway, the reader's next walk meets a gap and demands it again. Nothing is
 skipped.

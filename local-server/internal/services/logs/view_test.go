@@ -372,7 +372,7 @@ func TestALeaversHoleIsNamedByTheTailsEnd(t *testing.T) {
 	tl, f := heldWeb1(t, scope)
 	web1 := tailReaderOf(t, tl, web1A)
 	past := logstore.Fill{Stream: web1.r.row, Lines: []logstore.Line{{Pos: posAt(30 * time.Second), Message: "drop"}}, AtBeginning: true}
-	_, err := web1.r.file.(*logstore.Store).Write(t.Context(), []logstore.Fill{past}, false)
+	_, err := web1.r.file.(*logstore.Store).Write(t.Context(), []logstore.Fill{past})
 	require.NoError(t, err)
 	_, _, err = tl.walkBatch(t.Context(), web1)
 	require.NoError(t, err)
@@ -619,7 +619,7 @@ func TestALeaverThatComesBackGoesOnPastAnEvictedLine(t *testing.T) {
 	s.Rotate(key, 12*time.Second)
 	writeWeb(s, "web-1", 12)
 	page := logstore.Fill{Stream: web1.r.row, Lines: []logstore.Line{{Pos: posAt(12 * time.Second), Message: "12"}}, AtBeginning: true}
-	_, err := file.Write(ctx, []logstore.Fill{page}, true)
+	_, err := file.Write(ctx, []logstore.Fill{page})
 	require.NoError(t, err)
 
 	f.store.Apply(t, webPod("web-1", "node-a", container{name: "app"}))
@@ -1864,7 +1864,7 @@ func TestAnExcludedInstanceWhosePodLeavesTheViewSendsNothingMore(t *testing.T) {
 func TestAnInstanceExcludedAsItsPodIsDeletedSendsItsNoticeAlone(t *testing.T) {
 	t.Parallel()
 	tl, ctx, f, web1 := refusedFollowTail(t, http.StatusForbidden)
-	_, err := web1.r.file.(*logstore.Store).Write(ctx, []logstore.Fill{web1Fill(web1.r.row, 3, 3)}, false)
+	_, err := web1.r.file.(*logstore.Store).Write(ctx, []logstore.Fill{web1Fill(web1.r.row, 3, 3)})
 	require.NoError(t, err)
 	out := make(chan TailFrame, 8)
 
@@ -1989,7 +1989,7 @@ func TestADeletedJoinersRefusalIsSentAfterItsLines(t *testing.T) {
 	refused := recvFollow(t, tl)
 	require.NotNil(t, refused.following)
 	require.Eventually(t, func() bool { return refused.following.State().Ended }, testutil.Timeout, time.Millisecond)
-	_, err := web1.r.file.(*logstore.Store).Write(ctx, []logstore.Fill{web1Fill(web1.r.row, 3, 3)}, false)
+	_, err := web1.r.file.(*logstore.Store).Write(ctx, []logstore.Fill{web1Fill(web1.r.row, 3, 3)})
 	require.NoError(t, err)
 	out := make(chan TailFrame, 8)
 

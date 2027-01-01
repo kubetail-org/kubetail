@@ -46,8 +46,6 @@ type Manager struct {
 	// ret bounds what each file holds: a fill closes its chunks at its ChunkBytes and
 	// ChunkSpan, and a file's writer runs under its write knobs.
 	ret Retention
-	// now is the clock a chunk's read_at is stamped from: time.Now, or a test's.
-	now func() time.Time
 	// after is how a writer waits out its WriteTick: time.After, or a test's.
 	after func(time.Duration) <-chan time.Time
 	// sweeps is told what each sweep did: nil, or a test's.
@@ -100,7 +98,6 @@ func NewManager(dir string, ret Retention) *Manager {
 	return &Manager{
 		dir:          dir,
 		ret:          ret,
-		now:          time.Now,
 		after:        time.After,
 		podsPerSweep: sweepPods,
 		closeBudget:  sqlitepool.CloseBudget,

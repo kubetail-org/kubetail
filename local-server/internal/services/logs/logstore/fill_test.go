@@ -43,10 +43,10 @@ func streamOf(t *testing.T, s *Store) int64 {
 	return ids[0]
 }
 
-// write writes fills stamped, as a page does, failing the test on an error.
+// write writes fills, failing the test on an error.
 func write(t *testing.T, s *Store, fills ...Fill) {
 	t.Helper()
-	_, err := s.Write(t.Context(), fills, true)
+	_, err := s.Write(t.Context(), fills)
 	require.NoError(t, err)
 }
 
@@ -74,7 +74,7 @@ func chunksOfStream(t *testing.T, s *Store, id int64) []Chunk {
 	chunks, err := s.Chunks(t.Context(), id)
 	require.NoError(t, err)
 	for i := range chunks {
-		chunks[i].ID, chunks[i].Bytes, chunks[i].ReadAt = 0, 0, 0
+		chunks[i].ID, chunks[i].Bytes = 0, 0
 	}
 	return chunks
 }
@@ -121,31 +121,19 @@ func TestAWholeFillMergesIntoTheChunkItContinues(t *testing.T) {
 	assert.Len(t, CoverageOf(chunks, true, nil).Spans, 1)
 }
 
-// A page's fill was made for a reader that has not read it yet, so a stamped Write
-// stamps every chunk it writes or extends with the manager's clock: a sweep before the
-// walk would otherwise take exactly what the page just fetched. An unstamped Write, a
-// follow's, leaves the stamps as they were. Either answers the chunks it wrote.
-func TestAStampedFillStampsWhatItWrites(t *testing.T) {
+// A Write answers each chunk it wrote: one it made, and one it extended.
+func TestAWriteAnswersTheChunksItWrote(t *testing.T) {
 	t.Parallel()
-	c := newClock(5_000)
-	s := newClockedStore(t, testRetention, c)
+	s := newTestStore(t)
 	id := streamOf(t, s)
 
-	w, err := s.Write(t.Context(), []Fill{{Stream: id, Lines: lines(at(1, 0), at(2, 0))}}, false)
+	made, err := s.Write(t.Context(), []Fill{{Stream: id, Lines: lines(at(1, 0), at(2, 0))}})
 	require.NoError(t, err)
-	assert.Equal(t, []*int64{nil}, stamps(t, s, id), "unstamped")
-	chunks, err := s.Chunks(t.Context(), id)
+	extended, err := s.Write(t.Context(), []Fill{{Stream: id, Lines: lines(at(2, 1)), Prev: new(at(2, 0)), Merge: true}})
 	require.NoError(t, err)
-	assert.Equal(t, []int64{chunks[0].ID}, w.Chunks)
 
-	c.set(9_000)
-	write(t, s, Fill{Stream: id, Lines: lines(at(2, 1)), Prev: new(at(2, 0)), Merge: true})
-	assert.Equal(t, []*int64{new(int64(9_000))}, stamps(t, s, id), "the chunk a stamped fill extended")
-
-	c.set(12_000)
-	_, err = s.Write(t.Context(), []Fill{{Stream: id, Lines: lines(at(2, 2)), Prev: new(at(2, 1)), Merge: true}}, false)
-	require.NoError(t, err)
-	assert.Equal(t, []*int64{new(int64(9_000))}, stamps(t, s, id), "an unstamped fill keeps the row's stamp")
+	assert.Equal(t, idsIn(t, s, "chunks"), made.Chunks)
+	assert.Equal(t, made.Chunks, extended.Chunks)
 }
 
 // A fill whose stream row is gone is skipped, not failed: the janitor can remove a row
@@ -163,7 +151,7 @@ func TestAWriteSkipsAFillWhoseRowIsGone(t *testing.T) {
 	w, err := s.Write(t.Context(), []Fill{
 		{Stream: gone, Lines: lines(at(1, 0))},
 		{Stream: kept, Lines: lines(at(2, 0))},
-	}, true)
+	})
 
 	require.NoError(t, err)
 	assert.Equal(t, []int64{gone}, w.Skipped)
@@ -177,10 +165,10 @@ func TestAWriteSkipsAFillWhoseRowIsGone(t *testing.T) {
 func TestAHeldWriteHoldsFromItsCommit(t *testing.T) {
 	t.Parallel()
 	ret := sweepRetention()
-	ret.Bytes, ret.ReadTTL = 100, 0
-	s := newClockedStore(t, ret, newClock(100_000))
+	ret.Bytes = 100
+	s := newStoreUnder(t, ret)
 	id := streamOf(t, s)
-	put(t, s, id, 5, 100, 0, false)
+	put(t, s, id, 5, 100, false)
 	pings := subscribe(t, s, id)
 	swept := make(chan error, 1)
 	go func() {
@@ -194,7 +182,7 @@ func TestAHeldWriteHoldsFromItsCommit(t *testing.T) {
 	assert.Equal(t, w.Chunks, idsIn(t, s, "chunks"))
 
 	release()
-	newer := put(t, s, id, 6, 100, 0, false)
+	newer := put(t, s, id, 6, 100, false)
 	sweep(t, s)
 	assert.Equal(t, []int64{newer}, idsIn(t, s, "chunks"))
 }
@@ -392,7 +380,7 @@ func TestAWriteTheFileRefusesFails(t *testing.T) {
 			write(t, s, Fill{Stream: id, Lines: lines(at(1, 0), at(2, 0))})
 			refuse(t, s, c.op, c.table)
 
-			_, err = s.Write(t.Context(), []Fill{c.fill(id)}, true)
+			_, err = s.Write(t.Context(), []Fill{c.fill(id)})
 			assert.ErrorContains(t, err, "write: ")
 			assert.ErrorContains(t, err, "refused")
 			assert.Equal(t, []Pos{at(1, 0), at(2, 0)}, positions(t, s, id))
@@ -411,7 +399,7 @@ func TestAWriteThatCannotReadTheFileFails(t *testing.T) {
 			id := streamOf(t, s)
 			alter(t, s, `DROP TABLE `+table)
 
-			_, err := s.Write(t.Context(), []Fill{{Stream: id, Lines: lines(at(3, 0)), Prev: new(at(2, 0)), Merge: true}}, true)
+			_, err := s.Write(t.Context(), []Fill{{Stream: id, Lines: lines(at(3, 0)), Prev: new(at(2, 0)), Merge: true}})
 
 			assert.ErrorContains(t, err, "write: ")
 			assert.ErrorContains(t, err, "no such table")
@@ -513,7 +501,7 @@ func TestARestartRefusesACurrentReadThatStartsInItsSecond(t *testing.T) {
 	require.NoError(t, err)
 	write(t, s, Fill{Stream: ids[0], Lines: lines(at(1, 0))})
 
-	_, err = s.Write(t.Context(), []Fill{{Stream: ids[0], Lines: lines(halfPast(5, 0)), Current: true}}, false)
+	_, err = s.Write(t.Context(), []Fill{{Stream: ids[0], Lines: lines(halfPast(5, 0)), Current: true}})
 	require.ErrorIs(t, err, ErrRestarted)
 	assert.Equal(t, []Pos{at(1, 0)}, positions(t, s, ids[0]))
 
@@ -539,7 +527,7 @@ func TestAWriteFailsWhenTheFileFailsItsCheckOrReplacement(t *testing.T) {
 			write(t, s, Fill{Stream: tc.fill.Stream, Lines: lines(at(1, 0))})
 			tc.breakFile(t, s)
 
-			_, err := s.Write(t.Context(), []Fill{tc.fill}, false)
+			_, err := s.Write(t.Context(), []Fill{tc.fill})
 
 			require.Error(t, err)
 			assert.Equal(t, []Chunk{chunk(at(1, 0), at(1, 0))}, chunksOfStream(t, s, tc.fill.Stream))

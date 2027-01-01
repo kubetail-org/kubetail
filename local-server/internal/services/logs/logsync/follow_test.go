@@ -87,7 +87,7 @@ func followRegistry(t *testing.T, file *logstore.Store, b *logstest.Backend, loc
 // saveUpTo saves web-1's lines from 10:00:00 to second n in one chunk.
 func saveUpTo(t *testing.T, reg *Registry, row int64, n int) {
 	t.Helper()
-	_, err := reg.file.Write(t.Context(), []logstore.Fill{{Stream: row, Lines: web1Lines(0, n), AtBeginning: true}}, false)
+	_, err := reg.file.Write(t.Context(), []logstore.Fill{{Stream: row, Lines: web1Lines(0, n), AtBeginning: true}})
 	require.NoError(t, err)
 }
 
@@ -1595,7 +1595,7 @@ func TestAFollowStartsAtTheNewestSavedLinePastItsEdge(t *testing.T) {
 		_, err := reg.file.Write(t.Context(), []logstore.Fill{
 			{Stream: row, Lines: web1Lines(20, 30)},
 			{Stream: row, Lines: web1Lines(0, 10), AtBeginning: true},
-		}, false)
+		})
 		require.NoError(t, err)
 
 		hf := followOn(t, handleOn(t, reg, row, b), &Edge{At: posAt(15), Message: "line 15"})
@@ -2320,7 +2320,7 @@ func TestAFollowInItsGraceHoldsItsRow(t *testing.T) {
 		gone := func() bool {
 			synctest.Wait()
 			require.NoError(t, file.Sweep(t.Context()))
-			w, err := file.Write(t.Context(), []logstore.Fill{{Stream: row}}, false)
+			w, err := file.Write(t.Context(), []logstore.Fill{{Stream: row}})
 			require.NoError(t, err)
 			return len(w.Skipped) > 0
 		}

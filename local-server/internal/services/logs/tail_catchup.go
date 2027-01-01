@@ -35,7 +35,7 @@ import (
 // are in their nodes' own time, so a node's clock behind the desktop's holds back no
 // line, and with no edge past the newest line the file held of the instance. A page
 // that fails leaves each reader at its place in the pages sent (stand), so a tail
-// that a refusal ends sends what the file holds past them (G42). It stamps nothing.
+// that a refusal ends sends what the file holds past them (G42).
 //
 // An instance whose follow, another tail's, goes quiet short of its edge is waited for
 // no longer than the edge wait: its reader then stands where the follow does, and the

@@ -625,82 +625,6 @@ func TestAPageCapsEachMessageBeforeItsBytes(t *testing.T) {
 	assert.Nil(t, at)
 }
 
-// A page stamps the chunks its lines came from, and no chunk its reader read past
-// the page.
-func TestAPageStampsTheChunksOfTheLinesItShows(t *testing.T) {
-	t.Parallel()
-	f := sharedMirror(t)
-	svc, _ := serviceOver(t, f, newLogServer())
-	lines := func(seconds ...int) []logstore.Line {
-		out := make([]logstore.Line, len(seconds))
-		for i, s := range seconds {
-			out[i] = logstore.Line{TS: at(time.Duration(s) * time.Second).UnixNano(), Message: fmt.Sprint(s)}
-		}
-		return out
-	}
-	row := seedStamped(t, svc, f, rowOf("web-1", "app"), false, logstore.Fill{Lines: lines(0, 1)}, logstore.Fill{Lines: lines(5, 6)})
-	reg, err := svc.registry("7", f.active.Cache.ID, "")
-	require.NoError(t, err)
-	var chunks []logstore.Chunk
-	require.NoError(t, reg.File().Read(t.Context(), func(r logstore.Reader) error {
-		chunks, err = r.Chunks(row)
-		return err
-	}))
-	require.Len(t, chunks, 2)
-	var passed []logsync.PassedLine
-	for _, l := range lines(0, 1, 5, 6) {
-		passed = append(passed, logsync.PassedLine{Pos: l.Pos})
-	}
-	pq := &pageQuery{reg: reg, readerResults: []readerResult{{st: webStream, records: webLines(0, 1, 5, 6), passed: passed, chunks: chunks}}}
-
-	pq.stamp(t.Context(), webLines(0, 1))
-
-	require.NoError(t, reg.File().Read(t.Context(), func(r logstore.Reader) error {
-		chunks, err = r.Chunks(row)
-		return err
-	}))
-	assert.NotZero(t, chunks[0].ReadAt)
-	assert.Zero(t, chunks[1].ReadAt)
-}
-
-// A page cut at a reader's stop stamps no chunk another reader read past the cut.
-func TestAPageCutAtAStopStampsNoChunkPastItsCut(t *testing.T) {
-	t.Parallel()
-	f := sharedMirror(t)
-	svc, _ := serviceOver(t, f, newLogServer())
-	fill := func(s int) logstore.Fill {
-		return logstore.Fill{Lines: []logstore.Line{{Pos: passedAt(s).Pos, Message: fmt.Sprint(s)}}}
-	}
-	row1 := seedStamped(t, svc, f, rowOf("web-1", "app"), false, fill(1))
-	row2 := seedStamped(t, svc, f, rowOf("web-2", "app"), false, fill(0), fill(5))
-	reg, err := svc.registry("7", f.active.Cache.ID, "")
-	require.NoError(t, err)
-	chunksOf := func(row int64) []logstore.Chunk {
-		var chunks []logstore.Chunk
-		require.NoError(t, reg.File().Read(t.Context(), func(r logstore.Reader) error {
-			var err error
-			chunks, err = r.Chunks(row)
-			return err
-		}))
-		return chunks
-	}
-	web1, web2 := cutAt(readerRead(webStream, stopCut, 1)), readerRead(web2Stream, stopFar, 0, 5)
-	web1.chunks, web2.chunks = chunksOf(row1), chunksOf(row2)
-	require.Len(t, web2.chunks, 2)
-	pq := &pageQuery{
-		reg: reg, req: FetchRequest{PageSize: 10, MaxMessageBytes: MaxMessageBytesCap, MaxPageBytes: MaxPageBytesCap},
-		cursor: pageCursor{dir: logline.Newer}, readerResults: []readerResult{web1, web2},
-	}
-
-	records, _, _ := pq.cut()
-	require.Equal(t, []int{0, 1}, secondsOf(records))
-	pq.stamp(t.Context(), records)
-
-	assert.NotZero(t, chunksOf(row1)[0].ReadAt)
-	assert.NotZero(t, chunksOf(row2)[0].ReadAt)
-	assert.Zero(t, chunksOf(row2)[1].ReadAt)
-}
-
 // An answer holds its lines oldest first, the request as it ran and the first page's
 // clock, and notices that are never nil.
 func TestAnAnswerHoldsItsLinesOldestFirst(t *testing.T) {
@@ -1683,21 +1607,6 @@ func TestAReaderThatReturnsGivesItsShareBack(t *testing.T) {
 
 	require.EqualError(t, err, "file broke")
 	assert.Equal(t, int64(100), pool.Load())
-}
-
-// A page that showed no line stamps nothing, and one whose stamp the file refuses is
-// still answered.
-func TestAStampThatFailsDoesNotFailThePage(t *testing.T) {
-	t.Parallel()
-	f := sharedMirror(t)
-	svc, _ := serviceOver(t, f, newLogServer())
-	chunk := logstore.Chunk{ID: 1, From: logstore.Pos{TS: at(0).UnixNano()}, To: logstore.Pos{TS: at(0).UnixNano()}}
-	pq := &pageQuery{reg: closedRegistry(t, svc, f), readerResults: []readerResult{{
-		st: webStream, records: webLines(0), passed: []logsync.PassedLine{{Pos: chunk.From}}, chunks: []logstore.Chunk{chunk},
-	}}}
-
-	pq.stamp(t.Context(), nil)
-	pq.stamp(t.Context(), webLines(0))
 }
 
 // webServer is a log server where web-1's app writes at 10:00:00 and 10:00:05, and
@@ -2848,7 +2757,7 @@ func TestPagesReadOlderHoldNoSavedLineOfALoudSecondAndNameItOnce(t *testing.T) {
 			t.Parallel()
 			file, row := readerFile(t)
 			saved := logstore.Fill{Stream: row, Lines: []logstore.Line{web1Line(30), {Pos: posAt(30500 * time.Millisecond), Message: "loud"}}}
-			_, err := file.Write(t.Context(), []logstore.Fill{saved}, false)
+			_, err := file.Write(t.Context(), []logstore.Fill{saved})
 			require.NoError(t, err)
 			s := &scriptedSyncer{}
 			s.cover = func(d logsync.Demand) (logsync.Outcome, error) {
@@ -2900,7 +2809,7 @@ func TestPagesReadOlderKeepTheSavedLinesAboveALoudSecondsUnreadStretch(t *testin
 			saved.Lines = append([]logstore.Line{
 				{Pos: posAt(30800 * time.Millisecond), Message: "loud"}, {Pos: posAt(30900 * time.Millisecond), Message: "loud"},
 			}, saved.Lines...)
-			_, err := file.Write(t.Context(), []logstore.Fill{saved}, false)
+			_, err := file.Write(t.Context(), []logstore.Fill{saved})
 			require.NoError(t, err)
 			s := &scriptedSyncer{}
 			s.cover = func(d logsync.Demand) (logsync.Outcome, error) {
@@ -2949,7 +2858,7 @@ func TestAPageCutAtALoudSecondAcrossTheWindowsBoundHandsOnACursorInsideIt(t *tes
 			"newer, past Until", FetchRequest{Until: &bound, PageFrom: PageFromFirst},
 			func(t *testing.T, file *logstore.Store, row int64) func(logsync.Demand) (logsync.Outcome, error) {
 				return func(d logsync.Demand) (logsync.Outcome, error) {
-					_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 26, 30)}, false)
+					_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 26, 30)})
 					require.NoError(t, err)
 					edge := logstore.Pos{TS: at(31*time.Second).UnixNano() - 1, Ord: math.MaxInt}
 					proved := []logsync.Proved{{From: d.At.Next(), To: posAt(26 * time.Second).Prev()}, {From: posAt(30 * time.Second).Next(), To: edge}}
