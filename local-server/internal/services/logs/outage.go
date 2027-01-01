@@ -109,9 +109,10 @@ func (o *outage) overdue(now time.Time) bool {
 // does not answer for the instance, as of a container that waits to start, and a pod
 // the cluster says is gone run none: the view's next resolve says what they are. Nor
 // does the failure a follow ends by, which is followEnded's. With no follow trying,
-// none or one that has ended, the reader's demands hold the clock (observeDemands).
-// A reader whose outage ran out and no longer has walks again: it asked for nothing
-// meanwhile, and a quiet follow may commit nothing to wake it.
+// none or one that has ended, the reader's demands hold the clock (observeDemands),
+// and a demand held back for the follow's sake goes now (liftFollowWait). A reader
+// whose outage ran out and no longer has walks again: it asked for nothing meanwhile,
+// and a quiet follow may commit nothing to wake it.
 func (t *tail) observeFollow(tr *tailReader, now time.Time) {
 	if tr.state != readerReading {
 		return
@@ -131,6 +132,9 @@ func (t *tail) observeFollow(tr *tailReader, now time.Time) {
 	kind := kubelet.FailureKind(state.Failure)
 	switch {
 	case state.Ended:
+		if tr.liftFollowWait() {
+			t.wake(tr)
+		}
 		t.observeDemands(tr, now)
 	case state.EndedBy != nil, kind == kubelet.FailEnded, kind == kubelet.FailGone:
 		tr.outage.stop()
@@ -190,7 +194,7 @@ func (t *tail) observeOverdue(now time.Time) {
 		case tr.outage.overdue(now):
 			t.observeFollow(tr, now)
 		case !tr.retryAt.IsZero() && !tr.beforeRetry(now):
-			tr.retryAt = time.Time{}
+			tr.retryAt, tr.askedRetryAt = time.Time{}, time.Time{}
 			t.wake(tr)
 		}
 	}
