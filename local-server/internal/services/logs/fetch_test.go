@@ -5294,11 +5294,11 @@ func TestANextWithoutSeenNamesAPreviousLogTheFirstPagesSeenLineIsPast(t *testing
 	assert.True(t, namesWebPrevious(next.Notices), "%v", next.Notices)
 }
 
-// A page reads B, and C's 10:00:07. B's log then answers a 503. The Next gives C's
-// next line and no notice: the pages passed a line of C, so they are past B. A Seen
-// entry beside it changes nothing where it names no line of C the page counts: one of
-// another container, one of an instance the view does not read, and one of C outside
-// the window (G22, G33).
+// A page reads B, web-2's 10:00:03 and C's 10:00:07. B's log then answers a 503. The
+// Next gives C's next line and no notice: the pages passed a line of C, so they are past
+// B. A Seen entry beside it changes nothing where it names no line of C the page counts:
+// one of another container, one of an instance the view does not read, and one of C
+// outside the window (G22, G33).
 func TestANextPastALaterInstancesLineIgnoresAPreviousInstancesFailure(t *testing.T) {
 	t.Parallel()
 	const key = "prod/web-1/app"
@@ -5319,15 +5319,15 @@ func TestANextPastALaterInstancesLineIgnoresAPreviousInstancesFailure(t *testing
 			s := newLogServer()
 			s.Add(key, stampedLines(1, 2)...)
 			s.Restart(key, stampedLines(7, 8)...)
-			s.Add("prod/web-2/app")
+			s.Add("prod/web-2/app", stampedLines(3)...)
 			f := webMirror(t)
 			f.store.Apply(t, restartedWeb1())
 			svc, _ := serviceOver(t, f, s)
 			svc.set.pageTries.Waits = []time.Duration{time.Millisecond, time.Millisecond}
 
-			first, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, PageFrom: PageFromFirst, Until: timeAt(time.Minute), PageSize: 3})
+			first, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, PageFrom: PageFromFirst, Until: timeAt(time.Minute), PageSize: 4})
 			require.NoError(t, err)
-			require.Equal(t, []int{1, 2, 7}, secondsOf(first.Records))
+			require.Equal(t, []int{1, 2, 3, 7}, secondsOf(first.Records))
 			s.SetRefusal(key+"/previous", &logstest.Denial{Code: http.StatusServiceUnavailable, Message: "no"})
 			asked := len(s.RequestsOf(key + "/previous"))
 			next, err := svc.Fetch(t.Context(), "7", FetchRequest{Cursor: first.Page.Next, Seen: tc.seen})
