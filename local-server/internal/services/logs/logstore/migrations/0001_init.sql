@@ -20,32 +20,22 @@
 
 -- streams: one runtime instance of a container. A restart makes a new one, and the
 -- old instance's lines stay under the old row. Whether it is the pod's previous instance
--- is read off the pod when a page is read, never stored. The place, the labels and the
--- times are a snapshot from the mirror taken while the pod is still there, since the
--- lines outlive it; they describe the stream and never name it.
+-- is read off the pod when a page is read, never stored. The times come from the mirror
+-- while the pod is still there; they describe the stream and never name it.
 --
 -- pod_uid is the pod the instance ran in, '' when unknown, which tells a gone pod's
--- streams from a later pod of its name. is_default is 1 for the pod's default
--- container as kubectl picks it. container_id is the runtime instance, '' for a
+-- streams from a later pod of its name. container_id is the runtime instance, '' for a
 -- backend that knows only the name. started_at is when the instance started, NULL when
--- unknown; finished_at is when it stopped, NULL while it runs. labels_json is the pod's
--- labels as a JSON object, '{}' when unknown.
+-- unknown; finished_at is when it stopped, NULL while it runs.
 CREATE TABLE streams (
   id             INTEGER PRIMARY KEY AUTOINCREMENT,
   namespace      TEXT    NOT NULL,
   pod_name       TEXT    NOT NULL,
   pod_uid        TEXT    NOT NULL,
   container_name TEXT    NOT NULL,
-  is_default     INTEGER NOT NULL CHECK (is_default IN (0, 1)),
   container_id   TEXT    NOT NULL,
   started_at     INTEGER,
   finished_at    INTEGER,
-  node_name      TEXT    NOT NULL,
-  region         TEXT    NOT NULL,
-  zone           TEXT    NOT NULL,
-  os             TEXT    NOT NULL,
-  arch           TEXT    NOT NULL,
-  labels_json    TEXT    NOT NULL,
   UNIQUE (namespace, pod_name, container_name, container_id)
 ) STRICT;
 
@@ -62,9 +52,14 @@ CREATE TABLE streams (
 -- filled it, by name. at_beginning is 1 when that backend holds nothing older than
 -- from_ns; at_end is 1 when to_ns is the last line of a finished instance's log;
 -- is_open is 1 while a tailer is still writing into it. byte_count is the size of its
--- lines' messages. read_at is when a page last read from it or a fill wrote it, NULL
--- when neither has: the app's clock, not a line's moment. A tailer's write leaves it
--- alone, so a tailed stream nobody pages is evictable from the moment it is written.
+-- lines' messages. read_at is when a page last read from it, NULL when none has: the
+-- app's clock, not a line's moment. A tailer's write leaves it alone, so a tailed stream
+-- nobody pages is evictable from the moment it is written.
+--
+-- is_replaced is 1 for a chunk a read wrote in place of the lines the file held at the
+-- chunk's first timestamp: the read could not join a saved line there, since a rotation
+-- had moved another line to its position. A reader that went on from one of those lines
+-- finds the mark and gives the timestamp again.
 CREATE TABLE chunks (
   id              INTEGER PRIMARY KEY AUTOINCREMENT,
   stream_id       INTEGER NOT NULL REFERENCES streams(id) ON DELETE CASCADE,
@@ -81,6 +76,7 @@ CREATE TABLE chunks (
   is_open         INTEGER NOT NULL CHECK (is_open IN (0, 1)),
   byte_count      INTEGER NOT NULL,
   read_at         INTEGER,
+  is_replaced     INTEGER NOT NULL DEFAULT 0 CHECK (is_replaced IN (0, 1)),
   UNIQUE (stream_id, pattern, from_ns, from_ord)
 ) STRICT;
 

@@ -103,8 +103,8 @@ func stamps(t *testing.T, s *Store, id int64) []*int64 {
 // insertStream adds one stream and answers its id.
 func insertStream(t *testing.T, f *file) int64 {
 	t.Helper()
-	res, err := f.db.Exec(`INSERT INTO streams (namespace, pod_name, pod_uid, container_name, is_default, container_id, node_name, region, zone, os, arch, labels_json)
-		VALUES ('web', 'api-7f9c', 'uid-api', 'app', 1, 'containerd://1', 'node-a', '', '', 'linux', 'amd64', '{}')`)
+	res, err := f.db.Exec(`INSERT INTO streams (namespace, pod_name, pod_uid, container_name, container_id)
+		VALUES ('web', 'api-7f9c', 'uid-api', 'app', 'containerd://1')`)
 	require.NoError(t, err)
 	id, err := res.LastInsertId()
 	require.NoError(t, err)
@@ -258,16 +258,12 @@ func TestAPositionHoldsOneLine(t *testing.T) {
 func TestAFlagIsZeroOrOne(t *testing.T) {
 	t.Parallel()
 	f := openTestFile(t)
-	_, err := f.db.Exec(`INSERT INTO streams (namespace, pod_name, pod_uid, container_name, is_default, container_id, node_name, region, zone, os, arch, labels_json)
-		VALUES ('web', 'api-7f9c', 'uid-api', 'app', 2, 'containerd://1', 'node-a', '', '', 'linux', 'amd64', '{}')`)
-	assert.ErrorContains(t, err, "CHECK constraint failed")
-
 	id := insertStream(t, f)
-	for _, flag := range []string{"at_beginning", "at_end", "is_open"} {
-		values := map[string]int{"at_beginning": 0, "at_end": 0, "is_open": 0}
+	for _, flag := range []string{"at_beginning", "at_end", "is_open", "is_replaced"} {
+		values := map[string]int{"at_beginning": 0, "at_end": 0, "is_open": 0, "is_replaced": 0}
 		values[flag] = 2
-		_, err := f.db.Exec(`INSERT INTO chunks (stream_id, pattern, from_ns, from_ord, to_ns, to_ord, backend, at_beginning, at_end, is_open, byte_count, read_at)
-			VALUES (?, '', 1, 0, 1, 0, 'kubelet', ?, ?, ?, 0, 0)`, id, values["at_beginning"], values["at_end"], values["is_open"])
+		_, err := f.db.Exec(`INSERT INTO chunks (stream_id, pattern, from_ns, from_ord, to_ns, to_ord, backend, at_beginning, at_end, is_open, byte_count, read_at, is_replaced)
+			VALUES (?, '', 1, 0, 1, 0, 'kubelet', ?, ?, ?, 0, 0, ?)`, id, values["at_beginning"], values["at_end"], values["is_open"], values["is_replaced"])
 		assert.ErrorContains(t, err, "CHECK constraint failed", flag)
 	}
 }
@@ -310,10 +306,6 @@ func TestEveryOperationOnAClosedClaimIsRefused(t *testing.T) {
 	for name, op := range map[string]func() error{
 		"put streams": func() error {
 			_, err := s.PutStreams(ctx, []Stream{app()})
-			return err
-		},
-		"pod streams": func() error {
-			_, err := s.PodStreams(ctx, "web", "api-7f9c", "")
 			return err
 		},
 		"chunks": func() error {
@@ -361,7 +353,7 @@ func TestAnOperationTheCloseInterruptsIsClosed(t *testing.T) {
 func twoStreams(t *testing.T, s *Store) (int64, int64) {
 	t.Helper()
 	sidecar := app()
-	sidecar.ContainerName, sidecar.ContainerID, sidecar.Default = "proxy", "containerd://2", false
+	sidecar.ContainerName, sidecar.ContainerID = "proxy", "containerd://2"
 	ids, err := s.PutStreams(t.Context(), []Stream{app(), sidecar})
 	require.NoError(t, err)
 	return ids[0], ids[1]

@@ -238,7 +238,7 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
    - A forward read tells a rotation from a line that moved by the timestamp of its GET's first
      line, in range or not.
    - A read that does not join reads the timestamp again with a GET of its own, under no limit,
-     and writes it with `Fill.Replace`, which marks the chunk `is_replaced` (migration `0002`).
+     and writes it with `Fill.Replace`, which marks the chunk `is_replaced`.
      A chunk the replacement moves off the timestamp drops its mark.
    - A demand standing in a lost gap ends Covered with nothing proved.
    - A reader that went on from a line at a replaced timestamp, and finds no line at its

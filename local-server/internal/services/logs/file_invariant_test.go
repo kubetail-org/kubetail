@@ -149,7 +149,7 @@ func checkTheFileKeepsItsInvariant(t *testing.T, seed uint64, quota func(streams
 	viewed := c.w.read(nil)
 	var broken problems
 	check := func(page int) {
-		rows := p.rows(t, file)
+		rows := p.rows(t)
 		for _, in := range viewed {
 			row, ok := rows[in.id]
 			if !ok {
@@ -166,7 +166,7 @@ func checkTheFileKeepsItsInvariant(t *testing.T, seed uint64, quota func(streams
 	// Draws follow the world's order, never a map's, so a seed evicts the same chunks
 	// on every run.
 	evict := func() {
-		rows := p.rows(t, file)
+		rows := p.rows(t)
 		for _, in := range viewed {
 			row, ok := rows[in.id]
 			if !ok {
@@ -210,7 +210,7 @@ func TestAPageReadsAnEvictedChunkAgain(t *testing.T) {
 
 	file := fileOf(t, p.svc, p.f)
 	evicted := 0
-	for _, row := range p.rows(t, file) {
+	for _, row := range p.rows(t) {
 		for _, chunk := range chunksOf(t, file, row) {
 			evictChunk(t, file, chunk)
 			evicted++

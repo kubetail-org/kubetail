@@ -1481,7 +1481,11 @@ func TestATailCatchesUpThenSendsNewLines(t *testing.T) {
 	assert.Equal(t, []int{22}, secondsOfPod(live, "web-1"))
 	assert.Equal(t, []int{21}, secondsOfPod(live, "web-2"))
 	noFrame(t, tl.Frames)
-	rows := map[string]int64{"web-1": rowsOf(t, svc, f, "web-1")[0].ID, "web-2": rowsOf(t, svc, f, "web-2")[0].ID}
+	rows := map[string]int64{}
+	for _, pod := range []string{"web-1", "web-2"} {
+		rows[pod] = rowsOf(t, f, "prod", pod)[containerID("uid-"+pod, "app", 0)]
+		require.NotZero(t, rows[pod])
+	}
 	require.NoError(t, fileOf(t, svc, f).Read(t.Context(), func(rd logstore.Reader) error {
 		for pod, row := range rows {
 			chunks, err := rd.Chunks(row)

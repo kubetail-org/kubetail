@@ -406,17 +406,15 @@ func TestAStreamCarriesItsInstancesID(t *testing.T) {
 	assert.Equal(t, containerID("uid-odd", "app", 0), got.streams[0].gen.instance)
 }
 
-// Each stream carries the snapshot its file row keeps once the pod is gone: the
-// pod's UID and labels, whether the container is the pod's default, and when the
-// instance read started and finished. The current instance's log also carries when the
-// one before it finished.
-func TestResolveCarriesEachStreamsSnapshot(t *testing.T) {
+// Each stream carries the pod's UID, when the pod was created, and when the instance read
+// started and finished. The current instance's log also carries when the one before it
+// finished.
+func TestResolveCarriesEachStreamsTimes(t *testing.T) {
 	t.Parallel()
 	f := webMirror(t)
 	body := pod("api", "uid-api", "node-a", nil, container{name: "app", restarted: true}, container{name: "sidecar"})
-	body["metadata"].(map[string]any)["labels"] = map[string]any{"app": "api"}
-	statuses := body["status"].(map[string]any)["containerStatuses"].([]any)
-	app := statuses[0].(map[string]any)
+	body["metadata"].(map[string]any)["creationTimestamp"] = "2026-10-08T09:59:00Z"
+	app := appStatus(body)
 	app["state"] = map[string]any{"running": map[string]any{"startedAt": "2026-10-08T10:05:00Z"}}
 	app["lastState"].(map[string]any)["terminated"].(map[string]any)["startedAt"] = "2026-10-08T10:00:00Z"
 	app["lastState"].(map[string]any)["terminated"].(map[string]any)["finishedAt"] = "2026-10-08T10:04:59Z"
@@ -429,11 +427,9 @@ func TestResolveCarriesEachStreamsSnapshot(t *testing.T) {
 
 	require.NoError(t, err)
 	require.Len(t, got.streams, 3)
-	last, current, sidecar := got.streams[0], got.streams[1], got.streams[2]
+	last, current := got.streams[0], got.streams[1]
 	assert.Equal(t, "uid-api", current.gen.uid)
-	assert.JSONEq(t, `{"app":"api"}`, current.labels)
-	assert.True(t, current.isDefault)
-	assert.False(t, sidecar.isDefault)
+	assert.Equal(t, at(-time.Minute).UnixNano(), current.podCreated.UnixNano())
 	assert.Equal(t, at(5*time.Minute).UnixNano(), current.startedAt)
 	assert.Zero(t, current.finishedAt)
 	assert.Equal(t, containerID("uid-api", "app", 1), current.gen.instance)

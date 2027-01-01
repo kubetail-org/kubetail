@@ -15,25 +15,19 @@
 package logstore
 
 import (
-	"io/fs"
-	"path/filepath"
 	"testing"
-	"testing/fstest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/kubetail-org/kubetail/local-server/internal/lib/sqlitemigrate"
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/sqlitemigrate/sqlitemigratetest"
-	"github.com/kubetail-org/kubetail/local-server/internal/lib/sqlitepool"
 )
 
 // shippedMigrations is every file in migrations/ by SHA-256. A new migration adds its
-// line in the PR that writes it. Once a desktop release carries a migration, every
-// installed log cache has run it, so its line never changes again.
+// line in the PR that writes it. Once a desktop release reads the file (schema.go),
+// every installed log cache has run its migrations, so a line never changes again.
 var shippedMigrations = map[string]string{
-	"0001_init.sql":               "0d35a6e40270de95b4d24bdac033bc0dde44955f311129042b69804be04dd8f7",
-	"0002_chunks_is_replaced.sql": "151aa0856f9d3881f2bf56be96aa59a8181949ea8a7f858d488b29c55b6868b1",
+	"0001_init.sql": "0dfca4dc1794a3946802d45594bfd313ef3ecabfe1287c8368f7f77408842b9b",
 }
 
 func TestAShippedMigrationIsNeverEdited(t *testing.T) {
@@ -52,31 +46,15 @@ func TestEveryFlagIsZeroOrOne(t *testing.T) {
 	assert.Empty(t, sqlitemigratetest.FlagsNotZeroOrOne(t, openTestFile(t).db.DB))
 }
 
-// A file of the first schema keeps its chunks when 0002 adds is_replaced, each one
-// not replaced.
-func TestTheReplacedMarkMigratesAFileOfTheFirstSchema(t *testing.T) {
+// A chunk is not a replacement unless its insert says so.
+func TestAChunkIsNotReplacedByDefault(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "1.db")
-	first, err := fs.ReadFile(migrationsFS, "migrations/0001_init.sql")
-	require.NoError(t, err)
-	db, err := sqlitepool.OpenWriter(path)
-	require.NoError(t, err)
-	_, err = sqlitemigrate.Apply(t.Context(), db.DB, fstest.MapFS{"migrations/0001_init.sql": {Data: first}}, "migrations")
-	require.NoError(t, err)
-	_, err = db.Exec(`INSERT INTO streams (namespace, pod_name, pod_uid, container_name, is_default, container_id,
-		node_name, region, zone, os, arch, labels_json) VALUES ('web', 'api', '', 'app', 1, 'c1', '', '', '', '', '', '{}')`)
-	require.NoError(t, err)
-	_, err = db.Exec(`INSERT INTO chunks (stream_id, pattern, from_ns, from_ord, to_ns, to_ord, backend,
-		at_beginning, at_end, is_open, byte_count) VALUES (1, '', 1, 0, 2, 0, 'kubelet', 1, 0, 0, 3)`)
-	require.NoError(t, err)
-	require.NoError(t, sqlitepool.CloseAll(sqlitepool.CloseBudget, db))
-
-	f, err := openFile(path, sqlitepool.CloseBudget)
-	require.NoError(t, err)
-	t.Cleanup(func() { assert.NoError(t, f.close()) })
-	chunks, err := queryChunks(t.Context(), f.set.Stmts(), stmtSelectChunks, 1)
+	f := openTestFile(t)
+	_, err := f.db.Exec(`INSERT INTO chunks (stream_id, pattern, from_ns, from_ord, to_ns, to_ord, backend,
+		at_beginning, at_end, is_open, byte_count) VALUES (?, '', 1, 0, 2, 0, 'kubelet', 1, 0, 0, 3)`, insertStream(t, f))
 	require.NoError(t, err)
 
-	require.Len(t, chunks, 1)
-	assert.Equal(t, Chunk{ID: chunks[0].ID, From: Pos{TS: 1}, To: Pos{TS: 2}, AtBeginning: true, Bytes: 3}, chunks[0])
+	var replaced int
+	require.NoError(t, f.readDB.QueryRow(`SELECT is_replaced FROM chunks`).Scan(&replaced))
+	assert.Zero(t, replaced)
 }

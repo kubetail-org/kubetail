@@ -15,7 +15,6 @@
 package logstore
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -281,11 +280,6 @@ func (m *Manager) acquireLocked(cacheID int64) {
 func (m *Manager) releaseLocked(cacheID int64) {
 	close(m.busy[cacheID])
 	delete(m.busy, cacheID)
-}
-
-// Start is the lifecycle shape; each file's work starts with its open.
-func (m *Manager) Start(context.Context) (func(context.Context) error, error) {
-	return func(context.Context) error { return nil }, nil
 }
 
 // Close closes every open file and refuses every open after it. Claims still out answer

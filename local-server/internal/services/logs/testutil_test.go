@@ -23,6 +23,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -35,6 +36,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/rawjson"
+	"github.com/kubetail-org/kubetail/local-server/internal/lib/sqlitepool"
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/testutil"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster/clustertest"
@@ -57,6 +59,8 @@ type fakeService struct {
 	health cluster.ClusterCacheHealth
 	store  *clustertest.Store
 	lease  *fakeLease
+	// logDir is where serviceIn has the service keep its log files.
+	logDir string
 	// frames is what the record's watch sends, the watch failing once it is closed;
 	// nil sends nothing.
 	frames chan cluster.ClusterCollectionWatchFrame
@@ -756,19 +760,17 @@ func serviceOver(t testing.TB, f *fakeService, h http.Handler) (*Service, *fakeS
 // serviceIn is serviceOver with its log files in dir, kept to ret.
 func serviceIn(t testing.TB, f *fakeService, h http.Handler, dir string, ret logstore.Retention) (*Service, *fakeService) {
 	t.Helper()
-	f.lease = serving(t, h).lease
+	f.lease, f.logDir = serving(t, h).lease, dir
 	svc := New(f, dir, ret)
 	t.Cleanup(func() { assert.NoError(t, svc.Close()) })
 	return svc, f
 }
 
-// rowOf is the file row of pod/container's first instance, of a fixture pod on
-// node-a, and its default container when the container is app.
+// rowOf is the file row of pod/container's first instance, of a fixture pod.
 func rowOf(pod, container string) logstore.Stream {
 	return logstore.Stream{
-		Namespace: "prod", PodName: pod, ContainerName: container, ContainerID: containerID("uid-"+pod, container, 0),
-		NodeName: "node-a", Region: "eu", Zone: "eu-1a", OS: "linux", Arch: "amd64", Labels: "{}", PodUID: "uid-" + pod,
-		Default: container == "app",
+		Namespace: "prod", PodName: pod, PodUID: "uid-" + pod,
+		ContainerName: container, ContainerID: containerID("uid-"+pod, container, 0),
 	}
 }
 
@@ -871,12 +873,24 @@ func sweepFile(t *testing.T, svc *Service, f *fakeService) {
 	require.NoError(t, fileOf(t, svc, f).Sweep(t.Context()))
 }
 
-// rowsOf is the file rows of pod in the file behind svc.
-func rowsOf(t *testing.T, svc *Service, f *fakeService, pod string) []logstore.Stream {
+// rowsOf is the id of each row the log file of f's active cache holds of the pod
+// namespace/name, by its instance's id. It reads the file on a connection of its own.
+func rowsOf(t *testing.T, f *fakeService, namespace, name string) map[string]int64 {
 	t.Helper()
-	rows, err := fileOf(t, svc, f).PodStreams(t.Context(), "prod", pod, "")
+	db := sqlitepool.OpenReader(filepath.Join(f.logDir, fmt.Sprint(f.active.Cache.ID)+".db"), 1)
+	defer func() { assert.NoError(t, db.Close()) }()
+	rows, err := db.QueryContext(t.Context(), `SELECT container_id, id FROM streams WHERE namespace = ? AND pod_name = ?`, namespace, name)
 	require.NoError(t, err)
-	return rows
+	defer rows.Close()
+	out := map[string]int64{}
+	for rows.Next() {
+		var instance string
+		var id int64
+		require.NoError(t, rows.Scan(&instance, &id))
+		out[instance] = id
+	}
+	require.NoError(t, rows.Err())
+	return out
 }
 
 // fileOf is the log file of f's active cache, for a test to read.

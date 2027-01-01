@@ -341,10 +341,10 @@ each kind of change. Local-Server's side:
 
 - **A SQLite schema** (`appdb`, `kubestore`, `logstore`): the next numbered `*.sql` plus its
   SHA-256 line in the package's `shippedMigrations`; `TestAShippedMigrationIsNeverEdited` fails on
-  a changed, added or missing file. A migration past `0001` ships with a test that builds the
-  previous schema from the frozen files, seeds it, migrates and reads the seed back. **Rebuilding a
-  `kubestore` table a trigger names** fails at `ALTER TABLE … RENAME`: drop the triggers first and
-  recreate them after. **Every name in a schema follows
+  a changed, added or missing file. `logstore`'s are edited in place until a release reads them. A
+  migration past `0001` ships with a test that migrates a seeded file of the previous schema.
+  **Rebuilding a `kubestore` table a trigger names** fails at `ALTER TABLE … RENAME`: drop the
+  triggers first, then recreate them. **Every name in a schema follows
   [`docs/schema-naming.md`](../apps/desktop/docs/schema-naming.md).**
 - **A JSON column** changes by an `app.db` migration; `sandbox_json` versions itself.
 - **A path under `<data>` or `<cache>`** is never renamed, moved or removed; a new path is its
