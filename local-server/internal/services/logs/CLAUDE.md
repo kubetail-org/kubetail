@@ -185,8 +185,8 @@ owns the log store and is the cluster service's `CacheFileOwner`.
 - **An ending the user can read is an `Ended` frame, not an error** (any `Refusal`), sent
   once `tail.end` drains; `viewEnding` ends a spent view. Others set `Err`, a cancel none.
 - **A tail reads every failed read through `failureOf`**, and excludes a reader only through
-  `tailReader.exclude`, live through `tail.exclude` or `excludeLeft`. `viewEnding` reads a
-  reader by its `prospect`.
+  `tailReader.exclude`, live through `tail.exclude`: no saved line follows its notice.
+  `viewEnding` reads a reader by its `prospect`.
 
 ## Test fixtures (`logstest`)
 

@@ -301,13 +301,7 @@ func outageTail(t *testing.T, c outageCluster, timing logsync.Timing) func() []T
 // follow's syncer with none.
 func web1Tail(t *testing.T, c outageCluster, demands coverer) (*tail, *tailReader) {
 	t.Helper()
-	return web1TailIn(t, t.TempDir(), c, demands)
-}
-
-// web1TailIn is web1Tail with its log file kept in dir.
-func web1TailIn(t *testing.T, dir string, c outageCluster, demands coverer) (*tail, *tailReader) {
-	t.Helper()
-	file, row := readerFileIn(t, dir)
+	file, row := readerFile(t)
 	reg := outageRegistry(t, file, c, retryEvery(5*time.Second))
 	tl := liveTailOf(liveReader(file, row, web1Stream(), demands, logstore.Oldest))
 	tl.s, tl.reg = outageService(), reg
@@ -809,7 +803,7 @@ func TestADemandThatFailsAfterItsFollowEndedStartsItsOwnClock(t *testing.T) {
 		d := logsync.Demand{At: logstore.Oldest}
 		tr.demand = &d
 		failed := time.Now()
-		walk, err := tl.answered(t.Context(), demandAnswer{reader: tr, demand: &d, outcome: logsync.Outcome{Ending: logsync.Failed, Cause: errBroken}})
+		walk, err := tl.answered(t.Context(), nil, demandAnswer{reader: tr, demand: &d, outcome: logsync.Outcome{Ending: logsync.Failed, Cause: errBroken}})
 		require.NoError(t, err)
 		assert.True(t, walk, "a reader with no follow tries again")
 		assert.Equal(t, failed.Add(testOutageLimit), tl.nextWake())
@@ -836,7 +830,7 @@ func TestADemandThatMeetsAWaitingContainerEndsItsOutage(t *testing.T) {
 		tr.demand = &d
 		cause := fmt.Errorf("%w: %w", refusal.New(refusal.CodeReadFailed, "reading this log failed"), &kubelet.StatusError{Code: http.StatusBadRequest})
 
-		walk, err := tl.answered(t.Context(), demandAnswer{reader: tr, demand: &d, outcome: logsync.Outcome{Ending: logsync.Failed, Stale: true, Cause: cause}})
+		walk, err := tl.answered(t.Context(), nil, demandAnswer{reader: tr, demand: &d, outcome: logsync.Outcome{Ending: logsync.Failed, Stale: true, Cause: cause}})
 
 		require.NoError(t, err)
 		assert.False(t, walk)
@@ -862,7 +856,7 @@ func TestADemandThatFindsItsLogUnservedEndsItsOutage(t *testing.T) {
 		tr.demand = &d
 		cause := fmt.Errorf("%w: %w", refusal.New(refusal.CodeStreamSkipped, "the cluster no longer serves this previous log"), &kubelet.StatusError{Code: http.StatusBadRequest})
 
-		walk, err := tl.answered(t.Context(), demandAnswer{reader: tr, demand: &d, outcome: logsync.Outcome{Ending: logsync.Ended, Cause: cause}})
+		walk, err := tl.answered(t.Context(), nil, demandAnswer{reader: tr, demand: &d, outcome: logsync.Outcome{Ending: logsync.Ended, Cause: cause}})
 
 		require.NoError(t, err)
 		assert.True(t, walk)
@@ -890,7 +884,7 @@ func TestALiveDemandThatFailsWithAnEdgeWalksWhatItSaved(t *testing.T) {
 		edge := posAt(time.Second)
 		a := demandAnswer{reader: tr, demand: &d, outcome: logsync.Outcome{Ending: logsync.Failed, Cause: errBroken, Edge: &edge}}
 
-		walk, err := tl.answered(t.Context(), a)
+		walk, err := tl.answered(t.Context(), nil, a)
 
 		require.NoError(t, err)
 		assert.True(t, walk)
@@ -1021,7 +1015,7 @@ func TestADemandReplacedEndsItsOutage(t *testing.T) {
 		d := logsync.Demand{At: logstore.Oldest}
 		tr.demand, tr.asked = &d, tr.r.st.ask()
 
-		walk, err := tl.answered(t.Context(), demandAnswer{reader: tr, demand: &d, outcome: logsync.Outcome{Ending: logsync.Replaced}})
+		walk, err := tl.answered(t.Context(), nil, demandAnswer{reader: tr, demand: &d, outcome: logsync.Outcome{Ending: logsync.Replaced}})
 
 		require.NoError(t, err)
 		assert.False(t, walk)
@@ -1048,8 +1042,8 @@ func TestADemandInFlightEndsWhenItsOutageRunsOut(t *testing.T) {
 		requireResolveAsked(t, tl)
 		assert.True(t, tl.nextWake().IsZero(), "no wake once the outage ran out")
 
-		require.NoError(t, tl.reconcile(t.Context(), nil))
-		assert.Equal(t, readerLeaving, tr.state)
+		requireExcluded(t, noticesIn(reconciled(t, tl)))
+		assert.Equal(t, readerExcluded, tr.state)
 		assert.Nil(t, tr.demand)
 	})
 }
@@ -1074,9 +1068,9 @@ func TestAnOutageThatRunsOutWaitsForTheView(t *testing.T) {
 		assert.True(t, tr.outage.ranOut)
 		requireResolveAsked(t, tl)
 
-		require.NoError(t, tl.reconcile(t.Context(), nil))
-		assert.Equal(t, readerLeaving, tr.state)
-		assert.NotNil(t, tr.following, "kept until its turn, for a fatal failure it meets")
+		requireExcluded(t, noticesIn(reconciled(t, tl)))
+		assert.Equal(t, readerExcluded, tr.state)
+		assert.Nil(t, tr.following, "given back")
 	})
 }
 
@@ -1101,9 +1095,15 @@ func TestADemandThatSavesALineEndsItsOutage(t *testing.T) {
 
 				tl.observeOverdue(time.Now())
 				assert.Equal(t, !saved, tr.outage.ranOut)
-				require.NoError(t, tl.reconcile(t.Context(), nil))
+				notices := noticesIn(reconciled(t, tl))
 
-				assert.Equal(t, !saved, tr.state == readerLeaving, "state %v", tr.state)
+				if saved {
+					assert.Empty(t, notices)
+					assert.Equal(t, readerReading, tr.state)
+					return
+				}
+				requireExcluded(t, notices)
+				assert.Equal(t, readerExcluded, tr.state)
 			})
 		})
 	}
@@ -1124,7 +1124,7 @@ func TestADemandThatSavesThenFailsStartsANewOutage(t *testing.T) {
 		tr.demand, tr.demandSaved = &d, new(atomic.Bool)
 		tr.demandSaved.Store(true)
 
-		_, err := tl.answered(t.Context(), demandAnswer{reader: tr, demand: &d, outcome: logsync.Outcome{Ending: logsync.Failed, Cause: errBroken}})
+		_, err := tl.answered(t.Context(), nil, demandAnswer{reader: tr, demand: &d, outcome: logsync.Outcome{Ending: logsync.Failed, Cause: errBroken}})
 
 		require.NoError(t, err)
 		assert.Equal(t, time.Now().Add(testOutageLimit), tr.outage.deadline())
@@ -1173,8 +1173,8 @@ func TestAnOutageExcludesNothingWhileTheViewDoesNotResolve(t *testing.T) {
 		assert.Equal(t, readerReading, tr.state)
 
 		tl.resolve = resolve
-		require.NoError(t, tl.reconcile(t.Context(), nil))
-		assert.Equal(t, readerLeaving, tr.state)
+		requireExcluded(t, noticesIn(reconciled(t, tl)))
+		assert.Equal(t, readerExcluded, tr.state)
 	})
 }
 
@@ -1192,7 +1192,7 @@ func TestADemandFailedPastItsLimitAsksNoMore(t *testing.T) {
 		tr.demand = &d
 		time.Sleep(testOutageLimit)
 
-		walk, err := tl.answered(t.Context(), demandAnswer{reader: tr, demand: &d, outcome: logsync.Outcome{Ending: logsync.Failed, Cause: errBroken}})
+		walk, err := tl.answered(t.Context(), nil, demandAnswer{reader: tr, demand: &d, outcome: logsync.Outcome{Ending: logsync.Failed, Cause: errBroken}})
 
 		require.NoError(t, err)
 		assert.False(t, walk)
@@ -1204,29 +1204,25 @@ func TestADemandFailedPastItsLimitAsksNoMore(t *testing.T) {
 	})
 }
 
-// The file's lines cannot be read as web-1's outage runs out, its reader waiting out a
-// Retry-After past the limit: the exclusion cannot send what the file holds of web-1,
-// and the tail ends with the file's error.
-func TestATailEndsWhenAnOutagesExclusionFails(t *testing.T) {
+// web-1's outage has run out, and its reader owes a hole. The caller takes the hole's
+// notice and leaves before the stream-excluded one: the resolve fails with the cancel.
+func TestAResolveCancelledAsItExcludesFails(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		c := outageCluster{web1: outageBackend()}
-		dir := t.TempDir()
-		tl, tr := web1TailIn(t, dir, c, throttled(new(atomic.Int32), time.Hour))
+		tl, tr := web1Tail(t, c, nil)
 		giveBackFollow(tr)
-		ended := make(chan error, 1)
-		go func() { ended <- tl.live(t.Context(), make(chan TailFrame, 10)) }()
-		passFor(time.Minute)
+		tr.state, tr.r.hole = readerReading, holeFrom(2, 4)
+		tr.outage = outage{holder: demandsHold, ranOut: true, cause: errBroken}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		out := make(chan TailFrame)
+		go func() {
+			<-out
+			cancel()
+		}()
 
-		dropTable(t, dir, "lines")
-		passFor(testOutageLimit)
-
-		select {
-		case err := <-ended:
-			assert.ErrorContains(t, err, "no such table")
-		default:
-			require.Fail(t, "the tail did not end")
-		}
+		assert.ErrorIs(t, tl.reconcile(ctx, out), context.Canceled)
 	})
 }
 

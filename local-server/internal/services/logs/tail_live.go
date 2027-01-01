@@ -81,16 +81,12 @@ func (t *tail) walkBatch(ctx context.Context, tr *tailReader) (readerResult, *lo
 	return tr.r.walkOn(ctx, t.batch)
 }
 
-// takeTurn has tr, the first reader queued, walk and send (walkAndSend). An excluded
-// reader sends what is left of its instance instead (sendLeaving).
+// takeTurn has tr, the first reader queued, walk and send (walkAndSend), unless its
+// follow's end excludes it first.
 func (t *tail) takeTurn(ctx context.Context, out chan<- TailFrame, tr *tailReader) error {
-	// The row's ping of a follow's end can come before the follow's own. A reader
-	// excluded here is queued for its turn.
+	// The row's ping of a follow's end can come before the follow's own.
 	if excluded, err := t.followEnded(ctx, out, tr); excluded || err != nil {
 		return err
-	}
-	if tr.state == readerLeaving {
-		return t.sendLeaving(ctx, out, tr)
 	}
 	return t.walkAndSend(ctx, out, tr)
 }
@@ -115,37 +111,25 @@ func (t *tail) walkAgain(tr *tailReader) {
 
 // stop has tr send no more, as state: read to its end, excluded, or left the view. It
 // is the one way a reader stops once the tail is live. The reader asks the cluster
-// nothing more (quiet), and the tail gives back its follow and its handle. A joining
-// reader's handle is its ask's answer to give back (followed). The reader keeps its
-// place.
+// nothing more: its demand or its ask for a follow is cancelled, and it waits for no
+// wake. The instances still read share a query anew (share), and the tail gives back
+// the reader's follow and its handle. A joining reader's handle is its ask's answer to
+// give back (followed). The reader keeps its place.
 func (t *tail) stop(tr *tailReader, state readerState) {
-	handle := tr.syncer
-	if tr.state == readerJoining {
-		handle = nil
-	}
-	t.release(t.quiet(tr, state), handle)
-	tr.liveState, tr.r.syncer = liveState{}, nil
-}
-
-// quiet has tr, now in state, ask the cluster nothing more: its demand or its ask for
-// a follow is cancelled, and it waits for no wake. It answers the reader's follow, nil
-// with none, for the caller to give back, and leaves the reader its handle, which an
-// excluded reader walks the file with once more. The instances still read share a
-// query anew (share).
-func (t *tail) quiet(tr *tailReader, state readerState) *logsync.Following {
+	following, handle := tr.following, tr.syncer
 	if tr.state == readerJoining {
 		tr.stopJoin()
+		handle = nil
 	}
 	if tr.stopDemand != nil {
 		tr.stopDemand()
 	}
 	tr.unlisten()
-	following := tr.following
 	t.ready = slices.DeleteFunc(t.ready, func(r *tailReader) bool { return r == tr })
 	tr.state, tr.stopJoin = state, nil
-	tr.liveState = liveState{syncer: tr.syncer}
+	tr.liveState, tr.r.syncer = liveState{}, nil
 	t.share()
-	return following
+	t.release(following, handle)
 }
 
 // share counts the instances the live part reads, whose demands share one query's
@@ -162,13 +146,12 @@ func (t *tail) share() {
 
 // live is the tail's live part. Every reading reader listens to its row's commits,
 // then the loop takes one thing at a time: a reader's wake, a demand's answer, a
-// joiner's follow, a follow's change, an excluded reader's settle, an outage's time, a
-// ping of the view's watches, the end of their wait, a watch's end, the retry of a view
-// that did not resolve, or the turn of the first reader with a walk to make. A reader
-// at the live end waits for its wake, and one at a gap for its demand's answer. The
-// watches' pings settle: the first of a burst arms one wait of settings.settle, those
-// after it share it, and one reconcile follows. While the view is unresolved, no reader
-// takes a turn.
+// joiner's follow, a follow's change, an outage's time, a ping of the view's watches,
+// the end of their wait, a watch's end, the retry of a view that did not resolve, or
+// the turn of the first reader with a walk to make. A reader at the live end waits for
+// its wake, and one at a gap for its demand's answer. The watches' pings settle: the
+// first of a burst arms one wait of settings.settle, those after it share it, and one
+// reconcile follows. While the view is unresolved, no reader takes a turn.
 //
 // The loop holds the clock of each instance whose follow fails (observeFollow), or
 // with no follow trying, whose demands fail (outageFailed): one whose tries fail for
@@ -248,13 +231,6 @@ func (t *tail) live(ctx context.Context, out chan<- TailFrame) error {
 			}
 		case tr := <-t.changed:
 			if err := t.end(ctx, out, t.followChanged(ctx, out, tr)); err != nil {
-				return err
-			}
-		case tr := <-t.settles:
-			t.takeSettle(tr)
-			// A fatal failure of the follow the reader still holds ends the tail
-			// (followsFailure).
-			if err := t.end(ctx, out, nil); err != nil {
 				return err
 			}
 		case <-due:
@@ -399,8 +375,7 @@ func (t *tail) followEnded(ctx context.Context, out chan<- TailFrame, tr *tailRe
 	case failureUnserved:
 		return false, t.followUnserved(ctx, out, tr, s)
 	case failureExcludes, failureRetryable:
-		t.exclude(ctx, tr, readExclusion(tr.r.st, s.EndedBy))
-		return true, nil
+		return true, t.exclude(ctx, out, tr, readExclusion(tr.r.st, s.EndedBy))
 	}
 	return false, nil // coverage:ignore a follow ends by no other class of failure (logsync's failedGet)
 }
@@ -455,22 +430,19 @@ func (t *tail) demand(ctx context.Context, tr *tailReader, d logsync.Demand) err
 		return errNoProgress
 	}
 	demandCtx, stop := context.WithCancel(ctx)
-	done, saved := make(chan struct{}), new(atomic.Bool)
+	saved := new(atomic.Bool)
 	d.Saved = func() { saved.Store(true) }
 	tr.resent, tr.demand, tr.stopDemand, tr.asked = repeat, &d, stop, tr.r.st.ask()
-	tr.demandDone, tr.demandSaved = done, saved
+	tr.demandSaved = saved
 	t.demands++
 	syncer := tr.r.syncer
 	t.running.Go(func() {
 		defer stop()
 		o, err := syncer.Cover(demandCtx, d)
-		// The answer goes before done closes: an exclusion's settle waits for done, so
-		// the loop has taken a fatal answer before the reader's turn drains it.
 		select {
 		case t.answers <- demandAnswer{reader: tr, demand: &d, outcome: o, err: err}:
 		case <-ctx.Done():
 		}
-		close(done)
 	})
 	return nil
 }
@@ -487,7 +459,7 @@ func (t *tail) takeAnswer(ctx context.Context, out chan<- TailFrame, a demandAns
 	if _, err := t.followEnded(ctx, out, a.reader); err != nil {
 		return err
 	}
-	walk, err := t.answered(ctx, a)
+	walk, err := t.answered(ctx, out, a)
 	if err != nil {
 		return err
 	}
@@ -507,7 +479,7 @@ func (t *tail) takeAnswer(ctx context.Context, out chan<- TailFrame, a demandAns
 // clock the reader's demands held. A failed demand is classified once (demandFailure).
 // An answer to a demand the reader no longer waits on, since it left the view or was
 // excluded, is dropped.
-func (t *tail) answered(ctx context.Context, a demandAnswer) (walk bool, err error) {
+func (t *tail) answered(ctx context.Context, out chan<- TailFrame, a demandAnswer) (walk bool, err error) {
 	tr, o := a.reader, a.outcome
 	if a.demand != tr.demand {
 		return false, nil
@@ -533,8 +505,8 @@ func (t *tail) answered(ctx context.Context, a demandAnswer) (walk bool, err err
 		if o.Cause == nil {
 			return false, errUnknownEnding
 		}
-		// The walk that follows, an exclusion's drain, the next resolve's or the next
-		// try's, crosses what the read proved.
+		// The walk that follows, the next resolve's or the next try's, crosses what the
+		// read proved.
 		tr.r.proved, tr.covered = o.Proved, nil
 		switch demandFailure(o) {
 		case failureFatal:
@@ -550,8 +522,7 @@ func (t *tail) answered(ctx context.Context, a demandAnswer) (walk bool, err err
 		case failureRetryable:
 			return t.outageFailed(tr, o), nil
 		case failureExcludes:
-			t.exclude(ctx, tr, readExclusion(tr.r.st, o.Cause))
-			return false, nil
+			return false, t.exclude(ctx, out, tr, readExclusion(tr.r.st, o.Cause))
 		}
 	case logsync.Replaced:
 		tr.covered = nil
