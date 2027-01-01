@@ -655,6 +655,7 @@ func TestAFollowWhoseClaimMetAnotherServerEndsThoughItsGETFailedAnotherWay(t *te
 		require.True(t, ended(hf))
 		assert.ErrorIs(t, hf.State().EndedBy, cluster.ErrIdentityMismatch)
 		assert.EqualValues(t, 1, gets.Load())
+		assert.Same(t, &move, hf.f.move, "a demand at the follow reads the claim's move")
 	})
 }
 
@@ -876,6 +877,51 @@ func TestAFollowWhoseLookForARestartCannotTellHandsNothing(t *testing.T) {
 		assert.ErrorContains(t, hf.State().Failure, "unavailable")
 		assert.Equal(t, new(posAt(30)), committed(hf))
 		assert.False(t, ended(hf))
+	})
+}
+
+// A follow's look for a restart met another server while the follow's GET, whose close
+// is held, stays open. Its holder learns what the follow ends by at once, before the
+// follow has ended.
+func TestAFollowWhoseLookMetAnotherServerTellsItsHolderBeforeItsGETCloses(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		started := web1Log
+		started.StartedAt = posAt(0).TS
+		locate := func(context.Context, Instance) (kubelet.Log, bool, error) { return started, true, nil }
+		b := backendUpTo(9)
+		var move kubelet.ServerMove
+		closing := make(chan struct{})
+		get := func(ctx context.Context, path string, q url.Values) (io.ReadCloser, error) {
+			if q.Get("previous") == "true" {
+				err := fmt.Errorf("reading: %w", cluster.ErrIdentityMismatch)
+				move.Note(err)
+				return nil, err
+			}
+			body, err := b.Get(ctx, path, q)
+			if err != nil {
+				return nil, err
+			}
+			return heldClose{body, closing}, nil
+		}
+		open := func(context.Context) (FollowClaim, error) {
+			return FollowClaim{Backend: kubelet.New(get), Move: &move, Release: func() {}}, nil
+		}
+		file, row := testFile(t, noJanitor)
+		reg := NewRegistry(file, locate, open, noGrace)
+		t.Cleanup(func() { _ = reg.Close() })
+		letClose := sync.OnceFunc(func() { close(closing) })
+		t.Cleanup(letClose)
+		hf := followOn(t, handleOn(t, reg, row, b), nil)
+		synctest.Wait()
+
+		require.False(t, ended(hf), "the follow's GET is closing")
+		assert.ErrorIs(t, hf.State().EndedBy, cluster.ErrIdentityMismatch)
+
+		letClose()
+		synctest.Wait()
+		assert.True(t, ended(hf))
+		assert.ErrorIs(t, hf.State().EndedBy, cluster.ErrIdentityMismatch)
 	})
 }
 

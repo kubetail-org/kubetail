@@ -564,6 +564,24 @@ func TestADemandAtAFollowThatMetAnotherServerNotesItForItsCaller(t *testing.T) {
 	assert.ErrorIs(t, move.Err(), cluster.ErrIdentityMismatch)
 }
 
+// A demand that relies on a connected follow whose claim met another server notes it
+// for its caller, though the follow has yet to publish it: its GET closes first.
+func TestADemandAtAConnectedFollowWhoseClaimMetAnotherServerNotesItForItsCaller(t *testing.T) {
+	t.Parallel()
+	reg, row, h := followed(t, web1Backend(), PageTries, nil)
+	var move, claimed kubelet.ServerMove
+	h.caller.Move = &move
+	f := webOneFollowedFrom30(t, reg, row, h)
+	f.move = &claimed
+	claimed.Note(cluster.ErrIdentityMismatch)
+
+	o, err := h.Cover(t.Context(), Demand{At: posAt(50), Dir: logline.Older, Want: 10, Keep: keepAll})
+	require.NoError(t, err)
+
+	assert.Equal(t, Covered, o.Ending)
+	assert.ErrorIs(t, move.Err(), cluster.ErrIdentityMismatch)
+}
+
 // A demand with no tries at a follow not yet connected fails with no wait.
 func TestADemandWithNoTriesAtAnUnconnectedFollowFailsAtOnce(t *testing.T) {
 	t.Parallel()

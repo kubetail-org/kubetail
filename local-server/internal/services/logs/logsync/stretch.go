@@ -268,6 +268,9 @@ func (h *Handle) atFollow(ctx context.Context, d Demand) (Outcome, bool, error) 
 		// one its caller met. Noted before the caller's end is read: a cancel that
 		// comes as the follow publishes it does not hide it.
 		h.caller.Move.Note(l.failure)
+		// The claim notes it first: the follow publishes its failure only once its
+		// GET has closed.
+		h.caller.Move.Note(f.move.Err())
 		// A demand whose ctx has ended gets no answer, whatever the follow would give.
 		if ctx.Err() != nil {
 			return Outcome{}, true, h.s.reg.callerEnded(ctx)

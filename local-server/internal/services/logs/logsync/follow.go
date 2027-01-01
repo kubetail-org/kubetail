@@ -34,6 +34,9 @@ import (
 // committed is the file's: a gap the janitor leaves below it is a live gap like any
 // other, since the follow will not send those lines again.
 type follow struct {
+	// move is where the follow's claim notes another server, nil for a claim that
+	// notes none.
+	move *kubelet.ServerMove
 	// view is the follow as of now. run's goroutine alone replaces it (publish), and
 	// anyone loads it.
 	view atomic.Pointer[followView]
@@ -259,6 +262,7 @@ func (s *syncer) startFollow(ctx context.Context, from *Edge, claim FollowClaim)
 		return nil, err
 	}
 	f := newFollow(p, tail, s.commits.Load())
+	f.move = claim.Move
 	f.holders = 1
 
 	reg.mu.Lock()
@@ -873,9 +877,14 @@ func (f *follow) worked() {
 }
 
 // State is how the follow's read is going now. The syncer reports; a tail holds the
-// outage clock and decides.
+// outage clock and decides. Another server the follow's claim met is what it ends by
+// from then on: the follow publishes it only once its GET has closed.
 func (h *Following) State() FollowState {
-	return h.f.view.Load().state
+	s := h.f.view.Load().state
+	if moved := h.f.move.Err(); moved != nil && s.EndedBy == nil {
+		s.EndedBy = moved
+	}
+	return s
 }
 
 // Changed closes when the follow next changes: its state, the place it reads from or
