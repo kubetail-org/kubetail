@@ -17,6 +17,7 @@ package logstore
 import (
 	"cmp"
 	"context"
+	"math"
 	"testing"
 	"time"
 
@@ -697,6 +698,117 @@ func TestATailGoesOnPastItsDroppedChunkInAChunkOfItsOwn(t *testing.T) {
 	assert.Equal(t, []Chunk{chunk(halfPast(4, 0), halfPast(4, 0))}, chunksOfStream(t, s, ids[0]))
 }
 
+// said is a line at p saying m.
+func said(p Pos, m string) Line { return Line{Pos: p, Message: m} }
+
+// streamLines is every line the stream id holds, oldest first.
+func streamLines(t *testing.T, s *Store, id int64) []Line {
+	t.Helper()
+	var out []Line
+	err := s.Read(t.Context(), func(r Reader) error {
+		return r.Lines(id, Pos{TS: math.MinInt64}, Pos{TS: math.MaxInt64}, func(l Line) bool {
+			out = append(out, l)
+			return true
+		})
+	})
+	require.NoError(t, err)
+	return out
+}
+
+// A tail that read second 2 before a rotation renumbered it writes none of its lines
+// there once a replacement holds it, and its chunk claims nothing across it, before and
+// after the replacement's eviction. The kubelet first served X, A, B, C at (1,0) to
+// (2,2) and Y at (3,0); the rotation left B, C and Y.
+func TestATailWritesNothingAtATimestampAReplacementHolds(t *testing.T) {
+	t.Parallel()
+	s, tick := newWriterStore(t, testRetention)
+	id := streamOf(t, s)
+	pings := subscribe(t, s, id)
+	tail := openTail(t, s, id, nil, false)
+	require.NoError(t, tail.Write(t.Context(), []Line{said(at(1, 0), "X"), said(at(2, 0), "A")}))
+	fire(t, tick)
+	testutil.Recv(t, pings, "the first batch's ping")
+	write(t, s, Fill{Stream: id, Lines: []Line{said(at(2, 0), "B"), said(at(2, 1), "C")}, Replace: true})
+
+	require.NoError(t, tail.Close(t.Context(), []Line{said(at(2, 1), "B"), said(at(2, 2), "C"), said(at(3, 0), "Y")}))
+
+	assert.Equal(t, new(at(3, 0)), tail.Committed())
+	assert.Equal(t, []Line{said(at(1, 0), "X"), said(at(2, 0), "B"), said(at(2, 1), "C"), said(at(3, 0), "Y")}, streamLines(t, s, id))
+	assert.Equal(t, []Chunk{chunk(at(1, 0), at(1, 0)), replaced(chunk(at(2, 0), at(2, 1))), chunk(at(3, 0), at(3, 0))}, chunksOfStream(t, s, id))
+
+	held, err := s.Chunks(t.Context(), id)
+	require.NoError(t, err)
+	require.NoError(t, s.Evict(t.Context(), held[1].ID, anyStamp))
+	assert.Equal(t, []Line{said(at(1, 0), "X"), said(at(3, 0), "Y")}, streamLines(t, s, id))
+	assert.Equal(t, []Chunk{chunk(at(1, 0), at(1, 0)), chunk(at(3, 0), at(3, 0))}, chunksOfStream(t, s, id))
+}
+
+// A tail whose batch ends at a replaced timestamp writes none of its lines there but
+// counts them as committed, with a ping, so whoever waits on them reads them again
+// through a fill. Its next batch goes on in a chunk of its own, linked to nothing.
+func TestATailGoesOnPastAReplacedTimestampInAChunkOfItsOwn(t *testing.T) {
+	t.Parallel()
+	s, tick := newWriterStore(t, testRetention)
+	id := streamOf(t, s)
+	write(t, s, Fill{Stream: id, Lines: lines(at(2, 0)), Replace: true})
+	pings := subscribe(t, s, id)
+	tail := openTail(t, s, id, nil, false)
+
+	require.NoError(t, tail.Write(t.Context(), lines(at(1, 0), at(2, 1))))
+	fire(t, tick)
+	testutil.Recv(t, pings, "the first batch's ping")
+	assert.Equal(t, new(at(2, 1)), tail.Committed())
+	assert.Equal(t, []Pos{at(1, 0), at(2, 0)}, positions(t, s, id))
+
+	require.NoError(t, tail.Write(t.Context(), lines(at(2, 2))))
+	fire(t, tick)
+	testutil.Recv(t, pings, "the ping of a batch left out whole")
+	assert.Equal(t, new(at(2, 2)), tail.Committed())
+	assert.Equal(t, uint64(2), tail.Commits())
+
+	require.NoError(t, tail.Close(t.Context(), lines(at(3, 0))))
+	assert.Equal(t, []Pos{at(1, 0), at(2, 0), at(3, 0)}, positions(t, s, id))
+	assert.Equal(t, []Chunk{chunk(at(1, 0), at(1, 0)), replaced(chunk(at(2, 0), at(2, 0))), chunk(at(3, 0), at(3, 0))}, chunksOfStream(t, s, id))
+}
+
+// A batch trimmed past a replaced timestamp has still committed the line left out
+// there, so whoever waits on it reads it through a fill.
+func TestABatchTrimmedPastAReplacedTimestampCommitsTheLineLeftOut(t *testing.T) {
+	t.Parallel()
+	s, _ := newWriterStore(t, testRetention)
+	row := app()
+	row.FinishedAt = second(2)
+	ids, err := s.PutStreams(t.Context(), []Stream{row})
+	require.NoError(t, err)
+	write(t, s, Fill{Stream: ids[0], Lines: lines(at(2, 0)), Replace: true})
+
+	tail := openTail(t, s, ids[0], nil, false)
+	require.NoError(t, tail.Close(t.Context(), lines(at(2, 1), at(9, 0))))
+
+	assert.Equal(t, []Pos{at(2, 0)}, positions(t, s, ids[0]))
+	assert.Equal(t, new(at(2, 1)), tail.Committed())
+}
+
+// A tail whose chunk the file refuses to close at a replaced timestamp fails.
+func TestATailFailsWhenTheFileRefusesItsCloseAtAReplacedTimestamp(t *testing.T) {
+	t.Parallel()
+	s, tick := newWriterStore(t, testRetention)
+	id := streamOf(t, s)
+	pings := subscribe(t, s, id)
+	tail := openTail(t, s, id, nil, false)
+	require.NoError(t, tail.Write(t.Context(), lines(at(1, 0))))
+	fire(t, tick)
+	testutil.Recv(t, pings, "the first batch's ping")
+	write(t, s, Fill{Stream: id, Lines: lines(at(2, 0)), Replace: true})
+	refuseClose(t, s)
+
+	require.NoError(t, tail.Write(t.Context(), lines(at(2, 1), at(3, 0))))
+	fire(t, tick)
+	testutil.Wait(t, tail.Failed(), "the tail's failure")
+
+	assert.ErrorContains(t, tail.Err(), "refused")
+}
+
 // A refused batch counts for nothing beside one that lands: no ping, and no bytes toward
 // the janitor's next sweep.
 func TestARefusedBatchIsNotCountedAsWritten(t *testing.T) {
@@ -730,8 +842,8 @@ func TestARefusedBatchIsNotCountedAsWritten(t *testing.T) {
 
 // A tail's write the file refuses or cannot run fails the tail and lands no line: the
 // read of the chunk it continues, its chunk's insert, the close of a chunk it ends, the
-// trim of its finished stream, the read of the instance after it, or the close of the
-// chunk that trim cut.
+// trim of its finished stream, the read of the instance after it, the lookup of a
+// replaced timestamp, or the close of the chunk that trim cut.
 func TestATailsWriteTheFileRefusesFailsTheTail(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
@@ -746,6 +858,7 @@ func TestATailsWriteTheFileRefusesFailsTheTail(t *testing.T) {
 		"its chunk's close":      {breakFile: refuseClose, last: true},
 		"the trim":               {breakFile: func(t *testing.T, s *Store) { refuse(t, s, "DELETE", "lines") }, finished: true},
 		"the next instance":      {breakFile: func(t *testing.T, s *Store) { alter(t, s, `ALTER TABLE streams RENAME COLUMN started_at TO gone`) }, want: "no such column"},
+		"the replaced lookup":    {breakFile: func(t *testing.T, s *Store) { alter(t, s, `ALTER TABLE chunks RENAME COLUMN is_replaced TO gone`) }, want: "no such column"},
 		"the trimmed close":      {breakFile: refuseClose, finished: true},
 	} {
 		t.Run(name, func(t *testing.T) {

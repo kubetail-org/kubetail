@@ -65,6 +65,7 @@ const (
 	stmtCloseChunk
 	stmtStampChunks
 	stmtStreamExists
+	stmtReplacedIn
 	stmtStreamBytes
 	stmtCandidates
 	stmtEmptyStreams
@@ -262,7 +263,11 @@ var statements = []sqlstmt.Statement{
 	stmtCloseOpenChunks: sqlstmt.OnWriter(`UPDATE chunks SET is_open = 0 WHERE is_open = 1`),
 	stmtCloseChunk:      sqlstmt.OnWriter(`UPDATE chunks SET is_open = 0 WHERE id = ?`),
 	stmtStreamExists:    sqlstmt.OnWriter(`SELECT 1 FROM streams WHERE id = ?`),
-	stmtStreamBytes:     sqlstmt.OnReader(`SELECT stream_id, sum(byte_count) FROM chunks GROUP BY stream_id`),
+	// Each timestamp from ?2 to ?3 a replacement holds: its chunk starts there, marked.
+	stmtReplacedIn: sqlstmt.OnWriter(`
+		SELECT DISTINCT from_ns FROM chunks
+		WHERE stream_id = ?1 AND pattern = '' AND from_ns BETWEEN ?2 AND ?3 AND is_replaced = 1`),
+	stmtStreamBytes: sqlstmt.OnReader(`SELECT stream_id, sum(byte_count) FROM chunks GROUP BY stream_id`),
 	// A never-read chunk goes before a read one: the oldest line first among the
 	// never-read, the oldest stamp first among the read.
 	stmtCandidates: sqlstmt.OnReader(`

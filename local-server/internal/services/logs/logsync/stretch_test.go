@@ -868,6 +868,43 @@ func TestADemandTheFollowSavesPastReadsTheGapBelowItsFirstLine(t *testing.T) {
 	assert.Len(t, b.Requests(), 1)
 }
 
+// A follow whose held lines the writer leaves out at a timestamp a replacement holds
+// does not strand the demand waiting on them: the writer counts them as committed, and
+// the queue reads from the backend the one the replacement does not hold. The log has
+// two lines at 10:00:42, and the replacement the first alone.
+func TestADemandAtLinesLeftOutAtAReplacedTimestampReadsThemAgain(t *testing.T) {
+	t.Parallel()
+	b := logstest.NewBackend()
+	b.Refused = asStatus
+	stamp42 := at(42 * time.Second).Format(logline.KubeletTimeFormat)
+	for n := range 60 {
+		b.Add(fmt.Sprintf("%s line %d", at(time.Duration(n)*time.Second).Format(logline.KubeletTimeFormat), n))
+		if n == 42 {
+			b.Add(stamp42 + " extra")
+		}
+	}
+	extra := logstore.Line{TS: posAt(42).TS, Ord: 1, Message: "extra"}
+	started := make(chan time.Duration, 16)
+	reg, row, h := followed(t, b, PageTries, timers(started, nil))
+	f := webOneFollowedFrom30(t, reg, row, h)
+	_, err := reg.file.Write(t.Context(), []logstore.Fill{{Stream: row, Lines: web1Lines(42, 42), Replace: true}}, false)
+	require.NoError(t, err)
+	held := append(web1Lines(41, 42), extra)
+	receive(f, held)
+
+	done := covering(t.Context(), h, newerFrom(42))
+	testutil.Recv(t, started, "the demand's wait")
+	require.NoError(t, f.read().tail.Write(t.Context(), held))
+
+	a := testutil.Recv(t, done, "the demand's end")
+	require.NoError(t, a.err)
+	assert.NotEqual(t, Failed, a.o.Ending)
+	assert.Equal(t, &extra.Pos, f.read().tail.Committed())
+	_, lines := saved(t, reg, row)
+	assert.Contains(t, lines, extra)
+	assert.NotEmpty(t, b.Requests())
+}
+
 // What a demand does is a function of one look at the follow. A timer that has fired
 // fails it only where the look finds nothing else.
 func TestAViewsStep(t *testing.T) {
