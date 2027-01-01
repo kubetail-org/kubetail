@@ -95,8 +95,7 @@ the padding going older. A first page from the end with a counted `After` reads 
 `Until` the same way: the padding going newer, and the range going older.
 
 - **Both share one resolve of the scope**, so they read the same streams.
-- **The newer read goes first.** The older read then sizes its windows from the rate of the lines
-  the newer read found.
+- **The newer read goes first.** The older read then knows the newer read's first line.
 - **They join at `Since`.** The older read's first window links up to the newer read's first
   line (`Demand.Up`), while that line is still the gap's newer edge. So the file holds one span
   across `Since`, with no line twice.

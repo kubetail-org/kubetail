@@ -19,7 +19,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"time"
 
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/kubelet"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
@@ -30,16 +29,15 @@ import (
 // one GET over a stretch of the log, newest window first, its lines oldest first. e is
 // the saved lines at the gap's edges, and l the demand's limits. Off the log's end,
 // with no line above, the first window reads with tailLines; under a line or a bound,
-// it is a window of time ending there, sized from the rate of the saved lines above
-// the gap (e.near). The read locates the instance before every GET.
+// it is a window of time ending there. The read locates the instance before every GET.
 //
 //   - A window is written when it completes, and links up to the window newer than it,
 //     or to the line the demand goes on from where the file holds it. An empty window
 //     writes nothing: the window older than it links up over it.
 //   - The first window ends at the line the demand goes on from, which it joins as
 //     forward does, by the message the file holds of it, else by d.From's sum.
-//   - A window cut part way is an island, linked to nothing: the lines between it and
-//     the point were never read.
+//   - A window cut part way is dropped: the lines between it and the point were never
+//     read, so it writes nothing and proves nothing.
 //   - The read goes on, window by window, until the file holds d.Want kept lines past
 //     d.At, plus one, which says more lie older, or until the gap ends. The rest of
 //     the gap below stays a live gap.
@@ -52,9 +50,8 @@ import (
 //   - Proved holds each range between two windows' lines, and between the newest
 //     line and d.At, which the read served no line in, though a link records it.
 //   - A demand whose ctx ends stops the read once the window it is in has ended, and
-//     that window is written: a window cut part way is written as an island, and the
-//     read sends no GET after. The read and its writes outlive the demand by
-//     WriteGrace.
+//     that window is written, or dropped where it was cut part way, and the read sends
+//     no GET after. The read and its writes outlive the demand by WriteGrace.
 //   - A read that l or a loud second cuts ends Cut (backwardRead.cut). The read
 //     spends its limits, and reads one window past them: the one-second window, so a
 //     demand whose limits are spent still reads one.
@@ -107,8 +104,6 @@ func (s *syncer) backward(ctx context.Context, h *Handle, d Demand, e edges, l *
 		// The file is to hold Want kept lines past d.At, plus one, which says more lie
 		// older.
 		Batch: int64(d.Want + 1),
-		Keep:  func(rec logline.Record) bool { return d.Keep(rec.Timestamp.UnixNano(), rec.Message) },
-		Near:  e.near,
 		More: func(rctx context.Context) bool {
 			select {
 			case ok := <-answers:
@@ -121,8 +116,8 @@ func (s *syncer) backward(ctx context.Context, h *Handle, d Demand, e edges, l *
 			if err := s.servesAsRead(rctx, h, log); err != nil {
 				return fmt.Errorf("%w: %w", errCheck, err)
 			}
-			// The read replaces a window cut part way without asking More. The demand is
-			// looked at after the locate, which may outlast it.
+			// A window cut part way is read again without asking More. The demand is looked
+			// at after the locate, which may outlast it.
 			return ctx.Err()
 		},
 	}
@@ -149,7 +144,6 @@ func (s *syncer) backward(ctx context.Context, h *Handle, d Demand, e edges, l *
 	for it := range r.Lines.Chan() {
 		switch {
 		case it.WindowCut:
-			werr = b.island(rctx, lines, it.CutIn)
 			lines = nil
 		case it.WindowEnd:
 			nj, werr = b.window(rctx, lines)
@@ -351,8 +345,8 @@ func (b *backwardRead) unjoined(ctx, rctx context.Context, nj *notJoined) (Outco
 //     the next reads on below it. Proved holds the second up to the oldest line written,
 //     though the read left lines there, so the walk to the edge passes over them.
 //
-// A read cut with no window complete has no edge: the tailLines window off the log's
-// end held no whole line.
+// A read cut with no window complete would have no edge. The reader never cuts one so:
+// at its limits it reads the one-second window first.
 func (b *backwardRead) cut(r *kubelet.Read) Outcome {
 	cause := errSpent
 	if r.Err != nil {
@@ -360,7 +354,7 @@ func (b *backwardRead) cut(r *kubelet.Read) Outcome {
 	}
 	switch {
 	case r.Stop.IsZero():
-		// The one Cut with no edge, which fails the page (errCutWithNoEdge).
+		// A Cut with no edge, which fails the page (errCutWithNoEdge).
 		return b.finish(Outcome{Ending: Cut, Cause: cause})
 	case r.Stop.IsMoment():
 		edge := logstore.Pos{TS: r.Stop.Timestamp.UnixNano()}
@@ -419,19 +413,6 @@ func (b *backwardRead) window(ctx context.Context, lines []logstore.Line) (*notJ
 	return stop, nil
 }
 
-// island writes the lines of a window cut part way in the second cutIn, linked to
-// nothing. A line at either edge of the gap stays the chunk's that holds it. The
-// lines of cutIn are left out: a later window reads that second whole, or the read
-// stops there as too loud, and a read going older saves no line of a loud second
-// (G23).
-func (b *backwardRead) island(ctx context.Context, lines []logstore.Line, cutIn time.Time) error {
-	lines = slices.DeleteFunc(lines, func(l logstore.Line) bool {
-		return b.e.past != nil && l.Pos.Compare(b.e.past.Pos) <= 0 || b.e.from != nil && l.Pos.Compare(b.e.from.Pos) >= 0 ||
-			l.TS >= cutIn.UnixNano()
-	})
-	return b.write(ctx, logstore.Fill{Stream: b.s.row, Lines: lines})
-}
-
 // write files f, if it is worth a write (worthWriting).
 func (b *backwardRead) write(ctx context.Context, f logstore.Fill) error {
 	if !worthWriting(f) {
@@ -442,24 +423,6 @@ func (b *backwardRead) write(ctx context.Context, f logstore.Fill) error {
 	}
 	b.d.saved(f)
 	return nil
-}
-
-// rateAbove is the rate of row's saved lines above gap in rd, sampled oldest first from
-// the first line of the chunk the gap ends at, the test of a line d's: what a backward
-// read sizes its first window of time from. It is nil with too few lines to measure.
-func rateAbove(rd logstore.Reader, row int64, d Demand, gap logstore.Gap) (*kubelet.Rate, error) {
-	need := int64(d.Want + 1)
-	var sample kubelet.Sample
-	err := rd.Lines(row, gap.Before.Prev(), logstore.Newest, func(l logstore.Line) bool {
-		ts := time.Unix(0, l.TS)
-		sample.Add(ts, kubelet.WireBytes(ts, l.Message), d.Keep(l.TS, l.Message))
-		return sample.Short(need)
-	})
-	rate, ok := sample.Rate()
-	if err != nil || !ok {
-		return nil, err
-	}
-	return &rate, nil
 }
 
 // errCheck is a read the check before one of its GETs ended, which could not locate

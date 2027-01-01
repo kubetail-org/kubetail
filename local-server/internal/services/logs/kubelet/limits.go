@@ -26,9 +26,8 @@ type Quota struct {
 	Stream int64
 	Gets   int
 	Query  int64
-	// window is the most a later window is sized to hold, and minWindow the least:
-	// under it the stream is cut, and a stopped window is replaced by the
-	// one-second window.
+	// window is the most a later window's target is, and minWindow the least: under it
+	// the stream is cut, and a stopped window is read again as the one-second window.
 	Window, MinWindow int64
 	// part is the runtime's part size, the most a line of tailLines counts holds.
 	Part int64
@@ -72,7 +71,7 @@ func (p *Pool) Load() int64 {
 	return p.left
 }
 
-// target is what a window reading from the pool is sized to hold: a quarter of the
+// target is the target of a window reading from the pool: a quarter of the
 // stream's share of what is left, at most most.
 func (p *Pool) target(most int64) int64 {
 	p.mu.Lock()
@@ -164,7 +163,7 @@ func (l *Limits) get() {
 	}
 }
 
-// target is the bytes the stream's next window of time is sized to hold: a quarter
+// target is a quarter of what the stream's next window of time reserves: a quarter
 // of what is left of the allowance for its first, else the pool's target under most.
 func (l *Limits) target() int64 {
 	switch {
@@ -177,7 +176,7 @@ func (l *Limits) target() int64 {
 }
 
 // take is the target of the stream's next window of time, with four times it
-// reserved, the most the window reads before it is stopped as too busy.
+// reserved, which a wide window is stopped at.
 func (l *Limits) take() int64 {
 	var target int64
 	switch {
@@ -194,7 +193,7 @@ func (l *Limits) take() int64 {
 	return target
 }
 
-// most is the most a later window is sized to hold: c.window, or what is left of the
+// most is the most a later window's target is: c.window, or what is left of the
 // stream's bytes when that is less.
 func (l *Limits) most() int64 {
 	return min(l.caps.Window, l.caps.Stream-l.Spent)
@@ -236,7 +235,7 @@ func (l *Limits) UsedUp() bool {
 }
 
 // reached is whether the stream is cut at the end of a window: it is used up, or its
-// next window would be sized under the least.
+// next window's target would be under the least.
 func (l *Limits) reached() bool {
 	return l != nil && (l.UsedUp() || l.target() < l.caps.MinWindow)
 }

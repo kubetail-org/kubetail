@@ -31,13 +31,14 @@ Every example uses `web-1`, with a line every second from 10:00:00 to 10:00:59.
 ### 1. Windows
 
 A backward read is a run of **windows**. Each is one GET over a stretch of time, newest window
-first. The lines inside a window arrive oldest first. `kubelet` already sizes the windows from
-nearby rates (`sizing.go`), and reads the first one off the log's end with `tailLines`.
+first. The lines inside a window arrive oldest first. `kubelet` sizes the windows by a fixed rule
+([ADR](../../../local-server/docs/adr/2027-01-01-size-a-backward-reads-windows-by-a-fixed-rule.md)),
+and reads the first one off the log's end with `tailLines`.
 
 - **A window links up, and counts, only when it completes.** Its newest line then joins the chunk
   above it.
-- **A window cut part way is an island**: a chunk linked to nothing. The lines between its last
-  line and the window's end were never read.
+- **A window cut part way is dropped.** The lines between its last line and the window's end were
+  never read, so it writes nothing and proves nothing.
 - **An empty window writes nothing.** The window older than it links up over it.
 - **The read's link down is written once it ends.**
 - **A window is written when it completes**, before the read has ended, so a syncer holds about
@@ -46,8 +47,6 @@ nearby rates (`sizing.go`), and reads the first one off the log's end with `tail
 - **A finished instance's first window, read from the end, marks its newest chunk at-end.** A
   first window cut part way does not: it may not hold the log's last line.
 - **A read that reaches the log's first line** marks its oldest chunk at-beginning.
-- **A read that needs the rate of the lines above its gap and cannot sample it fails.** It does
-  not guess.
 
 A demand going older says how many kept lines it wants. The read goes on, window by window, until
 the file holds that many past the demand's place, or the gap ends.
@@ -63,7 +62,7 @@ With a grep that matches few lines, a page needs many windows to find its lines.
 - **The read goes on until the file holds the page's kept lines plus one**, the one that says
   more lies older.
 - **A grep with no match reads back to the log's first line.**
-- **Windows are sized by bytes**, from the lines next to the point, not by the count of matches.
+- **Windows are not sized by the count of matches.** One widens by the lines it held, kept or not.
 
 ### 3. The page
 
@@ -147,12 +146,9 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
      never sees the lines before it, and one its context ended proved nothing.
    - A tailLines window with no whole line, though the probe before it found one, may
      be a log rotated under the read or a log whose end is one message still being
-     written. The read probes and reads the window again, up to `tailTries` times,
-     while the stream's limits last: a log found empty is at its beginning, one whose
-     every window holds no whole line fails the read (`errNoWholeLine`), which panics
-     until step 8 builds a failed read, and one whose limits run out is cut short.
-     Only that window tries again (`tailWindow`'s `again`), never an error a check
-     passes on.
+     written. It fails the read (`errNoWholeLine`), a transient failure: the demand's
+     next try ([step 8](8-failures.md)) probes the log and reads the window again, and a
+     log found empty is at its beginning.
    - `kubelet.Options.Check` is asked before every GET of a read. The syncer locates
      its instance there, so a backward read locates before each of its GETs.
    - A demand whose context ends writes nothing.
@@ -160,26 +156,25 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
      The seeded tests from the end (case 5) wait for task 4: their windows reach past
      the log's end, where a window holds no line.
    - `graph/logs_fetch_test.go` passes, and loses its `pending` tag.
-4. **Windows of time.** Links, islands, the empty window, the stop between windows.
+4. **Windows of time.** Links, dropped windows, the empty window, the stop between windows.
    Status: Done ([#2893](https://github.com/kubetail-org/kubetail/pull/2893)).
 
    - A demand going older reads window by window. Each window is written when it
      completes, linked up to the window newer than it, or to the line the demand goes
      on from. An empty window writes nothing, and the window older than it links up
-     over it. A window cut part way is an island, linked to nothing.
+     over it. A window cut part way is dropped.
    - The read is asked before each GET after a window (`Options.More`), and goes on
      until the completed windows hold `Want` kept lines plus one, or the gap ends.
    - A whole read links down from the window that reached the chunk below the gap, or
      marks the oldest chunk at-beginning once the read ends.
    - A finished instance's newest line marks its chunk at-end, though the first window
      off the end, which leaves out the moment it began in, holds no line.
-   - The first window of time is sized from `Options.Near`, the rate of the saved lines
-     above the gap (`rateAbove`, read with the gap's edges), else `defaultReach`.
+   - The first window of time reaches back `defaultReach`.
    - The read and its writes outlive the demand by `WriteGrace`. A demand cancelled
      inside a window stops the read once that window has ended and been written
-     (case 12). A window cut part way is written as an island, and the read sends no
-     GET after: the check before each GET refuses once the demand has ended, since a
-     cut window is replaced without asking `More`.
+     (case 12). After a window cut part way the read sends no GET: the check before each
+     GET refuses once the demand has ended, since a cut window is read again without
+     asking `More`.
    - `built.backward` is on in `seeded_test.go`, and the seeded runs read under the
      default quota.
    - Cases 4 to 13 pass. Case 4 runs through the service
@@ -206,7 +201,7 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 
 8. A demand for 20 lines before 10:00:59 leaves at least 20 saved lines ending at 10:00:59, in
    one span.
-9. A window whose GET is cut after half its lines leaves an island.
+9. A window whose GET is cut after half its lines writes none of them.
 10. A window with no line writes nothing, and the next older window links up over it.
 11. A demand that reaches the log's first line marks the oldest chunk at-beginning.
 12. A demand cancelled inside a window stops only when that window has ended.

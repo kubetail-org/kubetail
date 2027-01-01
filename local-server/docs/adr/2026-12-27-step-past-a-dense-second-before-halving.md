@@ -2,7 +2,7 @@
 title: Step past a dense second before halving toward the point
 date: 2026-12-27
 scope: local-server
-status: Accepted
+status: Superseded by [size-a-backward-reads-windows-by-a-fixed-rule](2027-01-01-size-a-backward-reads-windows-by-a-fixed-rule.md)
 ---
 
 # Step past a dense second before halving toward the point

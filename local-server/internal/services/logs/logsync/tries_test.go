@@ -238,9 +238,7 @@ func TestATryReadsWhatIsLeftOfTheDemandsPadding(t *testing.T) {
 
 // A backward window that breaks, then works: the windows that completed are kept, the
 // broken one is read again whole, and the file holds each line once. The window read
-// again links up to the windows that completed. With nothing left to keep, the try
-// reads for the one line that says more lie older, so its window may halve and leave
-// an island below.
+// again links up to the windows that completed.
 func TestABackwardWindowThatBreaksIsReadAgainWhole(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -268,8 +266,8 @@ func TestABackwardWindowThatBreaksIsReadAgainWhole(t *testing.T) {
 	})
 }
 
-// A backward read whose window of time from 10:00:05 completes empty, then breaks:
-// the next try reads on below 10:00:05, and links its lines up over the empty
+// A backward read whose window of time from 10:00:30 completes empty, then breaks:
+// the next try reads on below 10:00:30, and links its lines up over the empty
 // window to the line above it. The demand proves the empty window once.
 func TestABackwardTryGoesOnBelowTheEmptyWindowsThatCompleted(t *testing.T) {
 	t.Parallel()
@@ -280,7 +278,7 @@ func TestABackwardTryGoesOnBelowTheEmptyWindowsThatCompleted(t *testing.T) {
 			b.Add(fmt.Sprintf("%s line %d", at(time.Duration(n)*time.Second).Format(logline.KubeletTimeFormat), n))
 		}
 		b.Refused = asStatus
-		// The probe, the window from 10:00:50, the empty window from 10:00:05, then the
+		// The probe, the window from 10:00:50, the empty window from 10:00:30, then the
 		// window below breaks.
 		b.Script(logstest.Answer{}, logstest.Answer{}, logstest.Answer{}, unavailable())
 
@@ -289,16 +287,73 @@ func TestABackwardTryGoesOnBelowTheEmptyWindowsThatCompleted(t *testing.T) {
 
 		requests := b.Requests()
 		require.Greater(t, len(requests), 5)
-		assert.Equal(t, "2026-10-18T10:00:05Z", requests[2].Get("sinceTime"))
+		assert.Equal(t, "2026-10-18T10:00:30Z", requests[2].Get("sinceTime"))
 		// The next try's probe, then its windows.
 		for _, q := range requests[5:] {
-			assert.Less(t, q.Get("sinceTime"), "2026-10-18T10:00:05Z", "the next try reads below the empty window")
+			assert.Less(t, q.Get("sinceTime"), "2026-10-18T10:00:30Z", "the next try reads below the empty window")
 		}
 		assert.Equal(t, Covered, o.Ending)
 		spans := spansOf(t, reg, row)
 		require.Len(t, spans, 1)
 		assert.Equal(t, posAt(59), spans[0].To)
-		assert.Contains(t, o.Proved, Proved{From: posAt(5), To: posAt(59).Prev()})
+		assert.Contains(t, o.Proved, Proved{From: posAt(30), To: posAt(59).Prev()})
+	})
+}
+
+// A log that rotates under a backward read gives its first window no line, which fails
+// the read. The next try, its probe included, reads the log's new lines.
+func TestABackwardReadOfALogRotatedUnderItIsReadAgain(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		b := web1Backend()
+		get := func(ctx context.Context, path string, q url.Values) (io.ReadCloser, error) {
+			switch len(b.Requests()) {
+			case 1:
+				// Before the tailLines window.
+				b.Clear()
+			case 2:
+				// Before the next try's probe.
+				b.Add(stamped(70*time.Second, web1Line(70).Message))
+			}
+			return b.Get(ctx, path, q)
+		}
+		reg, row := testRegistry(t, noJanitor, servesWeb1)
+		h, err := reg.Handle(row, web1, Caller{Backend: kubelet.New(get), Tries: PageTries})
+		require.NoError(t, err)
+		defer h.Release()
+
+		o, err := h.Cover(t.Context(), older(logstore.Newest, 10))
+		require.NoError(t, err)
+
+		assert.Equal(t, Covered, o.Ending)
+		chunks, lines := saved(t, reg, row)
+		assert.Equal(t, web1Lines(70, 70), lines)
+		require.Len(t, chunks, 1)
+		assert.True(t, chunks[0].AtBeginning)
+	})
+}
+
+// A log whose last lines are one message still being written gives a backward read's
+// first window no whole line, try after try: the demand ends Failed, read-failed, with
+// no edge, once its tries are spent, a probe and a window each (G26).
+func TestABackwardReadOverAnUnfinishedMessageFailsOnceItsTriesAreSpent(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		reg, row := testRegistry(t, noJanitor, servesWeb1)
+		b := web1Backend()
+		for range 11 {
+			b.AddPart(stamped(time.Minute, "part"))
+		}
+
+		o, err := triedOn(t, reg, row, b, PageTries).Cover(t.Context(), older(logstore.Newest, 10))
+		require.NoError(t, err)
+
+		assert.Equal(t, Failed, o.Ending)
+		assert.Nil(t, o.Edge)
+		assert.Equal(t, refusal.CodeReadFailed, codeOf(o.Cause))
+		assert.Len(t, b.Requests(), 6)
+		_, lines := saved(t, reg, row)
+		assert.Empty(t, lines)
 	})
 }
 
@@ -688,6 +743,41 @@ func TestADemandEndsWithItsContextBetweenTries(t *testing.T) {
 
 		assert.ErrorIs(t, <-done, context.Canceled)
 		assert.Len(t, b.Requests(), 1)
+	})
+}
+
+// A demand going older whose context ends while its second try's probe is in flight, the
+// first try having found the log rotated under it, sends no GET after the probe, writes
+// nothing and ends with its context's error.
+func TestADemandOlderCancelledDuringItsSecondTrysProbeEndsWithItsContext(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		b := web1Backend()
+		get := func(ctx context.Context, path string, q url.Values) (io.ReadCloser, error) {
+			switch len(b.Requests()) {
+			case 1:
+				// Before the first try's window.
+				b.Clear()
+			case 2:
+				// The second try's probe is answered with a line, after the cancel.
+				b.Add(stamped(70*time.Second, web1Line(70).Message))
+				cancel()
+			}
+			return b.Get(ctx, path, q)
+		}
+		reg, row := testRegistry(t, noJanitor, servesWeb1)
+		h, err := reg.Handle(row, web1, Caller{Backend: kubelet.New(get), Tries: PageTries})
+		require.NoError(t, err)
+		defer h.Release()
+
+		_, err = h.Cover(ctx, older(logstore.Newest, 10))
+
+		require.ErrorIs(t, err, context.Canceled)
+		assert.Len(t, b.Requests(), 3)
+		chunks, _ := saved(t, reg, row)
+		assert.Empty(t, chunks)
 	})
 }
 

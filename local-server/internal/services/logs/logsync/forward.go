@@ -499,9 +499,6 @@ type edges struct {
 	// demand's direction: newer, that chunk's first line; older, its last. Nil when
 	// the demand's range ends before it or no chunk is there.
 	past *logstore.Line
-	// near is the rate of the saved lines above a gap a demand reads older, nil with
-	// none to measure (rateAbove).
-	near *kubelet.Rate
 }
 
 // edgesOf is the edges of gap, which d stands in, as rd holds row.
@@ -526,9 +523,6 @@ func edgesOf(rd logstore.Reader, row int64, d Demand, gap logstore.Gap) (edges, 
 	}
 	if err == nil && past != nil {
 		e.past, err = lineAt(rd, row, *past)
-	}
-	if err == nil && older && !gap.Newest() {
-		e.near, err = rateAbove(rd, row, d, gap)
 	}
 	return e, err
 }

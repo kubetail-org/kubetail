@@ -84,16 +84,16 @@ words. The sentinels a scope raises (`ErrNoCache`, `ErrSyncing`, `ErrTooMany`) l
   server) fails the page or tail; denied (403) and gone (pod NotFound) end one instance, ended
   (other <500) fails it; transient (5xx, 408, 429, no answer, any error with no status) is tried
   again (`logsync.Tries`); limit (`LoudSecond`, checked first) stops at a too-loud second.
-- **A backward read sizes its windows from nearby rates** (`sizing.go`) and **a page reads within
-  limits** (`limits.go`). → [ADR: backward log reads
-  assume normal logs](../../../docs/adr/2026-10-18-backward-reads-assume-normal-logs.md).
-  - A window counts each line as the body carried it, before cleaning; a rate from the file
-    estimates that (`WireBytes`).
+- **A backward read sizes its windows by a fixed rule**
+  ([ADR](../../../docs/adr/2027-01-01-size-a-backward-reads-windows-by-a-fixed-rule.md)) and **a page
+  reads within limits** (`limits.go`,
+  [ADR](../../../docs/adr/2026-10-18-backward-reads-assume-normal-logs.md)).
+  - A window counts each line as the body carried it, before cleaning.
   - A reservation is charged, not enforced. A fill reads no gap past its stream's bytes or GETs,
     and gives back what it holds when it ends (`Limits.Ended`).
-  - A backward read checks its limits only between windows; a window begun or replaced past them
-    is the one-second window. A forward read is cut inside its GET, never before its first line in
-    range.
+  - A backward read checks its limits only between windows; a window begun or read again past
+    them is the one-second window. A forward read is cut inside its GET, never before its first
+    line in range.
   - **Every cut has an edge**: a line, an empty window's start or a loud second's end or start.
   - A second past 1 MiB is a `LoudSecond`. The page is cut at that second, names the stream in a
     `stream-skipped` notice, and is never refused for it. Going older it reads none of it. A cut's
@@ -133,9 +133,9 @@ owns the log store and is the cluster service's `CacheFileOwner`.
   - A forward read is one window: its first batch links down, its last links up only when it read
     its range whole, and is cancelled once the stream holds the page.
   - A backward read's windows arrive newest first. A window links up, and counts toward the page,
-    only when it completes; one cut part way is an island linked to nothing. The read's link down
-    is written once it ends. `AtEnd` goes only on a completed first window. A backward read stops
-    between windows (`Options.More`), never inside one.
+    only when it completes; one cut part way is dropped. The read's link down is written once it
+    ends. `AtEnd` goes only on a completed first window. A backward read stops between windows
+    (`Options.More`), never inside one.
   - A first page reads newer first; the older links up to its first line
     (`logsync.Demand.Up`) where Seen placed no line.
 - **A page never passes lines a stream did not read**: a Cut or Replaced stop becomes the cut,

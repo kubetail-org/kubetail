@@ -173,10 +173,10 @@ fakes are held to on every test run, and a test that holds real kubelets to it.
   minor version for a backport, and holds what an older kubelet gives instead, or a list of the
   answers it may give. The fakes answer as the newest.
 - **The fakes changed to match the table.** Both fakes write each time with nine fractional
-  digits, as the kubelet does, and so does `logstest.Stamped`; `kubelet.WireBytes` counts that
-  width too. Both refuse the previous log of a container that has not restarted with the
-  kubelet's 400. `AddPart` writes a part of a message still being written, and a follow
-  remembers whether its last record ended a line.
+  digits, as the kubelet does, and so does `logstest.Stamped`. Both refuse the
+  previous log of a container that has not restarted with the kubelet's 400. `AddPart` writes a
+  part of a message still being written, and a follow remembers whether its last record ended a
+  line.
 - **What kind showed** (1.21.14, 1.25.3, 1.25.16, 1.28.15, 1.29.14 and 1.35.0):
   - A rotation cuts the message the runtime is writing, however short: the old file ends with a
     part, the new one opens with the rest (G51).

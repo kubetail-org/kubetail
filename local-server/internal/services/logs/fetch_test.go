@@ -3541,6 +3541,35 @@ func TestAPageReadOlderSkipsALoudSecondAndReadsBelowIt(t *testing.T) {
 	}
 }
 
+// Pages older from 10:00:30.5 over web-1, which writes over the loud limit at 10:00:29,
+// under two lines at 10:00:30.1 and 10:00:30.2: windows that reach past the second are
+// stopped at it, and the one-second window above it gives the two lines. The first page
+// shows them and names the second, and its Prev shows the line below it: each line is
+// given once, and the second is named once (G18, G23).
+func TestPagesOlderFromInsideTheSecondAboveALoudOneGiveItsLinesOnce(t *testing.T) {
+	t.Parallel()
+	s := secondsServer(map[string][]int{"prod/web-1/app": {10, 29}}, map[string]int{"prod/web-1/app": 29}, 100)
+	for _, d := range []time.Duration{30100 * time.Millisecond, 30200 * time.Millisecond} {
+		s.Add("prod/web-1/app", at(d).Format(logline.KubeletTimeFormat)+" quiet "+d.String())
+	}
+	svc, _ := serviceOver(t, sharedMirror(t), s)
+	svc.set.quota = quotaOf(kubelet.Quota{Second: 1 << 10})
+
+	pages := pagesFrom(t, svc, FetchRequest{Sources: web1Scope.Sources, PageFrom: PageFromLast, Until: timeAt(30500 * time.Millisecond), PageSize: 500})
+
+	var shown [][]string
+	for _, p := range pages {
+		var msgs []string
+		for _, rec := range p.Records {
+			msgs = append(msgs, rec.Message)
+		}
+		shown = append(shown, msgs)
+	}
+	require.Equal(t, [][]string{{"quiet 30.1s", "quiet 30.2s"}, {"10"}}, shown)
+	assert.Equal(t, []Notice{servedLoudNotice("web-1", 29)}, noticesOf(pages))
+	assert.Empty(t, pages[1].Notices)
+}
+
 // Over web-1, a line a second from 10:00:00 to 10:00:59 and over the loud limit at
 // 10:00:30, three traversals of one file. Pages newer show the lines of the second
 // read before the limit and name web-1 once. Pages older from the end then read none of
