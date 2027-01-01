@@ -3,6 +3,7 @@ title: Size a backward read's windows by a fixed rule
 date: 2027-01-01
 scope: local-server
 status: Accepted
+amended_by: [Give each container a flat share of a page's budget](2027-01-01-give-each-container-a-flat-share-of-a-pages-budget.md)
 ---
 
 # Size a backward read's windows by a fixed rule

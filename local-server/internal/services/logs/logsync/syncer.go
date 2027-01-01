@@ -199,8 +199,8 @@ func (s *syncer) serve(ctx context.Context, req request) (a answer) {
 }
 
 // cover reads what d asks for of the gap it stands in, as the file holds it now, under
-// l, the demand's limits. Limits that have sent their GETs or spent their stream's
-// bytes (kubelet.Limits.UsedUp) read no gap: the demand ends Cut where it stands, at
+// l, the demand's limits. Limits that have sent their GETs or spent their bytes
+// (kubelet.Limits.UsedUp) read no gap: the demand ends Cut where it stands, at
 // d.At, or where d.At is no line it read, the nearest cut place back from it
 // (nearestCutPlace).
 //

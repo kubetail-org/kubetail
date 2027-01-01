@@ -89,8 +89,9 @@ words. The sentinels a scope raises (`ErrNoCache`, `ErrSyncing`, `ErrTooMany`) l
   reads within limits** (`limits.go`,
   [ADR](../../../docs/adr/2026-10-18-backward-reads-assume-normal-logs.md)).
   - A window counts each line as the body carried it, before cleaning.
-  - A reservation is charged, not enforced. A fill reads no gap past its stream's bytes or GETs,
-    and gives back what it holds when it ends (`Limits.Ended`).
+  - Each instance has its own share of the query's bytes, fixed at the start
+    ([ADR](../../../docs/adr/2027-01-01-give-each-container-a-flat-share-of-a-pages-budget.md)).
+    Past its bytes or GETs a fill reads no gap, but the first GET and a retry always run.
   - A backward read checks its limits only between windows; a window begun or read again past
     them is the one-second window. A forward read is cut inside its GET, never before its first
     line in range.

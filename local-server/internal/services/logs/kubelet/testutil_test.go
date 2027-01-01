@@ -120,7 +120,7 @@ var (
 )
 
 // limitsOf is the limits of a query's one stream under c.
-func limitsOf(c Quota) *Limits { return QueryLimits(c, 1)[0] }
+func limitsOf(c Quota) *Limits { return QueryLimits(c, 1) }
 
 // newLogServer is a fake log server whose refusals are the status errors a claim
 

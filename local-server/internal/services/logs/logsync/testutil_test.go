@@ -186,7 +186,7 @@ func tailHandleOn(t *testing.T, reg *Registry, row int64, b *logstest.Backend, q
 // limitsOf is the limits of a query of one stream under q, whose windows hold any
 // size, its second loud past second bytes and none with zero.
 func limitsOf(q kubelet.Quota) *kubelet.Limits {
-	return kubelet.QueryLimits(quotaOf(q), 1)[0]
+	return kubelet.QueryLimits(quotaOf(q), 1)
 }
 
 // quotaOf is q with limitsOf's value in each zero field but Query.

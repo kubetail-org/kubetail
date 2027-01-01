@@ -716,15 +716,16 @@ Example: `web-1` writes 3 MiB at 10:00:07. A first page from the end shows 10:00
 **A page downloads a bounded amount, and running out of that budget is never a failure.**
 Guarantee, any history.
 
-A page has limits on the bytes it downloads and the requests it sends, shared by the view's
-containers. A page that runs out answers the lines it has, with a cursor to go on from. The
-next page reads on with fresh limits. A limit never excludes an instance and never makes a page
-an error.
+A page has limits on the bytes it downloads and the requests it sends. Each instance the page
+reads gets an equal share of the page's bytes, fixed when the page starts, and its own count of
+requests. A page that runs out answers the lines it has, with a cursor to go on from. The next
+page reads on with fresh limits. A limit never excludes an instance and never makes a page an
+error.
 
 Every page moves forward (G19), and no instance is left unread for lack of budget: an instance
-the page needs a read from gets one. To keep that, each instance has a reserve the shared
-budget cannot spend: one line toward newer lines, or one second of log toward older ones. A
-try that fails has spent its reserve, and the next try gets another.
+the page needs a read from gets one. To keep that, each instance has a reserve beyond its
+share: one line toward newer lines, or one second of log toward older ones. A try that fails has
+spent its reserve, and the next try gets another.
 
 Each side of a padding counted in lines is read with limits of its own, as a page is.
 
@@ -733,7 +734,7 @@ Withdrawn: the share of the budget kept for a padding counted in lines.
 A read also passes its budget by what it must read to find where to stop: the second of the
 line it goes on from, the line it is in when the budget runs out, the one second it reads in
 place of a longer window it stopped. Each is at most one second of log, so at most 1 MiB. So the
-most a page downloads is its shared budget plus a few such reads for each try of each instance:
+most a page downloads is its budget plus a few such reads for each try of each instance:
 64 MiB plus up to 4 MiB a try (targets). The count of those reads is not promised. G26 bounds
 the tries. The limits count the bytes of the response bodies the service reads, and every try
 counts against them.

@@ -19,12 +19,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -1434,27 +1437,50 @@ func TestAPageFilesTheRowOfAnExcludedInstanceButTakesNoSyncerForIt(t *testing.T)
 	assert.Contains(t, rows, web2Stream.gen.instance)
 }
 
-// A page's instances share one query's limits: each it reads takes an allowance of
-// the query's bytes divided among them, at most a stream's, and the rest seeds the pool
-// they share. An instance the cursor excludes takes no share (G24).
-func TestAPagesInstancesShareOneQuerysLimits(t *testing.T) {
+// Each instance a page reads has an equal share of the query's bytes, and one the cursor
+// excludes takes none: under a query of 100 bytes, web-1's lines of 33 cut its read at the
+// first beside web-2, and at the third once web-2 is excluded (G24).
+func TestAnExcludedInstanceTakesNoShareOfTheQuery(t *testing.T) {
 	t.Parallel()
-	f := sharedMirror(t)
-	svc, _ := serviceOver(t, f, newLogServer())
-	reg, err := svc.registry("7", f.active.Cache.ID, "")
-	require.NoError(t, err)
+	for _, tc := range []struct {
+		name     string
+		excluded []Exclusion
+		edge     time.Duration
+	}{
+		{"both read", nil, 0},
+		{"web-2 excluded", []Exclusion{exclusionOf(web2Stream)}, 2 * time.Second},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s := newLogServer()
+			s.Add("prod/web-1/app", stampedLines(tenSeconds...)...)
+			svc, f := serviceOver(t, sharedMirror(t), s)
+			reg, err := svc.registry("7", f.active.Cache.ID, "")
+			require.NoError(t, err)
+			// A body read a byte at a time charges no line before the read takes it.
+			byteByByte := func(ctx context.Context, path string, q url.Values) (io.ReadCloser, error) {
+				body, err := s.Get(ctx, path, q)
+				if err != nil {
+					return nil, err
+				}
+				return io.NopCloser(iotest.OneByteReader(body)), nil
+			}
+			pq := &pageQuery{
+				reg:      reg,
+				resolved: resolvedScope{streams: []stream{webStream, web2Stream}},
+				cursor:   pageCursor{excluded: tc.excluded},
+			}
+			defer pq.release()
+			require.NoError(t, pq.takeSyncers(t.Context(), kubelet.New(byteByByte), logsync.PageTries, kubelet.Quota{Stream: 100, Gets: 16, Query: 100}))
+			require.Equal(t, webStream, pq.streams[0].stream)
 
-	pq := &pageQuery{
-		reg:      reg,
-		resolved: resolvedScope{streams: []stream{webStream, web2Stream, podStream("web-3")}},
-		cursor:   pageCursor{excluded: []Exclusion{exclusionOf(podStream("web-3"))}},
+			o, err := pq.streams[0].syncer.Cover(t.Context(), logsync.Demand{At: fromStart, Want: 10, Keep: func(int64, string) bool { return true }})
+			require.NoError(t, err)
+
+			assert.Equal(t, logsync.Cut, o.Ending)
+			assert.Equal(t, new(posAt(tc.edge)), o.Edge)
+		})
 	}
-	defer pq.release()
-	require.NoError(t, pq.takeSyncers(t.Context(), nil, logsync.PageTries, kubelet.Quota{Stream: 30, Gets: 16, Query: 100}))
-	require.Len(t, pq.streams, 2)
-	pool := pq.streams[0].limits.Pool
-	assert.Same(t, pool, pq.streams[1].limits.Pool)
-	assert.Equal(t, int64(100-2*30), pool.Load())
 }
 
 // A page's service reads under the default limits.
@@ -1465,35 +1491,15 @@ func TestAPageReadsUnderTheDefaultLimits(t *testing.T) {
 	assert.Equal(t, kubelet.DefaultQuota, svc.set.quota)
 }
 
-// Under the default limits, a page sizes each instance's first window, a quarter of its
-// allowance, at least MinWindow, over the most instances a view reads: MaxStreams
-// containers, each with a previous instance too. Under it, every page would read each
-// instance's one-second window alone, and a long quiet range would take a page a second
-// (G19, G24).
-func TestTheDefaultLimitsSizeEveryFirstWindowAtLeastTheLeast(t *testing.T) {
+// Under the default limits, each instance's share of a page is at least MinWindow, over
+// the most instances a view reads: MaxStreams containers, each with a previous instance
+// too. Under it, every page would read each instance's one-second window alone, and a
+// long quiet range would take a page a second (G19, G24).
+func TestTheDefaultShareIsAtLeastTheLeastWindow(t *testing.T) {
 	t.Parallel()
 	q := kubelet.DefaultQuota
-	allowance := min(q.Stream, q.Query/(2*MaxStreams))
 
-	assert.GreaterOrEqual(t, allowance/4, q.MinWindow)
-}
-
-// A page's reader gives its stream's share of the query back to the pool once it
-// returns, failing or not, so the readers still going may spend it (G24).
-func TestAReaderThatReturnsGivesItsShareBack(t *testing.T) {
-	t.Parallel()
-	limits := kubelet.QueryLimits(kubelet.Quota{Stream: 30, Gets: 16, Query: 100}, 2)
-	pool := limits[0].Pool
-	require.Equal(t, int64(40), pool.Load())
-	done := sharingReader{limits: limits[0], lineReader: readerOf(t, readerResult{}, 1)}
-	failing := sharingReader{limits: limits[1], lineReader: scriptedReader(func(context.Context, int) (readerResult, error) {
-		return readerResult{}, errors.New("file broke")
-	})}
-
-	_, err := (&pageQuery{}).readAll(t.Context(), []lineReader{done, failing})
-
-	require.EqualError(t, err, "file broke")
-	assert.Equal(t, int64(100), pool.Load())
+	assert.GreaterOrEqual(t, min(q.Stream, q.Query/(2*MaxStreams)), q.MinWindow)
 }
 
 // webServer is a log server where web-1's app writes at 10:00:00 and 10:00:05, and
@@ -3480,6 +3486,55 @@ func TestABurstInManyContainersPagesBackWithLinesOnEveryPage(t *testing.T) {
 
 	assert.Empty(t, found)
 	assert.Empty(t, empty, "pages with no line")
+}
+
+// Pages over web-1 and web-2 under a query of one byte, which leaves neither a share: the
+// first page reads both, each cursor moves on from the one before, and the pages give
+// every line once, either way (G18, G19, G24).
+func TestInstancesWithNoShareOfTheBytesAreReadToTheEnd(t *testing.T) {
+	t.Parallel()
+	w := manyContainers(2, func(p int) []worldLine {
+		lines := make([]worldLine, 5)
+		for i := range lines {
+			lines[i] = served(time.Duration(i)*time.Second+time.Duration(p)*time.Second/2, fmt.Sprint(i))
+		}
+		return lines
+	})
+	for _, from := range []PageFrom{PageFromFirst, PageFromLast} {
+		t.Run(string(from), func(t *testing.T) {
+			t.Parallel()
+			p := newServicePager(t, w, at(time.Hour))
+			p.svc.set.quota = quotaOf(kubelet.Quota{Query: 1})
+			stood := map[InstanceKey]logstore.Pos{}
+			after := func(a answer) {
+				if a.page == 0 {
+					assert.NotEmpty(t, p.kubelet.RequestsOf("prod/web-1/app"))
+					assert.NotEmpty(t, p.kubelet.RequestsOf("prod/web-2/app"))
+				}
+				token := a.Page.Next
+				if from == PageFromLast {
+					token = a.Page.Prev
+				}
+				if token == nil {
+					return
+				}
+				c, err := decodeCursor(*token)
+				require.NoError(t, err)
+				moved := false
+				for key, pos := range c.positions {
+					last, ok := stood[key]
+					moved = moved || !ok || comparePosIn(c.dir, pos.Pos(), last) > 0
+					stood[key] = pos.Pos()
+				}
+				assert.True(t, moved, "page %d's cursor stands where the one before did", a.page)
+			}
+			req := FetchRequest{PageFrom: from, Until: timeAt(10 * time.Second)}
+
+			found := checkStableTraversal(t.Context(), &hookedPager{pager: p, after: after}, stableCase{w: w, req: req, now: at(time.Hour), then: []FetchRequest{{}}})
+
+			assert.Empty(t, found)
+		})
+	}
 }
 
 // Pages newer over web-1, whose line at 10:00:01 is 12 KiB, larger than the query's

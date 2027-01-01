@@ -303,14 +303,12 @@ type pageQuery struct {
 }
 
 // pageStream is one instance a page reads: resolveScope's stream, its row in the file,
-// the page's handle on its syncer, its share of the query's limits, which the handle's
-// demands spend, and its far bound, nil for none: the cursor's on a page of Fetch, the
-// instance's own edge on a tail's catch-up page.
+// the page's handle on its syncer, and its far bound, nil for none: the cursor's on a
+// page of Fetch, the instance's own edge on a tail's catch-up page.
 type pageStream struct {
 	stream
 	row    int64
 	syncer *logsync.Handle
-	limits *kubelet.Limits
 	far    *logstore.Pos
 	// unserved is what the caller already knows of the stream's previous log
 	// (reader.unserved), nil on a page of Fetch.
@@ -333,8 +331,8 @@ func (spec pageSpec) keepLine(ts int64, message string) bool {
 }
 
 // takeSyncers files the streams' rows through the registry and takes each one's syncer
-// for a caller of its own: backend, tries, and a share of one query's limits, quota
-// divided among the instances it reads. It takes none for an instance the cursor
+// for a caller of its own: backend, tries, and limits of its own, an equal share of
+// quota among the instances it reads. It takes none for an instance the cursor
 // excludes, which the page then never reads (G29), but files its row all the same: the
 // store trims a restart's lines by both instances' rows, so a mirror's lines of an
 // excluded instance filed under the one before it are still dropped. A view whose every
@@ -364,18 +362,16 @@ func (pq *pageQuery) takeSyncers(ctx context.Context, backend kubelet.Backend, t
 	if err != nil {
 		return err
 	}
-	limits := kubelet.QueryLimits(quota, read)
 	far := pq.cursor.far()
 	for i, st := range streams {
 		if pq.cursor.excludes(st) {
 			continue
 		}
-		l := limits[len(pq.streams)]
-		h, err := pq.reg.Handle(ids[i], st.syncerInstance(), logsync.Caller{Backend: backend, Limits: l, Tries: tries, Move: pq.move})
+		h, err := pq.reg.Handle(ids[i], st.syncerInstance(), logsync.Caller{Backend: backend, Limits: kubelet.QueryLimits(quota, read), Tries: tries, Move: pq.move})
 		if err != nil {
 			return err
 		}
-		pq.streams = append(pq.streams, pageStream{stream: st, row: ids[i], syncer: h, limits: l, far: far})
+		pq.streams = append(pq.streams, pageStream{stream: st, row: ids[i], syncer: h, far: far})
 	}
 	return nil
 }
@@ -387,12 +383,11 @@ func (pq *pageQuery) release() {
 	}
 }
 
-// readers is one reader per stream, each from its own place in the cursor. Each gives
-// back its stream's share of the query's limits once it returns (sharingReader).
+// readers is one reader per stream, each from its own place in the cursor.
 func (pq *pageQuery) readers() []lineReader {
 	out := make([]lineReader, len(pq.streams))
 	for i, ps := range pq.streams {
-		out[i] = sharingReader{limits: ps.limits, lineReader: pq.reader(ps)}
+		out[i] = pq.reader(ps)
 	}
 	return out
 }
@@ -479,19 +474,6 @@ func (c pageCursor) pastNewer(st stream, at logstore.Pos, streams []stream) bool
 		passed := ok && !c.held[keyOf(later)] && (p.sum != nil || p.atCut)
 		return passed && keyOf(later).ContainerKey == keyOf(st).ContainerKey && later.age() > st.age() && p.Pos().TS >= end
 	})
-}
-
-// sharingReader is a page's reader of one stream, which reads no more for the page once
-// next returns: it then gives back to the query's pool what the stream's limits hold,
-// so the streams still reading may spend it.
-type sharingReader struct {
-	lineReader
-	limits *kubelet.Limits
-}
-
-func (r sharingReader) next(ctx context.Context, n int) (readerResult, error) {
-	defer r.limits.Ended()
-	return r.lineReader.next(ctx, n)
 }
 
 // collectLines runs one reader per stream and keeps how each went (readerResults). A

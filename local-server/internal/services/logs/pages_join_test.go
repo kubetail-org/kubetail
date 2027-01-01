@@ -83,16 +83,16 @@ func TestServicePagesJoinWithAFollowOpen(t *testing.T) {
 
 // smallQuota is limits small enough to cut most pages of a seeded world of streams
 // instances: a stream's GETs and bytes, the query's bytes and the windows a few lines
-// each. Its second is the default, so no seeded line is too loud. Its query sizes
-// each instance's first window at twice MinWindow or more, the factor of 2 headroom
-// over the least window: a first window under MinWindow reads only its one-second
-// window, and a long quiet range takes a page a second.
+// each. Its second is the default, so no seeded line is too loud. Its query gives each
+// instance a share of eight times MinWindow or more, as headroom: one with less than
+// MinWindow left reads only its one-second window, and a long quiet range takes a page a
+// second.
 func smallQuota(streams int) kubelet.Quota {
 	q := kubelet.Quota{
 		Second: kubelet.DefaultQuota.Second, Stream: 2 << 10, Gets: 4, Query: 4 << 10,
 		Window: 1 << 10, MinWindow: 64, Part: 64,
 	}
-	q.Query = max(q.Query, 2*4*q.MinWindow*int64(streams))
+	q.Query = max(q.Query, 8*q.MinWindow*int64(streams))
 	return q
 }
 

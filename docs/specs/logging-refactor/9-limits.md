@@ -20,7 +20,7 @@ Every example uses 100 containers, `web-1` to `web-100`, unless it says otherwis
 
 | Layer | File | What |
 | --- | --- | --- |
-| Fetch | `fetch.go` | One query's limits, shared by its containers. The loud second's notice |
+| Fetch | `fetch.go` | Each container's share of one query's limits. The loud second's notice |
 | Reader | `reader.go` | The stop Cut, from a limit |
 | Syncer | `forward.go`, `backward.go` | Spending a demand's limits. The cut's edge |
 
@@ -39,13 +39,13 @@ progress, and that a cut is reported.
 | A query's bytes | 64 MiB | What all its containers download together |
 | A second | 1 MiB | The most of one second of one container's log a page reads |
 
-- **Each container starts with its own allowance**: the smaller of the stream's bytes and the
-  query's bytes divided by the containers. What the allowances leave seeds a pool they share.
+- **Each container has its own share**, fixed when the page starts: the smaller of the stream's
+  bytes and the query's bytes divided by the containers. Its GETs are its own count.
 - **Each try spends from them.** A try is one read of a gap: one GET going newer, and going
   older a probe of the log's first line and a GET for each window.
 - **The demand that caused a read is charged for it.** A demand that finds its gap filled spends
   nothing.
-- **A read that ends early gives back what it reserved**, so the other containers may spend it.
+- **What a container does not spend stays unspent.** No other container reads with it.
 
 **The limits count the bytes of the response bodies the syncer reads.**
 
@@ -55,7 +55,7 @@ these cases has a test:
 
 | Case | What it must show |
 | --- | --- |
-| A line larger than an instance's reserve, met when the shared pool is spent | A bounded read, and a next page that moves |
+| A line larger than an instance's reserve, met when its share is spent | A bounded read, and a next page that moves |
 | A try that fails after it spent the reserve | No exclusion for lack of budget |
 | Every instance has a loud second | Progress, with no second read twice |
 | A grep that matches nothing | A traversal of stable history that ends |
@@ -74,8 +74,9 @@ reserve spends one more on the next try, so G24 counts a reserve per try.
   gets one line.
 - **A backward read checks its limits only between windows.** A window begun past them is the
   one-second window.
-- **A container reads no further gap once it has sent its GETs.** A try after a failure still
-  reads its reserve.
+- **A container reads no further gap once it has spent its bytes or sent its GETs.** Its first
+  GET of a page always runs, whatever its share, and a try after a failure still reads its
+  reserve.
 
 The page then follows step 8's table. A cut past the page's start cuts the page there, with more
 to read.
@@ -83,7 +84,7 @@ to read.
 **A limit never excludes an instance, and never stops a view.** Running out of budget says the
 query was expensive, not that the container is broken.
 
-- **Every instance keeps a reserve the pool cannot spend**: enough for one line going newer, or
+- **Every instance keeps a reserve beyond its share**: enough for one line going newer, or
   one window going older. So every page moves, and no instance is left unread for lack of budget.
   An instance whose next line lies past the page's last line keeps its position.
 - **A page's bound is the query's bytes plus a few reads of at most the loud limit per
@@ -117,8 +118,8 @@ A second with more than 1 MiB of log is a **loud second**.
 
 ### 4. A sparse grep over many containers
 
-- **The containers share the query's limit.** A grep that matches nothing in 100 logs does not
-  download 100 times a stream's allowance.
+- **The containers divide the query's limit.** A grep that matches nothing in 100 logs does not
+  download 100 times a stream's bytes.
 - **A page that runs out before it has its lines answers the honest short page**, with more to
   read, and the next page goes on.
 - **With no match at all, the pages go on until every container reaches its first line.**
@@ -127,15 +128,13 @@ A second with more than 1 MiB of log is a **loud second**.
 
 Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 
-1. **The query's shared limits**, handed to each demand, and the short page.
+1. **Each container's share of the query's limits**, handed to each demand, and the short page.
    Status: Done ([#2907](https://github.com/kubetail-org/kubetail/pull/2907)).
 
    - A page's quota is a service setting (`settings.quota`, `kubelet.DefaultQuota`), so a test
-     sets small limits. `takeSyncers` divides one `kubelet.QueryLimits` among the instances it
-     reads, and hands each stream's share to its syncer's `Caller`. An excluded instance takes
-     no share.
-   - Each page reader gives its stream's share back to the pool as it returns, failing or not
-     (`sharingReader`, `Limits.Ended`), so the readers still going may spend it.
+     sets small limits. `takeSyncers` gives each instance it reads its share
+     (`kubelet.QueryLimits`) through its syncer's `Caller`. An excluded instance takes no
+     share.
    - A demand that ends Cut stops its reader Cut, with its edge and cause, once a last walk has
      read the lines its read saved up to that edge, as for a Failed demand. A Cut with no edge
      fails the page. A Cut with a cause still panics until task 2.
@@ -175,7 +174,7 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
      (`backwardRead.cut`): a moment proves the gap above it, a line is the edge. A window cut
      part way is dropped, so a read going older saves no line of a loud second. A window
      that holds only its bound's line ends at its start.
-   - A demand whose caller has spent its stream's bytes or GETs reads no further gap
+   - A demand whose caller has spent its bytes or GETs reads no further gap
      (`Limits.UsedUp`) and ends Cut at a cut place: its line, or the place before or after it
      that is no line (`nearestCutPlace`). A try after a failure reads all the same, and its limits
      cut it past its reserve: cut where it stood, a page could hand back the place it was
@@ -209,7 +208,7 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 9. A demand whose byte limit runs out part way ends Cut at the last line saved.
 10. A demand whose limits are spent before its first line still saves one line.
 11. A backward demand whose limits run out inside a window ends Cut after that window.
-12. A read that ends early returns its unused reservation to the pool.
+12. A backward demand is cut at its own share, whatever the other containers have spent.
 13. A demand that has sent its GETs reads no further gap.
 14. A second with more than the loud limit ends the demand Cut at that second, `too-loud`.
 

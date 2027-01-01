@@ -3,7 +3,9 @@ title: Backward log reads assume normal logs, and stop clearly where normal ends
 date: 2026-10-18
 scope: local-server
 status: Accepted
-amended_by: [Size a backward read's windows by a fixed rule](2027-01-01-size-a-backward-reads-windows-by-a-fixed-rule.md)
+amended_by:
+  - [Size a backward read's windows by a fixed rule](2027-01-01-size-a-backward-reads-windows-by-a-fixed-rule.md)
+  - [Give each container a flat share of a page's budget](2027-01-01-give-each-container-a-flat-share-of-a-pages-budget.md)
 ---
 
 # Backward log reads assume normal logs, and stop clearly where normal ends

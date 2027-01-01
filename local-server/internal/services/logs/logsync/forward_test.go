@@ -953,7 +953,8 @@ func TestADemandWhoseLimitsAreSpentStillSavesOneLine(t *testing.T) {
 
 // x is saved, and the node rotates it away: the log holds y and z at its timestamp, then
 // w and a later line. A demand from x whose limits are spent replaces the timestamp whole
-// and ends there, with nothing said of w. The demand from z saves w and ends Cut at it
+// and ends there, with nothing said of w. The demand from z reads nothing and ends Cut at
+// z. One from z with limits of its own, as the next page's, saves w and ends Cut at it
 // (G24, G47).
 func TestADemandThatReplacesATimestampOnSpentLimitsLeavesTheNextLineDue(t *testing.T) {
 	t.Parallel()
@@ -972,7 +973,12 @@ func TestADemandThatReplacesATimestampOnSpentLimitsLeavesTheNextLineDue(t *testi
 	assert.Equal(t, []logstore.Line{y, z}, lines)
 	assert.Equal(t, []logstore.Span{{From: y.Pos, To: z.Pos}}, spansOf(t, reg, row))
 
-	o, err = h.Cover(t.Context(), Demand{At: z.Pos, From: passed(z), Want: 100, Keep: keepAll})
+	fromZ := Demand{At: z.Pos, From: passed(z), Want: 100, Keep: keepAll}
+	o, err = h.Cover(t.Context(), fromZ)
+	require.NoError(t, err)
+	assert.Equal(t, Outcome{Ending: Cut, Edge: &z.Pos, Cause: errSpent}, o)
+
+	o, err = limitedHandleOn(t, reg, row, b, limitsOf(kubelet.Quota{})).Cover(t.Context(), fromZ)
 	require.NoError(t, err)
 	assert.Equal(t, Outcome{Ending: Cut, Edge: &w.Pos, Cause: errSpent, Proved: []Proved{{From: z.Pos.Next(), To: w.Pos.Prev()}}}, o)
 	_, lines = saved(t, reg, row)

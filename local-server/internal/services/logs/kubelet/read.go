@@ -42,12 +42,8 @@ const maxLine = 64 << 10
 // GET on nearly nothing.
 const minBatch = 10
 
-// A backward read's windows of time: how far the first reaches back, and the target of
-// a window under no limits, a quarter of what it may read before it is stopped.
-const (
-	defaultReach = 10 * time.Second
-	byteTarget   = 4 << 20
-)
+// defaultReach is how far the first of a backward read's windows of time reaches back.
+const defaultReach = 10 * time.Second
 
 // maxReach is the furthest a window reaches: as far as a duration goes, so the read's
 // lower bound or the log's first line ends it.
@@ -316,7 +312,7 @@ func (r *reader) windows() error {
 }
 
 // tailWindow reads the log's end in one tailLines window, which asks for the kept
-// lines the read needs, no more than the stream's allowance holds, and is read
+// lines the read needs, no more than the stream's budget holds, and is read
 // whole. When it leaves the read short, windows of time go on from the moment it
 // began in, which it left out: a window of time's bytes are bounded, a tailLines
 // window's only by its lines. A window with no whole line, though the probe found one,
@@ -374,11 +370,9 @@ func (r *reader) tailWindow(first time.Time) error {
 	if !r.endWindow(time.Time{}) || !r.more() {
 		return nil
 	}
-	l := r.o.Limits
-	l.windowEnded()
 	// A window whose lines are all of the moment it began in sent none, so a cut here
 	// would have no edge: the one-second window takes that moment first.
-	if l.reached() && !r.edge.IsZero() {
+	if r.o.Limits.reached() && !r.edge.IsZero() {
 		return errShort
 	}
 	return r.timeWindows(first, logline.Bound{At: logline.MomentAt(w.Oldest), Inclusive: true}, w.Oldest)
@@ -544,14 +538,12 @@ func widen(reach time.Duration, held bool) time.Duration {
 // timeWindow streams the lines in range from the moment from up to end, which lies
 // at endAt, oldest first, over one forward GET from from's second, and answers whether
 // it held a line and whether it was stopped. The line end names is not held: the caller
-// has it. A reservation is taken for the window, and what it did not use goes back once
-// it ends. A wide window, one that starts before the second its end lies in, is stopped
-// once the lines in range it has read hold the reservation, or at a second too loud to
+// has it. A wide window, one that starts before the second its end lies in, is stopped
+// once the lines in range it has read hold the limits' cap, or at a second too loud to
 // read: a loud second stops the stream only from the one-second window.
 func (r *reader) timeWindow(from time.Time, end logline.Bound, endAt time.Time) (held, stopped bool, err error) {
 	wide := from.Before(endAt.Add(-1).Truncate(time.Second))
-	reserved := 4 * r.o.Limits.take()
-	defer r.o.Limits.windowEnded()
+	most := r.o.Limits.windowCap()
 	var read int64
 	err = r.span(from, end, func(rec logline.Record, size int) bool {
 		held = held || !atBound(end, rec)
@@ -559,7 +551,7 @@ func (r *reader) timeWindow(from time.Time, end logline.Bound, endAt time.Time) 
 		if !r.take(rec) {
 			return false
 		}
-		stopped = wide && read >= reserved
+		stopped = wide && read >= most
 		return !stopped
 	})
 	if _, loud := errors.AsType[LoudSecond](err); loud && wide {

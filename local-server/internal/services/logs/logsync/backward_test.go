@@ -663,25 +663,32 @@ func TestADemandOlderThatMeetsALoudSecondEndsCutAtItsTop(t *testing.T) {
 	assert.Equal(t, []logstore.Span{{From: posAt(46), To: posAt(59)}}, spansOf(t, reg, row))
 }
 
-// With 10:00:50 to 10:00:59 saved, a demand going older from 10:00:50 that one window
-// fills gives back to the query's pool, as the window ends, what the stream reserved
-// and did not spend: the pool holds what it began with and the stream's allowance,
-// less what the stream downloaded (G24).
-func TestADemandOlderGivesBackWhatItDidNotSpend(t *testing.T) {
+// With 10:00:50 to 10:00:59 saved, a demand going older from 10:00:50 reads within its
+// own share of the query's bytes. Alone, the query's 800 bytes hold its first window.
+// One of two streams, it has 400, which stop that window: it reads 10:00:49 and ends Cut
+// there, though the other stream has spent nothing (G24).
+func TestADemandOlderReadsWithinItsShareOfTheQuery(t *testing.T) {
 	t.Parallel()
-	reg, row := savedRegistry(t, noJanitor, servesWeb1, logstore.Fill{Lines: web1Lines(50, 59)})
-	q := kubelet.Quota{Second: 1 << 20, Stream: 1 << 20, Gets: 16, Query: 4 << 20, Window: 1 << 20, MinWindow: 1, Part: 64}
-	l := kubelet.QueryLimits(q, 2)[0]
-	before := l.Pool.Load()
-	d := older(posAt(50), 5)
-	d.From = passed(web1Line(50))
+	for _, tc := range []struct {
+		streams int
+		ending  Ending
+		oldest  int
+	}{{1, Covered, 40}, {2, Cut, 49}} {
+		t.Run(fmt.Sprint(tc.streams), func(t *testing.T) {
+			t.Parallel()
+			reg, row := savedRegistry(t, noJanitor, servesWeb1, logstore.Fill{Lines: web1Lines(50, 59)})
+			d := older(posAt(50), 5)
+			d.From = passed(web1Line(50))
+			l := kubelet.QueryLimits(quotaOf(kubelet.Quota{Query: 800}), tc.streams)
 
-	o, err := limitedHandleOn(t, reg, row, web1Backend(), l).Cover(t.Context(), d)
-	require.NoError(t, err)
+			o, err := limitedHandleOn(t, reg, row, web1Backend(), l).Cover(t.Context(), d)
+			require.NoError(t, err)
 
-	assert.Equal(t, Covered, o.Ending)
-	require.Positive(t, l.Spent)
-	assert.Equal(t, before+(1<<20)-l.Spent, l.Pool.Load())
+			assert.Equal(t, tc.ending, o.Ending)
+			_, lines := saved(t, reg, row)
+			assert.Equal(t, web1Lines(tc.oldest, 59), lines)
+		})
+	}
 }
 
 // With 10:00:50 to 10:00:59 saved, an earlier try proved the stretch from half past
