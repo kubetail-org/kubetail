@@ -172,33 +172,6 @@ func TestAReaderOnAnEmptyFileDemandsItsLines(t *testing.T) {
 	assert.Equal(t, 2, s.walked, "it tells the syncer of each walk")
 }
 
-// A reader moving into a counted padding of three lines from 10:00:05 on demands a gap
-// with what is left of it, and stops Far at its last line.
-func TestAReaderDemandsWhatIsLeftOfItsPadding(t *testing.T) {
-	t.Parallel()
-	file, row := readerFile(t)
-	s := &scriptedSyncer{}
-	// The first read saves up to 10:00:06, the second the rest.
-	s.cover = writes(t, file, row, func(d logsync.Demand) []logstore.Line {
-		if d.At == fromStart {
-			return web1Lines(d.At, new(posAt(6*time.Second)))
-		}
-		return web1Lines(d.At, nil)
-	})
-	r := web1Reader(file, row, s, fromStart)
-	r.pad = &padCount{beyond: func(ts int64) bool { return ts >= posAt(5*time.Second).TS }, left: 3}
-
-	res, err := r.next(t.Context(), 100)
-	require.NoError(t, err)
-
-	assert.Len(t, res.records, 8)
-	assert.Equal(t, stopFar, res.stop.kind)
-	require.Len(t, s.demands, 2)
-	assert.Equal(t, 3, s.demands[0].Pad.Left)
-	assert.Equal(t, 1, s.demands[1].Pad.Left)
-	assert.True(t, s.demands[1].Pad.Beyond(posAt(7*time.Second).TS))
-}
-
 // A reader with a far bound of 10:00:20 hands out nothing past it, and stops Far.
 func TestAReaderStopsAtItsFarBound(t *testing.T) {
 	t.Parallel()

@@ -178,8 +178,8 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 1. **Open.** The start cursor, the refusals, the response. Status: Done.
 
    - `tailStartCursor` builds the start: a first page's cursor from `Since`, or the decoded
-     cursor with its `Until`, both paddings and their counts dropped. An instance with no
-     position starts at the window's `Since` (G39). `Seen` merges in with no window check
+     cursor with its `Until` and both paddings dropped. An instance with no position starts
+     at the window's `Since` (G39). `Seen` merges in with no window check
      (`mergeSeen`, which a page's `withSeen` shares), so an entry older than the start
      positions its instance. `TailRequest.Excluded` is new, decoded and merged with the
      cursor's as a page's. The viewer sends it from step 16.

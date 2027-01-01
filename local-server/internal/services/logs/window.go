@@ -29,15 +29,6 @@ type resolvedWindow struct {
 	resolvedAt time.Time
 }
 
-// side is where a line stands against a window's range.
-type side int
-
-const (
-	sideBefore side = iota // in the padding before Since
-	sideRange              // in the range, both bounds included
-	sideAfter              // in the padding after Until
-)
-
 // minBound and maxBound are the first and the last moment a line can be stamped at.
 var minBound, maxBound = logline.MinTime, logline.MaxTime
 
@@ -96,11 +87,9 @@ func checkWindow(w Window) error {
 // start and end are the window's older and newer edges, each including its moment:
 // the bound itself with no padding, and widened by a span of padding. An open Since
 // has no padding before it (G4). With an open Until, a span of After is measured from
-// resolvedAt (G2). A counted padding's edge is the farthest line a read finds, which
-// the window does not hold, so that edge is open: a page reads toward it by the count
-// (pageCursor.owedIn), and from it at the range's bound (edgeBehind).
+// resolvedAt (G2).
 func (w resolvedWindow) start() logline.Bound {
-	if w.Since == nil || w.Before.Lines != 0 {
+	if w.Since == nil {
 		return logline.Bound{}
 	}
 	return momentBound(w.Since.Add(-w.Before.Span))
@@ -108,8 +97,6 @@ func (w resolvedWindow) start() logline.Bound {
 
 func (w resolvedWindow) end() logline.Bound {
 	switch {
-	case w.After.Lines != 0:
-		return logline.Bound{}
 	case w.Until != nil:
 		return momentBound(w.Until.Add(w.After.Span))
 	case w.After.Span != 0:
@@ -127,115 +114,37 @@ func (w resolvedWindow) edge(dir logline.Direction) logline.Bound {
 	return w.end()
 }
 
-// reaches is whether a line stamped t can lie in the window: at or past its start and
-// at or before its end. Past a counted padding's bound it can, at any distance.
-func (w resolvedWindow) reaches(t time.Time) bool {
-	start, end := w.start(), w.end()
-	return (start.At.IsZero() || !t.Before(start.At.Timestamp)) && (end.At.IsZero() || !t.After(end.At.Timestamp))
-}
-
 // momentBound is the bound that includes every line stamped at t, brought inside
 // minBound and maxBound: a span can widen a bound past them.
 func momentBound(t time.Time) logline.Bound {
 	return logline.Bound{At: logline.MomentAt(*clampBound(&t)), Inclusive: true}
 }
 
-// edgeBehind is the edge a read going dir leaves behind it: the window's start going
-// newer, its end going older. Behind a counted padding it is the range's bound, which a
-// first page reads both ways from (G3).
-func (w resolvedWindow) edgeBehind(dir logline.Direction) logline.Bound {
-	if w.counted(dir.Back()) != 0 {
-		return w.rangeEdge(dir.Back())
-	}
-	return w.edge(dir.Back())
-}
-
-// counted is the counted padding a read going dir moves into past the range: After
-// going newer, Before going older, 0 for none. An open Since has no padding before it
-// (G4).
-func (w resolvedWindow) counted(dir logline.Direction) int {
-	if dir == logline.Newer {
-		return w.After.Lines
-	}
-	if w.Since == nil {
-		return 0
-	}
-	return w.Before.Lines
-}
-
-// countedAfterEnd is the farthest moment a first page reads a counted After to: Until
-// or resolvedAt, the later of the two. Past it a counted After fills by polls (G5).
-func (w resolvedWindow) countedAfterEnd() time.Time {
-	if w.Until != nil && w.Until.After(w.resolvedAt) {
-		return *w.Until
-	}
-	return w.resolvedAt
-}
-
-// rangeEdge is the range's bound a read going dir moves toward, zero when open: Since
-// going older, and going newer Until, each including its moment, or with an open Until
-// and After set resolvedAt, excluded (G2). A counted padding lies past it.
-func (w resolvedWindow) rangeEdge(dir logline.Direction) logline.Bound {
-	switch {
-	case dir == logline.Older && w.Since != nil:
-		return momentBound(*w.Since)
-	case dir == logline.Older:
-		return logline.Bound{}
-	case w.Until != nil:
-		return momentBound(*w.Until)
-	case w.After != (Padding{}):
-		return logline.Bound{At: logline.MomentAt(w.resolvedAt)}
-	}
-	return logline.Bound{}
-}
-
-// sideOf is where a line stamped ts stands: before Since, past Until, or in the range,
-// both bounds included (G1). With an open Until and After set, the range ends the
-// nanosecond before resolvedAt: a line at or past it is padding (G2).
-func (w resolvedWindow) sideOf(ts int64) side {
+// inRange is whether a line stamped ts lies in the range, both bounds included (G1),
+// not in the padding. With an open Until and After set, the range ends the nanosecond
+// before resolvedAt: a line at or past it is padding (G2).
+func (w resolvedWindow) inRange(ts int64) bool {
 	switch {
 	case w.Since != nil && ts < w.Since.UnixNano():
-		return sideBefore
-	case w.Until != nil && ts > w.Until.UnixNano():
-		return sideAfter
-	case w.Until == nil && w.After != (Padding{}) && ts >= w.resolvedAt.UnixNano():
-		return sideAfter
-	}
-	return sideRange
-}
-
-// holds is whether a line stamped t lies in the window: in its range, or in a span of
-// padding. A counted padding's edge is a line a first page finds, which the cursor
-// holds (pageCursor.holdsSeen), so a line past the range on that side is not held,
-// though the window can reach it (reaches).
-func (w resolvedWindow) holds(t time.Time) bool {
-	switch w.sideOf(t.UnixNano()) {
-	case sideBefore:
-		return w.Before.Lines == 0 && w.reaches(t)
-	case sideAfter:
-		return w.After.Lines == 0 && w.reaches(t)
+		return false
+	case w.Until != nil:
+		return ts <= w.Until.UnixNano()
+	case w.After != (Padding{}):
+		return ts < w.resolvedAt.UnixNano()
 	}
 	return true
 }
 
-// sideIn is the side of the range a read going dir moves into.
-func sideIn(dir logline.Direction) side {
-	if dir == logline.Older {
-		return sideBefore
-	}
-	return sideAfter
+// holds is whether a line stamped t lies in the window: at or past its start and at or
+// before its end.
+func (w resolvedWindow) holds(t time.Time) bool {
+	start, end := w.start(), w.end()
+	return (start.At.IsZero() || !t.Before(start.At.Timestamp)) && (end.At.IsZero() || !t.After(end.At.Timestamp))
 }
 
-// paddingIn is how many of records lie in the counted padding a read going dir moves
-// into, and in the counted padding behind it.
-func (w resolvedWindow) paddingIn(dir logline.Direction, records []logline.Record) (ahead, behind int) {
-	for _, rec := range records {
-		switch s := w.sideOf(rec.Timestamp.UnixNano()); {
-		case s == sideIn(dir) && w.counted(dir) != 0:
-			ahead++
-		case s == sideIn(dir.Back()) && w.counted(dir.Back()) != 0:
-			behind++
-		}
-	}
-	return ahead, behind
+// live is whether lines may still arrive inside the window at now: its end is open or in
+// the future (G5).
+func (w resolvedWindow) live(now time.Time) bool {
+	end := w.end()
+	return end.At.IsZero() || end.At.Timestamp.After(now)
 }

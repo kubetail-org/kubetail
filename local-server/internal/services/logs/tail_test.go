@@ -62,7 +62,6 @@ func followCursor(t *testing.T) pageCursor {
 		},
 		dir:       logline.Newer,
 		positions: map[InstanceKey]position{keyOf(webStream): {Cursor: lineAt(webStream.key, 30*time.Second, 0)}},
-		follow:    true,
 	}
 	c.start = c.window.start()
 	_, err := decodeCursor(c.encode())
@@ -77,7 +76,7 @@ func TestATailThatCannotBeServedIsRefused(t *testing.T) {
 	t.Parallel()
 	entry := logline.Encode(lineAt(webStream.key, 0, 0))
 	prev := followCursor(t)
-	prev.dir, prev.follow = logline.Older, false
+	prev.dir = logline.Older
 	prev.start = prev.window.end()
 	counted := followCursor(t)
 	counted.window.After = Padding{Lines: 2}
@@ -266,8 +265,6 @@ func TestATailTakesSeenBesideAnyStart(t *testing.T) {
 				got[key] = p.Cursor
 			}
 			assert.Equal(t, tc.want, got)
-			assert.Zero(t, c.passedBefore)
-			assert.Zero(t, c.passedAfter)
 		})
 	}
 }

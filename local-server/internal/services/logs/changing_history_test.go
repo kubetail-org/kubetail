@@ -41,7 +41,7 @@ func TestChangingHistoryIsReported(t *testing.T) {
 	for seed := range seeds(100) {
 		t.Run(fmt.Sprint(seed), func(t *testing.T) {
 			t.Parallel()
-			c := newGen(uint64(seed), built).changingCase()
+			c := newGen(uint64(seed), everything).changingCase()
 			p := newServicePager(t, c.w, c.now)
 			file := fileOf(t, p.svc, p.f)
 			hooked := &hookedPager{pager: p, after: func(a answer) { c.rotate(p, a.page) }}

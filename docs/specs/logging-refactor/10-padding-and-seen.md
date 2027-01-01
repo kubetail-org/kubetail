@@ -5,9 +5,11 @@ Step 10 of [the logging refactor](README.md). Answers
 
 ## The goal
 
-**A padding is a span of time. A count of lines is refused (G3).** What this step and the later
-ones say of a counted padding is withdrawn: sections 3 and 4 and tasks 2 and 5 below, and the
-acceptance cases marked so.
+**The page engine pads by a span of time alone, and refuses a count of lines.** The log service
+joins lines of context counted around a range above the engine, from pages of their own (G3).
+What this step and the later ones say of a counted padding in the engine is withdrawn, and the
+engine has no code for it: sections 3 and 4 and tasks 2 and 5 below, and the acceptance cases
+marked so.
 
 **In the app:** the user reads a range of a log with the minute before it.
 The model reads on from the lines it already has.
@@ -139,7 +141,7 @@ the padding going older. A first page from the end with a counted `After` reads 
   standing. Not beside a `Prev`.
 - **An entry outside the window positions nothing.** Its instance reads from the window's edge,
   or beside a cursor from the cursor's own position. `decodeCursor` refuses a position outside
-  the range and its padding (`reaches`), so a `Next` that kept such an entry would not decode.
+  the range and its padding (`holds`), so a `Next` that kept such an entry would not decode.
 
 ## Tasks
 
@@ -169,21 +171,17 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
    (`cursor-invalid`) and positions its instance (`withSeen`), the farther of two the way the
    pages read standing, the newer beside a cursor's own. Each is merged once the scope is
    resolved: one for an instance the view does not read is dropped, and so is one the window
-   does not hold, in its range, a span of padding or a counted padding up to the edge a first
-   page found, as the view's streams order the edge's moment. Beside a `Prev` or a counted
-   `After` it is `conflicting-parameters`. A page with `Seen` positions hands on a cursor back
-   the way it came, though the instance may have nothing left there to read (G19). The seeded
-   tests do not generate `Seen` yet: the model's cursor is one place for the whole view, and a
-   `Seen` entry places one instance.
-4. **The window with padding.** Status: Done. Pure, with table tests. The last panic in
-   `window.go` goes: a counted padding's edge is open in `start` and `end`, since it is the
-   farthest line a read finds. `decodeCursor` checks every window's start and positions
-   against `resolvedWindow.start` and `end` (`reaches`), padded or not. A start fits as
-   `edgeBehind` gives it. A `Since` past `ResolvedAt`, with an open `Until` and `After` set, is
-   one no page writes (G2), and is `cursor-invalid`. The reference model's pages are the
-   cursors it must take: the seeded tests read every cursor the service hands out back through
-   it. They generate `Seen` too, on a random stream of its own: the model's cursor holds the
-   caller's line of each instance, and a first page with `Seen` may hand on a way back.
+   does not hold, in its range or its padding. Beside a `Prev` it is `conflicting-parameters`. A
+   page with `Seen` positions hands on a cursor back the way it came, though the instance may
+   have nothing left there to read (G19). The seeded tests do not generate `Seen` yet: the
+   model's cursor is one place for the whole view, and a `Seen` entry places one instance.
+4. **The window with padding.** Status: Done. Pure, with table tests. `decodeCursor` checks every
+   window's start and positions against `resolvedWindow.start` and `end` (`holds`), padded or
+   not. A start fits as `edge` gives it. A `Since` past `ResolvedAt`, with an open `Until` and
+   `After` set, is one no page writes (G2), and is `cursor-invalid`. The reference model's pages
+   are the cursors it must take: the seeded tests read every cursor the service hands out back
+   through it. They generate `Seen` too, on a random stream of its own: the model's cursor holds
+   the caller's line of each instance, and a first page with `Seen` may hand on a way back.
 5. **A padding edge's place, and the counters beside it.** Status: Done, then withdrawn.
    `decodeCursor` checks a cursor's `paddingEdge` against the read that found it, as it checks
    its start and positions against the window. A first page reads a counted `After` no farther
@@ -213,8 +211,10 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 
 **Pure logic**
 
-1. Padding with a count of lines, with a span beside it or not, is `bad-padding`. So is a span
-   over 7 days. A page or tail cursor that holds a count is `cursor-invalid`. (G3, G34)
+1. The page engine refuses padding with a count of lines, with a span beside it or not, as
+   `bad-padding`, and so a span over 7 days. The log service accepts a count of 0 to 100 lines
+   with no span beside it, and joins them above the engine. A page or tail cursor that holds a
+   count is `cursor-invalid`. (G3, G34)
 2. A line stamped exactly at `Since` or at `Until` is in the range. (G1)
 3. With an open `Until` and `After` set, a line at the first page's clock is padding. (G2)
 4. A window with `Before` of one minute starts one minute before `Since`. (G3)

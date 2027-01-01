@@ -71,8 +71,8 @@ func (t Tries) wait(ctx context.Context, try int, err error) (time.Duration, boo
 
 // failedTry is a read that failed with the error it holds, a failure that is neither
 // fatal nor a limit. It saved every line up to edge, the last place it proved, nil
-// with none, kept lines that the demand's test keeps, padded lines of its counted
-// padding, and proved the ranges in proved empty, oldest first. from is the line at edge, nil when edge is a moment a backward
+// with none, kept lines that the demand's test keeps, and proved the ranges in proved
+// empty, oldest first. from is the line at edge, nil when edge is a moment a backward
 // read's empty windows began at, and up then the saved line above them, nil with none.
 // log is the log it asked for.
 type failedTry struct {
@@ -81,7 +81,6 @@ type failedTry struct {
 	from   *PassedLine
 	up     *logstore.Pos
 	kept   int
-	padded int
 	proved []Proved
 	log    kubelet.Log
 }
@@ -132,7 +131,6 @@ func (s *syncer) tried(ctx context.Context, h *Handle, d Demand) (Outcome, error
 			// proved: the handle holds what its demand wrote.
 			done.Edge = f.edge
 			d.At, d.From, d.Up, d.Want = *f.edge, f.from, f.up, max(d.Want-f.kept, 0)
-			d.Pad = d.Pad.less(f.padded)
 		}
 		kind := kubelet.FailureKind(f.error)
 		switch {

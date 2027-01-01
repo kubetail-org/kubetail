@@ -464,7 +464,7 @@ Built in this order. Each is one PR into `wip/logging-refactor`.
    - `ProbeEdge` sends its own GETs through a `kubelet.Getter`: it needs the raw body.
    - A follow owns only what it holds past `Committed`. A gap the janitor leaves below it is
      demanded as any gap.
-   - Liveness is the cursor's (`pageCursor.live`): a counted `After` lives in `owedIn`.
+   - Liveness is the window's (`resolvedWindow.live`).
    - A reader takes `Retention.LookBytes`, and a syncer's `Timing.Flush` is
      `Retention.WriteTick`.
    - A backward read locates before every GET its backend sends. Step 7 gives

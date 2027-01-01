@@ -684,11 +684,11 @@ func TestADemandOlderGivesBackWhatItDidNotSpend(t *testing.T) {
 	assert.Equal(t, before+(1<<20)-l.Spent, l.Pool.Load())
 }
 
-// With 10:00:50 to 10:00:59 saved, a read going newer from half past 10:00:44 found
-// 10:00:50 first, so it proved the stretch between empty. A demand going older from the
-// same moment links up to that line (Up), and the file holds one span. A line Up that
-// is not the gap's newer edge links nothing.
-func TestADemandOlderLinksUpToTheLineAReadGoingNewerFoundFirst(t *testing.T) {
+// With 10:00:50 to 10:00:59 saved, an earlier try proved the stretch from half past
+// 10:00:44 to 10:00:50 empty. A demand going older from half past 10:00:44 links up to
+// that line (Up), and the file holds one span. A line Up that is not the gap's newer
+// edge links nothing.
+func TestADemandOlderLinksUpPastTheStretchProvedEmpty(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name  string
