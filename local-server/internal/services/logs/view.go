@@ -26,6 +26,7 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/kubelet"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstore"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logsync"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/refusal"
 )
@@ -441,10 +442,17 @@ func (t *tail) takeFollow(ctx context.Context, out chan<- TailFrame, a followAns
 // listens to the instance's row and takes its turn. A follow that was not taken fails
 // the tail. A reader that left meanwhile holds another handle or none, and the answer
 // owns its follow and handle, which it gives back, once the follow's end has excluded
-// the reader's instance (excludeLeft).
+// the reader's instance (excludeLeft). Its answer that the cluster no longer serves the
+// previous log is still the reader's to name (takeFollow): a pod deleted meanwhile has
+// sent its lines, and will not probe again. One that joins again probes no more
+// (readLive), so it looks below its start again now.
 func (t *tail) followed(ctx context.Context, out chan<- TailFrame, a followAnswer) error {
 	tr := a.reader
 	if a.syncer != tr.syncer {
+		if a.unserved != nil && tr.r.unserved == nil {
+			tr.r.unserved = &unservedLog{at: logstore.Oldest, cause: a.unserved}
+			tr.r.lookAgain()
+		}
 		err := t.excludeLeft(ctx, out, tr, a.following)
 		t.release(a.following, a.syncer)
 		// A fatal failure is the whole tail's, whoever asked.

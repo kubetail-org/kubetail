@@ -362,6 +362,59 @@ func TestAJoinerWhosePodIsDeletedStillSendsItsSavedLines(t *testing.T) {
 	assert.NotContains(t, tl.byKey, web1A)
 }
 
+// web-1 joins, and its pod is deleted before the loop takes the join's answer: the
+// reader sends its saved lines and gives back its handle. An answer that the cluster
+// no longer serves web-1's previous log then names it after those lines (G22). Any
+// other answer names nothing.
+func TestAJoinerWhosePodIsDeletedNamesItsUnservedPreviousLog(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name     string
+		unserved error
+		notices  []Notice
+	}{
+		{"unserved", errSkipped, []Notice{{
+			Code:    refusal.CodeStreamSkipped,
+			Message: errSkipped.Error(),
+			Stream:  &refusal.Stream{Namespace: "prod", PodName: "web-1", ContainerName: "app", Previous: true},
+		}}},
+		{"served", nil, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := webMirror(t)
+			tl, ctx := reconcilingTail(t, f, webServer(), TailRequest{Scope: zoneScope, Since: timeAt(0)})
+			require.NoError(t, tl.reconcile(ctx, nil))
+			web1 := tailReaderOf(t, tl, web1A)
+			awaitSaved(t, web1.r, 5)
+			out := make(chan TailFrame, 8)
+			f.store.Delete(t, webPod("web-1", "node-a", container{name: "app"}, container{name: "istio-proxy"}))
+			require.NoError(t, tl.reconcile(ctx, out))
+			require.NotContains(t, tl.byKey, web1A)
+			a := recvFollow(t, tl)
+			if tc.unserved != nil {
+				// As a joiner's probe answers: no follow was asked for.
+				tl.release(a.following, nil)
+				a.following, a.unserved = nil, tc.unserved
+			}
+
+			require.NoError(t, tl.takeFollow(ctx, out, a))
+
+			close(out)
+			frames := framesIn(out)
+			lines := len(frames) - len(tc.notices)
+			require.GreaterOrEqual(t, lines, 0)
+			assert.Equal(t, []int{0, 5}, secondsOf(frameRecords(t, frames[:lines])))
+			var notices []Notice
+			for _, fr := range frames[lines:] {
+				require.NotNil(t, fr.Notice, "a frame that is not a notice: %s", describeFrame(fr))
+				notices = append(notices, *fr.Notice)
+			}
+			assert.Equal(t, tc.notices, notices)
+		})
+	}
+}
+
 // web-1's reader crosses the gap a rotation left, the grep rejects the line past it,
 // and web's ReplicaSet releases the pod, which runs on. The reader keeps the hole, and
 // the tail names it as it ends (G21).
@@ -1742,16 +1795,19 @@ func TestAJoinerWhosePreviousLogIsUnauthorizedEndsTheTail(t *testing.T) {
 }
 
 // A reader that left the view before it sent a line joins again, and its probe finds
-// its previous log removed: its next walk looks below its start again. One that has
-// yet to look keeps the look it owes.
+// its previous log removed: its next walk looks below its start again. So does one
+// whose probe answers only after it left, since it probes no more when it joins again.
+// One that has yet to look keeps the look it owes.
 func TestARejoiningReaderFoundUnservedLooksBelowItsStartAgain(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name             string
 		looked, lookFrom *logstore.Pos
+		left             bool
 	}{
-		{"it looked before it left", new(posAt(3 * time.Second)), nil},
-		{"it has yet to look", nil, new(posAt(3 * time.Second))},
+		{"it looked before it left", new(posAt(3 * time.Second)), nil, false},
+		{"it has yet to look", nil, new(posAt(3 * time.Second)), false},
+		{"the answer comes after it left", new(posAt(3 * time.Second)), nil, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -1761,8 +1817,13 @@ func TestARejoiningReaderFoundUnservedLooksBelowItsStartAgain(t *testing.T) {
 			t.Cleanup(func() { _ = tl.reg.Close() })
 			tr := tailReaderOf(t, tl, web1A)
 			tr.r.looked, tr.r.lookFrom = tc.looked, tc.lookFrom
+			a := followAnswer{reader: tr, unserved: errSkipped}
+			if tc.left {
+				// The answer's handle is no longer the reader's.
+				tr.state, tr.syncer = readerLeft, new(logsync.Handle)
+			}
 
-			require.NoError(t, tl.followed(t.Context(), nil, followAnswer{reader: tr, unserved: errSkipped}))
+			require.NoError(t, tl.followed(t.Context(), nil, a))
 			tr.unlisten()
 
 			assert.Equal(t, new(posAt(3*time.Second)), tr.r.lookFrom)
