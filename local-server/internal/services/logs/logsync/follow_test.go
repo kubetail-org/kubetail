@@ -879,6 +879,28 @@ func TestAFollowWhoseLookForARestartCannotTellHandsNothing(t *testing.T) {
 	})
 }
 
+// A follow whose look for a restart the cluster refused ends refused, as one whose own
+// GET was.
+func TestAFollowWhoseLookForARestartIsDeniedEndsRefused(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		b := backendUpTo(30)
+		file, row := testFile(t, noJanitor)
+		reg, _ := followRegistry(t, file, b, servesWeb1, noGrace)
+		hf := followOn(t, handleOn(t, reg, row, b), nil)
+		tick()
+
+		b.Script(logstest.Answer{}, logstest.Answer{Deny: &logstest.Denial{Code: 403, Message: "forbidden"}})
+		b.Restart(web1Text(40))
+		synctest.Wait()
+		time.Sleep(noGrace.Retry)
+		tick()
+
+		assert.True(t, ended(hf))
+		assert.Equal(t, new(posAt(30)), committed(hf))
+	})
+}
+
 // A follow's look for a restart fails once the previous log, which answered, has sent
 // nothing for the timing's StallWait: it does not hold the follow for good.
 func TestAFollowsLookForARestartFailsOnceItsLogStalls(t *testing.T) {

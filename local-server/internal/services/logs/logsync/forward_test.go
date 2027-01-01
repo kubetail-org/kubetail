@@ -36,6 +36,7 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstest"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstore"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/refusal"
 )
 
 // On an empty file, a demand going newer from 10:00:10 that wants ten lines leaves one
@@ -1305,6 +1306,46 @@ func TestALookForARestartThatCannotTellIsAnError(t *testing.T) {
 
 		assert.ErrorIs(t, err, context.Canceled)
 	})
+}
+
+// A look for a restart that the cluster refused, or whose pod is gone, ends the demand
+// as the read's own refusal does: it is not the node's answer that it serves no
+// previous log, which proves no restart.
+func TestADemandWhoseLookForARestartIsRefusedEnds(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		refusal kubelet.StatusError
+		denied  bool
+	}{
+		"denied":   {refusal: kubelet.StatusError{Code: 403, Message: "forbidden"}, denied: true},
+		"pod gone": {refusal: kubelet.StatusError{Code: 404, Message: "gone", PodGone: true}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			reg, row := savedRegistry(t, noJanitor, servesWeb1, logstore.Fill{Lines: web1Lines(0, 9)})
+			b := backendUpTo(9)
+			b.Restart(stamped(12*time.Second, "next"))
+			get := func(ctx context.Context, path string, q url.Values) (io.ReadCloser, error) {
+				if q.Get("previous") == "true" {
+					return nil, &tc.refusal
+				}
+				return b.Get(ctx, path, q)
+			}
+			h, err := reg.Handle(row, web1, Caller{Backend: kubelet.New(get)})
+			require.NoError(t, err)
+			t.Cleanup(h.Release)
+
+			o, err := h.Cover(t.Context(), Demand{At: posAt(9), From: passed(web1Line(9)), Want: 100, Keep: keepAll})
+			require.NoError(t, err)
+
+			assert.Equal(t, Ended, o.Ending)
+			assert.ErrorContains(t, o.Cause, tc.refusal.Message)
+			rf, _ := refusal.As(o.Cause)
+			assert.Equal(t, tc.denied, rf.Code == refusal.CodeDenied)
+			_, lines := saved(t, reg, row)
+			assert.Equal(t, web1Lines(0, 9), lines)
+		})
+	}
 }
 
 // A demand whose look for a restart could not tell writes nothing, and proves nothing:

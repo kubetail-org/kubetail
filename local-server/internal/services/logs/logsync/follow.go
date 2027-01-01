@@ -661,8 +661,9 @@ func (f *follow) try(ctx context.Context, s *syncer, b kubelet.Backend) (end try
 			case ctx.Err() != nil:
 				return tryEnded, nil
 			case err != nil:
-				// The look told nothing: the next try makes it again.
-				return tryFailed, err
+				// The look told nothing: the next try makes it again, unless the node
+				// refused it.
+				return s.failedGet(ctx, log, err)
 			case restarted:
 				// The next try reads the previous log, or ends the follow, once the
 				// mirror shows the restart.

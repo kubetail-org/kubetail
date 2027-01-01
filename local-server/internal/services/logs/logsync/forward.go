@@ -715,8 +715,8 @@ func restartedPast(ctx context.Context, b kubelet.Backend, log kubelet.Log, o ku
 }
 
 // logHolds is whether a read of log under o returns a line that matches. A read that
-// ended short of saying so is an error: a fatal or a transient failure, or ctx's end,
-// which a read ends clean.
+// ended short of saying so is an error: ctx's end, which a read ends clean, or any
+// failure but the node's answer that it does not serve the log.
 func logHolds(ctx context.Context, b kubelet.Backend, log kubelet.Log, o kubelet.Options, matches func(logstore.Line) bool) (bool, error) {
 	r := b.Forward(ctx, log, o)
 	defer drain(r)
@@ -731,7 +731,7 @@ func logHolds(ctx context.Context, b kubelet.Backend, log kubelet.Log, o kubelet
 		return false, r.Err
 	case ctx.Err() != nil:
 		return false, ctx.Err()
-	case kind == kubelet.FailTransient:
+	case kind != kubelet.FailNone && kind != kubelet.FailEnded:
 		return false, r.Err
 	}
 	return false, nil
