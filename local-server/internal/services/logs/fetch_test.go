@@ -4869,6 +4869,19 @@ func TestSeenOfAnInstanceTheViewDoesNotReadBesideANextGivesNoPrev(t *testing.T) 
 	assert.Nil(t, next.Page.Prev)
 }
 
+// A first page from the end whose only Seen entry is of an instance it excludes puts
+// no line behind it: it has no Next, as with no Seen (G19, G33).
+func TestSeenOfAnExcludedInstanceGivesAFirstPageNoNext(t *testing.T) {
+	t.Parallel()
+	svc, _ := serviceOver(t, sharedMirror(t), webServer())
+	seen := []string{logline.Encode(lineAt(web2Stream.key, 3*time.Second, 0))}
+
+	last, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, Until: timeAt(time.Minute), PageFrom: PageFromLast, Seen: seen, Excluded: []string{exclusionOf(web2Stream).Encode()}})
+	require.NoError(t, err)
+	assert.Equal(t, []int{0, 5}, secondsOf(last.Records))
+	assert.Nil(t, last.Page.Next)
+}
+
 // A continuation whose only positioned instance the caller excludes still hands on a
 // Prev, though every other instance read from the window's edge. It leads to one page
 // with no lines and no Prev, which ends the way back (G19, G29).

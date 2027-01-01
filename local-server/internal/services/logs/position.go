@@ -723,13 +723,14 @@ func decodeSeen(seen []string) ([]logline.Cursor, error) {
 // withSeen is c with seen merged into its positions: one line cursor per instance, the
 // farther of two for one instance the way c reads standing, the newer beside a Next or
 // a Follow. An entry positions a stream and adds none: one for an instance resolved,
-// the view's streams, does not hold is dropped. So is one outside the window
-// (holdsSeen), so its instance reads from the window's edge, or goes on from c's own
-// position: a page cursor holds no position outside its window (decodeCursor).
+// the view's streams, does not hold, or that c excludes, is dropped, so it puts no
+// line behind the page (G19). So is one outside the window (holdsSeen), so its
+// instance reads from the window's edge, or goes on from c's own position: a page
+// cursor holds no position outside its window (decodeCursor).
 func (c pageCursor) withSeen(seen []logline.Cursor, resolved []stream) pageCursor {
 	c.positions, c.held = mergeSeen(c.positions, seen, c.dir, func(key InstanceKey, line logline.Cursor) bool {
 		i := slices.IndexFunc(resolved, func(st stream) bool { return keyOf(st) == key })
-		return i >= 0 && c.holdsSeen(line, resolved[i], resolved)
+		return i >= 0 && !c.excludes(resolved[i]) && c.holdsSeen(line, resolved[i], resolved)
 	})
 	return c
 }
