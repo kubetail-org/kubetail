@@ -52,7 +52,7 @@ func (s *scriptedSyncer) Cover(_ context.Context, d logsync.Demand) (logsync.Out
 
 func (s *scriptedSyncer) Walked() { s.walked++ }
 
-func (s *scriptedSyncer) FollowSaved() *logstore.Pos { return nil }
+func (s *scriptedSyncer) FollowCommits() uint64 { return 0 }
 
 // noDemand is a syncer's answer in a test whose reader must demand nothing.
 func noDemand(t *testing.T) func(logsync.Demand) (logsync.Outcome, error) {
@@ -1720,11 +1720,11 @@ func TestAReaderGoingOlderEndsAtTheLogsBeginningAfterItsMarkIsEvicted(t *testing
 }
 
 // coverFunc is a coverer whose demands go to cover, and whose walks to h. Its follow's
-// last saved line is since's, or with none set, h's.
+// commits are commits', or with none set, h's.
 type coverFunc struct {
-	h     *logsync.Handle
-	cover func(context.Context, logsync.Demand) (logsync.Outcome, error)
-	since func() *logstore.Pos
+	h       *logsync.Handle
+	cover   func(context.Context, logsync.Demand) (logsync.Outcome, error)
+	commits func() uint64
 }
 
 func (c coverFunc) Cover(ctx context.Context, d logsync.Demand) (logsync.Outcome, error) {
@@ -1733,11 +1733,11 @@ func (c coverFunc) Cover(ctx context.Context, d logsync.Demand) (logsync.Outcome
 
 func (c coverFunc) Walked() { c.h.Walked() }
 
-func (c coverFunc) FollowSaved() *logstore.Pos {
-	if c.since != nil {
-		return c.since()
+func (c coverFunc) FollowCommits() uint64 {
+	if c.commits != nil {
+		return c.commits()
 	}
-	return c.h.FollowSaved()
+	return c.h.FollowCommits()
 }
 
 // evictingFile is a file with web-1's app filed in it, kept to a budget of budget

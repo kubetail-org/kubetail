@@ -142,7 +142,7 @@ func TestCatchingUpWaitsForTheFollowToSaveUpToTheEdge(t *testing.T) {
 			return c
 		}
 		h := c.(*logsync.Handle)
-		return coverFunc{h: h, since: savedTo(t, file, row), cover: func(ctx context.Context, d logsync.Demand) (logsync.Outcome, error) {
+		return coverFunc{h: h, commits: savesOf(t, file, row), cover: func(ctx context.Context, d logsync.Demand) (logsync.Outcome, error) {
 			live := false
 			once.Do(func() {
 				live = true
@@ -159,6 +159,62 @@ func TestCatchingUpWaitsForTheFollowToSaveUpToTheEdge(t *testing.T) {
 	lines, _ := linesOf(caughtUp(t, tl))
 
 	assert.Equal(t, []string{"0s a", "3s c", "5s b", "12s d"}, lines)
+}
+
+// A follow that saves again a line the sweep evicted makes progress: a reader waiting
+// on it is not given up, and catching up sends the line in time order (G37). web-1
+// writes one line, so the replacement's only commit repeats the first follow's last
+// saved line.
+func TestAFollowThatSavesAnEvictedLineAgainIsProgress(t *testing.T) {
+	t.Parallel()
+	ret := testRetention
+	ret.Bytes = 0
+	s := newLogServer()
+	s.Add("prod/web-1/app", logstest.Stamped(5*time.Second, "b"))
+	s.Add("prod/web-2/app", logstest.Stamped(3*time.Second, "c"), logstest.Stamped(12*time.Second, "d"))
+	svc, f := serviceIn(t, sharedMirror(t), s, t.TempDir(), ret)
+	// Long enough that only a missed commit gives web-1 up.
+	svc.set.edgeWait = testutil.Timeout
+	tl := catchingUp(t, svc, webScope, 0)
+	web1 := tailReaderOf(t, tl, "web-1")
+	h := web1.syncer
+	// Another tail's follow saves web-1's log and ends, and the sweep evicts its chunk.
+	first, err := h.Follow(t.Context(), nil)
+	require.NoError(t, err)
+	file := fileOf(t, svc, f)
+	require.Eventually(t, func() bool { return savesOf(t, file, web1.r.row)() == 1 }, testutil.Timeout, time.Millisecond)
+	first.Release()
+	require.Eventually(t, func() bool { return first.State().Ended }, testutil.Timeout, time.Millisecond)
+	require.NotZero(t, h.FollowCommits())
+	sweepFile(t, svc, f)
+	require.Zero(t, savesOf(t, file, web1.r.row)())
+	// web-1's first demand starts a replacement, which saves the same line again, and
+	// finds it at its live end.
+	var once sync.Once
+	svc.covering = func(r int64, c coverer) coverer {
+		if r != web1.r.row {
+			return c
+		}
+		return coverFunc{h: h, cover: func(ctx context.Context, d logsync.Demand) (logsync.Outcome, error) {
+			replaced := false
+			once.Do(func() {
+				replaced = true
+				replacement, err := h.Follow(t.Context(), nil)
+				if assert.NoError(t, err) {
+					t.Cleanup(replacement.Release)
+				}
+			})
+			if replaced {
+				return logsync.Outcome{Ending: logsync.Live}, nil
+			}
+			return h.Cover(ctx, d)
+		}}
+	}
+
+	lines, _ := linesOf(caughtUp(t, tl))
+
+	assert.Equal(t, []string{"3s c", "5s b", "12s d"}, lines)
+	assert.False(t, web1.short)
 }
 
 // A tail that is cancelled stops catching up with the context's error, wherever it
@@ -425,7 +481,7 @@ func TestAKeptReaderTakesNoShareOfAQuery(t *testing.T) {
 	web1 := tailReaderOf(t, tl, "web-1").r.row
 	file := fileOf(t, svc, f)
 	// web-1's first demand finds the follow at its live end, which then saves a line.
-	svc.covering = liveOnce(web1, savedTo(t, file, web1), func(ctx context.Context) {
+	svc.covering = liveOnce(web1, savesOf(t, file, web1), func(ctx context.Context) {
 		_, err := file.Write(ctx, []logstore.Fill{{Stream: web1, Lines: []logstore.Line{{TS: at(0).UnixNano(), Message: line}}, AtBeginning: true}}, false)
 		assert.NoError(t, err)
 	})
@@ -555,7 +611,7 @@ func TestAFollowThatSavesNothingIsGivenUpWhileAnotherSaves(t *testing.T) {
 	save := savingFollow(t, file, web2.r.row)
 	givenUp, web2Waited := false, false
 	svc.covering = func(r int64, c coverer) coverer {
-		return coverFunc{h: c.(*logsync.Handle), since: savedTo(t, file, r), cover: func(ctx context.Context, d logsync.Demand) (logsync.Outcome, error) {
+		return coverFunc{h: c.(*logsync.Handle), commits: savesOf(t, file, r), cover: func(ctx context.Context, d logsync.Demand) (logsync.Outcome, error) {
 			switch {
 			case r != web2.r.row:
 			case web1.short && !givenUp:
@@ -626,18 +682,6 @@ func TestAwaitCommitReturnsOnlyOnceAFollowSaves(t *testing.T) {
 	defer cancel()
 	require.NoError(t, tl.awaitCommit(ctx, rx, waiting))
 	assert.False(t, web1.short || web2.short)
-}
-
-// A follow that started again has saved no line, and one with a new last line has
-// (G37).
-func TestSavedSince(t *testing.T) {
-	t.Parallel()
-	a, b := &logstore.Pos{TS: 1}, &logstore.Pos{TS: 2}
-	assert.False(t, savedSince(nil, nil))
-	assert.False(t, savedSince(a, nil))
-	assert.False(t, savedSince(a, new(*a)))
-	assert.True(t, savedSince(nil, a))
-	assert.True(t, savedSince(a, b))
 }
 
 // The log file closing ends the wait for a follow with no reader given up: the next

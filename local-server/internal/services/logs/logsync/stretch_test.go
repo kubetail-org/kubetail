@@ -93,7 +93,7 @@ func driveFollow(t *testing.T, reg *Registry, row int64, h *Handle, start, prev 
 	t.Helper()
 	tail, err := reg.file.OpenTail(row, prev, start == nil)
 	require.NoError(t, err)
-	f := newFollow(place{at: start}, tail)
+	f := newFollow(place{at: start}, tail, h.s.commits.Load())
 	// The tail it writes when the test ends, which a cut has replaced.
 	t.Cleanup(func() { _ = f.read().tail.Close(context.Background(), nil) })
 	f.setConnected(true)
@@ -1039,10 +1039,10 @@ func TestADemandWaitingForACommitTheWriterFailsWaitsAsAtAnOutage(t *testing.T) {
 	assert.ErrorIs(t, testutil.Recv(t, done, "the demand's end").err, context.Canceled)
 }
 
-// A handle tells the last line its instance's follow has saved: none with no follow,
-// none while the follow only holds a line it received, each line it commits, and the
-// last of them once the follow has ended.
-func TestFollowSavedMovesWithTheFollowsCommits(t *testing.T) {
+// A handle counts its instance's follows' commits: none with no follow, none while the
+// follow only holds a line it received, one for each commit, and all of them once the
+// follow has ended. The next follow counts on from there.
+func TestFollowCommitsMovesWithTheFollowsCommits(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		b := backendUpTo(30)
@@ -1050,22 +1050,52 @@ func TestFollowSavedMovesWithTheFollowsCommits(t *testing.T) {
 		reg, _ := followRegistry(t, file, b, servesWeb1, noGrace)
 		saveUpTo(t, reg, row, 30)
 		h := handleOn(t, reg, row, b)
-		assert.Nil(t, h.FollowSaved())
+		assert.Zero(t, h.FollowCommits())
 
 		hf := followOn(t, h, nil)
 		tick()
-		assert.Nil(t, h.FollowSaved(), "a follow's start is no line it saved")
+		assert.Zero(t, h.FollowCommits(), "a follow's start is no commit")
 
 		b.Add(web1Text(31))
 		synctest.Wait()
 		require.Equal(t, new(posAt(31)), hf.f.read().received.Load())
-		assert.Nil(t, h.FollowSaved(), "a line received is not yet saved")
+		assert.Zero(t, h.FollowCommits(), "a line received is not yet saved")
 		tick()
-		assert.Equal(t, new(posAt(31)), h.FollowSaved())
+		assert.Equal(t, uint64(1), h.FollowCommits())
 
 		hf.Release()
 		tick()
 		require.Nil(t, followOf(h))
-		assert.Equal(t, new(posAt(31)), h.FollowSaved(), "an ended follow's last line stays saved")
+		assert.Equal(t, uint64(1), h.FollowCommits(), "an ended follow's commits stay counted")
+
+		next := followOn(t, h, nil)
+		tick()
+		require.NotSame(t, hf.f, next.f)
+		assert.Equal(t, uint64(1), h.FollowCommits(), "the next follow counts on from the last")
+		b.Add(web1Text(32))
+		tick()
+		assert.Equal(t, uint64(2), h.FollowCommits())
 	})
+}
+
+// A follow's commits never go down: a new writer counts on from the one it replaced,
+// a read that drops what it held keeps the count, and a follow that ends leaves it to
+// the syncer.
+func TestFollowCommitsOutlastAWritersReplacementAndTheFollowsEnd(t *testing.T) {
+	t.Parallel()
+	reg, row, h := followed(t, web1Backend(), PageTries, nil)
+	f := webOneFollowedFrom30(t, reg, row, h)
+	assert.Equal(t, uint64(1), h.FollowCommits())
+
+	require.NoError(t, f.cutAt(h.s, posAt(40), false))
+	assert.Equal(t, uint64(1), h.FollowCommits(), "a new writer counts on from the old")
+	commit(t, reg, row, f, web1Lines(41, 42))
+	assert.Equal(t, uint64(2), h.FollowCommits())
+
+	f.drop()
+	assert.Equal(t, uint64(2), h.FollowCommits(), "a read that drops what it held keeps the count")
+
+	f.leave(h.s)
+	require.Nil(t, followOf(h))
+	assert.Equal(t, uint64(2), h.FollowCommits(), "an ended follow's commits stay counted")
 }

@@ -24,7 +24,6 @@ import (
 
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/kubelet"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
-	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstore"
 )
 
 // catchUp sends each instance's lines up to its edge, in time order, as pages of the
@@ -129,9 +128,9 @@ func (t *tail) stand(c pageCursor, streams []stream, caughtUp bool) {
 // nothing, and is read again once that reader's row has a commit. kept holds, for that
 // read, the result of each reader whose stop excludes its instance, so a failure is
 // asked once (G27). A reader whose follow saves nothing for the edge wait is caught up
-// where the follow stands (tailReader.short). The wait runs from the last line the
-// follow had saved before the page's walks (followSaved), so a slow read of another
-// instance does not lengthen it.
+// where the follow stands (tailReader.short). The wait runs from the follow's last
+// commit before the page's walks (followCommits), so a slow read of another instance
+// does not lengthen it.
 //
 // The page's lines go before the notice of an instance the page excludes (G32), and
 // after that of a previous log the cluster no longer serves, which the page names
@@ -139,11 +138,11 @@ func (t *tail) stand(c pageCursor, streams []stream, caughtUp bool) {
 // again (G41).
 func (t *tail) catchUpPage(ctx context.Context, out chan<- TailFrame, c pageCursor, streams []stream, behind []*tailReader, rx *conflate.Receiver[int64, struct{}], kept map[*tailReader]readerResult) (pageCursor, []*tailReader, error) {
 	pq := t.catchUpQuery(c, streams, behind)
-	// Read before the walks, so a line a follow saves after its walk shows as progress.
+	// Counted before the walks, so a line a follow saves after its walk shows as progress.
 	began := time.Now()
-	saved := make([]*logstore.Pos, len(behind))
+	commits := make([]uint64, len(behind))
 	for i, tr := range behind {
-		saved[i] = t.followSaved(tr)
+		commits[i] = t.followCommits(tr)
 	}
 	readers := pq.readers()
 	for i, tr := range behind {
@@ -179,8 +178,8 @@ func (t *tail) catchUpPage(ctx context.Context, out chan<- TailFrame, c pageCurs
 		if tr.short {
 			continue
 		}
-		if tr.waitUntil.IsZero() || savedSince(tr.waitAt, saved[i]) {
-			tr.waitAt, tr.waitUntil = saved[i], began.Add(t.s.set.edgeWait)
+		if tr.waitUntil.IsZero() || commits[i] > tr.waitAt {
+			tr.waitAt, tr.waitUntil = commits[i], began.Add(t.s.set.edgeWait)
 		}
 		waiting[tr.r.row] = tr
 	}
@@ -288,7 +287,7 @@ func (t *tail) awaitCommit(ctx context.Context, rx *conflate.Receiver[int64, str
 	}
 	wctx, cancel := context.WithDeadline(ctx, first)
 	defer cancel()
-	saved := func(tr *tailReader) bool { return savedSince(tr.waitAt, t.followSaved(tr)) }
+	saved := func(tr *tailReader) bool { return t.followCommits(tr) > tr.waitAt }
 	for {
 		e, err := rx.RecvContext(wctx)
 		if err != nil && wctx.Err() == nil {
@@ -311,20 +310,13 @@ func (t *tail) awaitCommit(ctx context.Context, rx *conflate.Receiver[int64, str
 	return nil
 }
 
-// followSaved is the last line tr's follow has saved, nil with none.
-func (t *tail) followSaved(tr *tailReader) *logstore.Pos {
+// followCommits is how many commits tr's instance's follows have landed.
+func (t *tail) followCommits(tr *tailReader) uint64 {
 	var c coverer = tr.syncer
 	if t.s.covering != nil {
 		c = t.s.covering(tr.r.row, c)
 	}
-	return c.FollowSaved()
-}
-
-// savedSince is whether a follow whose last saved line was was, nil with none, has
-// saved a line since: now is its last saved line. A follow that started again has
-// saved none.
-func savedSince(was, now *logstore.Pos) bool {
-	return now != nil && (was == nil || *now != *was)
+	return c.FollowCommits()
 }
 
 // catchUpQuery is a page of the tail from c that reads behind, in G11's order of

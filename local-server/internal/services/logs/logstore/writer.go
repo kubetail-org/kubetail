@@ -133,8 +133,15 @@ func (w *writer) flush() {
 		}
 		w.closeEnded(batches, tails)
 	} else {
+		// A tail with several batches in the transaction has made one commit. It is
+		// counted before committed is set, so whoever sees the line sees its commit.
+		counted := map[*Tail]bool{}
 		for _, b := range batches {
 			if len(b.lines) > 0 && b.tail.Err() == nil {
+				if !counted[b.tail] {
+					counted[b.tail] = true
+					b.tail.commits.Add(1)
+				}
 				b.tail.committed.Store(&b.lines[len(b.lines)-1].Pos)
 			}
 		}
@@ -322,6 +329,8 @@ type Tail struct {
 	atBeginning bool
 	// committed is the last line of the tail's that has landed, nil before the first.
 	committed atomic.Pointer[Pos]
+	// commits counts the commits that have landed lines of the tail's.
+	commits atomic.Uint64
 	// failed is closed once a write of the tail's lines has failed, err saying why.
 	// The writer alone closes it.
 	failed chan struct{}
@@ -345,6 +354,10 @@ func (s *Store) OpenTail(id int64, prev *Pos, atBeginning bool) (*Tail, error) {
 // Committed is the last line of the tail's that has landed, nil before the first; it
 // holds once the tail has closed. It is set before the commit's ping.
 func (t *Tail) Committed() *Pos { return t.committed.Load() }
+
+// Commits is how many commits, each one transaction, have landed lines of the tail's.
+// It is raised before Committed is set.
+func (t *Tail) Commits() uint64 { return t.commits.Load() }
 
 // Failed is closed once a write of the tail's lines has failed: the writer takes no
 // more of them, and Err says why.

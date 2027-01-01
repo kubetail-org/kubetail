@@ -92,6 +92,9 @@ type followRead struct {
 	// beginning has neither until it commits, and coverage then marks the row's every
 	// gap Tailed.
 	tail *logstore.Tail
+	// base is how many commits the instance's follows landed before tail: through the
+	// writers this follow replaced, and through the follows before it.
+	base uint64
 	// received is the last line taken off the wire that the follow holds or has
 	// handed to the writer, nil before the first. Between Committed and received the
 	// follow holds lines the file does not.
@@ -107,10 +110,10 @@ type followRead struct {
 }
 
 // newFollow is a follow that reads on from next, its first read from next's place
-// written by tail.
-func newFollow(next place, tail *logstore.Tail) *follow {
+// written by tail. base is the commits of the follows before it.
+func newFollow(next place, tail *logstore.Tail, base uint64) *follow {
 	f := &follow{next: next, done: make(chan struct{})}
-	f.view.Store(&followView{read: &followRead{start: next.at, tail: tail, replaced: make(chan struct{})}, changed: make(chan struct{})})
+	f.view.Store(&followView{read: &followRead{start: next.at, tail: tail, base: base, replaced: make(chan struct{})}, changed: make(chan struct{})})
 	return f
 }
 
@@ -255,7 +258,7 @@ func (s *syncer) startFollow(ctx context.Context, from *Edge, b kubelet.Backend,
 	if err != nil { // coverage:ignore the file read the start a moment ago, and only its close fails an open
 		return nil, err
 	}
-	f := newFollow(p, tail)
+	f := newFollow(p, tail, s.commits.Load())
 	f.holders = 1
 
 	reg.mu.Lock()
@@ -481,7 +484,8 @@ func (f *follow) markEnding(s *syncer) {
 // view's changed is closed too, so one who loads that view waits on nothing. Then it
 // pings the follow's row, as a commit does.
 func (f *follow) leave(s *syncer) {
-	s.keepSaved(f.read())
+	// Stored before the follow leaves, so FollowCommits never counts without them.
+	s.commits.Store(f.read().commits())
 	s.reg.mu.Lock()
 	s.follow.CompareAndSwap(f, nil)
 	f.stopGrace_UNSAFE(s.reg)
@@ -733,7 +737,7 @@ func (f *follow) write(ctx context.Context, wait time.Duration, lines []logstore
 // looks again.
 func (f *follow) drop() {
 	old := f.read()
-	r := &followRead{start: old.start, tail: old.tail, replaced: old.replaced, fromNow: old.fromNow}
+	r := &followRead{start: old.start, tail: old.tail, base: old.base, replaced: old.replaced, fromNow: old.fromNow}
 	r.received.Store(f.handed)
 	f.publish(func(v *followView) { v.read, v.state.Connected = r, false })
 }
@@ -769,9 +773,10 @@ func (f *follow) cutAt(s *syncer, start logstore.Pos, fromNow bool) error {
 		return err // coverage:ignore the registry closes its file only once every follow has ended
 	}
 	start = logstore.MaxPos(start, old.since())
-	s.keepSaved(old)
+	// The old writer has settled, so it commits no more.
+	base := old.commits()
 	f.publish(func(v *followView) {
-		v.read = &followRead{start: &start, tail: tail, replaced: make(chan struct{}), fromNow: fromNow}
+		v.read = &followRead{start: &start, tail: tail, base: base, replaced: make(chan struct{}), fromNow: fromNow}
 	})
 	close(old.replaced)
 	f.next, f.handed = place{at: &start}, nil
