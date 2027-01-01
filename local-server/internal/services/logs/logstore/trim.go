@@ -21,14 +21,15 @@ import (
 	"time"
 )
 
-// trimFinished trims the stream id to its finished_at when it has one, and is whether
-// it removed anything.
-func trimFinished(ctx context.Context, st stmts, id int64) (bool, error) {
+// trimFinished trims the stream id to its finished_at when it has one. It answers
+// whether it removed anything and, when it did, the last moment it kept.
+func trimFinished(ctx context.Context, st stmts, id int64) (cut int64, trimmed bool, err error) {
 	var finished sql.NullInt64
 	if err := st.QueryRow(ctx, stmtSelectFinishedAt, id).Scan(&finished); err != nil || !finished.Valid {
-		return false, err
+		return 0, false, err
 	}
-	return trim(ctx, st, id, finished.Int64)
+	trimmed, err = trim(ctx, st, id, finished.Int64)
+	return FinishedBy(finished.Int64) - 1, trimmed, err
 }
 
 // restart is one restart of a container, by the ids of its instances before and after.

@@ -117,8 +117,11 @@ func (w *writer) flush() {
 	batches := w.pending
 	w.pending, w.tick = nil, nil
 	tails := maps.Clone(w.tails)
+	var streams []int64
 	err := w.f.set.InTx(w.f.ctx, func(st stmts) error {
-		return writeBatches(w.f.ctx, st, w.ret, tails, batches)
+		var err error
+		streams, err = writeBatches(w.f.ctx, st, w.ret, tails, batches)
+		return err
 	})
 	if err != nil {
 		if w.f.ctx.Err() == nil {
@@ -145,7 +148,7 @@ func (w *writer) flush() {
 				b.tail.committed.Store(&b.lines[len(b.lines)-1].Pos)
 			}
 		}
-		w.f.committed(batchStreams(batches), linesBytes(batches, func(b batch) []Line { return b.lines }))
+		w.f.committed(streams, linesBytes(batches, func(b batch) []Line { return b.lines }))
 	}
 	for _, b := range batches {
 		if b.last != nil {
@@ -204,8 +207,9 @@ func (w *writer) answer(batches []batch, err error) {
 
 // writeBatches files every batch, each extending its tail's chunk, but for lines that
 // may be the next instance's, which it takes out of their batch, so nothing counts them as
-// written. It then trims each stream they wrote that has finished.
-func writeBatches(ctx context.Context, st stmts, ret Retention, tails map[*Tail]tailState, batches []batch) error {
+// written. It then trims each stream they wrote that has finished, taking the lines the
+// trim removed out of their batch too, and answers the streams they wrote.
+func writeBatches(ctx context.Context, st stmts, ret Retention, tails map[*Tail]tailState, batches []batch) ([]int64, error) {
 	for i := range batches {
 		b := &batches[i]
 		s, ok := tails[b.tail]
@@ -224,7 +228,7 @@ func writeBatches(ctx context.Context, st stmts, ret Retention, tails map[*Tail]
 			}
 			drop, err := unproven(ctx, st, b.tail.stream, from)
 			if err != nil {
-				return err
+				return nil, err
 			}
 			if drop {
 				b.lines = nil
@@ -232,17 +236,23 @@ func writeBatches(ctx context.Context, st stmts, ret Retention, tails map[*Tail]
 		}
 		s, err := writeBatch(ctx, st, ret, *b, s)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		tails[b.tail] = s
 	}
-	for _, id := range batchStreams(batches) {
-		trimmed, err := trimFinished(ctx, st, id)
+	streams := batchStreams(batches)
+	for _, id := range streams {
+		cut, trimmed, err := trimFinished(ctx, st, id)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if !trimmed {
 			continue
+		}
+		for i := range batches {
+			if b := &batches[i]; b.tail.stream == id {
+				b.lines = linesThrough(b.lines, cut)
+			}
 		}
 		// The trim cut what came after the instance's end, so a tail of it goes on, if at
 		// all, in a chunk of its own.
@@ -251,12 +261,20 @@ func writeBatches(ctx context.Context, st stmts, ret Retention, tails map[*Tail]
 				continue
 			}
 			if _, err := st.Exec(ctx, stmtCloseChunk, s.chunk.ID); err != nil {
-				return err
+				return nil, err
 			}
 			tails[tail] = tailState{}
 		}
 	}
-	return nil
+	return streams, nil
+}
+
+// linesThrough is lines, oldest first, up to the last at or before ts.
+func linesThrough(lines []Line, ts int64) []Line {
+	for len(lines) > 0 && lines[len(lines)-1].Pos.TS > ts {
+		lines = lines[:len(lines)-1]
+	}
+	return lines
 }
 
 // writeBatch files b's lines into s's chunk, cut at ChunkBytes and ChunkSpan, and
