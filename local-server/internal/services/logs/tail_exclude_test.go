@@ -15,66 +15,40 @@
 package logs
 
 import (
-	"context"
+	"net/http"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstore"
-	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/refusal"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logsync"
 )
 
-// web-1 is excluded live with three lines saved, and its follow, which reads on, saves
-// two more before the reader's turn. The turn sends the three and the notice: a line
-// saved after the reads settled is past the exclusion.
-func TestAnExcludedReaderSendsNothingSavedAfterItsReadsSettled(t *testing.T) {
+// A follow ends refused while its reader's demand is in flight, with a line saved past
+// the reader's place. The notice goes out before the demand returns, and the line on
+// neither side of it: not once the demand answers, nor as the tail ends (G40).
+func TestAnExcludedReadersNoticeWaitsForNoDemand(t *testing.T) {
 	t.Parallel()
-	file, row := readerFile(t)
-	commit(t, file, row, 0, 2)
-	tl := liveTailOf(liveReader(file, row, web1Stream(), liveCoverer{}, logstore.Oldest))
-	tr := tailReaderOf(t, tl, web1A)
-	tr.state = readerLeaving
-	tr.exclusion = Exclusion{Stream: tr.r.st.lineKey(), Reason: refusal.CodeReadFailed}
-	demandDone := make(chan struct{})
-	close(demandDone)
-	tr.settled = tl.settle(t.Context(), tr, nil, demandDone)
-	<-tr.settled
-	commit(t, file, row, 3, 4)
-	out := make(chan TailFrame, 10)
+	tl, ctx, _, tr := refusedFollowTail(t, http.StatusForbidden)
+	_, err := tr.r.file.(*logstore.Store).Write(ctx, []logstore.Fill{web1Fill(tr.r.row, 3, 3)}, false)
+	require.NoError(t, err)
+	d := &logsync.Demand{}
+	tr.demand, tl.demands = d, 1
+	out := make(chan TailFrame, 8)
 
-	require.NoError(t, tl.sendLeaving(t.Context(), out, tr))
+	excluded, err := tl.followEnded(ctx, out, tr)
 
-	close(out)
-	var records []logline.Record
-	var last TailFrame
-	for f := range out {
-		if f.Record != nil {
-			records = append(records, *f.Record)
-		}
-		last = f
-	}
-	assert.Equal(t, []int{0, 1, 2}, secondsOf(records))
-	require.NotNil(t, last.Notice)
-	assert.Equal(t, refusal.CodeStreamExcluded, last.Notice.Code)
-}
-
-// An excluded reader's settle cannot read the newest line the file holds of it. Its
-// turn fails with that error.
-func TestAnExcludedReaderWhoseSettleCannotReadTheFileFailsItsTurn(t *testing.T) {
-	t.Parallel()
-	file, row := readerFile(t)
-	tl := liveTailOf(liveReader(file, row, web1Stream(), liveCoverer{}, logstore.Oldest))
-	tr := tailReaderOf(t, tl, web1A)
-	tr.state = readerLeaving
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	demandDone := make(chan struct{})
-	close(demandDone)
-	tr.settled = tl.settle(ctx, tr, nil, demandDone)
-
-	err := tl.sendLeaving(t.Context(), make(chan TailFrame, 10), tr)
-
-	assert.ErrorIs(t, err, context.Canceled)
+	require.NoError(t, err)
+	require.True(t, excluded)
+	assert.Equal(t, readerExcluded, tr.state)
+	require.Len(t, out, 1)
+	assert.Equal(t, new(excludedNotice(tr.exclusion)), (<-out).Notice)
+	go func() {
+		tl.answers <- demandAnswer{reader: tr, demand: d, outcome: logsync.Outcome{Ending: logsync.Covered}}
+	}()
+	require.NoError(t, tl.takeAnswer(ctx, out, recvAnswer(t, tl)))
+	assert.Empty(t, tl.ready)
+	require.Equal(t, ErrTooMany, tl.end(ctx, out, ErrTooMany))
+	assert.Empty(t, out)
 }

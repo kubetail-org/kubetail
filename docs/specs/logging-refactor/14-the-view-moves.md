@@ -72,7 +72,8 @@ reader is started or stopped.
 - **A deleted pod's saved lines are sent first**, whatever source led to it: what the file
   holds of it, each gap a hole on the next line sent. No request serves a deleted pod, so a
   demand in flight is cancelled and none is made. A pod that left another way, as by its node
-  leaving a filter, stops at once.
+  leaving a filter, stops at once. An excluded instance sends none
+  ([step 16](16-the-outage.md)).
 - **A view with no container yet is not refused.** The tail waits for its pods and reads them
   from its start.
 

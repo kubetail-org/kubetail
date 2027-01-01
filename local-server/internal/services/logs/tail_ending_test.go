@@ -425,13 +425,13 @@ func TestAJoinerThatLeavesBeforeItsFollowIsTakenLosesNoFatalFailure(t *testing.T
 	assert.Equal(t, refusal.CodeUnauthorized, got.Code)
 }
 
-// web-1's demand is refused 403 under a Deployment, and its follow, which another tail
-// shares, then meets a 401. The follow is the tail's until the excluded reader's turn
-// gives it back: a 401 met before ends the tail, and one met after does not. The tail
-// then waits for the Deployment's next pod.
+// web-1 is excluded under a Deployment, and its follow, which another tail shares, meets
+// a 401. The tail reads the follow's failure once, as the excluded reader gives it back:
+// a 401 met by then ends the tail, and one met after does not. The tail then waits for
+// the Deployment's next pod.
 func TestASharedFollowsFatalFailureIsTheTailsUntilItsReaderGivesItBack(t *testing.T) {
 	t.Parallel()
-	for name, givenBack := range map[string]bool{"before the turn": false, "after the turn": true} {
+	for name, givenBack := range map[string]bool{"met before the exclusion": false, "met after it": true} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			reply := make(chan struct{})
@@ -453,21 +453,21 @@ func TestASharedFollowsFatalFailureIsTheTailsUntilItsReaderGivesItBack(t *testin
 			shared, err := other.Follow(ctx, nil)
 			require.NoError(t, err)
 			defer shared.Release()
-			d := &logsync.Demand{}
-			web1.demand = d
-			denied := fmt.Errorf("%w: %w", refusal.New(refusal.CodeDenied, "the cluster refused to show this log"), &kubelet.StatusError{Code: http.StatusForbidden})
-			out := make(chan TailFrame, 8)
-			require.NoError(t, tl.takeAnswer(ctx, out, demandAnswer{reader: web1, demand: d, outcome: logsync.Outcome{Ending: logsync.Ended, Cause: denied}}))
-			tl.takeSettle(testutil.Recv(t, tl.settles, "web-1's settle"))
-			require.NoError(t, tl.end(ctx, out, nil))
-
-			if givenBack {
-				require.NoError(t, tl.takeTurn(ctx, out, web1))
-				require.Equal(t, readerExcluded, web1.state)
+			unauthorize := func() {
+				close(reply)
+				require.Eventually(t, func() bool { return shared.State().Ended }, testutil.Timeout, time.Millisecond)
+				require.Equal(t, kubelet.FailFatal, kubelet.FailureKind(shared.State().EndedBy))
 			}
-			close(reply)
-			require.Eventually(t, func() bool { return shared.State().Ended }, testutil.Timeout, time.Millisecond)
-			require.Equal(t, kubelet.FailFatal, kubelet.FailureKind(shared.State().EndedBy))
+			out := make(chan TailFrame, 8)
+
+			if !givenBack {
+				unauthorize()
+			}
+			require.NoError(t, tl.exclude(ctx, out, web1, exclusionOf(web1.r.st)))
+			require.Nil(t, web1.following)
+			if givenBack {
+				unauthorize()
+			}
 			err = tl.end(ctx, out, nil)
 
 			if givenBack {
@@ -482,30 +482,31 @@ func TestASharedFollowsFatalFailureIsTheTailsUntilItsReaderGivesItBack(t *testin
 	}
 }
 
-// The tail ends as finished while an excluded reader's demand is answered 401. The
-// tail still sends the reader's notice, and ends unauthorized.
+// The tail ends as finished while an excluded reader's cancelled demand is answered
+// 401. The reader's notice went out at once, and the tail ends unauthorized.
 func TestATailThatEndsAsAnExcludedReadersDemandIsRefusedEndsUnauthorized(t *testing.T) {
 	t.Parallel()
-	tl, tr := excludedSettling(t, demandAnswer{reader: &tailReader{}, demand: &logsync.Demand{}, err: unauthorized()})
+	file, row := readerFile(t)
+	tl := liveTailOf(liveReader(file, row, web1Stream(), liveEnd, logstore.Oldest))
+	tr := tailReaderOf(t, tl, web1A)
+	d := logsync.Demand{}
+	tr.demand, tl.demands = &d, 1
+	e := exclusionOf(tr.r.st)
 	out := make(chan TailFrame, 10)
+	require.NoError(t, tl.exclude(t.Context(), out, tr, e))
+	go func() { tl.answers <- demandAnswer{reader: tr, demand: &d, err: unauthorized()} }()
 
 	err := tl.end(t.Context(), out, refusal.New(refusal.CodeFinished, "finished"))
 
 	assert.True(t, isUnauthorized(err), "got %v", err)
+	assert.Zero(t, tl.demands)
 	close(out)
-	var notices []refusal.Code
-	for f := range out {
-		if f.Notice != nil {
-			notices = append(notices, f.Notice.Code)
-		}
-	}
-	assert.Contains(t, notices, refusal.CodeStreamExcluded)
-	assert.Equal(t, readerLeaving, tr.state)
+	assert.Equal(t, []TailFrame{{Notice: new(excludedNotice(e))}}, framesIn(out))
 }
 
 // A reader's 403 answer is still out as a fatal failure ends the tail. The tail takes
-// the answer first: the instance's lines, then its stream-excluded notice, so the
-// caller holds the exclusion.
+// the answer first, and sends the instance's stream-excluded notice, so the caller holds
+// the exclusion.
 func TestATailThatEndsFatallyTakesARefusalStillOut(t *testing.T) {
 	t.Parallel()
 	file, row := readerFile(t)
@@ -551,9 +552,8 @@ func TestATailThatEndsTakesAJoinersFatalAnswer(t *testing.T) {
 	assert.Zero(t, tl.joins)
 }
 
-// web-1 is excluded and settled, and web-2's demand is answered 403 as the tail ends,
-// before the loop takes the answer. The tail takes it as it ends: web-2 is excluded as
-// denied, and its notice goes out.
+// web-2's demand is answered 403 as the tail ends, before the loop takes the answer. The
+// tail takes it as it ends: web-2 is excluded as denied, and its notice goes out.
 func TestATailThatEndsTakesADemandsRefusalThatComes(t *testing.T) {
 	t.Parallel()
 	file, row := readerFile(t)

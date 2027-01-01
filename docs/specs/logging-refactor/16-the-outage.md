@@ -225,28 +225,15 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
    - A previous log's follow that ends `stream-skipped` excludes nothing: the tail names the
      log at once, and once the follow has ended gives it back and reads the file's lines to
      the end (`followUnserved`).
-   - `tail.exclude` queues the reader for a turn (`readerLeaving`). There `sendLeaving` sends what
-     the file holds of the instance, a notice for a hole no line carried, then the
-     `stream-excluded` notice, and the reader is `readerExcluded`. A tail that ends, or a
-     reconcile that sees the pod deleted, sends all three first. A pod that leaves the view
-     another way sends the `stream-excluded` notice alone (G39).
-   - An excluded reader's lines wait in one place, `tail.drain`, for one signal
-     (`tail.settle`): its cancelled demand has returned, its follow has ended where a failure
-     ended it, and the file's writer has written every batch it was handed
-     (`logsync.Registry.Settle`). A follow another tail shares reads on, so its release says
-     nothing of its lines. A line such a follow had received and not yet handed over is past
-     the exclusion, as every later line is: the drain stops at the newest line the file
-     held once the reads settled (`tailReader.settledAt`), however long the reader waits
-     for its turn. A settle that cannot read that line fails the tail rather than drop the
-     bound. The reader keeps its follow until its turn, so a
-     fatal failure the follow meets meanwhile still ends the tail.
-   - A settle is one of the loop's events (`tail.settles`): the reader queues for its turn
-     only once its reads have settled, and the loop goes on with every other reader
-     meanwhile. A demand hands its answer to the loop before it counts as returned, so the
-     loop has taken it by then. A reconcile that sees the pod deleted while the reads
-     settle leaves the reader to its turn; the reader keeps the deletion, which the mirror
-     may forget first (`tailReader.podDeleted`). A pod that leaves the view another way sends its
-     notice at once, without waiting.
+   - `tail.exclude` is one step of the loop: a notice for a hole no line will carry, the reader
+     stopped (`readerExcluded`), then the `stream-excluded` notice. It waits for no read, and
+     no line of the instance follows, whatever the file holds. A reader whose follow's end
+     excludes it in the reconcile that sees its pod deleted sends the notice alone: the
+     exclusion wins (G39, G40).
+   - The reader gives its follow back as it is excluded. `release` reads the follow's fatal
+     failure then, once: one a follow another tail shares meets later is not this tail's.
+   - A reader keeps its pod's deletion (`tailReader.podDeleted`), which the mirror may forget
+     while the resolve retries.
    - An ending is what the tail knew when it began to end. It reports every refusal and
      exclusion met by then, and the answer of each piece of work still out, as the work
      answers: before it ends, the tail cancels each demand and each joiner's ask for a
@@ -259,8 +246,7 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
      ending too: the caller's next request meets it. An answer dropped because its
      reader left still ends the tail when it is fatal.
    - A live exclusion is its reader's alone. `viewEnding` reads it by the reader's `prospect`,
-     which is `prospectReading` until the notice is sent, and `retire` drops a deleted pod's
-     with the reader.
+     and `retire` drops a deleted pod's with the reader.
    - A probe that finds the container waiting to start excludes nothing: the reader has no edge
      and reads from the tail's start. A demand that meets it waits for the next resolve
      (`awaitView`, G39), and a resolve that shows the container still waiting leaves the reader
@@ -294,9 +280,7 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
      flight goes on, and one that works ends the outage. The resolve looks at the follow
      again before it excludes, since it may have mended while the resolve read, and a
      reader whose outage stops running out walks again: a quiet follow may commit
-     nothing to wake it. The excluded reader keeps its follow until its turn, as any
-     live exclusion does, so a fatal failure the follow meets meanwhile still ends
-     the tail.
+     nothing to wake it.
    - A demand whose own read saves a line has worked (`logsync.Demand.Saved`, called
      after each batch the read writes): it ends the clock its demands hold, though it
      reads on, so a demand catching up on a long backlog is not cut off. One that saved

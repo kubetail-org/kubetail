@@ -801,7 +801,8 @@ view. The page goes on with the others.** Guarantee, any history.
 - A read that fails after the page already has its lines is not reported by that page. The next
   page meets it.
 - The page that excludes an instance keeps the lines of it that it read, up to where the read
-  stopped, and names the instance in a `stream-excluded` notice.
+  stopped, and names the instance in a `stream-excluded` notice. A live tail sends the notice
+  at once. Lines of the instance the log file holds and the tail had not sent are not sent.
 - A first page's read of its counted padding that fails ends the padding there, and the page
   says so (G3). The next page reads away from that failure, so it would not meet it.
 
@@ -1100,8 +1101,8 @@ sends none of them.
 - Under a node filter, a pod's lines stop when its node no longer passes the filter, and start
   when it does.
 - A deleted pod leaves the view once the lines the log file holds of it are sent, a hole
-  marking each gap (G21). A pod is deleted once the cluster cache records that the cluster
-  deleted it.
+  marking each gap (G21), unless its instance is excluded (G40). A pod is deleted once the
+  cluster cache records that the cluster deleted it.
 - A pod with a deleted pod's name and another UID is another pod.
 
 Example: a rollout adds `web-3` and deletes `web-1`. The tail goes on with `web-2` and `web-3`,
@@ -1120,9 +1121,11 @@ any history.
   last line sent, and no notice is sent. Lines the cluster dropped during the outage are a hole
   (G21), and a line can be repeated where continuity was lost (G47).
 - If it does not recover, its instance is excluded. The tail sends a `stream-excluded` notice
-  that carries the exclusion, and goes on.
+  that carries the exclusion, and goes on. No line of the instance follows the notice. A hole
+  the instance owed is named in a `stream-skipped` notice before it (G21).
 - A 403 excludes at once.
-- While catching up, a failure is handled as a page handles it (G26).
+- While catching up, a failure is handled as a page handles it (G26). A hole such an instance
+  owed is named later, at the latest before the tail's `Ended` frame.
 - A tail opened with exclusions reads no excluded instance.
 
 Example: `web-1`'s node drops off the network for one minute. The tail sends `web-2`'s lines
@@ -1140,17 +1143,20 @@ This number is withdrawn, and is not used again. No instance waits for another (
 | What happened | The ending |
 | --- | --- |
 | Every instance in the view is excluded, and no new pod can join | `Ended`, `read-failed` listing them, or `unauthorized` when all are `denied` |
-| A 401 | `Ended`, `unauthorized` |
+| A 401 that one of the tail's own reads meets | `Ended`, `unauthorized` |
 | The cluster is disabled, or its identity moved | `Ended`, `revoked` |
-| Every source is finished or gone | `Ended`, `finished`, after their last lines, naming each gone source once |
+| Every source is finished or gone | `Ended`, `finished`, after their last lines but an excluded instance's (G40), naming each gone source once |
 | The view grows past 100 containers | `Ended`, `too-many` |
 | The view no longer fits the read limits of the cluster cache | `Ended`, `too-many` |
 | The log file closes or fails, a watch of the cluster cache fails, or Local-Server shuts down | An error, with no frame |
 | The caller cancels | Nothing: no frame and no error |
 
 A tail delivers what the log file holds of each instance it reads before it ends, a hole
-marking each gap (G21). An ending the user can read is an `Ended`
-frame, not an error.
+marking each gap (G21). It delivers nothing more of an excluded instance (G40). An ending the
+user can read is an `Ended` frame, not an error.
+
+Tails of one instance share its follow. A 401 the follow meets after this tail gave it back, as
+at an exclusion, is not reported.
 
 A source is **finished** or **gone** when no new line can come from it:
 
@@ -1389,6 +1395,7 @@ the message gets its rest as a line at that part's time, as G49 says of a rest s
 | A read started inside a split message that holds a timestamp | Nothing. Part of the message may show as a line, or the read may end early and miss lines (G49) |
 | A previous log the cluster no longer serves | A `stream-skipped` notice, with what the log file holds of it (G22) |
 | An instance was excluded | A `stream-excluded` notice and the `Excluded` list. The viewer shows a warning (G26 to G32) |
+| An instance was excluded from a live tail before the tail sent every line the log file holds of it, or named a gap past the last line it sent | The `stream-excluded` notice alone. A page that does not carry the exclusion reads the instance again (G29, G40) |
 | A second too loud for a page to read | A `stream-skipped` notice, `too-loud` (G23) |
 | A first page's counted padding ended short of its count, at a limit, a loud second, a failed read or a restart | `padding-short` with its reason, or the loud second's notice. The padding ends there (G3) |
 | A line was written into a counted padding after the first page read it | It is a late line, beyond the count. Forward pages do not show it. Pages back toward the edge may, where an instance the first page did not read wrote it (G3, G12) |

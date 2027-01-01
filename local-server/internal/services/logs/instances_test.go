@@ -53,7 +53,6 @@ func TestAReadersProspectGoesByTheRequestThatServesIt(t *testing.T) {
 	}{
 		{"reading", "B", "B", "A", readerReading, prospectReading},
 		{"joining", "B", "B", "A", readerJoining, prospectReading},
-		{"excluded, its notice to send", "B", "B", "A", readerLeaving, prospectReading},
 		{"excluded", "B", "B", "A", readerExcluded, prospectExcluded},
 		{"the current instance, read", "B", "B", "A", readerEnded, prospectRestarts},
 		{"the last instance of a waiting container, read", "A", "", "A", readerEnded, prospectRestarts},

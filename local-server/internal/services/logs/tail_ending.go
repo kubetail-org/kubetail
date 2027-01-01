@@ -130,14 +130,13 @@ func (t *tail) followsFailure() error {
 // (followsFailure), ahead of a view from which nothing more can come (viewEnding): a
 // reader's last turn can come before its follow's change. Once the step, a follow or
 // any read of the tail has met another server (kubelet.ServerMove), the tail ends as
-// revoked, whatever the step answered. A refusal, wherever a step met it, ends the tail as the
-// user reads it (sendEnded), once the tail has sent what it holds. Every result the loop has yet to take is taken first (collect), so none
-// outlives the tail unread. Then go what the file holds of each instance with lines
-// still to send (drain), each hole no line will carry, the start cursor's for an
-// instance the tail never read too (unread), and the stream-excluded notice of an
-// excluded instance still to take its turn, after its lines, so the caller holds the
-// exclusion. A fatal failure known by the drain ends the tail in place of the ending it
-// had; one met after it is past the ending, but for another server (endingAtClose).
+// revoked, whatever the step answered. A refusal, wherever a step met it, ends the tail
+// as the user reads it (sendEnded), once the tail has sent what it holds. Every result
+// the loop has yet to take is taken first (collect), so none outlives the tail unread.
+// Then go what the file holds of each instance with lines still to send (drain), and
+// each hole no line will carry, the start cursor's for an instance the tail never read
+// too (unread). A fatal failure known by the drain ends the tail in place of the ending
+// it had; one met after it is past the ending, but for another server (endingAtClose).
 // Any other err ends the tail as it is.
 func (t *tail) end(ctx context.Context, out chan<- TailFrame, err error) error {
 	// Asked whatever the step answered: it notes a follow that ended on another
@@ -225,53 +224,31 @@ func (t *tail) collect(ctx context.Context, out chan<- TailFrame) error {
 // drain sends the lines the file holds of each of readers past its place, as its
 // source goes or the tail ends: a batch a walk, past every gap, each crossed as a lost
 // one, so the next line sent carries its hole (G21), and no further than the newest
-// line the file held of it when drain began, or for an excluded reader once its reads
-// had saved (settle). A follow still saves, and a tailer another tail shares outlives
-// this one, so a busy stream would otherwise keep its drain going for good. No request
-// serves a deleted pod, and a tail that ends waits for none, so no gap is demanded, and
-// a demand in flight is cancelled, its answer dropped; what it saved is sent. A joining
-// reader sends what the file holds of it too, and so does an excluded one still to take
-// its turn. A reader with no line still to send (sending) sends nothing. Each reader's
-// lines, hole and, for an excluded instance still to take its turn, stream-excluded
-// notice go out before the next reader's lines.
+// line the file held of it when drain began. A follow still saves, and a tailer another
+// tail shares outlives this one, so a busy stream would otherwise keep its drain going
+// for good. No request serves a deleted pod, and a tail that ends waits for none, so no
+// gap is demanded, and a demand in flight is cancelled, its answer dropped; what it
+// saved is sent. A joining reader sends what the file holds of it too. A reader with no
+// line still to send (active), as an excluded one, sends nothing. Each reader's lines
+// and hole go out before the next reader's lines.
 func (t *tail) drain(ctx context.Context, out chan<- TailFrame, readers []*tailReader) error {
 	readers = slices.DeleteFunc(slices.Clone(readers), func(tr *tailReader) bool {
-		return !tr.sending()
+		return !tr.active()
 	})
-	// collect has taken every answer, so each settle ends.
-	for _, tr := range readers {
-		if err := t.waitSettled(ctx, tr); err != nil {
-			return err
-		}
-	}
 	held := make([]logstore.Pos, len(readers))
 	for i, tr := range readers {
-		var err error
-		if held[i], err = t.drainBound(ctx, tr); err != nil {
+		saved, err := t.newestSaved(ctx, tr)
+		if err != nil {
 			return err
 		}
+		held[i] = saved.at
 	}
 	for i, tr := range readers {
 		if err := t.drainTo(ctx, out, tr, held[i]); err != nil {
 			return err
 		}
-		if tr.state == readerLeaving {
-			if err := sendTailFrame(ctx, out, TailFrame{Notice: new(excludedNotice(tr.exclusion))}); err != nil {
-				return err
-			}
-		}
 	}
 	return nil
-}
-
-// drainBound is the newest line a drain sends of tr: where its settle left it, or the
-// newest line the file holds of it now.
-func (t *tail) drainBound(ctx context.Context, tr *tailReader) (logstore.Pos, error) {
-	if tr.settledAt != nil {
-		return *tr.settledAt, nil
-	}
-	saved, err := t.newestSaved(ctx, tr)
-	return saved.at, err
 }
 
 // drainTo sends the lines the file holds of tr past its place and up to to (drain),

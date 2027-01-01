@@ -297,7 +297,7 @@ func TestAReaderWhoseDemandWasReplacedWalksAgainAsThePreviousInstance(t *testing
 	d := logsync.Demand{At: posAt(2 * time.Second)}
 	ra.demand, ra.asked = &d, running.ask()
 
-	walk, err := tl.answered(t.Context(), demandAnswer{reader: ra, demand: &d, outcome: logsync.Outcome{Ending: logsync.Replaced}})
+	walk, err := tl.answered(t.Context(), nil, demandAnswer{reader: ra, demand: &d, outcome: logsync.Outcome{Ending: logsync.Replaced}})
 	require.NoError(t, err)
 	assert.False(t, walk)
 	assert.True(t, ra.idle)
@@ -320,7 +320,7 @@ func TestAReaderWhoseDemandWasReplacedWalksAgainThoughServedAsBefore(t *testing.
 	ra := tailReaderOf(t, tl, web1A)
 	d := logsync.Demand{At: posAt(2 * time.Second)}
 	ra.demand, ra.asked = &d, ra.r.st.ask()
-	walk, err := tl.answered(t.Context(), demandAnswer{reader: ra, demand: &d, outcome: logsync.Outcome{Ending: logsync.Replaced}})
+	walk, err := tl.answered(t.Context(), nil, demandAnswer{reader: ra, demand: &d, outcome: logsync.Outcome{Ending: logsync.Replaced}})
 	require.NoError(t, err)
 	require.False(t, walk)
 
@@ -340,7 +340,7 @@ func TestAReaderWhoseDemandWasReplacedAfterTheResolveAsksAgain(t *testing.T) {
 	d := logsync.Demand{At: posAt(2 * time.Second)}
 	ra.demand, ra.asked = &d, askPlain
 
-	walk, err := tl.answered(t.Context(), demandAnswer{reader: ra, demand: &d, outcome: logsync.Outcome{Ending: logsync.Replaced}})
+	walk, err := tl.answered(t.Context(), nil, demandAnswer{reader: ra, demand: &d, outcome: logsync.Outcome{Ending: logsync.Replaced}})
 
 	require.NoError(t, err)
 	assert.True(t, walk)
@@ -768,7 +768,7 @@ func TestAReplacedDemandWaitsForTheView(t *testing.T) {
 				tl.moved <- struct{}{}
 			}
 
-			walk, err := tl.answered(t.Context(), demandAnswer{reader: tr, demand: &d, outcome: logsync.Outcome{Ending: logsync.Replaced, Edge: tc.edge}})
+			walk, err := tl.answered(t.Context(), nil, demandAnswer{reader: tr, demand: &d, outcome: logsync.Outcome{Ending: logsync.Replaced, Edge: tc.edge}})
 
 			require.NoError(t, err)
 			assert.False(t, walk)
@@ -914,7 +914,7 @@ func TestAReaderFoundUnservedGivesBackItsFollow(t *testing.T) {
 	d := logsync.Demand{At: logstore.Oldest}
 	tr.demand = &d
 
-	walk, err := tl.answered(t.Context(), demandAnswer{reader: tr, demand: &d, outcome: logsync.Outcome{Ending: logsync.Ended, Cause: errSkipped}})
+	walk, err := tl.answered(t.Context(), nil, demandAnswer{reader: tr, demand: &d, outcome: logsync.Outcome{Ending: logsync.Ended, Cause: errSkipped}})
 	tl.running.Wait()
 
 	require.NoError(t, err)
@@ -935,7 +935,7 @@ func TestAReplacedDemandThatSavedLinesKeepsItsProof(t *testing.T) {
 	tr.demand = &d
 	o := logsync.Outcome{Ending: logsync.Replaced, Edge: new(posAt(2 * time.Second)), Proved: []logsync.Proved{{}}}
 
-	walk, err := tl.answered(t.Context(), demandAnswer{reader: tr, demand: &d, outcome: o})
+	walk, err := tl.answered(t.Context(), nil, demandAnswer{reader: tr, demand: &d, outcome: o})
 
 	require.NoError(t, err)
 	assert.False(t, walk)
@@ -1009,7 +1009,7 @@ func TestALiveDemandWhosePodIsGoneWaitsForTheView(t *testing.T) {
 	proved := []logsync.Proved{{From: posAt(0), To: posAt(time.Second)}}
 	gone := logsync.Outcome{Ending: logsync.Ended, Proved: proved, Cause: &kubelet.StatusError{Code: http.StatusNotFound, PodGone: true}}
 
-	walk, err := tl.answered(t.Context(), demandAnswer{reader: tr, demand: &d, outcome: gone})
+	walk, err := tl.answered(t.Context(), nil, demandAnswer{reader: tr, demand: &d, outcome: gone})
 
 	require.NoError(t, err)
 	assert.False(t, walk)
@@ -1088,8 +1088,8 @@ func TestWhatALiveDemandsAnswerDoesToItsInstance(t *testing.T) {
 }
 
 // A live demand of web-1's current instance is refused while its earlier instance's
-// read runs. The tail sends the later one's saved lines and its stream-excluded notice
-// at once, and the earlier one's last line when its read answers.
+// read runs. The tail sends the later one's stream-excluded notice at once, and none of
+// its saved lines, then the earlier one's last line when its read answers.
 func TestALiveTailExcludesALaterInstanceWhileAnEarlierOnesReadRuns(t *testing.T) {
 	t.Parallel()
 	file, a, b := restartedFile(t)
@@ -1124,7 +1124,6 @@ func TestALiveTailExcludesALaterInstanceWhileAnEarlierOnesReadRuns(t *testing.T)
 	case <-time.After(testutil.Timeout): // coverage:ignore the failsafe arm: the loop takes the answer
 		require.FailNow(t, "the loop did not take the later instance's answer")
 	}
-	assert.Equal(t, []int{10, 11}, secondsOfInstance(takeRecords(t, frames, 2), web1B))
 	n := takeFrame(t, frames).Notice
 	require.NotNil(t, n)
 	assert.Equal(t, refusal.CodeStreamExcluded, n.Code)
@@ -1135,10 +1134,10 @@ func TestALiveTailExcludesALaterInstanceWhileAnEarlierOnesReadRuns(t *testing.T)
 }
 
 // web-1's outage runs out with its demand in flight, and the view's next resolve
-// excludes it. The demand's cancelled read is slow to return, and web-2 saves a line
-// meanwhile. web-2's line goes out before web-1's stream-excluded notice: the loop goes
-// on while web-1's reads settle.
-func TestALiveTailGoesOnWhileAnExcludedReaderSettles(t *testing.T) {
+// excludes it. The demand's cancelled read is slow to return. web-1's stream-excluded
+// notice does not wait for it, nor does a line web-2 saves meanwhile, and the read's end
+// sends nothing more.
+func TestALiveTailExcludesAReaderWhoseReadIsSlowToReturn(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		file, web1, web2 := liveFile(t, t.TempDir())
@@ -1149,7 +1148,7 @@ func TestALiveTailGoesOnWhileAnExcludedReaderSettles(t *testing.T) {
 			<-ctx.Done()
 			close(cancelled)
 			// Latency injected into the fake to make the race determinate: the cancelled
-			// read returns once web-2's line is sent, or after a bound.
+			// read returns once web-1's notice and web-2's line are sent, or after a bound.
 			select {
 			case <-release:
 			case <-time.After(testutil.Timeout): // coverage:ignore the failsafe arm: the test releases the read
@@ -1172,7 +1171,10 @@ func TestALiveTailGoesOnWhileAnExcludedReaderSettles(t *testing.T) {
 		case <-time.After(testOutageLimit + testutil.Timeout): // coverage:ignore the failsafe arm: the outage runs out first
 			require.FailNow(t, "web-1's demand was not cancelled by its exclusion")
 		}
-		synctest.Wait()
+		notices := noticesIn(frames())
+		require.Len(t, notices, 1)
+		assert.Equal(t, refusal.CodeStreamExcluded, notices[0].Code)
+		assert.Equal(t, web1Stream().gen.instance, notices[0].Exclusion.Instance)
 
 		next := web2Fill(web2, 4, 4)
 		next.Prev = new(posAt(3 * time.Second))
@@ -1183,26 +1185,20 @@ func TestALiveTailGoesOnWhileAnExcludedReaderSettles(t *testing.T) {
 		assert.Empty(t, noticesIn(sent))
 
 		close(release)
-		notices := noticesIn(frames())
-		require.Len(t, notices, 1)
-		assert.Equal(t, refusal.CodeStreamExcluded, notices[0].Code)
-		assert.Equal(t, web1Stream().gen.instance, notices[0].Exclusion.Instance)
+		assert.Empty(t, frames())
 	})
 }
 
-// A follow given back with a fatal failure left it with the tail (release), and an
-// excluded reader's settle is the loop's next step. That step ends the tail
-// unauthorized.
-func TestALiveTailEndsAtASettleWithTheFatalFailureItHolds(t *testing.T) {
+// A follow given back with a fatal failure left it with the tail (release). The loop's
+// next step, whatever it is, ends the tail unauthorized.
+func TestALiveTailEndsAtItsNextStepWithTheFatalFailureItHolds(t *testing.T) {
 	t.Parallel()
 	file, row := readerFile(t)
 	tl := liveTailOf(liveReader(file, row, web1Stream(), liveEnd, logstore.Oldest))
 	tr := tailReaderOf(t, tl, web1A)
-	demandDone := make(chan struct{})
-	close(demandDone)
-	tr.demandDone = demandDone
-	tl.exclude(t.Context(), tr, exclusionOf(tr.r.st))
+	require.NoError(t, tl.exclude(t.Context(), make(chan TailFrame, 1), tr, exclusionOf(tr.r.st)))
 	tl.fatal = unauthorized()
+	go func() { tl.changed <- tr }()
 
 	err := awaitLive(t, tl)
 
@@ -1226,7 +1222,7 @@ func TestAReaderFoundUnservedByItsFollowWalksOnceItsDemandAnswers(t *testing.T) 
 	assert.NotNil(t, tr.r.unserved)
 	assert.Equal(t, refusal.CodeStreamSkipped, (<-out).Notice.Code)
 	assert.Empty(t, tl.ready)
-	walk, err := tl.answered(t.Context(), demandAnswer{reader: tr, demand: &d, outcome: logsync.Outcome{Ending: logsync.Live}})
+	walk, err := tl.answered(t.Context(), nil, demandAnswer{reader: tr, demand: &d, outcome: logsync.Outcome{Ending: logsync.Live}})
 	require.NoError(t, err)
 	assert.True(t, walk)
 }

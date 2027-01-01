@@ -98,31 +98,6 @@ func TestATailStampsNothing(t *testing.T) {
 	assert.Equal(t, []*int64{before, nil}, stamps(t, s, id), "the chunk it extended keeps its stamp; the one it opened has none")
 }
 
-// A batch a tail handed the writer waits for the tick. Settle has the writer write it
-// at once, and answers with the lines in the file.
-func TestSettleAnswersOnceWhatTheWriterHoldsHasLanded(t *testing.T) {
-	t.Parallel()
-	s, _ := newWriterStore(t, testRetention)
-	id := streamOf(t, s)
-	tail := openTail(t, s, id, nil, false)
-	require.NoError(t, tail.Write(t.Context(), lines(at(1, 0), at(2, 0))))
-	require.Empty(t, positions(t, s, id), "before the tick")
-
-	require.NoError(t, s.Settle(t.Context()))
-
-	assert.Equal(t, []Pos{at(1, 0), at(2, 0)}, positions(t, s, id))
-}
-
-// A closed file has no writer to settle.
-func TestSettleOfAClosedFileIsRefused(t *testing.T) {
-	t.Parallel()
-	m, _ := newTestManager(t)
-	s := open(t, m, 1)
-	require.NoError(t, m.Clear(1))
-
-	assert.ErrorIs(t, s.Settle(t.Context()), ErrClosed)
-}
-
 // A tail's batch waits for the writer's tick, and lands then in one open chunk, with
 // a ping after the commit.
 func TestABatchCommitsOnTheTick(t *testing.T) {

@@ -52,7 +52,8 @@ contract](../../../local-server/internal/services/logs/README.md#order), guarant
 - **A reader a 403 ended is excluded** ([step 8](8-failures.md#3-an-exclusion)), and is done:
   no generation reads it again. One stopped because its log is gone sends one `stream-skipped` notice, unless it waits to start or its pod is
   gone.
-- **A refusal of an instance is sent after its saved lines**, whatever another instance does.
+- **A live refusal of an instance is sent at once**, whatever another instance does. None of its
+  saved lines follows ([step 16](16-the-outage.md)).
 
 ### 3. An instance that is slow or fails
 
@@ -171,8 +172,8 @@ Built in this order. Each is one PR into `wip/logging-refactor`.
 9. A tail from now asks for no log of an instance that finished before now. (G36)
 10. A's log is gone from the node, and the file holds half of it. The tail sends a notice,
     that half, and B's lines. (G22)
-11. A's log answers 403. The notice is sent after A's saved lines, and A is not read again, at
-    any generation. (G28, G32)
+11. A's log answers 403. The notice is sent at once, no line of A follows it, and A is not read
+    again, at any generation. (G28, G40)
 12. Two restarts in a row, A, B, C: the tail reads B though it never saw B run. (G39)
 13. A container that has finished is read to its end once, and not again when its pod changes
     for another reason. (G42)

@@ -253,14 +253,12 @@ type tail struct {
 	// answers carries each demand's answer back to the loop, and woke each reader with
 	// a reason to walk again. follows carries the follow each joiner asked for. moved
 	// holds one ping for every mirror frame that can move the view since the loop last
-	// took it. changed carries each reader whose follow's state changed, and settles
-	// each excluded reader whose reads have settled (settle).
+	// took it. changed carries each reader whose follow's state changed.
 	answers chan demandAnswer
 	follows chan followAnswer
 	moved   chan struct{}
 	woke    chan *tailReader
 	changed chan *tailReader
-	settles chan *tailReader
 	// running is the goroutines the loop started: its demands, its joiners' asks for
 	// their follows and the pings of its readers' rows and follows.
 	running sync.WaitGroup
@@ -304,7 +302,6 @@ func newTail(s *Service, id cluster.ClusterID, claim *kubelet.Claim, reg *logsyn
 		moved:      make(chan struct{}, 1),
 		woke:       make(chan *tailReader),
 		changed:    make(chan *tailReader),
-		settles:    make(chan *tailReader),
 
 		releaseHandle: (*logsync.Handle).Release,
 	}

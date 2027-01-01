@@ -49,18 +49,17 @@ import (
 //	  a join's refusal that comes late            excludeLeft               G29
 //	  nothing for a demand's late answer, but a
 //	  fatal one, which ends the tail              takeAnswer, answered      G42
-//	Excluded (readerLeaving until its turn, then readerExcluded)
-//	  its lines saved until its reads settled,
-//	  its hole's notice, then its
-//	  stream-excluded notice                      sendLeaving               G21, G32
-//	  the same, if the tail ends before its turn  end (drain)               G21, G42
-//	  no line saved after its reads settled,
-//	  though a shared follow saves on             settle, drainBound        G29
+//	Excluded (readerExcluded)
+//	  its hole, in a notice, then its
+//	  stream-excluded notice, at once             exclude, excludeLeft      G21, G40
+//	  no saved line after that notice, though a
+//	  shared follow saves on                      exclude (stop), drain     G29
+//	  the hole of one the tail never read live,
+//	  in a notice                                 retire, end (sendHole)    G21
 //	  the exclusion, though it leaves the view    reconcile (stay), retire  G29
 //	  its part in how the tail ends               viewEnding                G42
 //	Pod deleted (podDeleted)
 //	  its saved lines, now                        reconcile (drain)         G39
-//	  an excluded one's, once its reads settle    takeSettle, sendLeaving   G39
 //	  its saved lines, if the tail ends           end (drain)               G42
 //	  its hole, in a notice                       drainTo (sendHole)        G21
 //	Ended (readerEnded)
@@ -71,19 +70,19 @@ import (
 //	  excluded
 //	  its hole from the cursor, in a notice       retire, end (sendHole)    G21
 //	Any, on stopping (stop)
-//	  its demand and its join, cancelled          quiet
+//	  its demand and its join, cancelled          stop
 //	  its follow and its handle, given back       release
 //	  a fatal failure its follow has met          release (keepFatal)       G42
 //
-// An instance excluded as its pod is deleted sends its saved lines, then its
-// stream-excluded notice. One that left the view before its turn sends the notice alone
-// (sendExclusion), and one excluded while catching up sends it at once: the hole of
-// either is named later, as the tail ends or the pod goes. One the start cursor or the
-// request excludes sends no line and no notice, and its hole is named the same way.
+// An instance excluded live sends nothing after its stream-excluded notice: no line the
+// file holds of it, though one reconcile finds its pod deleted too. One excluded while
+// catching up sends its notice after its page's lines, and its hole is named later, as
+// the tail ends or the pod goes. One the start cursor or the request excludes sends no
+// line and no notice, and its hole is named the same way.
 //
-// A follow that outlives its reader, held by another tail, is not this tail's: a 401 it
-// meets after the release does not end the tail. Until an excluded reader's turn the
-// reader still holds the follow, and a 401 does.
+// A follow's fatal failure is the tail's until its reader gives the follow back: release
+// reads it once, on the loop. One the follow meets later, held by another tail, does not
+// end this tail.
 //
 // A tail whose watch or log file closes ends with no drain (tail.live), and names no
 // hole its readers owe.
@@ -107,11 +106,6 @@ const (
 	// readerJoining is a reader whose instance joined the view, and whose follow is
 	// being asked for. It holds its handle, and reads once the follow is taken.
 	readerJoining
-	// readerLeaving is a reader the live part reads no more: its instance is excluded
-	// (tailReader.exclusion), and its saved lines and its notice are still to send, at
-	// its turn (tail.sendLeaving). Until then it holds its handle and its follow, and
-	// asks the cluster nothing. Then it is readerExcluded.
-	readerLeaving
 )
 
 // tailReader is one instance a tail reads: its reader, its edge, what it holds of the
@@ -123,21 +117,8 @@ type tailReader struct {
 	// edge is where catching up ends on the instance, nil for an empty log. With an
 	// edge that is a moment, the reader owes its first live line a hole (reader.hole).
 	edge *logsync.Edge
-	// exclusion is the exclusion of a readerLeaving or readerExcluded reader's
-	// instance.
+	// exclusion is the exclusion of a readerExcluded reader's instance.
 	exclusion Exclusion
-	// settled closes once the file holds every line the reads of a reader excluded
-	// live had to save (tail.settle), nil for any other reader. Its drain waits for it.
-	// settling is whether the loop has yet to take the settle's end (tail.takeSettle):
-	// until then the reader waits for no turn. settledAt is the newest line the file
-	// held of the instance then, which its drain sends nothing past: settle writes it
-	// before settled closes, and nil where it could not read the file.
-	settled   <-chan struct{}
-	settling  bool
-	settledAt *logstore.Pos
-	// settleErr is why settle could not read settledAt: the drain fails with it, since
-	// without the bound it would send lines past the exclusion.
-	settleErr error
 	// short is whether catching up gave the reader up short of its edge: the follow it
 	// shares went quiet there. It stands where catching up left it, not at its edge.
 	short bool
@@ -150,8 +131,8 @@ type tailReader struct {
 	// no longer serves (reader.unserved), in a notice.
 	named bool
 	// podDeleted is whether a resolve found the instance's pod deleted (noteSources). A
-	// deleted pod never comes back, and the mirror may forget it before an excluded
-	// reader's turn comes.
+	// deleted pod never comes back, and the mirror may forget it while the resolve
+	// retries.
 	podDeleted bool
 	// asked is the request that served the reader's instance when its demand was sent.
 	asked ask
@@ -175,8 +156,7 @@ type catchUpState struct {
 }
 
 // liveState is what the live part keeps of a reader it reads. A reader that stops
-// gives back what it holds, then drops all of it (tail.stop). An excluded one keeps
-// its handle alone until its turn (tail.quiet).
+// gives back what it holds, then drops all of it (tail.stop).
 type liveState struct {
 	// following holds the instance's follow open while the tail reads it live.
 	following *logsync.Following
@@ -190,10 +170,8 @@ type liveState struct {
 	// the gap.
 	demand     *logsync.Demand
 	stopDemand context.CancelFunc
-	// demandDone closes once the demand's read has returned, cancelled or not: it
-	// writes nothing more. demandSaved is whether the demand's own read has written a
-	// line (logsync.Demand.Saved), set on the read's goroutine.
-	demandDone  chan struct{}
+	// demandSaved is whether the demand's own read has written a line
+	// (logsync.Demand.Saved), set on the read's goroutine.
 	demandSaved *atomic.Bool
 	// idle is a reader at the live end, which walks again on its next wake: a commit
 	// to its row, or its follow reading from a new place. woken is a wake that came
@@ -273,12 +251,6 @@ func (tr *tailReader) active() bool {
 	return tr.state == readerReading || tr.state == readerJoining
 }
 
-// sending is whether tr has lines still to send: it is active, or has yet to send
-// what the file holds of an excluded instance.
-func (tr *tailReader) sending() bool {
-	return tr.active() || tr.state == readerLeaving
-}
-
 // done is whether tr reads no more, for good: its instance was read to its end, is
 // excluded or is skipped. A done reader stays done.
 func (tr *tailReader) done() bool {
@@ -301,7 +273,7 @@ const (
 	// prospectUnknown is a reader that says nothing: it left, or the tail does not read
 	// its instance.
 	prospectUnknown prospect = iota
-	// prospectReading is a reader with lines still to send (tailReader.sending).
+	// prospectReading is a reader with lines still to send (tailReader.active).
 	prospectReading
 	// prospectExcluded is a reader whose instance is excluded.
 	prospectExcluded
@@ -317,7 +289,7 @@ const (
 // instance (stream.ask), the same answer its reads go by.
 func (tr *tailReader) prospect() prospect {
 	switch tr.state {
-	case readerReading, readerJoining, readerLeaving:
+	case readerReading, readerJoining:
 		return prospectReading
 	case readerExcluded:
 		return prospectExcluded
