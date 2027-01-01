@@ -468,6 +468,26 @@ func TestARestartEndsTheOldInstanceAlone(t *testing.T) {
 	assert.False(t, ended, "the instance after an ended one runs")
 }
 
+// An exit ends the instance's follows and serves its log as the previous one,
+// which the restart after keeps.
+func TestAnExitServesTheLogAsThePreviousOne(t *testing.T) {
+	t.Parallel()
+	s := newServer()
+	lines := LineEvery(3)
+	s.Add(webKey, lines[:2]...)
+	_, _, changed := s.Next(webKey, 0)
+
+	s.Exit(webKey)
+	testutil.Wait(t, changed, "Exit to wake the instance's follows")
+	_, ended, _ := s.Next(webKey, 0)
+	assert.True(t, ended)
+	assert.Equal(t, body(lines[:2]...), get(t, s, query("previous=true")))
+
+	s.Restart(webKey, lines[2])
+	assert.Equal(t, body(lines[2]), get(t, s, query()))
+	assert.Equal(t, body(lines[:2]...), get(t, s, query("previous=true")))
+}
+
 // Next is a copy of the lines from the nth and a channel Add and End close,
 // with whether the follows have ended; Resume lets them run again.
 func TestNextWakesOnAddAndEnd(t *testing.T) {

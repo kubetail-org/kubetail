@@ -255,6 +255,17 @@ func (s *Server) End(key string) {
 	s.log_UNSAFE(key).stop()
 }
 
+// Exit has key's container exit ahead of its next instance: End, and the log is
+// served as the previous one from now, as it is once the pod's status names the
+// next instance. Restart then runs that instance.
+func (s *Server) Exit(key string) {
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	h := s.log_UNSAFE(key)
+	h.stop()
+	s.logs[key+"/previous"] = h
+}
+
 // Resume lets key's follows run again after End.
 func (s *Server) Resume(key string) {
 	s.Mu.Lock()
