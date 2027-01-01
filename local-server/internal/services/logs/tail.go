@@ -82,6 +82,9 @@ func (s *Service) TailFromCursor(ctx context.Context, id cluster.ClusterID, req 
 		return TailResponse{}, err
 	}
 	tl = newTail(s, id, claim, reg, c, grep, req)
+	if s.releaseHandle != nil {
+		tl.releaseHandle = s.releaseHandle
+	}
 	if err := tl.open(ctx, resolved); err != nil {
 		// A probe that met another server refuses the open, even when the open
 		// itself failed with something else, such as a cancel.
@@ -257,7 +260,7 @@ type tail struct {
 	// query's bytes. A demand's limits read it on the demand's goroutine.
 	sharing atomic.Int64
 	// releaseHandle gives back a handle the tail took: Handle.Release, which a test
-	// wraps to see each handle given back.
+	// wraps, here or as Service.releaseHandle, to see each handle given back.
 	releaseHandle func(*logsync.Handle)
 }
 
