@@ -29,7 +29,67 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logsync"
 )
 
-// readerState is where a tail's reader stands.
+// readerState is where a tail's reader stands. In each state the reader owes what the
+// table says, which the function named pays, for the guarantee named (README.md):
+//
+//	Joining (readerJoining)
+//	  its saved lines, if its pod is deleted      reconcile (drain)         G39
+//	  its saved lines, if the tail ends           end (drain)               G42
+//	  its turn, ahead of a later instance         instances.turn            G16
+//	  the follow and handle its ask holds         followed, readLive
+//	Reading (readerReading)
+//	  its place, and the lines past it            walkAndSend               G38
+//	  a hole, on the next line it sends           reader.readTo             G21
+//	  a hole no line carries, in a notice         sendHole                  G21
+//	  a look at its follow's failure              followEnded               G40, G42
+//	  its unserved previous log, in a notice      nameUnserved              G22, G41
+//	  its saved lines, if the tail ends           end (drain)               G42
+//	Left the view (readerLeft)
+//	  its place, to read on from if it is back    reconcile (readLive)      G39
+//	  its hole, on its next line if it is back    reader.readTo             G21
+//	  its hole, in a notice if it is not          retire, end (sendHole)    G21
+//	  a join's refusal that comes late            excludeLeft               G29
+//	  nothing for a demand's late answer, but a
+//	  fatal one, which ends the tail              takeAnswer, answered      G42
+//	Excluded (readerLeaving until its turn, then readerExcluded)
+//	  its lines saved until its reads settled,
+//	  its hole's notice, then its
+//	  stream-excluded notice                      sendLeaving               G21, G32
+//	  the same, if the tail ends before its turn  end (drain)               G21, G42
+//	  no line saved after its reads settled,
+//	  though a shared follow saves on             settle, drainBound        G29
+//	  the exclusion, though it leaves the view    reconcile (stay), retire  G29
+//	  its part in how the tail ends               viewEnding                G42
+//	Pod deleted (podDeleted; readerLeaving while it waits for its turn)
+//	  its saved lines, now                        reconcile (drain)         G39
+//	  its saved lines, at its turn                awaitTurn, sendLeaving    G16, G39
+//	  its saved lines, if the tail ends           end (drain)               G42
+//	  its hole, in a notice                       drainTo (sendHole)        G21
+//	Ended (readerEnded)
+//	  that it was read to its end                 viewEnding                G42
+//	Skipped (readerSkipped)
+//	  nothing to how the tail ends: it was not    viewEnding                G42
+//	  read, so it says neither finished nor
+//	  excluded
+//	  its hole from the cursor, in a notice       retire, end (sendHole)    G21
+//	Any, on stopping (stop)
+//	  its demand and its join, cancelled          quiet
+//	  its follow and its handle, given back       release
+//	  a fatal failure its follow has met          release (keepFatal)       G42
+//	  the turn, to the next instance              instances.release         G16
+//
+// An instance excluded as its pod is deleted sends its saved lines, then its
+// stream-excluded notice. One that left the view before its turn sends the notice
+// alone, and one excluded while catching up sends it at once: the hole of either is
+// named later, as the tail ends or the pod goes. One the start cursor or the request
+// excludes sends no line and no notice, and its hole is named the same way.
+//
+// A follow that outlives its reader, held by another tail, is not this tail's: a 401 it
+// meets after the release does not end the tail. Until an excluded reader's turn the
+// reader still holds the follow, and a 401 does.
+//
+// A tail whose watch or log file closes ends with no drain (tail.live), and names no
+// hole its readers owe.
 type readerState int
 
 const (

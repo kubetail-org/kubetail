@@ -226,7 +226,7 @@ func frameRecords(t *testing.T, frames []TailFrame) []logline.Record {
 	t.Helper()
 	var records []logline.Record
 	for _, f := range frames {
-		require.NotNil(t, f.Record, "a frame that is not a line: %+v", f)
+		require.NotNil(t, f.Record, "a frame that is not a line: %s", describeFrame(f))
 		records = append(records, *f.Record)
 	}
 	return records
@@ -341,6 +341,56 @@ func TestATailEndingNamesTheHoleOfAReaderThatLeft(t *testing.T) {
 	assert.Equal(t, new(holeNotice(tr.r.st.lineKey(), *hole)), frames[0].Notice)
 }
 
+// web-1's follow saves its lines, and its pod is deleted before the loop takes the
+// join's answer. Its reader, still joining, sends the lines before it leaves (G39).
+func TestAJoinerWhosePodIsDeletedStillSendsItsSavedLines(t *testing.T) {
+	t.Parallel()
+	f := webMirror(t)
+	tl, ctx := reconcilingTail(t, f, webServer(), TailRequest{Scope: zoneScope, Since: timeAt(0)})
+	require.NoError(t, tl.reconcile(ctx, nil))
+	web1 := tailReaderOf(t, tl, "web-1")
+	awaitSaved(t, web1.r, 5)
+	require.Equal(t, readerJoining, web1.state)
+	out := make(chan TailFrame, 8)
+
+	f.store.Delete(t, webPod("web-1", "node-a", container{name: "app"}, container{name: "istio-proxy"}))
+	require.NoError(t, tl.reconcile(ctx, out))
+
+	close(out)
+	assert.Equal(t, []int{0, 5}, secondsOf(frameRecords(t, framesIn(out))))
+	assert.Equal(t, readerLeft, web1.state)
+	assert.NotContains(t, tl.containers, web1App)
+}
+
+// web-1's reader crosses the gap a rotation left, the grep rejects the line past it,
+// and web's ReplicaSet releases the pod, which runs on. The reader keeps the hole, and
+// the tail names it as it ends (G21).
+func TestALeaversHoleIsNamedByTheTailsEnd(t *testing.T) {
+	t.Parallel()
+	scope := webScope
+	scope.Grep = "keep"
+	tl, f := heldWeb1(t, scope)
+	web1 := tailReaderOf(t, tl, "web-1")
+	past := logstore.Fill{Stream: web1.r.row, Lines: []logstore.Line{{Pos: posAt(30 * time.Second), Message: "drop"}}, AtBeginning: true}
+	_, err := web1.r.file.(*logstore.Store).Write(t.Context(), []logstore.Fill{past}, false)
+	require.NoError(t, err)
+	_, _, err = tl.walkBatch(t.Context(), web1)
+	require.NoError(t, err)
+	hole := holeFrom(5, 30)
+	require.Equal(t, hole, web1.r.hole)
+
+	f.store.Apply(t, workload("apps/v1", "ReplicaSet", "other", "rs-other", nil))
+	f.store.Apply(t, pod("web-1", "uid-web-1", "node-a", controller("apps/v1", "ReplicaSet", "other", "rs-other"), container{name: "app"}, container{name: "istio-proxy"}))
+	frames := reconciled(t, tl)
+	require.Equal(t, readerLeft, web1.state)
+	out := make(chan TailFrame, 8)
+	require.Equal(t, ErrTooMany, tl.end(t.Context(), out, ErrTooMany))
+	close(out)
+
+	frames = append(frames, framesIn(out)...)
+	assert.Equal(t, []TailFrame{{Notice: new(holeNotice(web1.r.st.lineKey(), *hole))}}, frames)
+}
+
 // web-1 leaves a node filter while it stands. Its lines stop at once: the file's line
 // of it is not sent (G39).
 func TestAPodThatLeavesAFilterSendsNothingOfWhatTheFileHolds(t *testing.T) {
@@ -379,7 +429,7 @@ func TestAPodDeletedUnderAViewOfOthersSendsWhatTheFileHolds(t *testing.T) {
 			require.NoError(t, err)
 			var held []logline.Record
 			for f := range out {
-				require.NotNil(t, f.Record, "a frame that is not a line: %+v", f)
+				require.NotNil(t, f.Record, "a frame that is not a line: %s", describeFrame(f))
 				held = append(held, *f.Record)
 			}
 			assert.Equal(t, []string{"web-1"}, podsOfRecords(held))
@@ -545,6 +595,53 @@ func TestAPodThatLeavesAndComesBackIsReadPastItsLastLine(t *testing.T) {
 	assert.Equal(t, []int{21}, secondsOf(back))
 	assert.Equal(t, []int{22}, secondsOf(more))
 	noFrame(t, tl.Frames)
+}
+
+// web-1 leaves its workload once the tail has sent its line at 10:00:10. While it is
+// out, the file evicts that line, the node rotates 10:00:11 away, and a page saves
+// 10:00:12 as the log's beginning. Back in the view, web-1 goes on from its place:
+// 10:00:12 carries a hole from 10:00:10 (G21, G39).
+func TestALeaverThatComesBackGoesOnPastAnEvictedLine(t *testing.T) {
+	t.Parallel()
+	const key = "prod/web-1/app"
+	s := newLogServer()
+	writeWeb(s, "web-1", 10)
+	f := webMirror(t)
+	tl, ctx := reconcilingTail(t, f, s, TailRequest{Scope: zoneScope, Since: timeAt(0)})
+	require.NoError(t, tl.reconcile(ctx, nil))
+	takeFollows(t, ctx, tl, 1)
+	web1 := tailReaderOf(t, tl, "web-1")
+	awaitSaved(t, web1.r, 10)
+	out := make(chan TailFrame, 8)
+	require.NoError(t, tl.takeTurn(ctx, out, web1))
+	following := web1.following
+
+	f.store.Apply(t, workload("apps/v1", "ReplicaSet", "other", "rs-other", nil))
+	f.store.Apply(t, pod("web-1", "uid-web-1", "node-a", controller("apps/v1", "ReplicaSet", "other", "rs-other"), container{name: "app"}))
+	require.NoError(t, tl.reconcile(ctx, out))
+	require.Equal(t, readerLeft, web1.state)
+	require.Eventually(t, func() bool { return following.State().Ended }, testutil.Timeout, time.Millisecond)
+	file := web1.r.file.(*logstore.Store)
+	for _, chunk := range chunksOf(t, file, web1.r.row) {
+		evictChunk(t, file, chunk)
+	}
+	require.Empty(t, chunksOf(t, file, web1.r.row))
+	writeWeb(s, "web-1", 11)
+	s.Rotate(key, 12*time.Second)
+	writeWeb(s, "web-1", 12)
+	page := logstore.Fill{Stream: web1.r.row, Lines: []logstore.Line{{Pos: posAt(12 * time.Second), Message: "12"}}, AtBeginning: true}
+	_, err := file.Write(ctx, []logstore.Fill{page}, true)
+	require.NoError(t, err)
+
+	f.store.Apply(t, webPod("web-1", "node-a", container{name: "app"}))
+	require.NoError(t, tl.reconcile(ctx, out))
+	takeFollows(t, ctx, tl, 1)
+	require.NoError(t, tl.takeTurn(ctx, out, web1))
+
+	close(out)
+	sent := frameRecords(t, framesIn(out))
+	assert.Equal(t, []int{10, 12}, secondsOf(sent))
+	assert.Equal(t, []*logline.Gap{nil, holeFrom(10, 12)}, holesOf(sent))
 }
 
 // Under a filter on eu-1a, node-a leaves the zone and node-b enters it. web-1's stream
@@ -1123,6 +1220,73 @@ func TestAnExcludedReaderOutOfTheViewDoesNotEndTheTail(t *testing.T) {
 	assert.NoError(t, tl.viewEnding())
 }
 
+// The cluster refuses web-1's log, live or while the tail catches up, and the tail
+// excludes the instance. Its node leaves the zone, the cluster serves the log again,
+// and the node comes back. The tail asks for no line of the instance (G29, G32).
+func TestAnExclusionOutlivesItsReadersPlaceInTheView(t *testing.T) {
+	t.Parallel()
+	live := func(t *testing.T, f *fakeService, s *logstest.Server) (*tail, context.Context) {
+		s.SetRefusal("prod/web-1/app", &logstest.Denial{Code: http.StatusForbidden, Message: "no"})
+		tl, ctx := reconcilingTail(t, f, s, TailRequest{Scope: zoneScope, Since: timeAt(0)})
+		require.NoError(t, tl.reconcile(ctx, nil))
+		takeFollows(t, ctx, tl, 1)
+		web1 := tailReaderOf(t, tl, "web-1")
+		require.Eventually(t, func() bool { return web1.following.State().Ended }, testutil.Timeout, time.Millisecond)
+		excluded, err := tl.followEnded(ctx, nil, web1)
+		require.NoError(t, err)
+		require.True(t, excluded)
+		tl.takeSettle(testutil.Recv(t, tl.settles, "web-1's settle"))
+		tl.ready = nil
+		out := make(chan TailFrame, 8)
+		require.NoError(t, tl.takeTurn(ctx, out, web1))
+		close(out)
+		_, notices := linesOf(framesIn(out))
+		require.Equal(t, []refusal.Code{refusal.CodeStreamExcluded}, notices)
+		return tl, ctx
+	}
+	catchingUpPage := func(t *testing.T, f *fakeService, s *logstest.Server) (*tail, context.Context) {
+		svc, _ := movingService(t, f, s)
+		tl := catchingUp(t, svc, zoneScope, 0)
+		// The probe worked, and the page's read is refused.
+		s.SetRefusal("prod/web-1/app", &logstest.Denial{Code: http.StatusForbidden, Message: "no"})
+		_, notices := linesOf(caughtUp(t, tl))
+		require.Equal(t, []refusal.Code{refusal.CodeStreamExcluded}, notices)
+		return tl, t.Context()
+	}
+	for name, exclude := range map[string]func(*testing.T, *fakeService, *logstest.Server) (*tail, context.Context){
+		"live":        live,
+		"catching up": catchingUpPage,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := webMirror(t)
+			s := webServer()
+			tl, ctx := exclude(t, f, s)
+			web1 := tailReaderOf(t, tl, "web-1")
+			require.Equal(t, readerExcluded, web1.state)
+			e := web1.exclusion
+			out := make(chan TailFrame, 8)
+
+			f.store.Apply(t, node("node-a", "eu", "eu-1c", "linux", "amd64"))
+			require.NoError(t, tl.reconcile(ctx, out))
+			s.SetRefusal("prod/web-1/app", nil)
+			writeWeb(s, "web-1", 21)
+			asked := len(s.RequestsOf("prod/web-1/app"))
+			f.store.Apply(t, node("node-a", "eu", "eu-1a", "linux", "amd64"))
+			require.NoError(t, tl.reconcile(ctx, out))
+
+			assert.Equal(t, []*tailReader{web1}, tl.containers[web1App].readers)
+			assert.Equal(t, readerExcluded, web1.state)
+			assert.Equal(t, e, web1.exclusion)
+			assert.Zero(t, tl.joins)
+			assert.Empty(t, tl.ready)
+			assert.Len(t, s.RequestsOf("prod/web-1/app"), asked)
+			require.Equal(t, ErrTooMany, tl.end(ctx, out, ErrTooMany))
+			assert.Empty(t, out)
+		})
+	}
+}
+
 // A reconcile that fails while the tail is live ends the tail with its error: here
 // the log file refuses web-3's row.
 func TestAReconcileThatFailsEndsTheLiveTail(t *testing.T) {
@@ -1564,7 +1728,7 @@ func TestAPodThatJoinsWithItsPreviousLogRemovedIsNamedAndReadOn(t *testing.T) {
 	writeWeb(s, "web-3", 21)
 
 	n := takeFrame(t, tl.Frames)
-	require.NotNil(t, n.Notice, "a frame that is not a notice: %+v", n)
+	require.NotNil(t, n.Notice, "a frame that is not a notice: %s", describeFrame(n))
 	assert.Equal(t, refusal.CodeStreamSkipped, n.Notice.Code)
 	assert.Equal(t, &refusal.Stream{Namespace: "prod", PodName: "web-3", ContainerName: "app", Previous: true}, n.Notice.Stream)
 	live := takeRecords(t, tl.Frames, 1)
@@ -1758,6 +1922,35 @@ func TestAnExcludedInstanceWhosePodIsDeletedAsItSettlesSendsAtItsTurn(t *testing
 	assert.NotEmpty(t, recordsOfFrames(frames))
 	assert.Equal(t, new(excludedNotice(e)), frames[len(frames)-1].Notice)
 	assert.Equal(t, readerExcluded, web1.state)
+}
+
+// web-1's follow ends by a 403 and its pod is deleted, both before one reconcile, while
+// the file holds a line the tail has not sent. The line goes out, then the instance's
+// notice: a deleted pod's saved lines are sent (G39), and the notice follows every line
+// of its instance (G32, G40).
+func TestAnInstanceExcludedAsItsPodIsDeletedSendsItsLinesThenItsNotice(t *testing.T) {
+	t.Parallel()
+	tl, ctx, f, web1 := refusedFollowTail(t, http.StatusForbidden)
+	_, err := web1.r.file.(*logstore.Store).Write(ctx, []logstore.Fill{web1Fill(web1.r.row, 3, 3)}, false)
+	require.NoError(t, err)
+	// No turn but the one the settle queues.
+	tl.ready = nil
+	out := make(chan TailFrame, 8)
+
+	f.store.Delete(t, webPod("web-1", "node-a", container{name: "app"}, container{name: "istio-proxy"}))
+	require.NoError(t, tl.reconcile(ctx, out))
+	assert.Empty(t, out)
+	assert.Equal(t, readerLeaving, web1.state)
+	tl.takeSettle(testutil.Recv(t, tl.settles, "web-1's settle"))
+	require.Equal(t, []*tailReader{web1}, tl.ready)
+	require.NoError(t, tl.takeTurn(ctx, out, web1))
+
+	close(out)
+	frames := framesIn(out)
+	require.Len(t, frames, 2)
+	assert.Equal(t, []int{3}, secondsOf(frameRecords(t, frames[:1])))
+	assert.Equal(t, new(excludedNotice(web1.exclusion)), frames[1].Notice)
+	assert.Equal(t, refusal.CodeDenied, web1.exclusion.Reason)
 }
 
 // web-1 is excluded with its demand's read still to return, and its pod is deleted
@@ -2212,6 +2405,41 @@ func TestAJoinerThatLeavesBeforeItsFollowIsTakenKeepsItsRefusal(t *testing.T) {
 	// A second late answer excludes nothing more.
 	require.NoError(t, tl.followed(ctx, out, followAnswer{reader: tr, syncer: a.syncer, following: observer}))
 	assert.Empty(t, out)
+}
+
+// web-1's join is refused 403, and its node leaves the zone and comes back before the
+// loop takes the answer. The second join works. The first one's refusal, delivered
+// then, excludes nothing and sends no notice: the reader reads on.
+func TestAnOldJoinsRefusalLeavesAWorkingReaderAlone(t *testing.T) {
+	t.Parallel()
+	f := webMirror(t)
+	s := webServer()
+	s.SetRefusal("prod/web-1/app", &logstest.Denial{Code: http.StatusForbidden, Message: "no"})
+	tl, ctx := reconcilingTail(t, f, s, TailRequest{Scope: zoneScope, Since: timeAt(0)})
+	require.NoError(t, tl.reconcile(ctx, nil))
+	web1 := tailReaderOf(t, tl, "web-1")
+	refused := recvFollow(t, tl)
+	require.NotNil(t, refused.following)
+	require.Eventually(t, func() bool { return refused.following.State().Ended }, testutil.Timeout, time.Millisecond)
+	require.Equal(t, kubelet.FailDenied, kubelet.FailureKind(refused.following.State().EndedBy))
+	out := make(chan TailFrame, 8)
+
+	f.store.Apply(t, node("node-a", "eu", "eu-1c", "linux", "amd64"))
+	require.NoError(t, tl.reconcile(ctx, out))
+	require.Equal(t, readerLeft, web1.state)
+	s.SetRefusal("prod/web-1/app", nil)
+	f.store.Apply(t, node("node-a", "eu", "eu-1a", "linux", "amd64"))
+	require.NoError(t, tl.reconcile(ctx, out))
+	takeFollows(t, ctx, tl, 1)
+	require.NoError(t, tl.takeFollow(ctx, out, refused))
+
+	assert.Equal(t, readerReading, web1.state)
+	assert.False(t, web1.excluded())
+	assert.Empty(t, out)
+	awaitSaved(t, web1.r, 5)
+	require.NoError(t, tl.takeTurn(ctx, out, web1))
+	close(out)
+	assert.Equal(t, []int{0, 5}, secondsOf(frameRecords(t, framesIn(out))))
 }
 
 // web-1 has no follow, and the outage its demands hold has run out. Its pod is deleted

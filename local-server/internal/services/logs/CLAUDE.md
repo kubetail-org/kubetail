@@ -165,9 +165,8 @@ owns the log store and is the cluster service's `CacheFileOwner`.
 - **A tail has one reader per instance** (`reader.go`). The request that serves it (`stream.ask`) is
   worked out from the latest resolve, never kept.
 - **A container's instances are sent in restart order**, which only the pod's status tells. No
-  line is dropped to keep it.
-- **A done reader stays done.**
-- **A later instance, excluded or not, waits until each earlier stops.**
+  line is dropped to keep it: a later instance, excluded or not, waits until each earlier stops.
+- **A done reader stays done.** `readerState`'s table says what a reader owes in each state.
 - A reader ended by an error sends one `stream-skipped` notice a generation, unless
   waiting to start or gone. An unserved previous log is named when found
   (`nameUnserved`); the file's lines are still sent.
@@ -182,13 +181,12 @@ owns the log store and is the cluster service's `CacheFileOwner`.
   waits at the gap.
 - **Once a tail is live, only `tail.reconcile` (`view.go`) starts or stops a reader**, after
   watch pings settle. A joiner reads from `startOf` under `add`, taking its follow off the
-  loop. A leaver gives back its follow and handle and keeps its place (`readerLeft`) until its
-  pod is deleted, which drains it; its demand's late answer is dropped.
+  loop. A leaver gives back its follow and handle and keeps its place (`readerLeft`).
 - **An ending the user can read is an `Ended` frame, not an error** (any `Refusal`), sent
   once `tail.end` drains; `viewEnding` ends a spent view. Others set `Err`, a cancel none.
 - **A tail reads every failed read through `failureOf`**, and excludes a reader only through
-  `tailReader.exclude`, live through `tail.exclude`. Both keep its hole. `viewEnding` reads
-  a reader by its `prospect`.
+  `tailReader.exclude`, live through `tail.exclude` or `excludeLeft`. `viewEnding` reads a
+  reader by its `prospect`.
 
 ## Test fixtures (`logstest`)
 

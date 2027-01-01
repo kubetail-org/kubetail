@@ -156,7 +156,7 @@ func (c *restartScript) await(n int, what string) {
 		select {
 		case f, ok := <-c.frames:
 			require.True(c.t, ok, "the tail ended while the test waited for %s: %v\n%s", what, c.failed(), c)
-			require.NotNil(c.t, f.Record, "a frame that is not a record: %+v\n%s", f, c)
+			require.NotNil(c.t, f.Record, "a frame that is not a record: %s\n%s", describeFrame(f), c)
 			c.sent = append(c.sent, *f.Record)
 		case <-time.After(testutil.Timeout): // coverage:ignore the failsafe arm: reaching it waits out Timeout
 			c.t.Fatalf("the tail never sent %s\n%s", what, c)
