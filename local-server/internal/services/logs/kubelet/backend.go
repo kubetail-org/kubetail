@@ -28,17 +28,19 @@ import (
 // whether the request asks for the previous instance's, where its pod runs, the
 // runtime id of the instance read, which names the stream in each line's cursor,
 // whether that instance has stopped, so the log never grows, when it started and
-// finished in unix nanoseconds, zero where the status does not say, and whether its
-// container waits to start again, so the node may answer that it is waiting to start.
+// finished and when the instance before it finished, in unix nanoseconds, zero where
+// the status does not say, and whether its container waits to start again, so the
+// node may answer that it is waiting to start.
 type Log struct {
-	Key        logline.StreamKey
-	Previous   bool
-	Place      logline.Place
-	Instance   string
-	Finished   bool
-	StartedAt  int64
-	FinishedAt int64
-	Waiting    bool
+	Key                logline.StreamKey
+	Previous           bool
+	Place              logline.Place
+	Instance           string
+	Finished           bool
+	StartedAt          int64
+	FinishedAt         int64
+	PreviousFinishedAt int64
+	Waiting            bool
 }
 
 // Backend reads streams' lines, so a read has one shape whoever serves it. A read
