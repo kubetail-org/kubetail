@@ -43,6 +43,9 @@ import (
 //     first line, with the message the file holds.
 //   - Proved holds every range the read served no line in, a range a link records
 //     included: the janitor may evict the chunk at either edge before the caller walks.
+//     A lost gap is left out where the file records it, below a chunk marked
+//     at-beginning, and is in it as lost where the file cannot: up to a chunk whose
+//     first line is now another.
 //   - limits cut the read at its last line written, never before a line past the one
 //     it joined, so a demand whose limits are spent still saves one. A loud second cuts
 //     it past every line of that second, which Proved holds though the read left lines
@@ -367,6 +370,9 @@ func (f *forwardRead) finish(ctx, wctx context.Context) (Outcome, error) {
 	if b.last != nil {
 		past = b.last.Next()
 	}
+	// lost is whether the whole gap is lost: the line the read went on from rotated
+	// away, and the read served no line before the chunk past the gap.
+	lost := b.last == nil && f.join.lostBelow()
 	switch {
 	case f.end == endFilled:
 	case f.end == endLoud:
@@ -389,8 +395,16 @@ func (f *forwardRead) finish(ctx, wctx context.Context) (Outcome, error) {
 		out.Proved = proved
 	case f.end == endPastMoved:
 		// The read served every line before the chunk past the gap's timestamp.
-		out.prove(past, logstore.Pos{TS: e.past.TS}.Prev())
+		before := logstore.Pos{TS: e.past.TS}.Prev()
+		if lost {
+			out.proveLost(past, before)
+		} else {
+			out.prove(past, before)
+		}
 		return f.s.replace(ctx, wctx, f.h, f.log, e.past.TS, out.Proved)
+	case e.past != nil && lost:
+		// The write marked the chunk past the gap at-beginning, so the file holds the
+		// lost gap and the walk crosses it there.
 	case e.past != nil:
 		// The read served every line up to the chunk past the gap, which it linked to
 		// where it reached its first line.

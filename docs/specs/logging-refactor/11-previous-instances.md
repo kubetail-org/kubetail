@@ -261,9 +261,10 @@ of a first page's own read of its padding, and of `padding-short`, is withdrawn
    - A backward read that wrote no line and never met the chunk below its gap reads newer
      from that chunk's last line up to where it started, and marks the kubelet's first line
      there at-beginning (`firstAbove`). A forward read whose line is gone, with no line up to
-     its far bound, proves that range lost (`Proved.Lost`), which the walk crosses with a
-     hole either way. A lost gap past a line the file no longer holds is a hole from that
-     line.
+     its far bound, or none up to another line at the next chunk's place, proves that range
+     lost (`Proved.Lost`), which the walk crosses with a hole either way. One that reaches the
+     next chunk's own line marks that chunk at-beginning. A lost gap past a line the file no
+     longer holds is a hole from that line.
    - The viewer never drops a record that carries a hole: it takes the held line's place and
      keeps its key, and so does each other record of its instance at its timestamp in the same
      batch (`Lines.fresh`). Nothing is remembered across batches. Acceptance case 27 is in
