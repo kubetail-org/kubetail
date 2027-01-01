@@ -104,17 +104,24 @@ func (t *tail) keepFatal(err error) {
 }
 
 // followsFailure is the fatal failure of a follow the tail holds or held (release),
-// nil with none. Of several it is the first by its reader's instance (sortedReaders).
-// It looks at every follow all the same: one that ended on another server is noted on
-// the claim, behind an earlier 401 too.
+// nil with none. Of several it is the one of the first reader by its instance's key, so
+// the tail ends the same on every run. It looks at every follow all the same: one that
+// ended on another server is noted on the claim, behind an earlier 401 too. It runs
+// after every step of the loop, so it sorts nothing.
 func (t *tail) followsFailure() error {
-	first := t.fatal
-	for _, tr := range t.sortedReaders() {
+	var first error
+	var firstKey InstanceKey
+	for tr := range t.readers() {
 		err := followFailure(tr.following)
 		t.claim.Move.Note(err)
-		first = cmp.Or(first, err)
+		if err == nil {
+			continue
+		}
+		if key := keyOf(tr.r.st); first == nil || compareInstances(key, firstKey) < 0 {
+			first, firstKey = err, key
+		}
 	}
-	return first
+	return cmp.Or(t.fatal, first)
 }
 
 // end is the error that ends the tail after a step of its loop that answered err, nil
