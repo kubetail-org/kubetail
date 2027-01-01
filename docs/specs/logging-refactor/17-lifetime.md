@@ -180,8 +180,11 @@ Built in this order. Each is one PR into `wip/logging-refactor`.
    - Case 9 is two tests: the registry's close waits for a Locate stalled past
      `WriteGrace`, then returns with no goroutine left, under `testing/synctest`; and
      `logstore` pins a held write waiting behind an eviction whatever its context. Case 10
-     runs over the service's HTTP fixtures, outside `testing/synctest`: it checks that the
-     page has answered and the tail's frames are closed once `Close` returns.
+     is two tests. One runs over the service's HTTP fixtures, outside `testing/synctest`:
+     it checks that the page has answered and the tail's frames are closed once `Close`
+     returns. The other runs the service under `testing/synctest`, its kubelet in memory,
+     and has each watch of a tail take an hour to end: it checks that every watch has
+     ended once `Close` returns, so no forwarder and no watch of the record is left.
    - A follow in its grace ends on the registry's close or its file's, as a held one
      does: its run reads under the registry's context, and its end stops the grace's
      timer. The close does not wait out the grace, under `testing/synctest`.
@@ -207,7 +210,7 @@ over the service's HTTP fixtures.
 9. Closing the registry ends every read and leaves no goroutine, with a write stalled behind
    a sweep and one stalled in a mirror's reopen.
 10. `Service.Close` returns once an open page has answered and an open tail's stream has
-    ended.
+    ended, with no goroutine of the engine left.
 11. `grep -rn 'not implemented' local-server/internal/services/logs` finds nothing.
 12. `grep -rn 'pending' --include=*_test.go local-server/internal` finds nothing of this work.
 13. The seeded tests pass with everything turned on. (G18)

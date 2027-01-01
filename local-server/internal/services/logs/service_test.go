@@ -16,7 +16,10 @@ package logs
 
 import (
 	"errors"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -156,6 +159,44 @@ func TestCloseEndsAnOpenPageAndTail(t *testing.T) {
 	assert.ErrorIs(t, err, logstore.ErrClosed)
 	_, err = svc.TailFromCursor(t.Context(), "7", TailRequest{Scope: web1Scope})
 	assert.ErrorIs(t, err, logstore.ErrClosed)
+}
+
+// Close returns only once no goroutine of an open tail is left: the view's forwards
+// and the claim's watch of the record each return after their watch ends, and here
+// each watch takes an hour to end. The bubble's clock moves only while every goroutine
+// waits, so a goroutine Close does not wait for still has its watch ending when Close
+// returns.
+func TestCloseLeavesNoGoroutineOfATail(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := webMirror(t)
+		f.lease = inMemory(outageBackend())
+		var (
+			mu       sync.Mutex
+			ended    []string
+			draining atomic.Int32
+		)
+		f.ending = func(resource string) {
+			draining.Add(1)
+			defer draining.Add(-1)
+			time.Sleep(time.Hour)
+			mu.Lock()
+			defer mu.Unlock()
+			ended = append(ended, resource)
+		}
+		svc := New(f, t.TempDir(), testRetention)
+		t.Cleanup(func() { assert.NoError(t, svc.Close()) })
+		_, err := svc.TailFromCursor(t.Context(), "7", TailRequest{Scope: web1Scope})
+		require.NoError(t, err)
+		synctest.Wait()
+
+		require.NoError(t, svc.Close())
+
+		assert.Zero(t, draining.Load(), "a watch was still ending when Close returned")
+		mu.Lock()
+		defer mu.Unlock()
+		assert.Subset(t, ended, []string{"pods", "clusters"}, "the view's watch and the claim's had ended")
+	})
 }
 
 // Clear empties a cache's log file and leaves it usable; Remove retires it for good.

@@ -79,6 +79,10 @@ type fakeService struct {
 	// first use; closing one ends that watch with workloadsErr.
 	workloads    map[string]chan cluster.ClusterCachedDataObjectCollectionWatchFrame
 	workloadsErr error
+	// ending, when set, runs as each watch of the mirror or the record ends with its
+	// context, before its frames close, handed the watch's resource: "clusters" for
+	// the record's.
+	ending func(resource string)
 
 	acquireErr, watchErr, watchObjectsErr, readActiveErr, healthErr, queryErr error
 	// onAcquire runs as a claim is acquired, before the lease is handed out.
@@ -272,7 +276,7 @@ func (fc fakeCachedData) WatchObjectCollectionByNamespaces(ctx context.Context, 
 
 func (fc fakeCachedData) WatchObjectCollection(ctx context.Context, _ cluster.ClusterID, _ cluster.ClusterCacheID, _, resource string) (*cluster.Stream[cluster.ClusterCachedDataObjectCollectionWatchFrame], error) {
 	fc.f.mu.Lock()
-	watchErr, frames, framesErr, podsDone, opened, opening := fc.f.watchObjectsErr, fc.f.pods, fc.f.podsErr, fc.f.podsDone, fc.f.podsOpened, fc.f.opening
+	watchErr, frames, framesErr, podsDone, opened, opening, ending := fc.f.watchObjectsErr, fc.f.pods, fc.f.podsErr, fc.f.podsDone, fc.f.podsOpened, fc.f.opening, fc.f.ending
 	switch resource {
 	case "pods":
 	case "nodes":
@@ -302,10 +306,18 @@ func (fc fakeCachedData) WatchObjectCollection(ctx context.Context, _ cluster.Cl
 				}
 				out <- frame
 			case <-ctx.Done():
+				runEnding(ending, resource)
 				return nil
 			}
 		}
 	}), nil
+}
+
+// runEnding runs ending, when set, as the watch of resource ends.
+func runEnding(ending func(resource string), resource string) {
+	if ending != nil {
+		ending(resource)
+	}
 }
 
 type fakeClusters struct {
@@ -325,7 +337,7 @@ func (fc fakeClusters) ReadActive(ctx context.Context, _ cluster.ClusterID, read
 
 func (fc fakeClusters) WatchCollectionByID(ctx context.Context, _ cluster.ClusterID) (*cluster.Stream[cluster.ClusterCollectionWatchFrame], error) {
 	fc.f.mu.Lock()
-	frames, err := fc.f.frames, fc.f.watchErr
+	frames, err, ending := fc.f.frames, fc.f.watchErr, fc.f.ending
 	fc.f.mu.Unlock()
 	if err != nil {
 		return nil, err
@@ -333,6 +345,7 @@ func (fc fakeClusters) WatchCollectionByID(ctx context.Context, _ cluster.Cluste
 	return cluster.NewStream(ctx, func(ctx context.Context, out chan<- cluster.ClusterCollectionWatchFrame) error {
 		if frames == nil {
 			<-ctx.Done()
+			runEnding(ending, "clusters")
 			return nil
 		}
 		for {
@@ -343,6 +356,7 @@ func (fc fakeClusters) WatchCollectionByID(ctx context.Context, _ cluster.Cluste
 				}
 				out <- f
 			case <-ctx.Done():
+				runEnding(ending, "clusters")
 				return nil
 			}
 		}
@@ -387,6 +401,26 @@ func serving(t testing.TB, h http.Handler) *fakeService {
 		t.Fatal(err)
 	}
 	return &fakeService{lease: &fakeLease{serverUID: "uid-1", conn: &cluster.Connection{BaseURL: base, HTTPClient: srv.Client()}}}
+}
+
+// inMemory is a lease on cluster uid-1 whose connection reads log with no socket,
+// for a service under testing/synctest: a goroutine reading a socket is never durably
+// blocked, so the bubble would never settle.
+func inMemory(log *logstest.Backend) *fakeLease {
+	client := &http.Client{Transport: backendTransport{log}}
+	return &fakeLease{serverUID: "uid-1", conn: &cluster.Connection{BaseURL: &url.URL{Scheme: "https", Host: "api.test"}, HTTPClient: client}}
+}
+
+// backendTransport answers each request from log: a 200 with the body it gives, or
+// the refusal it returns.
+type backendTransport struct{ log *logstest.Backend }
+
+func (b backendTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	body, err := b.log.Get(req.Context(), req.URL.Path, req.URL.Query())
+	if err != nil {
+		return nil, err
+	}
+	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: body, Request: req}, nil
 }
 
 // recordAt is a cluster record whose last probe reached serverUID's server.
