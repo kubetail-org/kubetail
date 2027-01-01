@@ -290,8 +290,7 @@ position by container, a syncer by instance. Here every one is keyed by the inst
 
 Why a position per container is not enough: a page sorts by timestamp, so when a node's clock is set
 back between two instances, the page is part way through both instances at once. One position cannot
-say where each stands. A tail then reads the instances in restart order, one reader each, and each
-reader needs its own start.
+say where each stands. A tail then has one reader per instance, and each reader needs its own start.
 
 - **An instance with no position starts from the view's own start**: the window's edge, or the
   place the first page started from.
@@ -408,7 +407,7 @@ same change:
 - **A new ADR**: a view excludes a container instance it cannot read, and goes on. It records
   why availability comes first, why an exclusion is never undone inside a view, and why it
   travels with the view. It names the rule of #2813 as the one rejected.
-- **`2026-12-22-a-tail-reads-by-instance-in-restart-order.md`** and
+- **`2027-01-01-send-a-tails-instances-as-they-are-read.md`** and
   **`2026-12-22-show-the-previous-and-current-runs-of-living-pods.md`**: update or supersede what
   each says about a tailer, a skipped instance and a reader's retries.
 - **`apps/desktop/docs/read-contracts/README.md`**, *Cursor tail*: a resume names one cursor

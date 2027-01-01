@@ -164,7 +164,7 @@ func TestAnOutageItsDemandsHold(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		tl := liveTailOf(liveReader(nil, 0, web1Stream(), nil, logstore.Oldest))
-		tr := tl.containers[web1App].readers[0]
+		tr := tailReaderOf(t, tl, web1A)
 		o := &tr.outage
 		o.observe(failing(time.Now(), false), testOutageLimit, time.Now())
 		time.Sleep(time.Minute)
@@ -311,7 +311,7 @@ func web1TailIn(t *testing.T, dir string, c outageCluster, demands coverer) (*ta
 	reg := outageRegistry(t, file, c, retryEvery(5*time.Second))
 	tl := liveTailOf(liveReader(file, row, web1Stream(), demands, logstore.Oldest))
 	tl.s, tl.reg = outageService(), reg
-	tr := tl.containers[web1App].readers[0]
+	tr := tailReaderOf(t, tl, web1A)
 	follow(t, reg, c, tr, logsync.Tries{})
 	return tl, tr
 }

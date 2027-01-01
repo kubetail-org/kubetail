@@ -135,7 +135,7 @@ func (t *tail) stand(c pageCursor, streams []stream, caughtUp bool) {
 // The page's lines go before the notice of an instance the page excludes (G32), and
 // after that of a previous log the cluster no longer serves, which the page names
 // before any wait; the reader keeps the finding, so no later read asks for the log
-// again (G41).
+// again (G22).
 func (t *tail) catchUpPage(ctx context.Context, out chan<- TailFrame, c pageCursor, streams []stream, behind []*tailReader, rx *conflate.Receiver[int64, struct{}], kept map[*tailReader]readerResult) (pageCursor, []*tailReader, error) {
 	pq := t.catchUpQuery(c, streams, behind)
 	// Counted before the walks, so a line a follow saves after its walk shows as progress.

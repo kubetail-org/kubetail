@@ -18,6 +18,7 @@ import (
 	"cmp"
 	"context"
 	"iter"
+	"maps"
 	"regexp"
 	"slices"
 	"sync"
@@ -35,10 +36,10 @@ import (
 // TailFromCursor streams req's lines on cluster id as they are written, from req's
 // start. It first catches up: each instance's lines up to its edge, the newest finished
 // line its log held when the tail opened, sent in time order as pages. It then sends
-// each line past its instance's edge as it is saved, each container's in log order and
-// its instances in restart order. A line is sent once. A failing instance is tried,
-// then excluded, and the tail goes on. An ending the user can read is an Ended frame;
-// a cancel ends it with no frame and no error.
+// each line past its instance's edge as it is saved: in log order within an instance,
+// and in no order between two. A line is sent once. A failing instance is tried, then
+// excluded, and the tail goes on. An ending the user can read is an Ended frame; a
+// cancel ends it with no frame and no error.
 func (s *Service) TailFromCursor(ctx context.Context, id cluster.ClusterID, req TailRequest) (resp TailResponse, err error) {
 	// The stream reads the end of the caller's ctx as no failure. The tail's own ends
 	// with the service's close too, which is one.
@@ -153,7 +154,7 @@ func tailStartCursor(req TailRequest, now time.Time) (TailRequest, pageCursor, *
 	}
 	// No window holds a tail's Seen: an entry older than the start still positions its
 	// instance (G43). One of an instance the view does not read starts no reader.
-	c.positions = mergeSeen(c.positions, seen, c.dir, nil)
+	c.positions, c.held = mergeSeen(c.positions, seen, c.dir, nil)
 	c.excluded = mergeExclusions(c.excluded, excluded)
 	grep, err := logline.CompileGrep(c.scope.Grep)
 	if err != nil {
@@ -223,8 +224,8 @@ type tail struct {
 	// unread is the hole the start cursor owes each instance the tail has had no
 	// reader of. A reader takes its instance's (newReader); end names the rest.
 	unread map[InstanceKey]logline.Gap
-	// containers are each container's readers, in restart order.
-	containers map[podContainer]*instances
+	// byKey is each reader of the tail, by the instance it reads.
+	byKey map[InstanceKey]*tailReader
 	// excluded is the exclusions the probes made, and once the tail has caught up,
 	// the start cursor's and catching up's too. A live exclusion is its reader's
 	// (tailReader.exclusion).
@@ -234,9 +235,6 @@ type tail struct {
 	// up no other, whatever its grep.
 	batch      int
 	batchBytes int64
-	// heldWait is how often the live part wakes the readers that hold others up
-	// (wakeTurns).
-	heldWait time.Duration
 	// refused is the refusal the tail ends with, once a reconcile has answered one (end).
 	refused error
 	// fatal is a fatal failure the loop met where it could not end the tail at once,
@@ -298,10 +296,9 @@ func newTail(s *Service, id cluster.ClusterID, claim *kubelet.Claim, reg *logsyn
 		deleted:    make([]bool, len(start.scope.Sources)),
 		told:       make([]bool, len(start.scope.Sources)),
 		unread:     unread,
-		containers: map[podContainer]*instances{},
+		byKey:      map[InstanceKey]*tailReader{},
 		batch:      liveBatch,
 		batchBytes: liveBatchBytes,
-		heldWait:   liveHeldWait,
 		answers:    make(chan demandAnswer),
 		follows:    make(chan followAnswer),
 		moved:      make(chan struct{}, 1),
@@ -361,11 +358,6 @@ func (t *tail) open(ctx context.Context, resolved resolvedScope) error {
 // a later instance. Such an instance has nothing for the tail to read, whatever else
 // is known of it.
 func (t *tail) past(st stream, streams []stream) bool {
-	// A Seen line of a later instance proves nothing of an earlier one: a tail sends a
-	// later instance's lines while an earlier one's are still to come (G37).
-	if len(t.req.Seen) > 0 {
-		streams = nil
-	}
 	return t.start.pastNewer(st, t.start.startOf(st).at, streams)
 }
 
@@ -478,17 +470,18 @@ func (t *tail) startFollows(ctx context.Context) error {
 	return nil
 }
 
-// readers is every reader of the tail.
+// readers is every reader of the tail, in no order.
 func (t *tail) readers() iter.Seq[*tailReader] {
-	return func(yield func(*tailReader) bool) {
-		for _, in := range t.containers {
-			for _, tr := range in.readers {
-				if !yield(tr) {
-					return
-				}
-			}
-		}
-	}
+	return maps.Values(t.byKey)
+}
+
+// sortedReaders is every reader of the tail by its instance's key. A step that sends
+// for several readers, or ends the tail by one of them, walks them so: what the tail
+// sends, and which reader a step ends it by, are then the same on every run.
+func (t *tail) sortedReaders() []*tailReader {
+	return slices.SortedFunc(t.readers(), func(a, b *tailReader) int {
+		return compareInstances(keyOf(a.r.st), keyOf(b.r.st))
+	})
 }
 
 // probe finds tr's edge (logsync.Handle.ProbeEdge) over the tail's claim, and leaves
@@ -571,7 +564,7 @@ func (t *tail) nameProbed(ctx context.Context, out chan<- TailFrame) error {
 
 // nameUnserved names tr's previous log, which the cluster no longer serves, in a
 // stream-skipped notice, once. The tail names it as soon as it finds out, so no way a
-// reader ends can leave it unnamed; what the file holds of the log is still sent (G41).
+// reader ends can leave it unnamed; what the file holds of the log is still sent (G22).
 func (t *tail) nameUnserved(ctx context.Context, out chan<- TailFrame, tr *tailReader) error {
 	if tr.r.unserved == nil || tr.named {
 		return nil
@@ -591,9 +584,6 @@ func (t *tail) sendRecords(ctx context.Context, out chan<- TailFrame, records []
 	}
 	return nil
 }
-
-// liveHeldWait is a tail's heldWait.
-const liveHeldWait = 10 * time.Second
 
 // liveBatch and liveBatchBytes are a tail's batch (tail.batch, tail.batchBytes).
 const (

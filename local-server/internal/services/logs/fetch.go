@@ -499,9 +499,14 @@ func (pq *pageQuery) reader(ps pageStream, dir logline.Direction) *reader {
 }
 
 // past is whether the instance r reads has nothing for the page: a previous one that
-// finished before the stretch r reads. Going newer, that is before r's start
-// (pageCursor.pastNewer). Going older, it is before r's far bound.
+// finished before the stretch r reads. Going newer, that is before r's start, or a
+// place its pages passed (pageCursor.pastNewer). Going older, it is before r's far
+// bound. A tail catches up no instance it is past (tail.past), so none of a catch-up
+// page's is.
 func (pq *pageQuery) past(r *reader) bool {
+	if r.catchingUp {
+		return false
+	}
 	if r.dir == logline.Newer {
 		return pq.cursor.pastNewer(r.st, r.at, pq.resolved.streams)
 	}
@@ -520,9 +525,13 @@ func finishedBy(st stream) (int64, bool) {
 }
 
 // pastNewer is whether a read of st going newer from at has nothing to read: st is a
-// previous instance that finished before at, or before the place c holds of a later
-// instance of its container among streams, a line the pages passed or the caller
-// holds (Seen).
+// previous instance that finished before at, or before a line the pages passed of a
+// later instance of its container among streams.
+//
+// A line the caller holds of a later instance is no such proof: a live tail sends a
+// later instance's lines while an earlier one's are to come (G15). So a later instance
+// the request's Seen names (pageCursor.held) does not count, and neither does a
+// position an earlier request's Seen left in c, one with neither a sum nor a cut.
 func (c pageCursor) pastNewer(st stream, at logstore.Pos, streams []stream) bool {
 	end, ok := finishedBy(st)
 	if !ok {
@@ -533,7 +542,8 @@ func (c pageCursor) pastNewer(st stream, at logstore.Pos, streams []stream) bool
 	}
 	return slices.ContainsFunc(streams, func(later stream) bool {
 		p, ok := c.positions[keyOf(later)]
-		return ok && keyOf(later).ContainerKey == keyOf(st).ContainerKey && later.age() > st.age() && p.Pos().TS >= end
+		passed := ok && !c.held[keyOf(later)] && (p.hasSum || p.atCut)
+		return passed && keyOf(later).ContainerKey == keyOf(st).ContainerKey && later.age() > st.age() && p.Pos().TS >= end
 	})
 }
 

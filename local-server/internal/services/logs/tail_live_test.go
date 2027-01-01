@@ -173,7 +173,7 @@ func TestALiveTailReadsNoDoneReader(t *testing.T) {
 	tl := liveTailOf(
 		liveReader(file, web1, web1Stream(), liveEnd, fromStart),
 		liveReader(file, web2, web2Running(), liveEnd, posAt(3*time.Second).Prev()))
-	tl.containers[web1App].readers[0].state = readerEnded
+	tailReaderOf(t, tl, web1A).state = readerEnded
 	frames := runLive(t, tl)
 
 	assert.Equal(t, []int{3}, secondsOf(takeRecords(t, frames, 1)))
@@ -195,9 +195,9 @@ func TestALiveTailSharesAQueryAmongTheInstancesStillRead(t *testing.T) {
 }
 
 // web-1 restarted, and A's read past what the file holds is slow to answer. B's saved
-// lines wait for it, however long. Once it answers with A's last line, that line is
-// sent, then B's, with no notice and no hole (case 5, G16).
-func TestALaterInstanceWaitsForAnEarlierOnesRead(t *testing.T) {
+// lines are sent meanwhile. Once the read answers with A's last line, that line is
+// sent, with no notice and no hole (G15).
+func TestALaterInstanceIsSentWhileAnEarlierOnesReadRuns(t *testing.T) {
 	t.Parallel()
 	file, a, b := restartedFile(t)
 	asked, release := testutil.NewSignal(), make(chan struct{})
@@ -219,31 +219,77 @@ func TestALaterInstanceWaitsForAnEarlierOnesRead(t *testing.T) {
 	tl := restartedTail(file, a, b, slow)
 	frames := runLive(t, tl)
 
-	sent := takeRecords(t, frames, 3)
-	assert.Equal(t, []int{0, 1, 2}, secondsOf(sent))
-	assert.True(t, sent[0].Stream.Previous, "A's lines are its container's previous")
+	sent := takeRecords(t, frames, 5)
+	assert.Equal(t, []int{0, 1, 2}, secondsOfInstance(sent, web1A))
+	assert.Equal(t, []int{10, 11}, secondsOfInstance(sent, web1B))
+	for _, rec := range sent {
+		assert.Equal(t, rec.ContainerID == web1A.ContainerID, rec.Stream.Previous, "A's lines are its container's previous")
+	}
 	asked.Wait(t, "A's demand")
-	// A negative assertion: B's saved lines must stay unsent while A's read runs.
-	noFrame(t, frames)
 
 	close(release)
-	records := takeRecords(t, frames, 3)
-	assert.Equal(t, []int{3, 10, 11}, secondsOf(records))
-	for _, rec := range records {
+	last := takeRecords(t, frames, 1)
+	assert.Equal(t, []int{3}, secondsOfInstance(last, web1A))
+	for _, rec := range append(sent, last...) {
 		assert.Nil(t, rec.Gap, "a hole on %s", rec.Timestamp)
 	}
 	noFrame(t, frames)
 	assert.Equal(t, int64(1), tl.sharing.Load(), "A no longer shares a query")
 }
 
+// web-1 restarted, and A's read fails in a way a retry may mend. The tail sends the
+// line B writes meanwhile, and no notice. Once A's read works, A's last line is sent
+// once, with no hole (G15, G40).
+func TestALiveTailSendsALaterInstanceWhileAnEarlierOneFails(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		file, a, b := restartedFile(t)
+		var mended atomic.Bool
+		unavailable := &kubelet.StatusError{Code: http.StatusServiceUnavailable, RetryAfter: time.Second}
+		flaky := liveCoverer{cover: func(ctx context.Context, d logsync.Demand) (logsync.Outcome, error) {
+			if !mended.Load() {
+				return logsync.Outcome{Ending: logsync.Failed, Cause: unavailable}, nil
+			}
+			f := web1Fill(a, 3, 3)
+			f.Prev, f.AtEnd = &d.At, true
+			_, err := file.Write(ctx, []logstore.Fill{f}, false)
+			return logsync.Outcome{Ending: logsync.Covered}, err
+		}}
+		tl := restartedTail(file, a, b, flaky)
+		tl.s = outageService()
+		frames := framesOf(t, tl)
+		sent := recordsOfFrames(frames())
+		require.Equal(t, []int{0, 1, 2}, secondsOfInstance(sent, web1A))
+		require.Equal(t, []int{10, 11}, secondsOfInstance(sent, web1B))
+
+		next := web1Fill(b, 12, 12)
+		next.Prev = new(posAt(11 * time.Second))
+		_, err := file.Write(t.Context(), []logstore.Fill{next}, false)
+		require.NoError(t, err)
+		// The bubble's clock: A's read is tried again each second, and fails.
+		time.Sleep(10 * time.Second)
+		during := frames()
+		assert.Len(t, during, 1)
+		assert.Equal(t, []int{12}, secondsOfInstance(recordsOfFrames(during), web1B))
+		assert.NotZero(t, tailReaderOf(t, tl, web1A).outage, "A still fails")
+
+		mended.Store(true)
+		time.Sleep(2 * time.Second)
+		after := frames()
+		require.Len(t, after, 1)
+		assert.Equal(t, []int{3}, secondsOfInstance(recordsOfFrames(after), web1A))
+		assert.Nil(t, after[0].Record.Gap)
+	})
+}
+
 // A's last read was sent as the running instance's as web-1 restarted, so it ended
 // Replaced, and A's follow has ended: no commit wakes its reader. The resolve that
-// shows A as the previous instance does, so B's lines are not held for good (G16).
+// shows A as the previous instance does.
 func TestAReaderWhoseDemandWasReplacedWalksAgainAsThePreviousInstance(t *testing.T) {
 	t.Parallel()
 	file, a, b := restartedFile(t)
 	tl := restartedTail(file, a, b, liveEnd)
-	ra := tl.containers[web1App].readers[0]
+	ra := tailReaderOf(t, tl, web1A)
 	previous := ra.r.st
 	running := previous
 	running.current, running.last = previous.gen.instance, ""
@@ -266,13 +312,12 @@ func TestAReaderWhoseDemandWasReplacedWalksAgainAsThePreviousInstance(t *testing
 
 // The mirror showed A nowhere as A's demand looked for it, and shows it as before at
 // the next resolve. The demand ended Replaced, and the resolve wakes A's reader though
-// the request that serves A is the same: its follow has ended, and B's lines wait
-// for it (G16).
+// the request that serves A is the same: its follow has ended, and no commit would.
 func TestAReaderWhoseDemandWasReplacedWalksAgainThoughServedAsBefore(t *testing.T) {
 	t.Parallel()
 	file, a, b := restartedFile(t)
 	tl := restartedTail(file, a, b, liveEnd)
-	ra := tl.containers[web1App].readers[0]
+	ra := tailReaderOf(t, tl, web1A)
 	d := logsync.Demand{At: posAt(2 * time.Second)}
 	ra.demand, ra.asked = &d, ra.r.st.ask()
 	walk, err := tl.answered(t.Context(), demandAnswer{reader: ra, demand: &d, outcome: logsync.Outcome{Ending: logsync.Replaced}})
@@ -284,56 +329,6 @@ func TestAReaderWhoseDemandWasReplacedWalksAgainThoughServedAsBefore(t *testing.
 	assert.Equal(t, []*tailReader{ra}, tl.ready)
 }
 
-// A's reader waits at its live end with A's last line still to read, and nothing
-// wakes it: no commit comes, and no resolve. B's lines are held for it. The tail asks
-// for A's lines again each heldWait, so A's last line is sent, then B's (G16, G41).
-func TestATailAsksAgainForTheInstanceThatHoldsUpTheNext(t *testing.T) {
-	t.Parallel()
-	file, a, b := restartedFile(t)
-	asks := 0
-	quiet := liveCoverer{cover: func(_ context.Context, d logsync.Demand) (logsync.Outcome, error) {
-		if asks++; asks == 1 {
-			return logsync.Outcome{Ending: logsync.Live}, nil
-		}
-		f := web1Fill(a, 3, 3)
-		f.Prev, f.AtEnd = &d.At, true
-		_, err := file.Write(t.Context(), []logstore.Fill{f}, false)
-		return logsync.Outcome{Ending: logsync.Covered}, err
-	}}
-	tl := restartedTail(file, a, b, quiet)
-	tl.heldWait = 10 * time.Millisecond
-	sa, _ := web1Restarted()
-	sa.finishedAt = at(3).UnixNano()
-	tl.containers[web1App].readers[0].r.st = sa
-
-	out := runLive(t, tl)
-
-	assert.Equal(t, []int{0, 1, 2, 3, 10, 11}, secondsOf(takeRecords(t, out, 6)))
-}
-
-// The tail wakes only the reader others are held for: one that reads, with no demand
-// out. A reader nothing waits for, and one still joining, are left as they are.
-func TestOnlyAReaderThatHoldsOthersUpIsWoken(t *testing.T) {
-	t.Parallel()
-	file, a, b := restartedFile(t)
-	tl := restartedTail(file, a, b, liveEnd)
-	ra, rb := tl.containers[web1App].readers[0], tl.containers[web1App].readers[1]
-	ra.idle = true
-
-	tl.wakeTurns()
-	assert.Empty(t, tl.ready, "no reader is held")
-
-	rb.held = true
-	ra.state = readerJoining
-	tl.wakeTurns()
-	assert.Empty(t, tl.ready, "the earlier reader is joining")
-
-	ra.state = readerReading
-	tl.wakeTurns()
-	assert.Equal(t, []*tailReader{ra}, tl.ready)
-	assert.True(t, tl.holding())
-}
-
 // The resolve that shows A as the previous instance came before the answer to A's
 // demand, sent as the running instance's. The demand ended Replaced, and A's reader
 // asks again at once.
@@ -341,7 +336,7 @@ func TestAReaderWhoseDemandWasReplacedAfterTheResolveAsksAgain(t *testing.T) {
 	t.Parallel()
 	file, a, b := restartedFile(t)
 	tl := restartedTail(file, a, b, liveEnd)
-	ra := tl.containers[web1App].readers[0]
+	ra := tailReaderOf(t, tl, web1A)
 	d := logsync.Demand{At: posAt(2 * time.Second)}
 	ra.demand, ra.asked = &d, askPlain
 
@@ -350,25 +345,6 @@ func TestAReaderWhoseDemandWasReplacedAfterTheResolveAsksAgain(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, walk)
 	assert.False(t, ra.idle)
-}
-
-// A later instance's reader waits, held, while an earlier one reads, and takes its
-// turn once the earlier one is done (G16).
-func TestALaterInstanceTakesItsTurnOnceTheEarlierIsDone(t *testing.T) {
-	t.Parallel()
-	file, a, b := restartedFile(t)
-	tl := restartedTail(file, a, b, liveEnd)
-	in := tl.containers[web1App]
-	ra, rb := in.readers[0], in.readers[1]
-	out := make(chan TailFrame, 10)
-
-	require.NoError(t, tl.takeTurn(t.Context(), out, rb))
-	assert.True(t, rb.held)
-	assert.Empty(t, out)
-
-	tl.stop(ra, readerEnded)
-	assert.False(t, rb.held)
-	assert.Equal(t, []*tailReader{rb}, tl.ready)
 }
 
 // web-1 restarted, and the tail reads A to its end while B runs on: A's reader gives
@@ -388,10 +364,12 @@ func TestAnInstanceReadToItsEndLetsGoOfItsRow(t *testing.T) {
 	h, err := reg.Handle(a, sa.syncerInstance(), logsync.Caller{})
 	require.NoError(t, err)
 	tl := restartedTail(file, a, b, liveEnd)
-	tl.containers[web1App].readers[0].syncer = h
+	tailReaderOf(t, tl, web1A).syncer = h
 	frames := runLive(t, tl)
 
-	assert.Equal(t, []int{0, 1, 2, 3, 4, 5, 10, 11}, secondsOf(takeRecords(t, frames, 8)))
+	sent := takeRecords(t, frames, 8)
+	assert.Equal(t, []int{0, 1, 2, 3, 4, 5}, secondsOfInstance(sent, web1A))
+	assert.Equal(t, []int{10, 11}, secondsOfInstance(sent, web1B))
 
 	// A demand at a line the file holds sends no request, and once the syncer has ended
 	// it is refused.
@@ -402,8 +380,8 @@ func TestAnInstanceReadToItsEndLetsGoOfItsRow(t *testing.T) {
 	}, testutil.Timeout, time.Millisecond, "A's syncer's end")
 }
 
-// web-1 restarted, and the tail reads A to its end while B waits for its turn. A's
-// reader gives back its follow and its handle, and B takes the turn.
+// web-1 restarted, and the tail reads A to its end. A's reader gives back its follow
+// and its handle, and B reads on.
 func TestAnInstanceReadToItsEndGivesBackItsFollow(t *testing.T) {
 	t.Parallel()
 	s := webServer()
@@ -411,16 +389,15 @@ func TestAnInstanceReadToItsEndGivesBackItsFollow(t *testing.T) {
 	tl := followedTail(t, svc, f, s)
 	defer tl.running.Wait()
 	released := watchReleases(tl)
-	in := tl.containers[web1App]
-	ra := in.readers[0]
+	ra := tailReaderOf(t, tl, web1A)
 	h := ra.syncer
 	sa, sb := web1Restarted()
 	// No request serves A, so the file's lines are all there is of it, and its follow,
 	// which the kubelet still holds open, ends only once it is given back.
 	sa.last = ""
 	ra.r.st = sa
-	rb := &tailReader{r: liveReader(ra.r.file, 0, sb, liveEnd, logstore.Oldest), held: true}
-	in.readers = append(in.readers, rb)
+	rb := &tailReader{r: liveReader(ra.r.file, 0, sb, liveEnd, logstore.Oldest)}
+	tl.byKey[web1B] = rb
 	awaitSaved(t, ra.r, 5)
 	out := make(chan TailFrame, 8)
 
@@ -434,50 +411,21 @@ func TestAnInstanceReadToItsEndGivesBackItsFollow(t *testing.T) {
 	require.Eventually(t, func() bool { return released(h) }, testutil.Timeout, time.Millisecond)
 	followClosed(t, s)
 	assert.Equal(t, readerReading, rb.state)
-	assert.Equal(t, []*tailReader{rb}, tl.ready)
 }
 
-// A reconcile finds A and B at once, and B's follow is taken first. B's lines wait
-// for A, whose follow is still asked for: A keeps the turn, and takes it once its
-// follow is taken (G16).
-func TestALaterInstanceWaitsForAnEarlierOneThatIsJoining(t *testing.T) {
+// A joining instance that leaves the view cancels the ask for its follow.
+func TestAJoiningInstanceThatLeavesCancelsItsAsk(t *testing.T) {
 	t.Parallel()
 	file, a, b := restartedFile(t)
 	tl := restartedTail(file, a, b, liveEnd)
-	in := tl.containers[web1App]
-	ra, rb := in.readers[0], in.readers[1]
-	ra.state, ra.stopJoin = readerJoining, func() {}
-	out := make(chan TailFrame, 10)
-
-	require.NoError(t, tl.takeTurn(t.Context(), out, rb))
-	assert.True(t, rb.held)
-	assert.Empty(t, out)
-
-	require.NoError(t, tl.followed(t.Context(), nil, followAnswer{reader: ra}))
-	t.Cleanup(ra.unlisten)
-	assert.True(t, rb.held)
-	assert.Equal(t, []*tailReader{ra}, tl.ready)
-	assert.Equal(t, int64(2), tl.sharing.Load())
-}
-
-// A joining instance that leaves the view passes its container's turn to the held
-// reader after it (G16).
-func TestAJoiningInstanceThatLeavesPassesTheTurnOn(t *testing.T) {
-	t.Parallel()
-	file, a, b := restartedFile(t)
-	tl := restartedTail(file, a, b, liveEnd)
-	in := tl.containers[web1App]
-	ra, rb := in.readers[0], in.readers[1]
+	ra := tailReaderOf(t, tl, web1A)
 	stopped := false
 	ra.state, ra.stopJoin = readerJoining, func() { stopped = true }
-	require.NoError(t, tl.takeTurn(t.Context(), make(chan TailFrame), rb))
-	require.True(t, rb.held)
 
 	tl.leave(ra)
 
 	assert.True(t, stopped, "the ask for A's follow is cancelled")
 	assert.Equal(t, readerLeft, ra.state)
-	assert.Equal(t, []*tailReader{rb}, tl.ready)
 }
 
 // A reader with a backlog sends a batch a turn: web-2's one line waits for no more
@@ -751,7 +699,7 @@ func TestATailWhoseCallerStopsHoldsUpNoOther(t *testing.T) {
 		writeWeb(s, "web-1", n)
 	}
 	assert.Equal(t, []int{13, 14, 15}, secondsOf(takeRecords(t, frames, 3)))
-	tr := stuck.containers[web1App].readers[0]
+	tr := tailReaderOf(t, stuck, web1A)
 	awaitFollow(t, svc, f, tr.following, tr.r.row, new(posAt(15*time.Second)), connected)
 }
 
@@ -813,7 +761,7 @@ func TestAReplacedDemandWaitsForTheView(t *testing.T) {
 			t.Parallel()
 			file, row := readerFile(t)
 			tl := liveTailOf(liveReader(file, row, web1Stream(), liveEnd, logstore.Oldest))
-			tr := tl.containers[web1App].readers[0]
+			tr := tailReaderOf(t, tl, web1A)
 			d := logsync.Demand{At: logstore.Oldest}
 			tr.demand, tr.covered = &d, &d.At
 			if tc.pending {
@@ -863,14 +811,14 @@ func TestATailCancelledAsItNamesAnUnservedLogEnds(t *testing.T) {
 
 	assert.ErrorIs(t, tl.run(ctx, make(chan TailFrame)), context.Canceled)
 
-	a := web1ReaderOf(t, tl, 0)
+	a := tailReaderOf(t, tl, web1A)
 	a.named, a.demand = false, &logsync.Demand{}
 	answer := demandAnswer{reader: a, demand: a.demand, outcome: logsync.Outcome{Ending: logsync.Live}}
 	assert.ErrorIs(t, tl.takeAnswer(ctx, make(chan TailFrame), answer), context.Canceled)
 }
 
 // A live demand finds A's log gone from the node. The tail names A's log at once, sends
-// what the file holds of A past the gap, with its hole, then B's lines (G21, G22, G41).
+// what the file holds of A past the gap, with its hole, and goes on with B (G21, G22).
 func TestALiveTailNamesAnUnservedLogWhenItsDemandFindsIt(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -907,8 +855,7 @@ func TestALiveTailNamesAnUnservedLogWhenItsDemandFindsIt(t *testing.T) {
 				return logsync.Outcome{Ending: logsync.Ended, Cause: errSkipped}, nil
 			}}
 			a := liveReader(file, rowA, stA, c, logstore.Oldest)
-			tl := liveTailOf(a)
-			tl.containers[web1App].readers = append(tl.containers[web1App].readers, &tailReader{r: liveReader(file, ids[0], stB, liveEnd, logstore.Oldest)})
+			tl := liveTailOf(a, liveReader(file, ids[0], stB, liveEnd, logstore.Oldest))
 			frames := runLive(t, tl)
 
 			assert.Equal(t, tc.before, secondsOf(takeRecords(t, frames, len(tc.before))))
@@ -945,7 +892,7 @@ func TestATailCancelledAsAReaderEndsNamesNothing(t *testing.T) {
 	r := liveReader(readsPastCancel{file}, row, st, liveCoverer{}, posAt(5*time.Second))
 	r.hole = holeFrom(3, 5)
 	tl := liveTailOf(r)
-	tr := tl.containers[web1App].readers[0]
+	tr := tailReaderOf(t, tl, keyOf(st))
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
@@ -961,7 +908,7 @@ func TestAReaderFoundUnservedGivesBackItsFollow(t *testing.T) {
 	s := webServer()
 	svc, f := followService(t, s)
 	tl := followedTail(t, svc, f, s)
-	tr := tl.containers[web1App].readers[0]
+	tr := tailReaderOf(t, tl, web1A)
 	require.NotNil(t, tr.following)
 	require.Eventually(t, func() bool { return s.FollowsOpened("prod/web-1/app") == 1 }, testutil.Timeout, time.Millisecond)
 	d := logsync.Demand{At: logstore.Oldest}
@@ -983,7 +930,7 @@ func TestAReplacedDemandThatSavedLinesKeepsItsProof(t *testing.T) {
 	t.Parallel()
 	file, row := readerFile(t)
 	tl := liveTailOf(liveReader(file, row, web1Stream(), liveEnd, logstore.Oldest))
-	tr := tl.containers[web1App].readers[0]
+	tr := tailReaderOf(t, tl, web1A)
 	d := logsync.Demand{At: logstore.Oldest}
 	tr.demand = &d
 	o := logsync.Outcome{Ending: logsync.Replaced, Edge: new(posAt(2 * time.Second)), Proved: []logsync.Proved{{}}}
@@ -1036,7 +983,7 @@ func TestALiveTailThatMeetsA401SendsWhatItHoldsThenEnds(t *testing.T) {
 		liveReader(file, web1, web1Stream(), refused, logstore.Oldest),
 		liveReader(file, web2, web2Running(), liveEnd, posAt(3*time.Second).Prev()))
 	// web-2's reader waits for a commit, so only the ending sends its line.
-	tl.containers[podContainer{podUID: "uid-web-2", container: "app"}].readers[0].idle = true
+	tailReaderOf(t, tl, web2A).idle = true
 	out := make(chan TailFrame, 10)
 
 	err = tl.live(t.Context(), out)
@@ -1056,7 +1003,7 @@ func TestALiveDemandWhosePodIsGoneWaitsForTheView(t *testing.T) {
 	t.Parallel()
 	file, row := readerFile(t)
 	tl := liveTailOf(liveReader(file, row, web1Stream(), liveEnd, logstore.Oldest))
-	tr := tl.containers[web1App].readers[0]
+	tr := tailReaderOf(t, tl, web1A)
 	d := logsync.Demand{At: logstore.Oldest}
 	tr.demand, tr.covered = &d, &d.At
 	proved := []logsync.Proved{{From: posAt(0), To: posAt(time.Second)}}
@@ -1079,7 +1026,7 @@ func TestADemandsFatalAnswerEndsTheTailThoughItsReaderWaitsNoMore(t *testing.T) 
 	t.Parallel()
 	file, row := readerFile(t)
 	tl := liveTailOf(liveReader(file, row, web1Stream(), liveEnd, logstore.Oldest))
-	tr := tl.containers[web1App].readers[0]
+	tr := tailReaderOf(t, tl, web1A)
 
 	err := tl.takeAnswer(t.Context(), nil, demandAnswer{reader: tr, demand: &logsync.Demand{}, err: &kubelet.StatusError{Code: http.StatusUnauthorized}})
 
@@ -1119,7 +1066,7 @@ func TestWhatALiveDemandsAnswerDoesToItsInstance(t *testing.T) {
 			tl := liveTailOf(liveReader(file, row, tc.st, c, logstore.Oldest))
 			// The view's next resolve is never due.
 			tl.s = &Service{set: settings{settle: time.Hour}}
-			tr := tl.containers[web1App].readers[0]
+			tr := tailReaderOf(t, tl, web1A)
 
 			frames := runLive(t, tl)
 
@@ -1140,11 +1087,10 @@ func TestWhatALiveDemandsAnswerDoesToItsInstance(t *testing.T) {
 	}
 }
 
-// A live demand of web-1's current instance is refused while its earlier instance
-// still holds the turn. The tail sends nothing of the later one until the earlier
-// one's read answers: then the earlier one's lines, the later one's saved lines, and
-// its stream-excluded notice, in that order.
-func TestALiveTailKeepsAHeldInstancesExclusionForItsTurn(t *testing.T) {
+// A live demand of web-1's current instance is refused while its earlier instance's
+// read runs. The tail sends the later one's saved lines and its stream-excluded notice
+// at once, and the earlier one's last line when its read answers.
+func TestALiveTailExcludesALaterInstanceWhileAnEarlierOnesReadRuns(t *testing.T) {
 	t.Parallel()
 	file, a, b := restartedFile(t)
 	asked, release := testutil.NewSignal(), make(chan struct{})
@@ -1164,7 +1110,7 @@ func TestALiveTailKeepsAHeldInstancesExclusionForItsTurn(t *testing.T) {
 		return logsync.Outcome{Ending: logsync.Covered}, err
 	}}
 	tl := restartedTail(file, a, b, slow)
-	later := tl.containers[web1App].readers[1]
+	later := tailReaderOf(t, tl, web1B)
 	// As a demand of the later instance's in flight, which the test answers.
 	d := logsync.Demand{}
 	later.demand = &d
@@ -1178,15 +1124,14 @@ func TestALiveTailKeepsAHeldInstancesExclusionForItsTurn(t *testing.T) {
 	case <-time.After(testutil.Timeout): // coverage:ignore the failsafe arm: the loop takes the answer
 		require.FailNow(t, "the loop did not take the later instance's answer")
 	}
-	// A negative assertion: the later instance's lines and notice wait for the turn.
-	noFrame(t, frames)
-
-	close(release)
-	assert.Equal(t, []int{3, 10, 11}, secondsOf(takeRecords(t, frames, 3)))
+	assert.Equal(t, []int{10, 11}, secondsOfInstance(takeRecords(t, frames, 2), web1B))
 	n := takeFrame(t, frames).Notice
 	require.NotNil(t, n)
 	assert.Equal(t, refusal.CodeStreamExcluded, n.Code)
 	assert.Equal(t, later.r.st.gen.instance, n.Exclusion.Instance)
+
+	close(release)
+	assert.Equal(t, []int{3}, secondsOfInstance(takeRecords(t, frames, 1), web1A))
 }
 
 // web-1's outage runs out with its demand in flight, and the view's next resolve
@@ -1219,7 +1164,7 @@ func TestALiveTailGoesOnWhileAnExcludedReaderSettles(t *testing.T) {
 		t.Cleanup(func() { _ = tl.reg.Close() })
 		// web-1's demands hold an outage's clock, which runs out with the next in flight:
 		// time in the bubble moves only once the loop waits.
-		tl.containers[web1App].readers[0].outage.demandFailed(errBroken, testOutageLimit, time.Now())
+		tailReaderOf(t, tl, web1A).outage.demandFailed(errBroken, testOutageLimit, time.Now())
 		frames := framesOf(t, tl)
 		assert.Equal(t, []int{3}, secondsFrom(frames(), "web-2"))
 		select {
@@ -1252,7 +1197,7 @@ func TestALiveTailEndsAtASettleWithTheFatalFailureItHolds(t *testing.T) {
 	t.Parallel()
 	file, row := readerFile(t)
 	tl := liveTailOf(liveReader(file, row, web1Stream(), liveEnd, logstore.Oldest))
-	tr := tl.containers[web1App].readers[0]
+	tr := tailReaderOf(t, tl, web1A)
 	demandDone := make(chan struct{})
 	close(demandDone)
 	tr.demandDone = demandDone
@@ -1271,7 +1216,7 @@ func TestAReaderFoundUnservedByItsFollowWalksOnceItsDemandAnswers(t *testing.T) 
 	t.Parallel()
 	file, row := readerFile(t)
 	tl := liveTailOf(liveReader(file, row, web1Stream(), liveEnd, logstore.Oldest))
-	tr := tl.containers[web1App].readers[0]
+	tr := tailReaderOf(t, tl, web1A)
 	d := logsync.Demand{}
 	tr.demand = &d
 	out := make(chan TailFrame, 1)
@@ -1336,7 +1281,7 @@ func TestAJoinerRefusedThatComesBackBeforeItsAnswerIsTakenIsExcluded(t *testing.
 	ids, err := reg.PutStreams(t.Context(), []logstore.Stream{rowOf("web-1", "app")})
 	require.NoError(t, err)
 	tr := tl.newReader(web1Stream(), ids[0])
-	tl.containers[web1App] = &instances{readers: []*tailReader{tr}}
+	tl.byKey[web1A] = tr
 	ctx, cancel := context.WithCancel(t.Context())
 	defer func() { cancel(); tl.running.Wait(); tl.close() }()
 	require.NoError(t, tl.readLive(ctx, tr))
@@ -1363,7 +1308,7 @@ func TestALiveTailEndsWithAFatalAnswer(t *testing.T) {
 	t.Parallel()
 	file, row := readerFile(t)
 	tl := liveTailOf(liveReader(file, row, web1Stream(), liveEnd, logstore.Oldest))
-	tr := tl.containers[web1App].readers[0]
+	tr := tailReaderOf(t, tl, web1A)
 	d := logsync.Demand{}
 	tr.demand = &d
 	tl.demands = 1

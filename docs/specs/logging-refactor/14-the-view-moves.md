@@ -109,9 +109,8 @@ Built in this order. Each is one PR into `wip/logging-refactor`.
      the new stream, so its next line carries its node's new labels. A new instance gets a
      reader standing at `startOf` of the tail's start cursor, its handle, a follow from its
      log's beginning or its newest saved line, and a listen. One that the start excludes is
-     done. A new container's instances join in the resolve's order, as `open`'s do; a new
-     instance of a container the tail reads calls `instances.join`, which panics until
-     step 15.
+     done. A new instance of a container the tail reads gets a reader of its own in the same
+     way (`tail.add`), and waits for no other instance.
    - A reader whose instance left (`readerLeft`) cancels its demand, gives up its turn, stops
      listening, and gives back its follow and its handle, keeping its place. Each demand has
      a context of its own for that, and an answer names its demand, so a late one is

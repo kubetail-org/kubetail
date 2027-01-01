@@ -17,7 +17,6 @@ package logs
 import (
 	"context"
 	"errors"
-	"slices"
 	"sync/atomic"
 	"time"
 
@@ -35,14 +34,13 @@ import (
 //	Joining (readerJoining)
 //	  its saved lines, if its pod is deleted      reconcile (drain)         G39
 //	  its saved lines, if the tail ends           end (drain)               G42
-//	  its turn, ahead of a later instance         instances.turn            G16
 //	  the follow and handle its ask holds         followed, readLive
 //	Reading (readerReading)
 //	  its place, and the lines past it            walkAndSend               G38
 //	  a hole, on the next line it sends           reader.readTo             G21
 //	  a hole no line carries, in a notice         sendHole                  G21
 //	  a look at its follow's failure              followEnded               G40, G42
-//	  its unserved previous log, in a notice      nameUnserved              G22, G41
+//	  its unserved previous log, in a notice      nameUnserved              G22
 //	  its saved lines, if the tail ends           end (drain)               G42
 //	Left the view (readerLeft)
 //	  its place, to read on from if it is back    reconcile (readLive)      G39
@@ -60,9 +58,9 @@ import (
 //	  though a shared follow saves on             settle, drainBound        G29
 //	  the exclusion, though it leaves the view    reconcile (stay), retire  G29
 //	  its part in how the tail ends               viewEnding                G42
-//	Pod deleted (podDeleted; readerLeaving while it waits for its turn)
+//	Pod deleted (podDeleted)
 //	  its saved lines, now                        reconcile (drain)         G39
-//	  its saved lines, at its turn                awaitTurn, sendLeaving    G16, G39
+//	  an excluded one's, once its reads settle    takeSettle, sendLeaving   G39
 //	  its saved lines, if the tail ends           end (drain)               G42
 //	  its hole, in a notice                       drainTo (sendHole)        G21
 //	Ended (readerEnded)
@@ -76,13 +74,12 @@ import (
 //	  its demand and its join, cancelled          quiet
 //	  its follow and its handle, given back       release
 //	  a fatal failure its follow has met          release (keepFatal)       G42
-//	  the turn, to the next instance              instances.release         G16
 //
 // An instance excluded as its pod is deleted sends its saved lines, then its
-// stream-excluded notice. One that left the view before its turn sends the notice
-// alone, and one excluded while catching up sends it at once: the hole of either is
-// named later, as the tail ends or the pod goes. One the start cursor or the request
-// excludes sends no line and no notice, and its hole is named the same way.
+// stream-excluded notice. One that left the view before its turn sends the notice alone
+// (sendExclusion), and one excluded while catching up sends it at once: the hole of
+// either is named later, as the tail ends or the pod goes. One the start cursor or the
+// request excludes sends no line and no notice, and its hole is named the same way.
 //
 // A follow that outlives its reader, held by another tail, is not this tail's: a 401 it
 // meets after the release does not end the tail. Until an excluded reader's turn the
@@ -93,7 +90,7 @@ import (
 type readerState int
 
 const (
-	// readerReading is a reader that has the turn, or waits for it.
+	// readerReading is a reader that reads its instance.
 	readerReading readerState = iota
 	// readerEnded is a reader that sent its instance's lines to their end.
 	readerEnded
@@ -111,11 +108,9 @@ const (
 	// being asked for. It holds its handle, and reads once the follow is taken.
 	readerJoining
 	// readerLeaving is a reader the live part reads no more: its instance is excluded
-	// (tailReader.exclusion), or its pod deleted (tailReader.podDeleted). Its saved
-	// lines, and an excluded instance's notice, are still to send, at its container's
-	// turn (tail.sendLeaving). It holds its handle, no follow but an excluded one's
-	// until its turn, and asks the cluster nothing. Then it is readerExcluded, or
-	// readerLeft.
+	// (tailReader.exclusion), and its saved lines and its notice are still to send, at
+	// its turn (tail.sendLeaving). Until then it holds its handle and its follow, and
+	// asks the cluster nothing. Then it is readerExcluded.
 	readerLeaving
 )
 
@@ -155,8 +150,8 @@ type tailReader struct {
 	// no longer serves (reader.unserved), in a notice.
 	named bool
 	// podDeleted is whether a resolve found the instance's pod deleted (noteSources). A
-	// deleted pod never comes back, and the mirror may forget it before the reader's
-	// turn comes.
+	// deleted pod never comes back, and the mirror may forget it before an excluded
+	// reader's turn comes.
 	podDeleted bool
 	// asked is the request that served the reader's instance when its demand was sent.
 	asked ask
@@ -204,9 +199,6 @@ type liveState struct {
 	// to its row, or its follow reading from a new place. woken is a wake that came
 	// while its demand was in flight.
 	idle, woken bool
-	// held is a reader with a walk to make that waits for an earlier instance of its
-	// container to pass the turn on.
-	held bool
 	// replaced is a reader whose demand ended Replaced under the request that serves it
 	// still (tailReader.asked), or found its container waiting to start again or its
 	// pod gone: it walks again at the view's next resolve (stay).
@@ -281,15 +273,10 @@ func (tr *tailReader) active() bool {
 	return tr.state == readerReading || tr.state == readerJoining
 }
 
-// sending is whether tr has lines still to send: it is active, or waits for its turn
-// to send what the file holds of an excluded instance.
+// sending is whether tr has lines still to send: it is active, or has yet to send
+// what the file holds of an excluded instance.
 func (tr *tailReader) sending() bool {
 	return tr.active() || tr.state == readerLeaving
-}
-
-// excluded is whether an exclusion of tr's instance is known (tailReader.exclusion).
-func (tr *tailReader) excluded() bool {
-	return tr.exclusion != (Exclusion{})
 }
 
 // done is whether tr reads no more, for good: its instance was read to its end, is
@@ -349,70 +336,6 @@ func (tr *tailReader) unlisten() {
 		tr.changes.Close()
 		tr.changes = nil
 	}
-}
-
-// instances is one container's readers, in restart order, which only the pod's status
-// tells: a node's clock can be set back, so timestamps cannot. A later instance's lines
-// wait for an earlier one's, though its follow may have saved them first.
-type instances struct {
-	readers []*tailReader
-}
-
-// join puts tr in restart order among in's readers: before the first whose instance
-// started after its own, or else last. Only tr's stream tells the order: the readers
-// it joins may hold theirs from an earlier resolve.
-func (in *instances) join(tr *tailReader) {
-	at := slices.IndexFunc(in.readers, func(other *tailReader) bool {
-		return startedAfter(other.r.st.gen.instance, tr.r.st)
-	})
-	if at < 0 {
-		at = len(in.readers)
-	}
-	in.readers = slices.Insert(in.readers, at, tr)
-}
-
-// startedAfter is whether id names an instance of st's container that started after
-// the one st reads. The pod's status names only the container's current and last
-// instances, so one it does not name is older than both.
-func startedAfter(id string, st stream) bool {
-	if id == "" || id == st.gen.instance {
-		return false
-	}
-	switch st.ask() {
-	case askPrevious:
-		return id == st.current
-	case askNone:
-		return id == st.current || id == st.last
-	}
-	return false
-}
-
-// turn is the reader whose lines go out now, nil with none: the earliest one with
-// lines still to send (sending). A joining reader keeps the turn while its follow is
-// asked for: its lines go before a later instance's. So does an excluded one until it
-// has sent its saved lines and its notice. A reader done or left passes the turn on.
-func (in *instances) turn() *tailReader {
-	for _, tr := range in.readers {
-		if tr.sending() {
-			return tr
-		}
-	}
-	return nil
-}
-
-// holds is whether a reader of the container is held.
-func (in *instances) holds() bool {
-	return slices.ContainsFunc(in.readers, func(tr *tailReader) bool { return tr.held })
-}
-
-// release is the held reader whose turn has come, held no longer, nil with none.
-func (in *instances) release() *tailReader {
-	tr := in.turn()
-	if tr == nil || !tr.held {
-		return nil
-	}
-	tr.held = false
-	return tr
 }
 
 // standAtEdge stands tr's reader where the live part reads on from: at its edge's

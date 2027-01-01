@@ -49,7 +49,7 @@ func TestATailCatchesUpEachInstanceToItsEdgeInTimeOrder(t *testing.T) {
 
 	assert.Equal(t, []string{"0s a", "3s c", "5s b", "12s d"}, lines)
 	assert.Empty(t, notices)
-	web1 := tailReaderOf(t, tl, "web-1")
+	web1 := tailReaderOf(t, tl, web1A)
 	assert.Equal(t, logstore.Pos{TS: at(5 * time.Second).UnixNano()}, web1.r.at)
 	assert.Equal(t, new(logsync.PassedLineOf(logstore.Line{Pos: web1.r.at, Message: "b"})), web1.r.from)
 	assert.Equal(t, readerReading, web1.state)
@@ -65,7 +65,7 @@ func TestATailFromPastTheEdgeCatchesUpNothing(t *testing.T) {
 	lines, _ := linesOf(caughtUp(t, tl))
 
 	assert.Equal(t, []string{"12s d"}, lines)
-	web1 := tailReaderOf(t, tl, "web-1")
+	web1 := tailReaderOf(t, tl, web1A)
 	assert.Equal(t, logline.StreamPos(tl.start.start, web1.r.st.instanceCursor(), logline.Newer), web1.r.at)
 }
 
@@ -78,7 +78,7 @@ func TestALineStampedBeforeTheWindowAfterTheEdgeIsNotLive(t *testing.T) {
 	tl := catchingUp(t, svc, web1Scope, 6*time.Second)
 	caughtUp(t, tl)
 	s.Add("prod/web-1/app", logstest.Stamped(5500*time.Millisecond, "late"))
-	web1 := tailReaderOf(t, tl, "web-1")
+	web1 := tailReaderOf(t, tl, web1A)
 	web1.r.keep = func(int64, string) bool { return true }
 	web1.r.budget = &walkBudget{}
 	web1.r.budget.left.Store(svc.set.walkBudget)
@@ -133,7 +133,7 @@ func TestCatchingUpWaitsForTheFollowToSaveUpToTheEdge(t *testing.T) {
 	t.Parallel()
 	svc, f := serviceOver(t, sharedMirror(t), twoWebs())
 	tl := catchingUp(t, svc, webScope, 0)
-	row := tailReaderOf(t, tl, "web-1").r.row
+	row := tailReaderOf(t, tl, web1A).r.row
 	file := fileOf(t, svc, f)
 	// web-1's first demand finds the follow at its live end, which then saves a line.
 	var once sync.Once
@@ -176,7 +176,7 @@ func TestAFollowThatSavesAnEvictedLineAgainIsProgress(t *testing.T) {
 	// Long enough that only a missed commit gives web-1 up.
 	svc.set.edgeWait = testutil.Timeout
 	tl := catchingUp(t, svc, webScope, 0)
-	web1 := tailReaderOf(t, tl, "web-1")
+	web1 := tailReaderOf(t, tl, web1A)
 	h := web1.syncer
 	// Another tail's follow saves web-1's log and ends, and the sweep evicts its chunk.
 	first, err := h.Follow(t.Context(), nil)
@@ -285,7 +285,7 @@ func TestAnEmptyLogIsNotCaughtUp(t *testing.T) {
 
 	assert.Equal(t, []string{"3s c"}, lines)
 	assert.Len(t, s.RequestsOf("prod/web-1/app"), probes)
-	web1 := tailReaderOf(t, tl, "web-1")
+	web1 := tailReaderOf(t, tl, web1A)
 	assert.Nil(t, web1.edge)
 	assert.Equal(t, logline.StreamPos(tl.start.start, web1.r.st.instanceCursor(), logline.Newer), web1.r.at)
 }
@@ -300,7 +300,7 @@ func TestAReaderWithNoEdgeReadsNoLineBeforeTheWindow(t *testing.T) {
 	seed(t, svc, f, rowOf("web-1", "app"), logstore.Fill{Lines: []logstore.Line{{TS: at(0).UnixNano(), Message: "a"}, {TS: at(time.Second).UnixNano(), Message: "b"}}, AtBeginning: true})
 	tl := catchingUp(t, svc, web1Scope, 5*time.Second)
 	caughtUp(t, tl)
-	web1 := tailReaderOf(t, tl, "web-1")
+	web1 := tailReaderOf(t, tl, web1A)
 	require.Nil(t, web1.edge)
 	web1.r.keep = func(int64, string) bool { return true }
 	web1.r.budget = &walkBudget{}
@@ -336,10 +336,10 @@ func TestAnInstanceThatFailsWhileCatchingUpIsExcluded(t *testing.T) {
 	assert.Equal(t, []string{"3s c", "12s d"}, lines)
 	assert.Equal(t, []refusal.Code{refusal.CodeStreamExcluded}, notices)
 	assert.Equal(t, "web-1", frames[len(frames)-1].Notice.Stream.PodName)
-	assert.Equal(t, readerExcluded, tailReaderOf(t, tl, "web-1").state)
+	assert.Equal(t, readerExcluded, tailReaderOf(t, tl, web1A).state)
 	require.Len(t, tl.excluded, 1)
 	assert.Equal(t, refusal.CodeReadFailed, tl.excluded[0].Reason)
-	assert.Equal(t, tl.excluded[0], tailReaderOf(t, tl, "web-1").exclusion)
+	assert.Equal(t, tl.excluded[0], tailReaderOf(t, tl, web1A).exclusion)
 }
 
 // A probe the cluster refuses excludes its instance before catching up, which names it
@@ -363,7 +363,7 @@ func TestAnInstanceWhoseProbeIsRefusedIsExcluded(t *testing.T) {
 	assert.Equal(t, []string{"3s c", "12s d"}, lines)
 	assert.Equal(t, []refusal.Code{refusal.CodeStreamExcluded}, notices)
 	assert.Equal(t, refusal.CodeDenied, frames[0].Notice.Exclusion.Reason)
-	assert.Equal(t, readerExcluded, tailReaderOf(t, tl, "web-1").state)
+	assert.Equal(t, readerExcluded, tailReaderOf(t, tl, web1A).state)
 }
 
 // Catching up crosses a hole and reaches the edge with no line the grep keeps past
@@ -382,7 +382,7 @@ func TestAHoleCatchingUpCrossedIsOwedToTheFirstLiveLine(t *testing.T) {
 	lines, _ := linesOf(caughtUp(t, tl))
 
 	assert.Equal(t, []string{"0s keep"}, lines)
-	web1 := tailReaderOf(t, tl, "web-1")
+	web1 := tailReaderOf(t, tl, web1A)
 	assert.Equal(t, logstore.Pos{TS: at(10 * time.Second).UnixNano()}, web1.r.at)
 	assert.Equal(t, &logline.Gap{After: at(0), Before: at(10 * time.Second)}, web1.r.hole)
 }
@@ -398,7 +398,7 @@ func TestATailFromNowSendsNoSavedLineOfAnEmptyLog(t *testing.T) {
 	tl, err := openTail(t.Context(), t, svc, TailRequest{Scope: web1Scope})
 	require.NoError(t, err)
 	caughtUp(t, tl)
-	web1 := tailReaderOf(t, tl, "web-1")
+	web1 := tailReaderOf(t, tl, web1A)
 	require.Nil(t, web1.edge)
 	s.Add("prod/web-1/app", logstest.Stamped(5*time.Second, "c"))
 	web1.r.budget = &walkBudget{}
@@ -424,8 +424,8 @@ func TestATailFromNowStandsEachReaderAtItsEdge(t *testing.T) {
 	lines, _ := linesOf(caughtUp(t, tl))
 
 	assert.Empty(t, lines)
-	assert.Equal(t, logstore.Pos{TS: at(3 * time.Second).UnixNano()}, tailReaderOf(t, tl, "web-2").r.at)
-	assert.Equal(t, logstore.Oldest, tailReaderOf(t, tl, "web-1").r.at)
+	assert.Equal(t, logstore.Pos{TS: at(3 * time.Second).UnixNano()}, tailReaderOf(t, tl, web2A).r.at)
+	assert.Equal(t, logstore.Oldest, tailReaderOf(t, tl, web1A).r.at)
 }
 
 // A follow that goes quiet short of an instance's edge holds catching up for the edge
@@ -437,7 +437,7 @@ func TestCatchingUpGivesUpAFollowThatStaysShortOfTheEdge(t *testing.T) {
 	svc, _ := serviceOver(t, sharedMirror(t), twoWebs())
 	svc.set.edgeWait = time.Millisecond
 	tl := catchingUp(t, svc, webScope, 0)
-	web1 := tailReaderOf(t, tl, "web-1")
+	web1 := tailReaderOf(t, tl, web1A)
 	start := tl.start.startOf(web1.r.st)
 	// Every demand of web-1 finds the follow at its live end, and no commit follows.
 	var demanded time.Time
@@ -461,7 +461,7 @@ func TestCatchingUpGivesUpAFollowThatStaysShortOfTheEdge(t *testing.T) {
 	assert.False(t, web1.waitUntil.After(demanded.Add(svc.set.edgeWait)))
 	assert.Equal(t, readerReading, web1.state)
 	assert.Equal(t, start.at, web1.r.at)
-	assert.Equal(t, logstore.Pos{TS: at(12 * time.Second).UnixNano()}, tailReaderOf(t, tl, "web-2").r.at)
+	assert.Equal(t, logstore.Pos{TS: at(12 * time.Second).UnixNano()}, tailReaderOf(t, tl, web2A).r.at)
 }
 
 // A kept reader demands nothing, so it takes no share of a query's bytes: on the page
@@ -478,7 +478,7 @@ func TestAKeptReaderTakesNoShareOfAQuery(t *testing.T) {
 	svc, f := serviceOver(t, sharedMirror(t), web2Failing(s))
 	svc.set.quota = quotaOf(kubelet.Quota{Query: 64 << 10})
 	tl := catchingUp(t, svc, webScope, 0)
-	web1 := tailReaderOf(t, tl, "web-1").r.row
+	web1 := tailReaderOf(t, tl, web1A).r.row
 	file := fileOf(t, svc, f)
 	// web-1's first demand finds the follow at its live end, which then saves a line.
 	svc.covering = liveOnce(web1, savesOf(t, file, web1), func(ctx context.Context) {
@@ -524,7 +524,7 @@ func TestAHolePastAPagesCutIsOwedToTheFirstLiveLine(t *testing.T) {
 			frames := caughtUp(t, tl)
 
 			assert.Len(t, frames, c.lines)
-			web1 := tailReaderOf(t, tl, "web-1")
+			web1 := tailReaderOf(t, tl, web1A)
 			assert.Equal(t, logstore.Pos{TS: at(10 * time.Second).UnixNano()}, web1.r.at)
 			assert.Equal(t, &logline.Gap{After: at(0), Before: at(10 * time.Second)}, web1.r.hole)
 		})
@@ -603,7 +603,7 @@ func TestAFollowThatSavesNothingIsGivenUpWhileAnotherSaves(t *testing.T) {
 	svc, f := serviceOver(t, sharedMirror(t), twoWebs())
 	svc.set.edgeWait = 10 * time.Millisecond
 	tl := catchingUp(t, svc, webScope, 0)
-	web1, web2 := tailReaderOf(t, tl, "web-1"), tailReaderOf(t, tl, "web-2")
+	web1, web2 := tailReaderOf(t, tl, web1A), tailReaderOf(t, tl, web2A)
 	file := fileOf(t, svc, f)
 	// web-1's follow saves nothing. web-2's saves its log's next line at each demand,
 	// so each wait finds it has saved, until web-1 is given up.
@@ -690,7 +690,7 @@ func TestAwaitCommitEndsWhenTheLogFileCloses(t *testing.T) {
 	t.Parallel()
 	svc, f := serviceOver(t, sharedMirror(t), twoWebs())
 	tl := catchingUp(t, svc, webScope, 0)
-	web1 := tailReaderOf(t, tl, "web-1")
+	web1 := tailReaderOf(t, tl, web1A)
 	rx, err := fileOf(t, svc, f).ListenForStreamChanges(web1.r.row)
 	require.NoError(t, err)
 	defer rx.Close()
@@ -757,7 +757,7 @@ func TestCatchingUpSharesAQueryAmongTheInstancesBehind(t *testing.T) {
 
 // web-1 restarted: A finished at 10:00:05 and B runs. A tail from now, or from after
 // A finished, asks for no log of A, and reads no line of it. One from before reads
-// both (case 9, G41).
+// both (case 9, G36).
 func TestATailAsksForNoPreviousLogThatFinishedBeforeItsStart(t *testing.T) {
 	t.Parallel()
 	const key = "prod/web-1/app"
@@ -786,8 +786,8 @@ func TestATailAsksForNoPreviousLogThatFinishedBeforeItsStart(t *testing.T) {
 			assert.Equal(t, tc.seconds, secondsOf(records))
 			if len(tc.seconds) == 0 {
 				assert.Empty(t, s.RequestsOf(key+"/previous"))
-				assert.Equal(t, readerSkipped, web1ReaderOf(t, tl, 0).state)
-				assert.Equal(t, readerReading, web1ReaderOf(t, tl, 1).state)
+				assert.Equal(t, readerSkipped, tailReaderOf(t, tl, web1A).state)
+				assert.Equal(t, readerReading, tailReaderOf(t, tl, web1B).state)
 				return
 			}
 			assert.NotEmpty(t, s.RequestsOf(key+"/previous"))
@@ -799,7 +799,7 @@ func TestATailAsksForNoPreviousLogThatFinishedBeforeItsStart(t *testing.T) {
 // A's log is gone from the node, a 400 its probe finds. The tail names A's log once,
 // before any line, sends what the file holds of A, then B's lines, and excludes
 // nothing. It asks for A's log no more, though the file holds it with a gap (case 10,
-// G22, G41).
+// G22).
 func TestATailNamesAPreviousLogItsProbeFindsUnserved(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -829,7 +829,7 @@ func TestATailNamesAPreviousLogItsProbeFindsUnserved(t *testing.T) {
 			assert.Equal(t, tc.seconds, secondsOf(recordsOfFrames(frames)))
 			assert.Len(t, s.RequestsOf(previous), probes)
 			assert.Empty(t, tl.excluded)
-			a := web1ReaderOf(t, tl, 0)
+			a := tailReaderOf(t, tl, web1A)
 			assert.Equal(t, readerReading, a.state)
 			assert.NotNil(t, a.r.unserved)
 		})
@@ -837,7 +837,7 @@ func TestATailNamesAPreviousLogItsProbeFindsUnserved(t *testing.T) {
 }
 
 // A's log is gone from the node, and the file holds more of it than a page. The tail
-// names A's log once, however many pages catch it up (G41).
+// names A's log once, however many pages catch it up (G22).
 func TestATailNamesAnUnservedLogOnceOverManyPages(t *testing.T) {
 	t.Parallel()
 	s := newLogServer()
@@ -857,8 +857,8 @@ func TestATailNamesAnUnservedLogOnceOverManyPages(t *testing.T) {
 }
 
 // A's probe finds its log, and the page's read of it then finds the node removed it.
-// The page names A's log before its lines, and sends what the file holds of A (G22,
-// G41).
+// The page names A's log before its lines, and sends what the file holds of A
+// (G22).
 func TestCatchingUpNamesAPreviousLogItsReadFindsUnserved(t *testing.T) {
 	t.Parallel()
 	const key = "prod/web-1/app"
@@ -870,7 +870,7 @@ func TestCatchingUpNamesAPreviousLogItsReadFindsUnserved(t *testing.T) {
 	svc, _ := serviceOver(t, f, s)
 	seed(t, svc, f, rowOf("web-1", "app"), logstore.Fill{Lines: secondLines(3), AtBeginning: true})
 	tl := catchingUp(t, svc, web1Scope, 0)
-	a := web1ReaderOf(t, tl, 0)
+	a := tailReaderOf(t, tl, web1A)
 	require.Nil(t, a.r.unserved)
 	asked := 0
 	svc.covering = func(r int64, c coverer) coverer {
@@ -901,7 +901,7 @@ func TestAnUnservedReaderFollowsNothing(t *testing.T) {
 	tl := unservedWeb1(t, s, logstore.Fill{Lines: secondLines(3, 4), AtBeginning: true})
 	probedAndCaughtUp(t, tl)
 	require.NoError(t, tl.startFollows(t.Context()))
-	a := web1ReaderOf(t, tl, 0)
+	a := tailReaderOf(t, tl, web1A)
 	require.Nil(t, a.following)
 
 	tl.leave(a)
@@ -916,7 +916,7 @@ func TestAnUnservedReaderFollowsNothing(t *testing.T) {
 }
 
 // A previous log whose probe fails for a moment is asked for again, and read with no
-// notice (G41).
+// notice (G40).
 func TestAPreviousLogThatFailsForAMomentIsAskedForAgain(t *testing.T) {
 	t.Parallel()
 	const key = "prod/web-1/app"
@@ -945,6 +945,93 @@ func TestAPreviousLogThatFailsForAMomentIsAskedForAgain(t *testing.T) {
 	assert.True(t, failed.Load())
 }
 
+// A's probe works, and the read that catches it up fails. The caller's Seen line of B is
+// past A's finish, and proves nothing of A: the tail names A, from a moment, and from
+// the Follow of a page that passed B's line while A's follow had lines to save (G15,
+// G40).
+func TestCatchingUpNamesAPreviousInstanceTheCallersSeenLineIsPast(t *testing.T) {
+	t.Parallel()
+	const key = "prod/web-1/app"
+	for _, fromFollow := range []bool{false, true} {
+		t.Run(fmt.Sprintf("from a follow %t", fromFollow), func(t *testing.T) {
+			t.Parallel()
+			s := newLogServer()
+			s.Add(key, stampedLines(3, 4)...)
+			s.Restart(key, stampedLines(7, 8)...)
+			f := webMirror(t)
+			f.store.Apply(t, restartedWeb1())
+			svc, _ := serviceOver(t, f, s)
+			req := TailRequest{Scope: web1Scope, Since: timeAt(0), Seen: []string{seenLineOfB(7)}}
+			if fromFollow {
+				rows, err := fileOf(t, svc, f).PutStreams(t.Context(), []logstore.Stream{rowOf("web-1", "app")})
+				require.NoError(t, err)
+				svc.covering = liveOnce(rows[0], nil, func(context.Context) {})
+				page, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: web1Scope, PageFrom: PageFromFirst})
+				require.NoError(t, err)
+				require.Equal(t, []int{7, 8}, secondsOf(page.Records))
+				s.Add(key, stampedLines(9)...)
+				req = TailRequest{Cursor: page.Page.Follow, Seen: []string{seenLineOfB(8)}}
+			}
+			tl, err := openTail(t.Context(), t, svc, req)
+			require.NoError(t, err)
+			a := tailReaderOf(t, tl, web1A)
+			require.NotNil(t, a.edge)
+			svc.covering = func(r int64, c coverer) coverer {
+				if r != a.r.row {
+					return c
+				}
+				return coverFunc{h: c.(*logsync.Handle), cover: func(context.Context, logsync.Demand) (logsync.Outcome, error) {
+					return logsync.Outcome{Ending: logsync.Failed, Cause: &kubelet.StatusError{Code: http.StatusServiceUnavailable, Message: "no"}}, nil
+				}}
+			}
+
+			frames := caughtUp(t, tl)
+
+			_, notices := linesOf(frames)
+			assert.Equal(t, []refusal.Code{refusal.CodeStreamExcluded}, notices)
+			assert.Equal(t, readerExcluded, a.state)
+			b := []int{8}
+			if fromFollow {
+				b = []int{9}
+			}
+			assert.Equal(t, b, secondsOf(recordsOfFrames(frames)))
+		})
+	}
+}
+
+// Another tail's follow of A is short of A's edge, and the caller's Seen line of B is
+// past A's finish. Catching up waits for the follow, and sends A's lines before B's
+// (G15, G37).
+func TestCatchingUpWaitsForAFollowOfAnInstanceTheCallersSeenLineIsPast(t *testing.T) {
+	t.Parallel()
+	const key = "prod/web-1/app"
+	s := newLogServer()
+	s.Add(key, stampedLines(3, 4)...)
+	s.Restart(key, stampedLines(7, 8)...)
+	f := webMirror(t)
+	f.store.Apply(t, restartedWeb1())
+	svc, _ := serviceOver(t, f, s)
+	tl, err := openTail(t.Context(), t, svc, TailRequest{Scope: web1Scope, Since: timeAt(0), Seen: []string{seenLineOfB(7)}})
+	require.NoError(t, err)
+	a := tailReaderOf(t, tl, web1A)
+	file := fileOf(t, svc, f)
+	svc.covering = liveOnce(a.r.row, savesOf(t, file, a.r.row), func(ctx context.Context) {
+		_, err := file.Write(ctx, []logstore.Fill{{Stream: a.r.row, Lines: secondLines(3), AtBeginning: true}}, false)
+		assert.NoError(t, err)
+	})
+
+	frames := caughtUp(t, tl)
+
+	_, notices := linesOf(frames)
+	assert.Empty(t, notices)
+	assert.Equal(t, []int{3, 4, 8}, secondsOf(recordsOfFrames(frames)))
+}
+
+// seenLineOfB is a Seen entry of B's line at second past 10:00.
+func seenLineOfB(second int) string {
+	return logline.Encode(logline.Cursor{Namespace: "prod", PodName: "web-1", ContainerName: "app", ContainerID: web1B.ContainerID, Timestamp: at(time.Duration(second) * time.Second)})
+}
+
 // web-1 restarted twice after the tail opened: no request serves A, whose catching up
 // reads nothing. Its reader drops its edge and reads on live from its place, and
 // catching up goes on with B, read now as the previous log (G20).
@@ -964,7 +1051,7 @@ func TestCatchingUpAnInstanceNoRequestServesLeavesItToTheLivePart(t *testing.T) 
 	frames := caughtUp(t, tl)
 
 	assert.Equal(t, []int{8, 9}, secondsOf(recordsOfFrames(frames)))
-	a := web1ReaderOf(t, tl, 0)
+	a := tailReaderOf(t, tl, web1A)
 	assert.Nil(t, a.edge)
 	assert.Equal(t, readerReading, a.state)
 }
@@ -981,7 +1068,7 @@ func TestAReaderKeepsTheHoleItOwesWhenCatchingUpFails(t *testing.T) {
 			st := web1Stream()
 			tl := liveTailOf(&reader{st: st})
 			tl.req.Since = timeAt(0)
-			tr := tl.containers[web1App].readers[0]
+			tr := tailReaderOf(t, tl, web1A)
 			tr.owed = owed
 
 			tl.stand(pageCursor{dir: logline.Newer}, []stream{st}, caughtUp)
@@ -1001,7 +1088,7 @@ func TestAnExcludedReaderKeepsTheHoleItOwes(t *testing.T) {
 	owed := &logline.Gap{After: at(3 * time.Second), Before: at(4 * time.Second)}
 	tl := liveTailOf(&reader{st: st})
 	tl.req.Since = timeAt(0)
-	tr := tl.containers[web1App].readers[0]
+	tr := tailReaderOf(t, tl, web1A)
 	tr.owed = owed
 	c := pageCursor{dir: logline.Newer, positions: map[InstanceKey]position{keyOf(st): {hole: held}}, excluded: []Exclusion{exclusionOf(st)}}
 
@@ -1026,7 +1113,7 @@ func TestAnInstanceWhosePodIsGoneAtItsProbeIsNotExcluded(t *testing.T) {
 	assert.Equal(t, []string{"3s c", "12s d"}, lines)
 	assert.Empty(t, notices)
 	assert.Empty(t, tl.excluded)
-	web1 := tailReaderOf(t, tl, "web-1")
+	web1 := tailReaderOf(t, tl, web1A)
 	assert.Equal(t, readerReading, web1.state)
 	assert.Nil(t, web1.edge)
 }
@@ -1052,7 +1139,7 @@ func TestAnInstanceTheMirrorDropsAtItsProbeIsNotExcluded(t *testing.T) {
 	assert.Equal(t, []string{"3s c", "12s d"}, lines)
 	assert.Empty(t, notices)
 	assert.Empty(t, tl.excluded)
-	web1 := tailReaderOf(t, tl, "web-1")
+	web1 := tailReaderOf(t, tl, web1A)
 	assert.Equal(t, readerReading, web1.state)
 	assert.Nil(t, web1.edge)
 }
@@ -1075,7 +1162,7 @@ func TestACatchUpDemandThatIsStaleExcludesNothing(t *testing.T) {
 
 	assert.Empty(t, notices)
 	assert.Empty(t, tl.excluded)
-	web1 := tailReaderOf(t, tl, "web-1")
+	web1 := tailReaderOf(t, tl, web1A)
 	assert.Equal(t, readerReading, web1.state)
 	assert.Nil(t, web1.edge)
 }
@@ -1095,7 +1182,7 @@ func TestAContainerWaitingToStartIsNotExcluded(t *testing.T) {
 	assert.Equal(t, []string{"3s c", "12s d"}, lines)
 	assert.Empty(t, notices)
 	assert.Empty(t, tl.excluded)
-	web1 := tailReaderOf(t, tl, "web-1")
+	web1 := tailReaderOf(t, tl, web1A)
 	assert.Equal(t, readerReading, web1.state)
 	assert.Nil(t, web1.edge)
 }
