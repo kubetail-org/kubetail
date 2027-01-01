@@ -169,7 +169,7 @@ Built in this order. Each is one PR into `wip/logging-refactor`.
 7. A's follow ends at the restart with nothing new. B's lines are sent at once, with no notice.
    (G15)
 8. The view shows A and B at once, and B's follow is taken first. B's lines are sent. (G15)
-9. A tail from now asks for no log of an instance that finished before now. (G36)
+9. A tail asks for no log of an instance that finished before its start. (G36)
 10. A's log is gone from the node, and the file holds half of it. The tail sends a notice,
     that half, and B's lines. (G22)
 11. A's log answers 403. The notice is sent at once, no line of A follows it, and A is not read

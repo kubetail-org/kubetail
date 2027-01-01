@@ -215,13 +215,13 @@ type LogsTailFrame struct {
 	Ended *tools.LogsNotice `json:"ended,omitempty"`
 }
 
-// One tail: what to tail, and where it starts. With neither `since` nor `cursor` it starts from now.
+// One tail: what to tail, and where it starts: from `since` or from `cursor`. Refused with neither, as `conflicting-parameters`.
 type LogsTailInput struct {
 	// What is tailed. Omitted beside `cursor`, which holds it.
 	Scope *logs.Scope `json:"scope,omitempty"`
 	// A start: that moment's lines included. Refused beside `cursor`.
 	Since *time.Time `json:"since,omitempty"`
-	// The last line the caller has of each container, by its `cursor`: that container reads past it, and one not named reads from the start. Refused alone.
+	// The last line the caller has of each container, by its `cursor`: that container reads past it, and one not named reads from the start.
 	Seen []string `json:"seen,omitempty"`
 	// A page's `next` or `follow`: each stream reads past where that page left it, and on past the page's window.
 	Cursor *string `json:"cursor,omitempty"`

@@ -168,3 +168,4 @@ What differs here:
 | 2026-12-27 | [A tool call records the sandbox it ran in as one record](2026-12-27-a-tool-call-records-the-sandbox-it-ran-in-as-one-record.md) | cross-cutting | Accepted |
 | 2026-12-27 | [Set a running task's settings, and stop it, from its card in the context panel](2026-12-27-set-a-running-tasks-settings-and-stop-it-from-its-card-in-the-context-panel.md) | cross-cutting | Accepted |
 | 2026-12-27 | [List a chat's own grants in no composer](2026-12-27-list-a-chats-own-grants-in-no-composer.md) | frontend | Accepted |
+| 2027-01-01 | [Start a log tail from Since or a cursor](2027-01-01-start-a-log-tail-from-since-or-a-cursor.md) | cross-cutting | Accepted |

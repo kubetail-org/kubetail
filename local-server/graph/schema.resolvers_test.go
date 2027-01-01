@@ -4337,7 +4337,7 @@ func TestLogsTailReportsItsFailure(t *testing.T) {
 	srv := httptest.NewServer(graph.NewServer(context.Background(), &graph.Resolver{Logs: fake}))
 	defer srv.Close()
 
-	resp, events := chatFrames(t, srv, `subscription { logsTail(id: "7", request: {scope: `+logsScope+`}) { type } }`)
+	resp, events := chatFrames(t, srv, `subscription { logsTail(id: "7", request: {scope: `+logsScope+`, since: "2026-10-08T10:00:00Z"}) { type } }`)
 	defer resp.Body.Close()
 
 	assert.Contains(t, testutil.Recv(t, events, "the failure frame").data, `"subscriptionFailed":"stream"`)
@@ -4350,7 +4350,7 @@ func TestLogsTailCarriesARefusal(t *testing.T) {
 	srv := httptest.NewServer(graph.NewServer(context.Background(), &graph.Resolver{Logs: fake}))
 	defer srv.Close()
 
-	resp, events := chatFrames(t, srv, `subscription { logsTail(id: "7", request: {scope: `+logsScope+`}) { type } }`)
+	resp, events := chatFrames(t, srv, `subscription { logsTail(id: "7", request: {scope: `+logsScope+`, since: "2026-10-08T10:00:00Z"}) { type } }`)
 	defer resp.Body.Close()
 
 	ev := testutil.Recv(t, events, "the refusal").data

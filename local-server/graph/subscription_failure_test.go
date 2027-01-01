@@ -177,7 +177,7 @@ func TestTailThatFailsToOpenEndsMarkedFailed(t *testing.T) {
 	srv := httptest.NewServer(graph.NewServer(context.Background(), &graph.Resolver{Logs: fake}))
 	t.Cleanup(srv.Close)
 
-	resp := openSSESubscription(t, srv.URL, "", `subscription { logsTail(id: "7", request: {scope: `+logsScope+`}) { type } }`)
+	resp := openSSESubscription(t, srv.URL, "", `subscription { logsTail(id: "7", request: {scope: `+logsScope+`, since: "2026-10-08T10:00:00Z"}) { type } }`)
 	defer resp.Body.Close()
 
 	got := collectSSE(t, sseEvents(t, resp))
@@ -278,7 +278,7 @@ func TestSubscriptionCancelledWhileOpeningEndsWithNoFrame(t *testing.T) {
 	srv := httptest.NewServer(graph.NewServer(streamsCtx, &graph.Resolver{Logs: fake}))
 	t.Cleanup(srv.Close)
 
-	resp := openSSESubscription(t, srv.URL, "", `subscription { logsTail(id: "7", request: {scope: `+logsScope+`}) { type } }`)
+	resp := openSSESubscription(t, srv.URL, "", `subscription { logsTail(id: "7", request: {scope: `+logsScope+`, since: "2026-10-08T10:00:00Z"}) { type } }`)
 	defer resp.Body.Close()
 	events := sseEvents(t, resp)
 	testutil.Wait(t, fake.opening, "the tail to start opening")

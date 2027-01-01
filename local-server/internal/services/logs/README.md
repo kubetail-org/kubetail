@@ -217,13 +217,12 @@ cursor.
 
 A tail request names where to start:
 
-- nothing, to start from now;
 - `Since`, to start from that moment; or
 - `Cursor`, a page's `Next` or `Follow`, to start where the page stopped. The scope is then the
   cursor's.
 
-Beside `Since` or `Cursor` it may send `Seen`. Any tail may send `Excluded`. `MaxMessageBytes`
-and `ForModel` apply to each message as they do on a page.
+It names exactly one of the two. Beside either it may send `Seen` and `Excluded`.
+`MaxMessageBytes` and `ForModel` apply to each message as they do on a page.
 
 The response carries the request as it ran, `ResolvedAt`, and the frames. Each frame is exactly
 one of:
@@ -953,7 +952,7 @@ history.
 
 | Code | Why |
 | --- | --- |
-| `conflicting-parameters` | a first page and a cursor together, or neither; a cursor with a scope or a window; `Seen` with padding or beside a `Prev`; a page's `Seen` beside a cursor whose `After` is counted; a padding with both `Lines` and `Span`; a `PageFrom` that is neither end |
+| `conflicting-parameters` | a first page and a cursor together, or neither; a cursor with a scope or a window; `Seen` with padding or beside a `Prev`; a page's `Seen` beside a cursor whose `After` is counted; a padding with both `Lines` and `Span`; a `PageFrom` that is neither end; a tail with both `Since` and a cursor, or neither |
 | `invalid-range` | `Since` after `Until` |
 | `bad-padding` | a negative count or span, more than 500 lines, or a span over 7 days |
 | `bad-page` | a `PageSize` below 0 or over 500, or a negative byte cap |
@@ -1007,15 +1006,15 @@ times. The page shows the 300 lines and excludes `web-1`. It is not an error.
 
 #### G36. Where a tail starts
 
-**A tail starts from now, from `Since`, or from a page's `Next` or `Follow` cursor.** Guarantee,
-any history.
+**A tail starts from `Since`, or from a page's `Next` or `Follow` cursor.** Guarantee, any
+history.
 
-- A tail from now starts each instance just past its edge (G37): the newest finished line the
-  instance holds when the tail opens. It is not the time on the user's machine.
-- `Seen` may go beside `Since` or any cursor a tail takes, one whose window has a counted `After`
-  among them. So every tail can be resumed (G43). `Seen` with neither is
-  `conflicting-parameters`.
-- `Excluded` may go beside any start.
+- A request with both, or with neither, is `conflicting-parameters`.
+- A caller that wants new lines alone sends the current time as `Since`. Like any bound, it is
+  compared with each instance's own timestamps (G2, G13).
+- `Seen` may go beside either start, a cursor whose window has a counted `After` among them. So
+  every tail can be resumed (G43).
+- `Excluded` may go beside either start.
 - A tail from a cursor takes the cursor's scope and its position for each instance. It drops
   the window's end and its padding, and applies the grep to every line from there on (G38).
 - A `Prev` cursor is `cursor-invalid`.
@@ -1095,11 +1094,9 @@ sends none of them.
 
 - A pod that joins the view is read from the tail's start, or from its `Seen` entry. Its
   first lines are often the ones a rollout is watched for. The tail's start for such a pod is:
-  - the tail's `Since`;
+  - the tail's `Since`; or
   - for a tail from a cursor, the `Since` of the cursor's window, or the pod's first line when
-    that is open. The cursor holds no position for a pod it never read;
-  - for a tail from now, `ResolvedAt`, compared with the pod's own timestamps. A pod on a node
-    whose clock disagrees with the user's machine's is read from a slightly different moment.
+    that is open. The cursor holds no position for a pod it never read.
 - A pod that leaves the view and comes back is read from the line after the last one it sent.
 - Live, an instance first seen after the tail has sent a line of a later instance is read too.
 - A view with no container yet is not refused. The tail waits, and reads each container from
@@ -1205,15 +1202,9 @@ continuous history.
 - The new tail reads from the same start, so it reads the same instances. One the caller holds
   no line of is read from the start again, an earlier instance of a restarted container among
   them.
-- A tail that started from now resumes with the first tail's `ResolvedAt` as `Since`, since
-  `Seen` cannot go beside a start from now (G36).
 - On a tail, a `Seen` entry older than `Since` still applies: its instance goes on from that
-  line. So a node whose clock runs behind the user's machine's loses nothing.
-- A resume of a tail from now is approximate for every instance that sent no line before the
-  drop. The first tail read it from its edge, which the caller does not have. The new tail
-  reads it from `ResolvedAt` by its own timestamps. So the new tail can send lines written
-  between `ResolvedAt` and the moment the edge was read, and a node whose clock disagrees with
-  the user's machine's widens the difference either way.
+  line. So an instance the caller holds a line of loses nothing when its node's clock runs
+  behind.
 - Lines the cluster dropped while no tail was open are a hole, and a line can be repeated where
   continuity was lost (G47).
 
@@ -1424,7 +1415,6 @@ the message gets its rest as a line at that part's time, as G49 says of a rest s
 | A live tail sent a container's later instance before the last lines of its earlier one | Nothing more. Each record names its instance (G15) |
 | Across a clock set back, two instances of one container wrote the same message at the same timestamp, in the same place among the lines stamped then, and the node rotated the later copy away | Nothing. Pages going newer can stop at the same place each time, and a live reader can keep trying (G14) |
 | A tail opened on an instance before the follow of another tail had saved up to its edge | Nothing when the rest is sent live, stamped before lines already sent (G37). A `stream-skipped` notice for the stretch up to the edge when the tail can never send it, as when the pod is deleted first (G21) |
-| A pod joined a tail that started from now, on a node whose clock disagrees with the user's machine's | Nothing. It is read from a slightly different moment (G39) |
-| A tail that started from now is resumed, and an instance had sent nothing | Nothing. The new tail reads that instance from a slightly different place (G43) |
+| A tail opened with the current time as `Since`, on an instance whose node's clock disagrees with the user's machine's | Nothing. Its lines are compared with `Since` by their own timestamps: a clock behind leaves out new lines until it reaches `Since`, and a clock ahead adds lines written before the tail opened (G13, G36) |
 | A container sends lines slowly | Nothing. The page takes as long as the container keeps sending (G24) |
 | A page reached an instance as a tail's follow of it connected, before the cluster sent the follow its backlog | Nothing. The page reads that instance up to the last line the follow received. On a live window the next poll shows the rest. A closed window's traversal can end without them (G18) |
