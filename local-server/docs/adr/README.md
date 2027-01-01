@@ -182,3 +182,4 @@ What differs here:
 | 2026-12-22 | [Drop what a restart leaves unproven](2026-12-22-drop-what-a-restart-leaves-unproven.md) | local-server | Accepted |
 | 2026-12-27 | [Step past a dense second before halving toward the point](2026-12-27-step-past-a-dense-second-before-halving.md) | local-server | Accepted |
 | 2026-12-31 | [A server move a read met ends its page or tail](2026-12-31-a-server-move-a-read-met-ends-its-page-or-tail.md) | local-server | Accepted |
+| 2027-01-01 | [Drop from the next run's start when the clock was set back](2027-01-01-drop-from-the-next-runs-start-when-the-clock-was-set-back.md) | local-server | Accepted |

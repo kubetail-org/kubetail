@@ -306,6 +306,25 @@ func TestAnInstanceInsideOneSecondIsNotRestartedByTheOneBeforeIt(t *testing.T) {
 	}
 }
 
+// The node's clock was set back, and the next instance started in a second before the
+// one the last finished in, so the last instance's lines from there on may be the next
+// one's. A read of the plain log under a lagging mirror filed the next one's lines under
+// the last, and the filing of the restart drops every chunk that starts in or past the
+// second the next one started in. A chunk from before it keeps its lines there.
+func TestARestartOnAClockSetBackDropsFromTheNextStart(t *testing.T) {
+	t.Parallel()
+	s := newTestStore(t)
+	id := streamOf(t, s)
+	write(t, s, Fill{Stream: id, Lines: lines(at(1, 0), at(3, 0))},
+		Fill{Stream: id, Lines: lines(halfPast(3, 0), halfPast(4, 0)), AtBeginning: true, AtEnd: true})
+
+	_, err := s.PutStreams(t.Context(), restarted(3))
+	require.NoError(t, err)
+
+	assert.Equal(t, []Pos{at(1, 0), at(3, 0)}, positions(t, s, id))
+	assert.Equal(t, []Chunk{chunk(at(1, 0), at(3, 0))}, chunksOfStream(t, s, id))
+}
+
 // An instance started in a later second wrote nothing in the finish second, so every
 // line there is the stream's own.
 func TestARestartPastTheFinishSecondDropsNothing(t *testing.T) {

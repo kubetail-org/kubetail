@@ -3,6 +3,7 @@ title: Drop what a restart leaves unproven
 date: 2026-12-22
 scope: local-server
 status: Accepted
+amended_by: 2027-01-01-drop-from-the-next-runs-start-when-the-clock-was-set-back.md
 ---
 
 # Drop what a restart leaves unproven
