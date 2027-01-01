@@ -145,7 +145,7 @@ func alter(t *testing.T, s *Store, ddl string) {
 // else a write does to chunks.
 func refuseClose(t *testing.T, s *Store) {
 	t.Helper()
-	alter(t, s, `CREATE TRIGGER refuse_close BEFORE UPDATE OF is_open ON chunks BEGIN SELECT RAISE(ABORT, 'refused'); END`)
+	alter(t, s, `CREATE TRIGGER refuse_close BEFORE UPDATE OF is_open ON chunks WHEN OLD.is_open = 1 AND NEW.is_open = 0 BEGIN SELECT RAISE(ABORT, 'refused'); END`)
 }
 
 // countStreams reads how many streams the file holds, through the reader pool.
