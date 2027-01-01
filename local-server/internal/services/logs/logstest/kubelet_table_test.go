@@ -27,6 +27,7 @@ package logstest
 //   - next_second: wait until the next second has begun.
 //   - rotate: rotate the log file, as the kubelet does past its size limit.
 //   - restart: start the container's next instance.
+//   - wait: end the container's instance, and hold it waiting to start again.
 //   - lose_previous: delete the previous instance's log file from the node.
 //   - follow: open a follow with the query given; followed: wait until its body
 //     is the template given, then check it stays so, with the follow open.
@@ -96,6 +97,7 @@ type tableStep struct {
 	NextSecond   bool              `json:"next_second"`
 	Rotate       bool              `json:"rotate"`
 	Restart      bool              `json:"restart"`
+	Wait         bool              `json:"wait"`
 	LosePrevious bool              `json:"lose_previous"`
 	Follow       map[string]string `json:"follow"`
 	Followed     *string           `json:"followed"`
@@ -230,7 +232,7 @@ func (s tableStep) expected(tmpl string, kubelet version) answers {
 // it adds its own to.
 func (s tableStep) check(known times) error {
 	actions := 0
-	for _, set := range []bool{s.Write != nil, s.NextSecond, s.Rotate, s.Restart, s.LosePrevious, s.Follow != nil, s.Followed != nil, s.Read != nil} {
+	for _, set := range []bool{s.Write != nil, s.NextSecond, s.Rotate, s.Restart, s.Wait, s.LosePrevious, s.Follow != nil, s.Followed != nil, s.Read != nil} {
 		if set {
 			actions++
 		}
@@ -401,6 +403,7 @@ type tableKubelet interface {
 	nextSecond(t *testing.T)
 	rotate(t *testing.T)
 	restart(t *testing.T)
+	wait(t *testing.T)
 	losePrevious(t *testing.T)
 	// read is a GET's status and its body, or the message of the Status it is
 	// refused with.
@@ -424,6 +427,8 @@ func runRow(t *testing.T, row tableRow, r tableRun) {
 			k.rotate(t)
 		case step.Restart:
 			k.restart(t)
+		case step.Wait:
+			k.wait(t)
 		case step.LosePrevious:
 			k.losePrevious(t)
 		case step.Follow != nil:
@@ -549,6 +554,7 @@ type fakeLog interface {
 	addPart(line string)
 	rotate()
 	restart()
+	wait()
 	// losePrevious deletes the previous instance's log file, so a read of it
 	// answers d.
 	losePrevious(d Denial)
@@ -574,6 +580,7 @@ func (k *tableServer) add(line string)     { k.s.Add(k.key, line) }
 func (k *tableServer) addPart(line string) { k.s.AddPart(k.key, line) }
 func (k *tableServer) rotate()             { k.s.Clear(k.key) }
 func (k *tableServer) restart()            { k.s.Restart(k.key) }
+func (k *tableServer) wait()               { k.s.Exit(k.key) }
 
 func (k *tableServer) losePrevious(d Denial) {
 	k.s.Clear(k.key + "/previous")
@@ -606,6 +613,7 @@ func (k *tableBackend) add(line string)     { k.b.Add(line) }
 func (k *tableBackend) addPart(line string) { k.b.AddPart(line) }
 func (k *tableBackend) rotate()             { k.b.Clear() }
 func (k *tableBackend) restart()            { k.b.Restart() }
+func (k *tableBackend) wait()               { k.b.Wait() }
 
 // losePrevious empties the previous log and scripts d. A Backend refuses only
 // by its script, so d answers the next read alone.
@@ -678,6 +686,11 @@ func (k *fakeKubelet) rotate(*testing.T) { k.log.rotate() }
 
 func (k *fakeKubelet) restart(*testing.T) {
 	k.log.restart()
+	k.pending = map[string]string{}
+}
+
+func (k *fakeKubelet) wait(*testing.T) {
+	k.log.wait()
 	k.pending = map[string]string{}
 }
 

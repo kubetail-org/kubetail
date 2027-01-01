@@ -109,6 +109,18 @@
       ]
     },
     {
+      "id": "waiting",
+      "name": "A container waiting to start again serves its last instance for a plain read and for previous alike",
+      "steps": [
+        {"write": "a\n"},
+        {"restart": true},
+        {"write": "b\n"},
+        {"wait": true},
+        {"read": {}, "body": "{b} b\n"},
+        {"read": {"previous": "true"}, "body": "{b} b\n"}
+      ]
+    },
+    {
       "id": "previous-unreadable",
       "name": "A previous log the kubelet cannot read is a 200 whose body is the failure",
       "steps": [
