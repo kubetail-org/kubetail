@@ -504,13 +504,35 @@ func takeFrame(t *testing.T, frames *cluster.Stream[TailFrame]) TailFrame {
 	}
 }
 
+// describeFrame is f with what its pointers point at, for a failure message: %+v
+// prints a frame's notice as an address.
+func describeFrame(f TailFrame) string {
+	switch {
+	case f.Record != nil:
+		return fmt.Sprintf("record %+v", *f.Record)
+	case f.Notice != nil:
+		n := *f.Notice
+		s := fmt.Sprintf("notice %s %q, reason %q", n.Code, n.Message, n.Reason)
+		if n.Stream != nil {
+			s += fmt.Sprintf(", stream %+v", *n.Stream)
+		}
+		if n.Exclusion != nil {
+			s += fmt.Sprintf(", exclusion %+v", *n.Exclusion)
+		}
+		return s
+	case f.Ended != nil:
+		return fmt.Sprintf("ended %+v", *f.Ended)
+	}
+	return "an empty frame"
+}
+
 // takeRecords is the next n frames of frames, each a record.
 func takeRecords(t *testing.T, frames *cluster.Stream[TailFrame], n int) []logline.Record {
 	t.Helper()
 	var out []logline.Record
 	for range n {
 		f := takeFrame(t, frames)
-		require.NotNil(t, f.Record, "a frame that is not a line: %+v", f)
+		require.NotNil(t, f.Record, "a frame that is not a line: %s", describeFrame(f))
 		out = append(out, *f.Record)
 	}
 	return out
@@ -961,7 +983,7 @@ func noFrame(t *testing.T, frames *cluster.Stream[TailFrame]) {
 			t.Errorf("the tail ended: %v", frames.Err())
 			return
 		}
-		t.Errorf("an unexpected frame: %+v", f)
+		t.Errorf("an unexpected frame: %s", describeFrame(f))
 	case <-time.After(50 * time.Millisecond):
 	}
 }
@@ -1231,7 +1253,7 @@ func TestATailWithADemandInFlightEndsOnceItsLogFileIsCleared(t *testing.T) {
 			demanded = true
 		case fr, ok := <-tl.Frames.Frames:
 			require.True(t, ok, "the tail ended before the joiner's demand: %v", tl.Frames.Err())
-			require.NotNil(t, fr.Record, "a frame that is not a line: %+v", fr)
+			require.NotNil(t, fr.Record, "a frame that is not a line: %s", describeFrame(fr))
 		case <-timeout: // coverage:ignore the failsafe arm: reaching it waits out Timeout
 			t.Fatal("timed out waiting for the joiner's demand")
 		}
@@ -2302,7 +2324,7 @@ func TestATailFromBeforeARestartNamesTheOldInstancesUnservedLog(t *testing.T) {
 	a := takeRecords(t, tl.Frames, 2)
 	b := takeRecords(t, tl.Frames, 2)
 
-	require.NotNil(t, n.Notice, "a frame that is not a notice: %+v", n)
+	require.NotNil(t, n.Notice, "a frame that is not a notice: %s", describeFrame(n))
 	assert.Equal(t, refusal.CodeStreamSkipped, n.Notice.Code)
 	assert.Equal(t, &webPreviousStream, n.Notice.Stream)
 	assert.Equal(t, []int{3, 4}, secondsOf(a))
@@ -2914,7 +2936,7 @@ func TestALiveTailExcludesAnInstanceTheClusterRefuses(t *testing.T) {
 	s.End("prod/web-1/app")
 
 	f := takeFrame(t, tl.Frames)
-	require.NotNil(t, f.Notice, "a frame that is not a notice: %+v", f)
+	require.NotNil(t, f.Notice, "a frame that is not a notice: %s", describeFrame(f))
 	assert.Equal(t, refusal.CodeStreamExcluded, f.Notice.Code)
 	require.NotNil(t, f.Notice.Exclusion)
 	assert.Equal(t, refusal.CodeDenied, f.Notice.Exclusion.Reason)
@@ -3053,7 +3075,7 @@ func TestAnExcludedInstanceNamesTheHoleItOwes(t *testing.T) {
 	close(out)
 	var notices []Notice
 	for _, f := range framesIn(out) {
-		require.NotNil(t, f.Notice, "a frame that is not a notice: %+v", f)
+		require.NotNil(t, f.Notice, "a frame that is not a notice: %s", describeFrame(f))
 		notices = append(notices, *f.Notice)
 	}
 	assert.Equal(t, []Notice{holeNotice(tr.r.st.lineKey(), *hole), excludedNotice(e)}, notices)
@@ -3152,7 +3174,7 @@ func TestALiveTailWhoseFollowFindsItsPreviousLogUnservedReadsOn(t *testing.T) {
 	assert.Equal(t, []int{3, 4, 8, 9}, secondsOf(takeRecords(t, tl.Frames, 4)))
 
 	n := takeFrame(t, tl.Frames)
-	require.NotNil(t, n.Notice, "a frame that is not a notice: %+v", n)
+	require.NotNil(t, n.Notice, "a frame that is not a notice: %s", describeFrame(n))
 	assert.Equal(t, refusal.CodeStreamSkipped, n.Notice.Code)
 	assert.Equal(t, &refusal.Stream{Namespace: "prod", PodName: "web-1", ContainerName: "app", Previous: true}, n.Notice.Stream)
 	s.Add(key, stampedLines(12)...)

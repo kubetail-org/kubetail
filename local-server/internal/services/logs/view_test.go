@@ -226,7 +226,7 @@ func frameRecords(t *testing.T, frames []TailFrame) []logline.Record {
 	t.Helper()
 	var records []logline.Record
 	for _, f := range frames {
-		require.NotNil(t, f.Record, "a frame that is not a line: %+v", f)
+		require.NotNil(t, f.Record, "a frame that is not a line: %s", describeFrame(f))
 		records = append(records, *f.Record)
 	}
 	return records
@@ -429,7 +429,7 @@ func TestAPodDeletedUnderAViewOfOthersSendsWhatTheFileHolds(t *testing.T) {
 			require.NoError(t, err)
 			var held []logline.Record
 			for f := range out {
-				require.NotNil(t, f.Record, "a frame that is not a line: %+v", f)
+				require.NotNil(t, f.Record, "a frame that is not a line: %s", describeFrame(f))
 				held = append(held, *f.Record)
 			}
 			assert.Equal(t, []string{"web-1"}, podsOfRecords(held))
@@ -1728,7 +1728,7 @@ func TestAPodThatJoinsWithItsPreviousLogRemovedIsNamedAndReadOn(t *testing.T) {
 	writeWeb(s, "web-3", 21)
 
 	n := takeFrame(t, tl.Frames)
-	require.NotNil(t, n.Notice, "a frame that is not a notice: %+v", n)
+	require.NotNil(t, n.Notice, "a frame that is not a notice: %s", describeFrame(n))
 	assert.Equal(t, refusal.CodeStreamSkipped, n.Notice.Code)
 	assert.Equal(t, &refusal.Stream{Namespace: "prod", PodName: "web-3", ContainerName: "app", Previous: true}, n.Notice.Stream)
 	live := takeRecords(t, tl.Frames, 1)

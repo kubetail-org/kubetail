@@ -54,7 +54,7 @@ func TestADrainSendsLinesPastAGap(t *testing.T) {
 
 	var records []logline.Record
 	for f := range out {
-		require.NotNil(t, f.Record, "a frame that is not a record: %+v", f)
+		require.NotNil(t, f.Record, "a frame that is not a record: %s", describeFrame(f))
 		records = append(records, *f.Record)
 	}
 	want := web1Records(4, 5)
@@ -85,7 +85,7 @@ func TestADrainsHoleStartsNoOlderThanTheReadersPlace(t *testing.T) {
 
 	var records []logline.Record
 	for f := range out {
-		require.NotNil(t, f.Record, "a frame that is not a record: %+v", f)
+		require.NotNil(t, f.Record, "a frame that is not a record: %s", describeFrame(f))
 		records = append(records, *f.Record)
 	}
 	require.Equal(t, []int{10}, secondsOf(records))
@@ -108,7 +108,7 @@ func TestATailThatEndsSendsAJoiningInstancesSavedLines(t *testing.T) {
 
 	var records []logline.Record
 	for f := range out {
-		require.NotNil(t, f.Record, "a frame that is not a record: %+v", f)
+		require.NotNil(t, f.Record, "a frame that is not a record: %s", describeFrame(f))
 		records = append(records, *f.Record)
 	}
 	assert.Equal(t, []int{0, 1, 2, 10, 11}, secondsOf(records))
@@ -948,7 +948,7 @@ func TestATailEndsAsRevokedOnceAReadOfItMetAnotherServer(t *testing.T) {
 	assert.Equal(t, errIdentityMoved, err)
 	var records []logline.Record
 	for f := range out {
-		require.NotNil(t, f.Record, "a frame that is not a record: %+v", f)
+		require.NotNil(t, f.Record, "a frame that is not a record: %s", describeFrame(f))
 		records = append(records, *f.Record)
 	}
 	assert.Equal(t, []int{0, 1, 2}, secondsOf(records))
