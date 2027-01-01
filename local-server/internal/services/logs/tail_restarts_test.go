@@ -93,7 +93,9 @@ func (c *restartScript) next(n int) []int {
 // The node restarts the container the script's lag before the mirror shows it, as a
 // cluster does, and the status gives each instance's times. No read of the node's logs
 // tells an instance that wrote no line past the second it started in from the next
-// (restartedPast), so the mirror shows such an instance's restart first.
+// (restartedPast), so the mirror shows such an instance's restart as the node makes
+// it, with no read served between the two: a node never serves the old instance's log
+// once the mirror shows the new one.
 //
 // Now and then the container restarts twice before the mirror tells of it, so the
 // tail first sees the middle instance as the previous one, and joins it and the
@@ -108,11 +110,11 @@ func (c *restartScript) restart() {
 		c.starts = append(c.starts, c.second)
 		c.wrote = append(c.wrote, nil)
 		c.steps = append(c.steps, fmt.Sprintf("restart into instance %d", len(c.wrote)-1))
+		lines := stampedLines(c.next(c.rng.IntN(3))...)
 		if !told {
-			c.f.store.Apply(c.t, web1Started(c.starts))
-		}
-		c.s.Restart(restartKey, stampedLines(c.next(c.rng.IntN(3))...)...)
-		if told {
+			c.s.RestartAfter(restartKey, func() { c.f.store.Apply(c.t, web1Started(c.starts)) }, lines...)
+		} else {
+			c.s.Restart(restartKey, lines...)
 			// Latency injected into the mirror to make a race determinate: a real
 			// mirror shows a restart a watch round trip after the node made it.
 			time.Sleep(c.lag)
