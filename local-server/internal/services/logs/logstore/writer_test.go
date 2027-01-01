@@ -363,6 +363,42 @@ func TestATailKeepsAFillsLaterEndOnItsRow(t *testing.T) {
 	assert.Equal(t, []Chunk{chunk(at(1, 0), at(4, 0))}, chunksOfStream(t, s, id))
 }
 
+// A fill that replaces a timestamp moves a tail's open chunk past it, or deletes a chunk
+// that holds nothing else: the tail goes on from the chunk as the file holds it, or in a
+// chunk of its own, and its close closes what it wrote.
+func TestATailGoesOnPastATimestampAFillReplaced(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		written, closing []Line
+		want             []Chunk
+	}{
+		"moved": {
+			written: lines(at(2, 0), at(3, 0)), closing: lines(at(4, 0)),
+			want: []Chunk{replaced(chunk(at(2, 0), at(2, 0))), chunk(at(3, 0), at(4, 0))},
+		},
+		"deleted": {
+			written: lines(at(2, 0)), closing: lines(at(3, 0)),
+			want: []Chunk{replaced(chunk(at(2, 0), at(2, 0))), chunk(at(3, 0), at(3, 0))},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s, tick := newWriterStore(t, testRetention)
+			id := streamOf(t, s)
+			pings := subscribe(t, s, id)
+			tail := openTail(t, s, id, nil, true)
+			require.NoError(t, tail.Write(t.Context(), tc.written))
+			fire(t, tick)
+			testutil.Recv(t, pings, "the batch's ping")
+
+			write(t, s, Fill{Stream: id, Lines: lines(at(2, 0)), Replace: true})
+			require.NoError(t, tail.Close(t.Context(), tc.closing))
+
+			assert.Equal(t, tc.want, chunksOfStream(t, s, id))
+		})
+	}
+}
+
 // A tail answers the last line that has landed, from before the commit's ping and
 // past its close.
 func TestATailAnswersWhatItCommitted(t *testing.T) {
