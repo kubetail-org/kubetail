@@ -42,6 +42,17 @@ const maxLine = 64 << 10
 // GET on nearly nothing.
 const minBatch = 10
 
+// A backward read's windows of time: how far the first reaches back, and the target of
+// a window under no limits, a quarter of what it may read before it is stopped.
+const (
+	defaultReach = 10 * time.Second
+	byteTarget   = 4 << 20
+)
+
+// maxReach is the furthest a window reaches: as far as a duration goes, so the read's
+// lower bound or the log's first line ends it.
+const maxReach = time.Duration(math.MaxInt64)
+
 // firstBytes is how much of a log the read that finds its first line asks for: more
 // than the longest timestamp and the space after it.
 const firstBytes = 100
@@ -102,14 +113,9 @@ type Options struct {
 	// differently.
 	Follow bool
 	// A fetch's bounds: the stream's limits, and for a backward read the kept lines
-	// it reads toward.
+	// it reads toward, which its tailLines window asks for.
 	Limits *Limits
 	Batch  int64
-	// Keep is the page's test of a line, which a backward read counts its windows'
-	// kept lines by, nil to keep every line; Near is the rate next to a backward
-	// read's point, nil with none.
-	Keep func(logline.Record) bool
-	Near *Rate
 	// onOldest, when set, is told the moment of a GET's first line, in range or not,
 	// before any line of it goes out: a tail decides from it whether its first read
 	// returned its start's moment whole, and reads on.
@@ -131,20 +137,15 @@ type Options struct {
 	StallWait  time.Duration
 }
 
-// keep is whether o counts rec as kept: every line with no Keep.
-func (o Options) keep(rec logline.Record) bool { return o.Keep == nil || o.Keep(rec) }
-
-// Item is what a read hands over: a line, or with windowEnd, the end of a window,
-// after its last line, or with windowCut, the end of a window stopped part way, which
-// is an island: the lines between it and the point were never read. A backward read
-// is a run of windows; a forward read is one, which its close ends, so it sends none.
+// Item is what a read hands over: a line, or with WindowEnd, the end of a window,
+// after its last line, or with WindowCut, the stop of a window part way: its lines are
+// to be dropped, since the ones between it and the point were never read. A backward
+// read is a run of windows; a forward read is one, which its close ends, so it sends
+// none.
 type Item struct {
 	logline.Record
 	WindowEnd bool
 	WindowCut bool
-	// CutIn is the second a cut window was stopped in, which it read part of. A later
-	// window reads that second whole, or stops the read there as too loud.
-	CutIn time.Time
 }
 
 // Read is one stream's read in progress: its lines in the order read, then,
@@ -299,107 +300,88 @@ func (r *reader) backward() error {
 	return err
 }
 
-// tailTries is how many times a read off the log's end probes the log and reads its
-// tailLines window before a window with no whole line fails it.
-const tailTries = 3
-
-// windows is backward's run of windows. A tailLines window with no whole line, though
-// the probe found one, cannot tell a log rotated under the read from one whose end is a
-// message still being written: the read probes and reads the window again, and fails
-// only when every try finds no whole line. A try is cut short once the stream's limits
-// are used up.
+// windows is backward's run of windows.
 func (r *reader) windows() error {
-	for try := range tailTries {
-		if try > 0 && r.o.Limits.UsedUp() {
-			return errShort
-		}
-		first, err := r.firstTimestamp()
-		switch {
-		case err != nil:
-			return err
-		case first.IsZero():
-			r.reachedFirst()
-			return nil
-		case !r.o.Until.At.IsZero():
-			return r.backwardUntil(first)
-		}
-		if again, err := r.tailWindow(first); !again {
-			return err
-		}
+	first, err := r.firstTimestamp()
+	switch {
+	case err != nil:
+		return err
+	case first.IsZero():
+		r.reachedFirst()
+		return nil
+	case !r.o.Until.At.IsZero():
+		return r.backwardUntil(first)
 	}
-	return errNoWholeLine
+	return r.tailWindow(first)
 }
 
 // tailWindow reads the log's end in one tailLines window, which asks for the kept
 // lines the read needs, no more than the stream's allowance holds, and is read
 // whole. When it leaves the read short, windows of time go on from the moment it
 // began in, which it left out: a window of time's bytes are bounded, a tailLines
-// window's only by its lines. It answers again, and sends nothing, when the window
-// holds no whole line: the log rotated under the read, or its end is one message
-// still being written.
-func (r *reader) tailWindow(first time.Time) (again bool, err error) {
+// window's only by its lines. A window with no whole line, though the probe found one,
+// fails the read: it cannot tell a log rotated under the read from one whose end is a
+// message still being written, and a retry probes the log again.
+func (r *reader) tailWindow(first time.Time) error {
 	w, err := r.window(r.o.Limits.tailLines(r.o.Batch))
 	start := w.first.Timestamp
 	switch {
 	case err != nil:
 		// A window cut short went out without its end.
-		return false, err
+		return err
 	case r.ctx.Err() != nil:
-		return false, nil
+		return nil
 	case w.Oldest.IsZero():
-		return true, nil
+		return errNoWholeLine
 	case r.inSinceMoment(w.Oldest):
 		// The window began in since's moment, so every later moment is whole in it and
 		// every earlier one out of range. Its lines at that moment are numbered from
 		// the window's top, which since's line cannot be judged by.
 		if !r.endWindow(time.Time{}) || !r.more() {
-			return false, nil
+			return nil
 		}
 		_, err := r.wholeMoment(w.Oldest)
-		return false, err
+		return err
 	case !start.IsZero() && w.Oldest.Before(start):
 		// The window began below since, so it holds every line in range, and whole: its
 		// first moment in range is not the one it began in.
 		r.endWindow(time.Time{})
-		return false, nil
+		return nil
 	case start.IsZero():
 		// No line in range: the window holds the newest lines, so none older is in
 		// range either.
-		return false, nil
+		return nil
 	case !w.Oldest.After(first):
 		// The window reached the log's first line, so every moment after the first is
 		// whole in it. The first moment may not be.
 		if !r.endWindow(time.Time{}) { // coverage:ignore only a cancel landing while the window's end waits to be taken reaches it
-			return false, nil
+			return nil
 		}
 		if start.Equal(first) {
 			if !r.more() { // coverage:ignore the window leaves out the moment it began in, at or past first, so its first line is at first only on a clock that goes backward
-				return false, nil
+				return nil
 			}
 			// The first moment is the backend's oldest only once it has all gone out: a
 			// read cancelled inside it leaves older lines of it unread.
 			whole, err := r.wholeMoment(first)
 			if !whole || err != nil {
-				return false, err
+				return err
 			}
 		}
 		r.reachedFirst()
-		return false, nil
+		return nil
 	}
 	if !r.endWindow(time.Time{}) || !r.more() {
-		return false, nil
+		return nil
 	}
 	l := r.o.Limits
 	l.windowEnded()
 	// A window whose lines are all of the moment it began in sent none, so a cut here
 	// would have no edge: the one-second window takes that moment first.
 	if l.reached() && !r.edge.IsZero() {
-		return false, errShort
+		return errShort
 	}
-	// The window's rate is over the span from the moment it began in to its newest
-	// line; lines all in one moment span next to none.
-	reach := r.widen(w.sample, max(w.sample.last.Sub(w.Oldest), time.Millisecond), w.sample.Kept, l.target())
-	return false, r.timeWindows(first, logline.Bound{At: logline.MomentAt(w.Oldest), Inclusive: true}, w.Oldest, reach, w.sample.Kept)
+	return r.timeWindows(first, logline.Bound{At: logline.MomentAt(w.Oldest), Inclusive: true}, w.Oldest)
 }
 
 // reachedFirst marks a backward read that took every line back to the log's first, or
@@ -430,8 +412,7 @@ func (r *reader) wholeMoment(t time.Time) (bool, error) {
 }
 
 // backwardUntil is backward under until, which a tailLines window reaches only by
-// reading every line after it: windows of time ending at until instead, the first
-// sized from the rate near the point.
+// reading every line after it: windows of time ending at until instead.
 func (r *reader) backwardUntil(first time.Time) error {
 	until := r.o.Until.At.Timestamp
 	if first.After(until) {
@@ -439,45 +420,27 @@ func (r *reader) backwardUntil(first time.Time) error {
 		r.reachedFirst()
 		return nil
 	}
-	reach := defaultReach
-	if r.o.Near != nil {
-		reach = windowFor(r.o.Batch, *r.o.Near, r.o.Limits.target())
-	}
-	return r.timeWindows(first, r.o.Until, until, reach, 0)
+	return r.timeWindows(first, r.o.Until, until)
 }
 
-// timeWindows reads windows of time back from end, which lies at endAt, the first
-// reaching back reach, each read forward from the top of a second and stopped where
-// the last one began. kept is the kept lines the read has, so each window is sized
-// for the ones it still misses. Each window that leaves the read short is followed
-// by an older one sized from its own rate, unless the stream has reached a limit. A
-// window far busier than it was sized for is stopped part way and replaced
-// (replace). dense is the newest second a window was stopped in, which no window
-// crosses until the one-second window has read it; searching is whether the window
-// being read looks for the end of the dense seconds past it.
-func (r *reader) timeWindows(first time.Time, end logline.Bound, endAt time.Time, reach time.Duration, kept int64) error {
+// timeWindows reads windows of time back from end, which lies at endAt, each read
+// forward from the top of a second and ended where the last one began. The first reaches
+// back defaultReach, and each one after a window read whole reaches further (widen),
+// unless the stream has reached a limit, which cuts the read. A window stopped part way
+// is read again at half its reach, from the same end, down to the one-second window,
+// which is never stopped. At its limits the stream reads the one-second window alone, so
+// that the cut has an edge.
+func (r *reader) timeWindows(first time.Time, end logline.Bound, endAt time.Time) error {
 	l := r.o.Limits
-	if l.reached() {
-		reach = time.Second
-	}
-	target := l.take()
-	start := startOf(endAt, reach, first)
-	var dense time.Time
-	searching := false
+	reach := defaultReach
 	for {
-		if after := dense.Add(time.Second); !dense.IsZero() && start.Before(after) {
-			// The window would cross the dense second: it starts at the second after, or
-			// once the read has every line from there, it is the one-second window.
-			switch {
-			case after.Before(endAt):
-				start, searching = after, true
-			case start.Before(dense):
-				start = dense
-			}
+		if l.reached() {
+			reach = time.Second
 		}
-		w, stop, err := r.timeWindow(start, end, endAt, target)
+		start := startOf(endAt, reach, first)
+		held, stopped, err := r.timeWindow(start, end, endAt)
 		if loud, ok := errors.AsType[LoudSecond](err); ok && loud.At.Before(endAt) && holdsTop(end, endAt) {
-			if err := r.momentAbove(loud.At, end, endAt); err != nil {
+			if err := r.momentAbove(end, endAt); err != nil {
 				return err
 			}
 		}
@@ -486,21 +449,15 @@ func (r *reader) timeWindows(first time.Time, end logline.Bound, endAt time.Time
 			return err
 		case r.ctx.Err() != nil:
 			return nil
-		case !stop.IsZero():
-			if !r.cutWindow(stop) { // coverage:ignore only a cancel landing while the window's cut waits to be taken reaches it
+		case stopped:
+			if !r.cutWindow() { // coverage:ignore only a cancel landing while the window's cut waits to be taken reaches it
 				return nil
 			}
-			start, dense = r.replace(endAt, stop, first, dense, searching)
-			searching = true
-			target = l.take()
+			reach = max(reach/2, time.Second)
 			continue
 		}
 		if !r.endWindow(start) { // coverage:ignore only a cancel landing while the window's end waits to be taken reaches it
 			return nil
-		}
-		searching = false
-		if !start.After(dense) {
-			dense = time.Time{}
 		}
 		if start.Equal(first) {
 			r.reachedFirst()
@@ -512,11 +469,8 @@ func (r *reader) timeWindows(first time.Time, end logline.Bound, endAt time.Time
 		if l.reached() {
 			return errShort
 		}
-		target = l.take()
-		kept += w.Kept
-		reach := r.widen(w, endAt.Sub(start), kept, target)
 		end, endAt = logline.Bound{At: logline.MomentAt(start), Inclusive: false}, start
-		start = startOf(endAt, reach, first)
+		reach = widen(reach, held)
 	}
 }
 
@@ -531,13 +485,13 @@ func holdsTop(end logline.Bound, endAt time.Time) bool {
 	return end.Inclusive && end.At.IsMoment() || end.At.Ordinal > 0
 }
 
-// momentAbove reads the lines at endAt, the top of the second after the loud second
-// loud, as a window of their own. The one-second window that ends at a second's top
-// starts in the second before, so a loud one stops it short of those lines, and the
-// read would leave them out with the second it names. The stopped window is cut
-// first, so none of its lines is written.
-func (r *reader) momentAbove(loud time.Time, end logline.Bound, endAt time.Time) error {
-	if !r.cutWindow(loud) { // coverage:ignore only a cancel landing while the window's cut waits to be taken reaches it
+// momentAbove reads the lines at endAt, the top of the second after a loud second, as a
+// window of their own. The one-second window that ends at a second's top starts in the
+// second before, so a loud one stops it short of those lines, and the read would leave
+// them out with the second it names. The stopped window is cut first, so none of its
+// lines is written.
+func (r *reader) momentAbove(end logline.Bound, endAt time.Time) error {
+	if !r.cutWindow() { // coverage:ignore only a cancel landing while the window's cut waits to be taken reaches it
 		return nil
 	}
 	if err := r.span(endAt, end, func(rec logline.Record, _ int) bool { return r.take(rec) }); err != nil {
@@ -566,7 +520,7 @@ func startOf(endAt time.Time, reach time.Duration, first time.Time) time.Time {
 
 // oneSecond is the start of the one-second window before endAt: the top of the
 // second endAt lies in, or of the one before when endAt is a second's top, never
-// before first. It covers one second of the clock, so it is never stopped as busy.
+// before first. It covers one second of the clock, and is never stopped.
 func oneSecond(endAt, first time.Time) time.Time {
 	if start := endAt.Add(-1).Truncate(time.Second); start.After(first) {
 		return start
@@ -574,81 +528,51 @@ func oneSecond(endAt, first time.Time) time.Time {
 	return first
 }
 
-// replace is the start of the window that replaces one ending at endAt stopped in the
-// second stop, and the newest dense second. In its last second, or once the stream
-// has reached a limit, it is the one-second window, which reads that second whole or
-// stops the stream. Else stop is dense, and the window starts past it: at the second
-// after, since a dense second most often stands alone, or while searching, when the
-// dense seconds run on, halfway to endAt.
-func (r *reader) replace(endAt, stop, first, dense time.Time, searching bool) (time.Time, time.Time) {
-	last := oneSecond(endAt, first)
-	if r.o.Limits.reached() || !stop.Before(last) {
-		return last, dense
+// widen is the reach of the window older than one that reached back reach: twice as far
+// after a window that held a line, and eight times after one that held none.
+func widen(reach time.Duration, held bool) time.Duration {
+	times := time.Duration(8)
+	if held {
+		times = 2
 	}
-	after := stop.Add(time.Second)
-	if half := stop.Add(endAt.Sub(stop) / 2).Truncate(time.Second); searching && half.After(after) {
-		return half, stop
+	if reach > maxReach/times {
+		return maxReach
 	}
-	return after, stop
-}
-
-// widen is the reach of the window older than w, which covered d and left the read
-// with kept lines: sized for the ones still missing at w's rate to hold no more than
-// target, or eight times d after a window with no line, whose silence measures no
-// rate.
-func (r *reader) widen(w Sample, d time.Duration, kept, target int64) time.Duration {
-	if w.Lines == 0 {
-		if d > maxReach/8 {
-			return maxReach
-		}
-		return 8 * d
-	}
-	return windowFor(max(r.o.Batch-kept, 1), w.per(d), target)
+	return times * reach
 }
 
 // timeWindow streams the lines in range from the moment from up to end, which lies
-// at endAt, oldest first, over one forward GET from from's second, and answers what
-// it read. Four times target is reserved for it, the most it reads before it is
-// stopped, and what it did not use goes back once it ends. A window wider than the
-// one-second window is checked as it goes, and stopped once it is far busier than
-// planned or reaches a second too loud to read: stop is then the second it was
-// stopped in, zero for a window read whole. A loud second stops the stream only
-// from the one-second window.
-func (r *reader) timeWindow(from time.Time, end logline.Bound, endAt time.Time, target int64) (Sample, time.Time, error) {
-	checked := from.Before(endAt.Add(-1).Truncate(time.Second))
+// at endAt, oldest first, over one forward GET from from's second, and answers whether
+// it held a line and whether it was stopped. The line end names is not held: the caller
+// has it. A reservation is taken for the window, and what it did not use goes back once
+// it ends. A wide window, one that starts before the second its end lies in, is stopped
+// once the lines in range it has read hold the reservation, or at a second too loud to
+// read: a loud second stops the stream only from the one-second window.
+func (r *reader) timeWindow(from time.Time, end logline.Bound, endAt time.Time) (held, stopped bool, err error) {
+	wide := from.Before(endAt.Add(-1).Truncate(time.Second))
+	reserved := 4 * r.o.Limits.take()
 	defer r.o.Limits.windowEnded()
-	p := plan{need: r.o.Batch, target: target}
-	var w Sample
-	q := recent{from: from}
-	var stop time.Time
-	err := r.span(from, end, func(rec logline.Record, size int) bool {
-		kept := r.o.keep(rec)
-		// What the body carried: the message is cleaned and cut by now.
-		bytes := int64(size)
-		w.Add(rec.Timestamp, bytes, kept)
-		q.add(rec.Timestamp, bytes, kept)
+	var read int64
+	err = r.span(from, end, func(rec logline.Record, size int) bool {
+		held = held || !atBound(end, rec)
+		read += int64(size)
 		if !r.take(rec) {
 			return false
 		}
-		if checked && p.tooBusy(w, q.rate(), endAt.Sub(rec.Timestamp)) {
-			stop = rec.Timestamp.Truncate(time.Second)
-			return false
-		}
-		return true
+		stopped = wide && read >= reserved
+		return !stopped
 	})
-	var loud LoudSecond
-	if checked && errors.As(err, &loud) {
-		return w, loud.At, nil
+	if _, loud := errors.AsType[LoudSecond](err); loud && wide {
+		return held, true, nil
 	}
-	return w, stop, err
+	return held, stopped, err
 }
 
-// cutWindow puts the end of a window stopped part way in the second stop on out, and
-// is false once the context has ended. The window was not read to the point, so its
-// oldest line never becomes the edge.
-func (r *reader) cutWindow(stop time.Time) bool {
+// cutWindow puts the stop of a window part way on out, and is false once the context has
+// ended. The window was not read to the point, so its oldest line never becomes the edge.
+func (r *reader) cutWindow() bool {
 	r.windowOldest = logline.Cursor{}
-	return r.out.SendContext(r.ctx, Item{WindowCut: true, CutIn: stop}) == nil
+	return r.out.SendContext(r.ctx, Item{WindowCut: true}) == nil
 }
 
 // send puts rec on out, and is false once the context has ended.
@@ -699,32 +623,19 @@ func atBound(b logline.Bound, rec logline.Record) bool {
 }
 
 // window streams the last tail lines of the log from since, oldest first, and
-// answers what the GET read, with a sample of the lines it sent. The lines at the
-// moment the GET began in are left to the next window: the GET may have begun
-// inside that moment, and the next window reads it from its top. No second stops
-// the window, since its first lines are its oldest and a stop would leave no edge.
-func (r *reader) window(tail int64) (tailWindowRead, error) {
+// answers what the GET read. The lines at the moment the GET began in are left to the
+// next window: the GET may have begun inside that moment, and the next window reads it
+// from its top. No second stops the window, since its first lines are its oldest and a
+// stop would leave no edge.
+func (r *reader) window(tail int64) (span, error) {
 	q := r.query(r.o.Since.At.Timestamp)
 	q.Set("tailLines", strconv.FormatInt(tail, 10))
 	o := r.o
 	var began time.Time
 	o.OnOldest = func(t time.Time) { began = t }
-	var w Sample
-	read, err := r.lines(q, o, 0, func(rec logline.Record, size int) bool {
-		if !rec.Timestamp.After(began) {
-			return true
-		}
-		w.Add(rec.Timestamp, int64(size), r.o.keep(rec))
-		return r.take(rec)
+	return r.lines(q, o, 0, func(rec logline.Record, _ int) bool {
+		return !rec.Timestamp.After(began) || r.take(rec)
 	})
-	return tailWindowRead{read, w}, err
-}
-
-// tailWindowRead is what a tailLines window read: the GET's span, and the sample of the
-// lines it sent.
-type tailWindowRead struct {
-	span
-	sample Sample
 }
 
 // span hands each the lines in range from the moment from up to end, oldest first,

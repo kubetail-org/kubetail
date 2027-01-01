@@ -89,11 +89,11 @@ query was expensive, not that the container is broken.
 - **A page's bound is the query's bytes plus a few reads of at most the loud limit per
   instance and try.** The reserve is one: a line going newer, a second going older. A read
   also passes its limits by what it reads to find where to stop: the second of the line it
-  goes on from, the line it is in when they run out, a window it reads again smaller. The
-  target is 64 MiB plus 4 MiB for each instance and try. The count of those reads is not
-  promised, and no mechanism is built to lower it. Progress is kept over the 64 MiB figure,
-  since paging and catching up end only because every instance moves (G19, G24, G37). The lever
-  on the bound is the loud limit.
+  goes on from, the line it is in when they run out, the one second it reads in
+  place of a longer window it stopped. The target is 64 MiB plus 4 MiB for each instance and
+  try. The count of those reads is not promised, and no mechanism is built to lower it. Progress
+  is kept over the 64 MiB figure, since paging and catching up end only because every instance
+  moves (G19, G24, G37). The lever on the bound is the loud limit.
 - **A cut therefore always has an edge past the page's start.**
 - **Each page starts with fresh limits.** What one page could not afford, the next reads.
 - **The one stretch no budget crosses is a second larger than the limit**, and that is skipped
@@ -173,8 +173,7 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
      by that line, which is not the first line the limits must let it read.
    - A backward read cut by a limit or a loud second ends Cut at the window's stop
      (`backwardRead.cut`): a moment proves the gap above it, a line is the edge. A window cut
-     part way leaves an island without the lines of the second it was stopped in
-     (`kubelet.Item.CutIn`), so a read going older saves no line of a loud second. A window
+     part way is dropped, so a read going older saves no line of a loud second. A window
      that holds only its bound's line ends at its start.
    - A demand whose caller has spent its stream's bytes or GETs reads no further gap
      (`Limits.UsedUp`) and ends Cut at a cut place: its line, or the place before or after it

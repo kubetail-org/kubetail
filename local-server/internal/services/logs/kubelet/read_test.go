@@ -408,7 +408,7 @@ func TestAForwardReadIsCutAtItsLimit(t *testing.T) {
 	assert.True(t, r.Short)
 	assert.Equal(t, logline.CursorOf(recs[len(recs)-1]), r.Stop)
 	// The body arrives a buffer at a time, so the cut is near the limit.
-	assert.InDelta(t, c.Query/WireBytes(time.Time{}, "100"), len(recs), 50)
+	assert.InDelta(t, c.Query/int64(len(logstest.Stamped(0, "100")+"\n")), len(recs), 50)
 }
 
 // A forward read is never cut before its first line in range: the lines of its
@@ -672,18 +672,18 @@ func TestABackwardReadNeedsTwoWindows(t *testing.T) {
 
 	r := readBackward(t.Context(), s.Get, web, o)
 
-	assert.Equal(t, []string{"9|", "3|", "1|", "2|"}, shape(r))
+	assert.Equal(t, []string{"9|", "6|"}, shape(r))
 	require.NoError(t, r.Err)
 	assert.False(t, r.Short)
 	assert.True(t, r.AtBeginning)
-	assert.Equal(t, []string{"10", "", "", ""}, logstest.Tails(s))
-	assert.Equal(t, []string{"", "2026-10-08T10:00:03Z", "2026-10-08T10:00:02Z", "2026-10-08T10:00:00Z"}, sinces(s))
+	assert.Equal(t, []string{"10", ""}, logstest.Tails(s))
+	assert.Equal(t, []string{"", "2026-10-08T10:00:00Z"}, sinces(s))
 	assert.Equal(t, "100", s.Requests()[0].Get("limitBytes"))
 }
 
-// After the tailLines window the read goes on in windows of time, each sized to
-// hold at most the window cap: under limits scaled down 64 times, a sparse read
-// over a 250 KiB log reaches its first line in four windows.
+// After the tailLines window the read goes on in windows of time, the first reaching
+// back ten seconds: under limits scaled down 64 times, a read over a 250 KiB log of a
+// line every 10 ms reaches its first line in three windows.
 func TestTheTailLinesWindowIsFollowedByTimeWindows(t *testing.T) {
 	t.Parallel()
 	s := newLogServer()
@@ -691,15 +691,15 @@ func TestTheTailLinesWindowIsFollowedByTimeWindows(t *testing.T) {
 		s.Add("prod/web/app", logstest.Stamped(time.Duration(i)*10*time.Millisecond, strings.Repeat("x", 76)))
 	}
 	o := backwardOpts()
-	o.Batch, o.Keep, o.Limits = 501, matching("never"), limitsOf(midCaps)
+	o.Batch, o.Limits = 501, limitsOf(midCaps)
 
 	r := readBackward(t.Context(), s.Get, web, o)
 
 	// The tailLines window leaves the lines of the moment it began in to the next.
-	assert.Equal(t, []string{"500|", "800|", "700|", "500|"}, shape(r))
+	assert.Equal(t, []string{"500|", "1100|", "900|"}, shape(r))
 	require.NoError(t, r.Err)
 	assert.True(t, r.AtBeginning)
-	assert.Equal(t, []string{"501", "", "", ""}, logstest.Tails(s))
+	assert.Equal(t, []string{"501", "", ""}, logstest.Tails(s))
 }
 
 // The tailLines window is read whole, whatever it holds: a runtime that does not
@@ -729,8 +729,7 @@ func TestTheTailLinesWindowIsReadWhole(t *testing.T) {
 }
 
 // A backward read hands over each window oldest first and its end after its last
-// line, so its reader can write the window as it arrives. The read of the first moment
-// is a window of its own, older than the window that found it.
+// line, so its reader can write the window as it arrives.
 func TestABackwardReadEndsEachWindow(t *testing.T) {
 	t.Parallel()
 	s := newLogServer()
@@ -738,18 +737,18 @@ func TestABackwardReadEndsEachWindow(t *testing.T) {
 
 	r := readBackward(t.Context(), s.Get, web, backwardOpts())
 
-	assert.Equal(t, []string{"6", "7", "8", "9", "10", "11", "12", "13", "14", "|", "3", "4", "5", "|", "2", "|", "0", "1", "|"}, windowsOf(r))
+	assert.Equal(t, []string{"6", "7", "8", "9", "10", "11", "12", "13", "14", "|", "0", "1", "2", "3", "4", "5", "|"}, windowsOf(r))
 	require.NoError(t, r.Err)
 }
 
 // A backward read asks More after each window's end, before the GET that follows it:
 // a reader that answers once a window is written finds its last answer taken when the
 // next window ends. So it is off the log's end, in since's moment, in the log's first
-// moment, under until, and past a window stopped part way, which ends with no answer.
+// moment, under until, and past windows stopped part way, which end with no answer.
 // A read asks once for each window another follows, and not after its last: a
 // tailLines window that began below since holds every line in range, and ends the read
-// with no question. Refused at its first question, it sends no GET past its first
-// window's (G24).
+// with no question. Refused at its first question, it sends no GET past the
+// first window it read whole (G24).
 func TestABackwardReadAsksMoreAfterEachWindowsEnd(t *testing.T) {
 	t.Parallel()
 	moment := func(n int) []string {
@@ -763,54 +762,59 @@ func TestABackwardReadAsksMoreAfterEachWindowsEnd(t *testing.T) {
 		lines []string
 		opts  func(*Options)
 		ends  int
+		// refused is the GETs of a read refused at its first question.
+		refused int
 	}{
-		"off the log's end": {lines: logstest.LineEvery(15), ends: 4},
+		"off the log's end": {lines: logstest.LineEvery(45), ends: 4, refused: 2},
 		"below since": {
 			lines: logstest.LineEvery(15),
 			opts:  func(o *Options) { o.Since = after(7500 * time.Millisecond) },
-			ends:  1,
+			ends:  1, refused: 2,
 		},
 		"in since's moment": {
 			lines: append(moment(100), logstest.Stamped(time.Second, "later")),
 			opts: func(o *Options) {
 				o.Since = logline.Bound{At: lineAt(web.Key, 0, 90), Inclusive: false}
 			},
-			ends: 2,
+			ends: 2, refused: 2,
 		},
-		"in the log's first moment": {lines: append(moment(25), logstest.Stamped(time.Second, "last")), ends: 2},
+		"in the log's first moment": {lines: append(moment(25), logstest.Stamped(time.Second, "last")), ends: 2, refused: 2},
 		"under until": {
-			lines: logstest.LineEvery(10),
-			opts: func(o *Options) {
-				o.Batch, o.Until, o.Near = 2, to(5*time.Second), &Rate{Kept: 1, Bytes: 30}
-			},
-			ends: 2,
+			lines: logstest.LineEvery(40),
+			opts:  func(o *Options) { o.Until = to(35 * time.Second) },
+			ends:  3, refused: 2,
 		},
-		"past a stopped window": {
-			lines: moment(500),
-			opts:  func(o *Options) { o.Until = to(time.Minute) },
-			ends:  3,
+		"past stopped windows": {
+			lines: append([]string{wideLine(0)}, burstAt(5*time.Second, 200)...),
+			opts:  func(o *Options) { o.Until, o.Limits = to(6*time.Second), oneOf(burstCaps, 16) },
+			ends:  3, refused: 6,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			s := newLogServer()
 			s.Add("prod/web/app", tc.lines...)
-			o := backwardOpts()
-			if tc.opts != nil {
-				tc.opts(&o)
+			// A read spends its limits, so each has its own.
+			opts := func() Options {
+				o := backwardOpts()
+				if tc.opts != nil {
+					tc.opts(&o)
+				}
+				return o
 			}
-			// Refused, the read sends the probe for the log's first line and the first
-			// window's GET, and no other. A read that sent a GET before it asked would
-			// wait below for an answer that comes only at a window's end.
+			// Refused, the read sends no GET past the first window it read whole. A read
+			// that sent one before it asked would wait below for an answer that comes only
+			// at a window's end.
 			refused := newLogServer()
 			refused.Add("prod/web/app", tc.lines...)
-			ro := o
+			ro := opts()
 			ro.More = func(context.Context) bool { return false }
 			drain(readBackward(t.Context(), refused.Get, web, ro))
-			require.Len(t, refused.Requests(), 2, "GETs when refused")
+			require.Len(t, refused.Requests(), tc.refused, "GETs when refused")
 
 			answers := make(chan bool, 1)
 			asks := 0
+			o := opts()
 			o.More = func(ctx context.Context) bool {
 				asks++
 				select {
@@ -915,13 +919,13 @@ func TestAReadIsWholeOnlyWhenItEndsOnItsOwn(t *testing.T) {
 func TestABackwardReadUnderUntilEndsEachWindow(t *testing.T) {
 	t.Parallel()
 	s := newLogServer()
-	s.Add("prod/web/app", logstest.LineEvery(10)...)
+	s.Add("prod/web/app", logstest.LineEvery(15)...)
 	o := backwardOpts()
-	o.Batch, o.Until, o.Near = 2, to(5*time.Second), &Rate{Kept: 1, Bytes: 30}
+	o.Until = to(12 * time.Second)
 
 	r := readBackward(t.Context(), s.Get, web, o)
 
-	assert.Equal(t, []string{"2", "3", "4", "5", "|", "0", "1", "|"}, windowsOf(r))
+	assert.Equal(t, []string{"2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "|", "0", "1", "|"}, windowsOf(r))
 	require.NoError(t, r.Err)
 }
 
@@ -936,7 +940,7 @@ func TestABackwardWindowStreamsItsLines(t *testing.T) {
 		rest  []string
 	}{
 		"windows of time": {Lines: 10, Until: to(10 * time.Second), first: "0", rest: []string{"1", "2", "3", "4", "5", "6", "7", "8", "9", "|"}},
-		"tailLines":       {Lines: 15, first: "6", rest: []string{"7", "8", "9", "10", "11", "12", "13", "14", "|", "3", "4", "5", "|", "2", "|", "0", "1", "|"}},
+		"tailLines":       {Lines: 15, first: "6", rest: []string{"7", "8", "9", "10", "11", "12", "13", "14", "|", "0", "1", "2", "3", "4", "5", "|"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -1063,7 +1067,8 @@ func windowsOf(r *Read) []string {
 	return out
 }
 
-// window's reach is rounded up, so the doublings land on the first line.
+// A read whose windows widen past the log's first line starts the last of them there,
+// and reads it.
 func TestABackwardReadUnderUntilReachesTheFirstLine(t *testing.T) {
 	t.Parallel()
 	s := newLogServer()
@@ -1157,8 +1162,8 @@ func TestABackwardReadWithSinceIsNotAtTheBeginning(t *testing.T) {
 	assert.False(t, read(o).AtBeginning, "nothing from since")
 }
 
-// An empty log reads nothing, and so does one emptied under the read. Each is at the
-// beginning: no line is older.
+// An empty log reads nothing and is at the beginning: no line is older. One emptied
+// under the read fails: its probe found a line, so the read cannot say it is empty.
 func TestABackwardReadOfAnEmptyLog(t *testing.T) {
 	t.Parallel()
 	t.Run("empty", func(t *testing.T) {
@@ -1177,15 +1182,15 @@ func TestABackwardReadOfAnEmptyLog(t *testing.T) {
 		}
 		r := readBackward(t.Context(), s.Get, web, backwardOpts())
 		assert.Empty(t, drain(r))
-		assert.NoError(t, r.Err)
-		assert.False(t, r.Short)
-		assert.True(t, r.AtBeginning)
+		assert.ErrorIs(t, r.Err, errNoWholeLine)
+		assert.False(t, r.AtBeginning)
+		assert.False(t, r.Whole)
 	})
 }
 
 // A log whose last lines are one message still being written gives its tailLines
-// window no whole line, try after try. The read fails: the log is not empty, and the
-// window cannot say what lies at its end.
+// window no whole line. The read fails, and sends no other GET: the log is not empty,
+// and the window cannot say what lies at its end.
 func TestABackwardReadOfALogThatEndsInAnUnfinishedMessageFails(t *testing.T) {
 	t.Parallel()
 	s := newLogServer()
@@ -1198,70 +1203,10 @@ func TestABackwardReadOfALogThatEndsInAnUnfinishedMessageFails(t *testing.T) {
 
 	assert.Empty(t, drain(r))
 	assert.ErrorIs(t, r.Err, errNoWholeLine)
+	assert.False(t, r.Short)
 	assert.False(t, r.AtBeginning)
 	assert.False(t, r.Whole)
-	assert.Len(t, s.Requests(), 2*tailTries)
-
-	// The probe that tells the two apart can fail too.
-	refused := errors.New("moved")
-	o := backwardOpts()
-	checks := 0
-	o.Check = func(context.Context) error {
-		// The probe, the window, then the probe again.
-		if checks++; checks == 3 {
-			return refused
-		}
-		return nil
-	}
-	r = readBackward(t.Context(), s.Get, web, o)
-	assert.Empty(t, drain(r))
-	assert.ErrorIs(t, r.Err, refused)
-}
-
-// A read whose window holds no whole line tries again only while the stream's limits
-// last: once they are used up, it is cut short, never past them.
-func TestABackwardReadTriesAgainOnlyWithinItsLimits(t *testing.T) {
-	t.Parallel()
-	s := newLogServer()
-	s.Add("prod/web/app", logstest.Stamped(time.Second, "whole"))
-	for range 10 {
-		s.AddPart("prod/web/app", logstest.Stamped(2*time.Second, strings.Repeat("x", 1<<10)))
-	}
-	c := smallCaps
-	c.Gets, c.Stream = 2, 10<<10
-	o := backwardOpts()
-	o.Limits = limitsOf(c)
-
-	r := readBackward(t.Context(), s.Get, web, o)
-
-	assert.Empty(t, drain(r))
-	assert.NoError(t, r.Err)
-	assert.True(t, r.Short)
 	assert.Len(t, s.Requests(), 2)
-}
-
-// An error the read's check passes on is the read's, even errNoWholeLine: only a
-// window with no whole line makes the read try again, so no line goes out twice.
-func TestABackwardReadDoesNotTryAgainOnItsChecksError(t *testing.T) {
-	t.Parallel()
-	s := newLogServer()
-	s.Add("prod/web/app", logstest.LineEvery(3)...)
-	o := backwardOpts()
-	checks := 0
-	o.Check = func(context.Context) error {
-		// The probe, the window, then the window that reads the first moment whole.
-		if checks++; checks == 3 {
-			return errNoWholeLine
-		}
-		return nil
-	}
-
-	r := readBackward(t.Context(), s.Get, web, o)
-
-	got := windowsOf(r)
-	assert.ErrorIs(t, r.Err, errNoWholeLine)
-	assert.Equal(t, 3, checks)
-	assert.Equal(t, []string{"1", "2", "|"}, got)
 }
 
 // A tailLines window refused its next GET ends the read clean, though the moment it
@@ -1296,57 +1241,6 @@ func TestATailLinesWindowBeforeSinceEndsTheRead(t *testing.T) {
 	assert.NoError(t, r.Err)
 	assert.True(t, r.Whole)
 	assert.Len(t, s.Requests(), 2)
-}
-
-// A log that rotates under the read, and grows again before the read tries once more,
-// is read from its new lines.
-func TestABackwardReadOfALogRotatedUnderItTriesAgain(t *testing.T) {
-	t.Parallel()
-	s := newLogServer()
-	s.Add("prod/web/app", logstest.Stamped(time.Second, "old"))
-	s.OnRequest = func(n int) {
-		switch n {
-		case 1:
-			// Before the tailLines window.
-			s.Clear("prod/web/app")
-		case 2:
-			// Before the next probe.
-			s.Add("prod/web/app", logstest.Stamped(3*time.Second, "new"))
-		}
-	}
-
-	r := readBackward(t.Context(), s.Get, web, backwardOpts())
-
-	assert.Equal(t, []string{"new"}, messages(drain(r)))
-	assert.NoError(t, r.Err)
-	assert.True(t, r.AtBeginning)
-}
-
-// A backward read cancelled while it tries again ends clean.
-func TestABackwardReadCancelledWhileItTriesAgainEndsClean(t *testing.T) {
-	t.Parallel()
-	s := newLogServer()
-	s.Add("prod/web/app", logstest.Stamped(time.Second, "old"))
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	s.OnRequest = func(n int) {
-		switch n {
-		case 1:
-			// Before the tailLines window.
-			s.Clear("prod/web/app")
-		case 2:
-			// The next probe is answered with a line, after the cancel.
-			s.Add("prod/web/app", logstest.Stamped(3*time.Second, "new"))
-			cancel()
-		}
-	}
-
-	r := readBackward(ctx, s.Get, web, backwardOpts())
-
-	assert.Empty(t, drain(r))
-	assert.NoError(t, r.Err)
-	assert.False(t, r.AtBeginning)
-	assert.False(t, r.Whole)
 }
 
 // A backward read whose context ends before its first GET reads nothing, and proves
@@ -1622,56 +1516,48 @@ func TestABackwardReadOutgrowsAGrowingLog(t *testing.T) {
 	assert.Equal(t, "10", strings.Join(logstest.Tails(s), ""))
 }
 
-// A backward read is cut at the end of a window once it has spent its bytes or
-// sent its GETs, or its next window would be sized under the least, at the oldest
-// line of that window. Each log is 200 lines a second apart, read back from the
-// last.
+// A backward read is cut at the end of a window once it has spent its bytes or sent
+// its GETs, or its next window's target would be under the least, at the oldest line
+// of that window. Each log is 200 lines a second apart, read back from the last.
 func TestABackwardReadIsCutAtItsLimits(t *testing.T) {
 	t.Parallel()
+	fewGets := DefaultQuota
+	fewGets.Gets = 4
 	for name, tc := range map[string]struct {
-		Lines   []string
-		Limits  *Limits
-		Batch   int64
-		Grep    string
-		Near    Rate
-		windows int
-		Stop    logline.Cursor
+		lines   []string
+		limits  *Limits
+		windows []string
+		stop    logline.Cursor
 	}{
-		// Lines of 2 KiB under limits scaled down 64 times: four windows of about
-		// 64 KiB reach 256 KiB.
+		// Lines of 2 KiB under limits scaled down 64 times: 151 of them pass 256 KiB.
 		"bytes": {
-			Lines: logstest.WideLines(200, 2<<10), Limits: limitsOf(midCaps), Batch: 10, Grep: "never", Near: Rate{Bytes: 2071},
-			windows: 4, Stop: lineAt(web.Key, 77*time.Second, 0),
+			lines: logstest.WideLines(200, 2<<10), limits: limitsOf(midCaps),
+			windows: []string{"11|", "20|", "40|", "80|"}, stop: lineAt(web.Key, 49*time.Second, 0),
 		},
-		// Windows of two seconds, each holding the one line the read needs.
 		"GETs": {
-			Lines: halfPast(200), Limits: limitsOf(DefaultQuota), Batch: 1, Near: Rate{Kept: 1, Bytes: 205},
-			windows: 15, Stop: lineAt(web.Key, 169*time.Second+500*time.Millisecond, 0),
+			lines: halfPast(200), limits: limitsOf(fewGets),
+			windows: []string{"10|", "20|", "40|"}, stop: lineAt(web.Key, 129*time.Second+500*time.Millisecond, 0),
 		},
-		// One of a hundred streams, whose first window leaves the pool under four
-		// times the least window.
+		// One of a hundred streams, whose first window is stopped at its 552 bytes and
+		// leaves the pool under four times the least window.
 		"the least window": {
-			Lines: logstest.WideLines(200, 180), Limits: QueryLimits(smallCaps, 100)[0], Batch: 10, Grep: "never", Near: Rate{Bytes: 202},
-			windows: 1, Stop: lineAt(web.Key, 198*time.Second, 0),
+			lines: logstest.WideLines(200, 180), limits: QueryLimits(smallCaps, 100)[0],
+			windows: []string{"3/", "2|"}, stop: lineAt(web.Key, 198*time.Second, 0),
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			s := newLogServer()
-			s.Add("prod/web/app", tc.Lines...)
+			s.Add("prod/web/app", tc.lines...)
 			o := backwardOpts()
-			o.Batch, o.Limits, o.Until, o.Near = tc.Batch, tc.Limits, to(199*time.Second), &tc.Near
-			if tc.Grep != "" {
-				o.Keep = matching(tc.Grep)
-			}
+			o.Limits, o.Until = tc.limits, to(199*time.Second)
 
 			r := readBackward(t.Context(), s.Get, web, o)
 
-			got := shape(r)
+			assert.Equal(t, tc.windows, shape(r))
 			assert.NoError(t, r.Err)
-			assert.Len(t, got, tc.windows, "windows: %v", got)
 			assert.True(t, r.Short)
-			assert.Equal(t, tc.Stop, r.Stop)
+			assert.Equal(t, tc.stop, r.Stop)
 		})
 	}
 }
@@ -1906,60 +1792,21 @@ func sinces(s *logstest.Server) []string {
 	return out
 }
 
-// A backward read under until sizes its first window from the rate next to its point,
-// ten seconds with none, and starts it at the top of a second.
-func TestABackwardReadUnderUntilSizesItsFirstWindow(t *testing.T) {
-	t.Parallel()
-	for name, tc := range map[string]struct {
-		Near  *Rate
-		Since string
-	}{
-		"from the rate near it": {&Rate{Kept: 1, Bytes: 30}, "2026-10-08T10:00:35Z"},
-		"ten seconds":           {nil, "2026-10-08T10:00:40Z"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			s := newLogServer()
-			s.Add("prod/web/app", logstest.LineEvery(100)...)
-			o := backwardOpts()
-			o.Until, o.Near = logline.Bound{At: logline.MomentAt(at(50*time.Second + 300*time.Millisecond)), Inclusive: false}, tc.Near
-			o.More = func(context.Context) bool { return false }
-
-			r := readBackward(t.Context(), s.Get, web, o)
-
-			drain(r)
-			require.NoError(t, r.Err)
-			assert.Equal(t, []string{tc.Since}, sinces(s))
-		})
-	}
-}
-
-// A window that leaves the read short is followed by an older one sized from its own
-// rate, and an empty one by one eight times longer, so a day of silence costs a few
-// GETs.
-func TestABackwardReadWidensPastAQuietStretch(t *testing.T) {
+// A backward read under until starts its first window ten seconds before it, at the top
+// of a second.
+func TestABackwardReadUnderUntilReachesBackTenSeconds(t *testing.T) {
 	t.Parallel()
 	s := newLogServer()
-	day := 24 * time.Hour
-	for i := range 21 {
-		s.Add("prod/web/app", logstest.Stamped(time.Duration(i)*time.Second, "old"))
-	}
-	for i := range 21 {
-		s.Add("prod/web/app", logstest.Stamped(day+time.Duration(i)*time.Second, "new"))
-	}
+	s.Add("prod/web/app", logstest.LineEvery(100)...)
 	o := backwardOpts()
-	o.Batch, o.Until, o.Near = 30, to(day+20*time.Second), &Rate{Kept: 1, Bytes: 30}
+	o.Until = after(50*time.Second + 300*time.Millisecond)
+	o.More = func(context.Context) bool { return false }
 
 	r := readBackward(t.Context(), s.Get, web, o)
 
-	assert.Len(t, drain(r), 42)
+	drain(r)
 	require.NoError(t, r.Err)
-	assert.False(t, r.Short)
-	assert.True(t, r.AtBeginning)
-	assert.Equal(t, []string{
-		"2026-10-09T09:59:35Z", "2026-10-09T09:59:06Z", "2026-10-09T09:55:14Z",
-		"2026-10-09T09:24:18Z", "2026-10-09T05:16:50Z", "2026-10-08T10:00:00Z",
-	}, sinces(s))
+	assert.Equal(t, []string{"2026-10-08T10:00:40Z"}, sinces(s))
 }
 
 // shape is how many lines each window r hands over held, with "|" after a window it
@@ -2011,81 +1858,28 @@ func filling(o *Options, need int) func(r *Read) []string {
 	}
 }
 
-// burst is a log of a line every 100ms for 65s, then 5,000 lines a second for 10s,
-// and the point just after it.
-func burst(s *logstest.Server) logline.Bound {
-	for i := range 650 {
-		s.Add("prod/web/app", logstest.Stamped(time.Duration(i)*100*time.Millisecond, "quiet"))
-	}
-	for i := range 50000 {
-		s.Add("prod/web/app", logstest.Stamped(65*time.Second+time.Duration(i)*200*time.Microsecond, "loud"))
-	}
-	return logline.Bound{At: logline.MomentAt(at(75 * time.Second)), Inclusive: false}
-}
-
-// A window guessed far too long for a burst just before the point is stopped once it
-// expects four times what the read needs, and replaced from the second after its
-// stop. That window is stopped too, in its first second, and each one after it is
-// halved down to the one-second window at the point, which is read whole.
-func TestABusyWindowIsReplacedFromItsStop(t *testing.T) {
-	t.Parallel()
-	s := newLogServer()
-	o := backwardOpts()
-	o.Batch, o.Until, o.Near = 501, burst(s), &Rate{Kept: 10, Bytes: 400}
-	o.More = func(context.Context) bool { return false }
-
-	r := readBackward(t.Context(), s.Get, web, o)
-
-	assert.Equal(t, []string{"766/", "501/", "501/", "501/", "501/", "5000|"}, shape(r))
-	require.NoError(t, r.Err)
-	assert.Equal(t, []string{
-		"2026-10-08T10:00:00Z", "2026-10-08T10:01:06Z", "2026-10-08T10:01:10Z",
-		"2026-10-08T10:01:12Z", "2026-10-08T10:01:13Z", "2026-10-08T10:01:14Z",
-	}, sinces(s))
-}
-
-// A stopped window is replaced the same way under limits: the replacement is sized
-// from what the pool holds before its own reservation, so a pool the stopped
-// window's reservation drained does not make every replacement the one-second
-// window.
-func TestABusyWindowIsReplacedFromItsStopUnderLimits(t *testing.T) {
-	t.Parallel()
-	s := newLogServer()
-	o := backwardOpts()
-	o.Batch, o.Until, o.Near, o.Limits = 501, burst(s), &Rate{Kept: 10, Bytes: 400}, QueryLimits(DefaultQuota, 4)[0]
-	o.More = func(context.Context) bool { return false }
-
-	r := readBackward(t.Context(), s.Get, web, o)
-
-	assert.Equal(t, []string{"766/", "501/", "501/", "501/", "501/", "5000|"}, shape(r))
-	require.NoError(t, r.Err)
-	assert.Equal(t, []string{
-		"2026-10-08T10:00:00Z", "2026-10-08T10:01:06Z", "2026-10-08T10:01:10Z",
-		"2026-10-08T10:01:12Z", "2026-10-08T10:01:13Z", "2026-10-08T10:01:14Z",
-	}, sinces(s))
-}
-
-// A stopped window is not the read's edge: a read that fails after the window that
-// replaced it stops at that window's oldest line, not the island's.
+// A stopped window is not the read's edge: a read that fails after one stops at the
+// oldest line of the last window read whole.
 func TestAStoppedWindowIsNotTheEdge(t *testing.T) {
 	t.Parallel()
 	s := newLogServer()
+	s.Add("prod/web/app", slices.Concat(quietTo(0, 50), burstAt(50*time.Second, 300), quietTo(51, 60))...)
 	o := backwardOpts()
-	o.Batch, o.Until, o.Near = 501, burst(s), &Rate{Kept: 10, Bytes: 400}
+	o.Until, o.Limits = after(time.Minute), oneOf(burstCaps, 16)
 	s.OnRequest = func(n int) {
-		if n == 7 {
+		if n == 4 {
 			s.SetRefusal("prod/web/app", &logstest.Denial{Code: 503, Message: "unavailable"})
 		}
 	}
 
 	r := readBackward(t.Context(), s.Get, web, o)
 
-	assert.Equal(t, []string{"766/", "501/", "501/", "501/", "501/", "5000|"}, shape(r))
+	assert.Equal(t, []string{"128/", "5|", "128/"}, shape(r))
 	assert.True(t, r.Short)
-	assert.Equal(t, lineAt(web.Key, 74*time.Second, 0), r.Stop)
+	assert.Equal(t, lineAt(web.Key, 55*time.Second, 0), r.Stop)
 }
 
-// A window sized to a reach of one second is the one-second window: the second its
+// A window that reaches back one second is the one-second window: the second its
 // end lies in, or the one before when its end is a second's top.
 func TestAOneSecondWindowIsOneSecondOfTheClock(t *testing.T) {
 	t.Parallel()
@@ -2094,145 +1888,243 @@ func TestAOneSecondWindowIsOneSecondOfTheClock(t *testing.T) {
 	assert.Equal(t, at(50*time.Second+100*time.Millisecond), startOf(at(50*time.Second+300*time.Millisecond), time.Second, at(50*time.Second+100*time.Millisecond)))
 }
 
-// A dense second far from the point stops the window that reaches it there; the
-// window from the second after it completes, and the one-second window reads it
-// whole. No other window reads a second a window was stopped in.
-func TestADenseSecondFarFromThePoint(t *testing.T) {
-	t.Parallel()
-	s := newLogServer()
-	for i := range 60 {
-		s.Add("prod/web/app", logstest.Stamped(time.Duration(i)*time.Second, "quiet"))
-	}
-	for i := range 5000 {
-		s.Add("prod/web/app", logstest.Stamped(60*time.Second+time.Duration(i)*200*time.Microsecond, "dense"))
-	}
-	for i := range 30 {
-		s.Add("prod/web/app", logstest.Stamped(time.Duration(61+i)*time.Second, "quiet"))
-	}
-	o := backwardOpts()
-	o.Batch, o.Until, o.Near = 501, after(91*time.Second), &Rate{Kept: 1, Bytes: 30}
-	o.Limits = limitsOf(DefaultQuota)
-	shape := filling(&o, 501)
+// wideLine is a line at d that the body carries in 128 bytes.
+func wideLine(d time.Duration) string { return logstest.Stamped(d, strings.Repeat("x", 96)) }
 
-	r := readBackward(t.Context(), s.Get, web, o)
-
-	got := shape(r)
-	require.NoError(t, r.Err)
-	assert.False(t, r.Short)
-	assert.Equal(t, []string{"501/", "30|", "5000|"}, got)
-	assert.Equal(t, []string{"2026-10-08T10:00:00Z", "2026-10-08T10:01:01Z", "2026-10-08T10:01:00Z"}, sinces(s))
+// burstAt is n wide lines from d, 3 ms apart.
+func burstAt(d time.Duration, n int) []string {
+	out := make([]string, n)
+	for i := range out {
+		out[i] = wideLine(d + time.Duration(i)*3*time.Millisecond)
+	}
+	return out
 }
 
-// A dense second alone far from the point costs three GETs once a window reaches it:
-// the window stopped in it, the window from the second after, which is empty, and
-// the one-second window, which reads it whole. Here 500 lines at one moment and the
-// point half an hour on, past three empty windows.
-func TestADenseSecondAloneFarFromThePoint(t *testing.T) {
-	t.Parallel()
-	s := newLogServer()
-	for range 500 {
-		s.Add("prod/web/app", logstest.Stamped(10*time.Second, "dense"))
+// quietTo is a wide line a second from the second from up to, and without, the second
+// to.
+func quietTo(from, to int) []string {
+	var out []string
+	for i := from; i < to; i++ {
+		out = append(out, wideLine(time.Duration(i)*time.Second))
 	}
-	o := backwardOpts()
-	o.Batch, o.Until, o.Limits = 101, to(30*time.Minute), limitsOf(DefaultQuota)
-	shape := filling(&o, 101)
-
-	r := readBackward(t.Context(), s.Get, web, o)
-
-	got := shape(r)
-	require.NoError(t, r.Err)
-	assert.False(t, r.Short)
-	assert.True(t, r.AtBeginning)
-	assert.Equal(t, []string{"0|", "0|", "0|", "101/", "0|", "500|"}, got)
-	assert.Equal(t, []string{
-		"2026-10-08T10:29:50Z", "2026-10-08T10:28:30Z", "2026-10-08T10:17:50Z",
-		"2026-10-08T10:00:10Z", "2026-10-08T10:00:11Z", "2026-10-08T10:00:10Z",
-	}, sinces(s))
+	return out
 }
 
-// Dense seconds with a quiet one between each are found by halving too: the window
-// from the second after the first is stopped at the next, and each window stopped
-// while the read searches is halved toward the point. Here 500 lines at each even
-// second from 10:00:00 to 10:01:02, and the point at 10:01:14.
-func TestDenseSecondsApartAreFoundByHalving(t *testing.T) {
+// burstCaps allows one of 16 streams 16 KiB for its first window and as much for each
+// one after it, which its 128th wide line fills.
+var burstCaps = Quota{Second: 1 << 20, Stream: 256 << 10, Gets: 16, Query: 256 << 10, Window: 4 << 10, MinWindow: 64, Part: 256}
+
+// oneOf is the limits of one of a query's n streams under c whose others have read
+// nothing and ended: they gave their allowances back to the pool, so a window stopped
+// at its reservation leaves bytes for the next. With the others still reading, the
+// first such stop leaves none.
+func oneOf(c Quota, n int) *Limits {
+	ls := QueryLimits(c, n)
+	for _, l := range ls[1:] {
+		l.Ended()
+	}
+	return ls[0]
+}
+
+// The windows a backward read sends under until: the first reaches back ten seconds,
+// and the next twice as far after one that held a line, eight times after one that held
+// none. A window stopped at its reservation, or at a loud second, is read again at half
+// its reach from the same end, down to the one-second window, which is read whole or
+// ends the read at the loud second. Once the read has reached a limit the one-second
+// window follows a stopped one at once: so it does after a first window stopped at its
+// reservation, the stream's whole allowance, unless other streams gave bytes back to the
+// pool (oneOf).
+func TestABackwardReadsWindows(t *testing.T) {
+	t.Parallel()
+	day := 24 * time.Hour
+	burst := append(quietTo(0, 49), burstAt(49*time.Second, 300)...)
+	loud, twoGets, capped := burstCaps, burstCaps, burstCaps
+	loud.Second, twoGets.Gets, capped.Stream = 8<<10, 2, 16<<10
+	// 20 lines a second for 50 seconds: ten seconds hold 200, and a stream's 16 KiB 128.
+	busy := make([]string, 1000)
+	for i := range busy {
+		busy[i] = wideLine(time.Duration(i) * 50 * time.Millisecond)
+	}
+	for name, tc := range map[string]struct {
+		lines  []string
+		until  logline.Bound
+		limits *Limits
+		need   int
+		shape  []string
+		sinces []string
+		// short is where the read is cut, zero for none, and err what ends it.
+		short logline.Cursor
+		err   error
+	}{
+		"a quiet log": {
+			lines: []string{logstest.Stamped(0, "a"), logstest.Stamped(30*time.Minute, "b")}, until: to(time.Hour), need: 10,
+			shape:  []string{"0|", "0|", "0|", "2|"},
+			sinces: []string{"2026-10-08T10:59:50Z", "2026-10-08T10:58:30Z", "2026-10-08T10:47:50Z", "2026-10-08T10:00:00Z"},
+		},
+		"a steady log": {
+			lines: logstest.LineEvery(100), until: to(99 * time.Second), need: 100,
+			shape:  []string{"11|", "20|", "40|", "29|"},
+			sinces: []string{"2026-10-08T10:01:29Z", "2026-10-08T10:01:09Z", "2026-10-08T10:00:29Z", "2026-10-08T10:00:00Z"},
+		},
+		"a quiet log under a line the caller has": {
+			lines: []string{logstest.Stamped(0, "a"), logstest.Stamped(30*time.Minute, "b"), logstest.Stamped(time.Hour, "c")},
+			until: logline.Bound{At: lineAt(web.Key, time.Hour, 0), Inclusive: true}, need: 10,
+			// The first window holds that line alone, and the next reaches eight times as far.
+			shape:  []string{"1|", "0|", "0|", "2|"},
+			sinces: []string{"2026-10-08T10:59:50Z", "2026-10-08T10:58:30Z", "2026-10-08T10:47:50Z", "2026-10-08T10:00:00Z"},
+		},
+		"a day's silence": {
+			lines: append(quietTo(0, 21), quietTo(24*60*60, 24*60*60+21)...), until: to(day + 20*time.Second), need: 30,
+			shape: []string{"11|", "10|", "0|", "0|", "0|", "0|", "21|"},
+			sinces: []string{
+				"2026-10-09T10:00:10Z", "2026-10-09T09:59:50Z", "2026-10-09T09:59:10Z", "2026-10-09T09:53:50Z",
+				"2026-10-09T09:11:10Z", "2026-10-09T03:29:50Z", "2026-10-08T10:00:00Z",
+			},
+		},
+		"a burst at the point": {
+			lines: burst, until: after(50 * time.Second), limits: oneOf(burstCaps, 16), need: 300,
+			shape:  []string{"128/", "128/", "128/", "128/", "300|"},
+			sinces: []string{"2026-10-08T10:00:40Z", "2026-10-08T10:00:45Z", "2026-10-08T10:00:47Z", "2026-10-08T10:00:48Z", "2026-10-08T10:00:49Z"},
+		},
+		"a busy log, one stream of 16 still reading": {
+			lines: busy, until: after(50 * time.Second), limits: QueryLimits(burstCaps, 16)[0], need: 1000,
+			shape:  []string{"128/", "20|"},
+			sinces: []string{"2026-10-08T10:00:40Z", "2026-10-08T10:00:49Z"},
+			short:  lineAt(web.Key, 49*time.Second, 0),
+		},
+		"a busy log, one stream whose allowance is its cap": {
+			lines: busy, until: after(50 * time.Second), limits: QueryLimits(capped, 1)[0], need: 1000,
+			shape:  []string{"128/", "20|"},
+			sinces: []string{"2026-10-08T10:00:40Z", "2026-10-08T10:00:49Z"},
+			short:  lineAt(web.Key, 49*time.Second, 0),
+		},
+		"a loud second at the point": {
+			lines: burst, until: after(50 * time.Second), limits: oneOf(loud, 16), need: 300,
+			// 8 KiB is 64 lines: the second is too loud at its 65th.
+			shape:  []string{"73/", "68/", "66/", "65/"},
+			sinces: []string{"2026-10-08T10:00:40Z", "2026-10-08T10:00:45Z", "2026-10-08T10:00:47Z", "2026-10-08T10:00:48Z", "2026-10-08T10:00:49Z"},
+			short:  logline.MomentAt(at(49 * time.Second)), err: LoudAt(at(49 * time.Second)),
+		},
+		"a loud second under the one the point lies in": {
+			lines: slices.Concat(quietTo(0, 29), burstAt(29*time.Second, 300), []string{wideLine(30100 * time.Millisecond), wideLine(30200 * time.Millisecond)}),
+			until: after(30500 * time.Millisecond), limits: oneOf(loud, 16), need: 300,
+			shape: []string{"73/", "68/", "65/", "64/", "2|", "65/"},
+			sinces: []string{
+				"2026-10-08T10:00:20Z", "2026-10-08T10:00:25Z", "2026-10-08T10:00:28Z", "2026-10-08T10:00:29Z",
+				"2026-10-08T10:00:30Z", "2026-10-08T10:00:28Z", "2026-10-08T10:00:29Z",
+			},
+			short: logline.MomentAt(at(29 * time.Second)), err: LoudAt(at(29 * time.Second)),
+		},
+		"a stop with the limits reached": {
+			lines: burst, until: after(50 * time.Second), limits: oneOf(twoGets, 16), need: 1000,
+			shape:  []string{"128/", "300|"},
+			sinces: []string{"2026-10-08T10:00:40Z", "2026-10-08T10:00:49Z"},
+			short:  lineAt(web.Key, 49*time.Second, 0),
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newLogServer()
+			s.Add("prod/web/app", tc.lines...)
+			o := backwardOpts()
+			o.Until, o.Limits = tc.until, tc.limits
+			shape := filling(&o, tc.need)
+
+			r := readBackward(t.Context(), s.Get, web, o)
+
+			assert.Equal(t, tc.shape, shape(r))
+			assert.Equal(t, tc.sinces, sinces(s))
+			assert.Equal(t, tc.err, r.Err)
+			assert.Equal(t, !tc.short.IsZero(), r.Short)
+			assert.Equal(t, tc.short, r.Stop)
+		})
+	}
+}
+
+// Pages over a burst of 300 lines at 10:00:50, among a line a second, each page with
+// six GETs: each is cut at an edge older than the last one's, and the windows read whole
+// hold every line of the log once.
+func TestPagesOverABurstLoseNoLine(t *testing.T) {
 	t.Parallel()
 	s := newLogServer()
-	for sec := 0; sec <= 62; sec += 2 {
-		for range 500 {
-			s.Add("prod/web/app", logstest.Stamped(time.Duration(sec)*time.Second, "dense"))
+	log := slices.Concat(quietTo(0, 50), burstAt(50*time.Second, 300), quietTo(51, 60))
+	s.Add("prod/web/app", log...)
+	c := burstCaps
+	c.Gets = 6
+
+	until, pages := after(time.Minute), 0
+	var got []logline.Record
+	for {
+		pages++
+		require.LessOrEqual(t, pages, 4)
+		o := backwardOpts()
+		o.Until, o.Limits = until, oneOf(c, 16)
+		r := readBackward(t.Context(), s.Get, web, o)
+		got = append(got, whole(r)...)
+		require.NoError(t, r.Err)
+		if !r.Short {
+			assert.True(t, r.AtBeginning)
+			break
+		}
+		require.False(t, r.Stop.IsZero(), "a cut has an edge")
+		require.True(t, r.Stop.Timestamp.Before(until.At.Timestamp), "a page goes older")
+		until = logline.Bound{At: r.Stop, Inclusive: false}
+	}
+
+	assert.Equal(t, 4, pages)
+	var want []logline.Cursor
+	for _, line := range log {
+		rec, ok := ParseLine([]byte(line))
+		require.True(t, ok)
+		want = append(want, lineAt(web.Key, rec.Timestamp.Sub(at(0)), 0))
+	}
+	var cursors []logline.Cursor
+	for _, rec := range slices.Backward(newestFirst(got)) {
+		cursors = append(cursors, logline.CursorOf(rec))
+	}
+	assert.Equal(t, want, cursors)
+}
+
+// whole is the lines of the windows r reads whole.
+func whole(r *Read) []logline.Record {
+	var out, window []logline.Record
+	for it := range r.Lines.Chan() {
+		switch {
+		case it.WindowEnd:
+			out, window = append(out, window...), nil
+		case it.WindowCut:
+			window = nil
+		default:
+			window = append(window, it.Record)
 		}
 	}
-	o := backwardOpts()
-	o.Batch, o.Until, o.Limits = 101, to(74*time.Second), limitsOf(DefaultQuota)
-	shape := filling(&o, 101)
-
-	r := readBackward(t.Context(), s.Get, web, o)
-
-	got := shape(r)
-	require.NoError(t, r.Err)
-	assert.False(t, r.Short)
-	assert.Equal(t, []string{"0|", "101/", "101/", "101/", "101/", "101/", "135/", "0|", "500|"}, got)
-	assert.Equal(t, []string{
-		"2026-10-08T10:01:04Z", "2026-10-08T10:00:00Z", "2026-10-08T10:00:01Z",
-		"2026-10-08T10:00:33Z", "2026-10-08T10:00:49Z", "2026-10-08T10:00:57Z",
-		"2026-10-08T10:01:01Z", "2026-10-08T10:01:03Z", "2026-10-08T10:01:02Z",
-	}, sinces(s))
-}
-
-// A dense stretch far from the point is found by halving: the window from the second
-// after a dense one is stopped in its first second and halved toward the point, and
-// the newest such second bounds the windows widened after a quiet one, so the read
-// reaches the stretch's newest second as the one-second window. Here five seconds of 2,000 lines, a line every ten
-// seconds from a minute later, and the point ten minutes on.
-func TestADenseStretchFarFromThePoint(t *testing.T) {
-	t.Parallel()
-	s := newLogServer()
-	for sec := range 5 {
-		for i := range 2000 {
-			s.Add("prod/web/app", logstest.Stamped(time.Duration(sec)*time.Second+time.Duration(i)*500*time.Microsecond, "dense"))
-		}
-	}
-	for i := 6; i < 60; i++ {
-		s.Add("prod/web/app", logstest.Stamped(time.Duration(i)*10*time.Second, "quiet"))
-	}
-	o := backwardOpts()
-	o.Batch, o.Until, o.Near = 501, after(10*time.Minute), &Rate{Kept: 0.1, Bytes: 3}
-	shape := filling(&o, 501)
-
-	r := readBackward(t.Context(), s.Get, web, o)
-
-	got := shape(r)
-	require.NoError(t, r.Err)
-	assert.Equal(t, "2000|", got[len(got)-1], "the stretch's newest second whole: %v", got)
-	assert.Equal(t, "2026-10-08T10:00:04Z", sinces(s)[len(got)-1])
-	assert.LessOrEqual(t, len(got), 2*10, "about two GETs a halving of the ten minutes: %v", got)
+	return out
 }
 
 // A chain of stops ends: once the stream has sent its GETs, a stopped window is
-// replaced by the one-second window, which completes, and the read is cut at its
-// oldest line. A rate near nothing sizes every window to the whole log, and each is
-// stopped at its first line.
+// followed by the one-second window, which is read whole past them, and the read is cut
+// at its oldest line.
 func TestAChainOfStopsEnds(t *testing.T) {
 	t.Parallel()
 	s := newLogServer()
-	s.Add("prod/web/app", logstest.LineEvery(60)...)
-	c := DefaultQuota
-	c.Gets = 6
+	s.Add("prod/web/app", append(quietTo(0, 49), burstAt(49*time.Second, 300)...)...)
+	c := burstCaps
+	c.Gets = 4
 	o := backwardOpts()
-	o.Batch, o.Until, o.Near, o.Limits = 1, to(59*time.Second), &Rate{Kept: 1e-6, Bytes: 1e-6}, limitsOf(c)
+	o.Until, o.Limits = after(50*time.Second), oneOf(c, 16)
 
 	r := readBackward(t.Context(), s.Get, web, o)
 
-	assert.Equal(t, []string{"1/", "1/", "1/", "1/", "1/", "2|"}, shape(r))
+	assert.Equal(t, []string{"128/", "128/", "128/", "300|"}, shape(r))
 	require.NoError(t, r.Err)
 	assert.True(t, r.Short)
-	assert.Equal(t, lineAt(web.Key, 58*time.Second, 0), r.Stop)
-	assert.Len(t, s.Requests(), 7)
+	assert.Equal(t, lineAt(web.Key, 49*time.Second, 0), r.Stop)
+	assert.Len(t, s.Requests(), 5)
 }
 
 // A window counts each line as the body carried it, before the message is cleaned
-// and cut: a log of 200 KiB lines, which the file keeps as 16 KiB, stops a window
-// sized for 4 MiB.
+// and cut: the sixth of a log's 200 KiB lines, which the file keeps as 16 KiB, stops a
+// window that reserved 1 MiB.
 func TestAWindowCountsTheBytesItsBodyCarried(t *testing.T) {
 	t.Parallel()
 	s := newLogServer()
@@ -2241,36 +2133,36 @@ func TestAWindowCountsTheBytesItsBodyCarried(t *testing.T) {
 		s.Add("prod/web/app", logstest.Stamped(time.Duration(i)*time.Second, long))
 	}
 	o := backwardOpts()
-	o.Batch, o.Until, o.Keep = 100, to(99*time.Second), matching("never")
-	o.Limits, o.Near = limitsOf(DefaultQuota), &Rate{Bytes: 1000}
+	o.Until, o.Limits = to(99*time.Second), QueryLimits(DefaultQuota, 64)[0]
 	o.More = func(context.Context) bool { return false }
 
 	r := readBackward(t.Context(), s.Get, web, o)
 
-	got := shape(r)
+	assert.Equal(t, []string{"6/", "2|"}, shape(r))
 	require.NoError(t, r.Err)
-	assert.True(t, strings.HasSuffix(got[0], "/"), "stopped: %v", got)
-	assert.True(t, strings.HasSuffix(got[len(got)-1], "|"), "completed: %v", got)
 }
 
-// A window with no line widens eight times, up to as far as a duration goes.
-func TestAnEmptyWindowWidensEightTimes(t *testing.T) {
+// A window reaches twice as far back as the one before it when that one held a line and
+// eight times as far when it held none, up to as far as a duration goes.
+func TestWiden(t *testing.T) {
 	t.Parallel()
-	r := &reader{}
-	assert.Equal(t, 80*time.Second, r.widen(Sample{}, 10*time.Second, 0, byteTarget))
-	assert.Equal(t, maxReach, r.widen(Sample{}, maxReach/4, 0, byteTarget))
+	assert.Equal(t, 20*time.Second, widen(10*time.Second, true))
+	assert.Equal(t, 80*time.Second, widen(10*time.Second, false))
+	assert.Equal(t, maxReach, widen(maxReach/2+1, true))
+	assert.Equal(t, maxReach, widen(maxReach/4, false))
 }
 
 // A read cancelled as it stops a window ends clean, with no end sent for the window.
 func TestAReadCancelledAtAStoppedWindowEndsClean(t *testing.T) {
 	t.Parallel()
 	s := newLogServer()
+	s.Add("prod/web/app", burstAt(49*time.Second, 300)...)
 	o := backwardOpts()
-	o.Batch, o.Until, o.Near = 501, burst(s), &Rate{Kept: 10, Bytes: 400}
+	o.Until, o.Limits = after(50*time.Second+500*time.Millisecond), oneOf(burstCaps, 16)
 	ctx, cancel := context.WithCancel(t.Context())
 	r := readBackward(ctx, s.Get, web, o)
 
-	for range 766 {
+	for range 128 {
 		assert.False(t, testutil.Recv(t, r.Lines.Chan(), "a line of the stopped window").WindowCut)
 	}
 	cancel()
@@ -2349,9 +2241,9 @@ func TestALoudSecondSaysWhatIsLeftOut(t *testing.T) {
 	assert.EqualError(t, err, "more than 1 MiB of log in the second at 2026-10-08T10:00:02Z, more than Kubetail reads through the Kubernetes API; lines of that second are left out")
 }
 
-// A loud second far from the point stops the window that holds it, which is replaced
-// as any stopped window is, until the one-second window reaches it and the stream
-// stops there: the read stops at the second's top, within three window GETs.
+// A loud second far from the point stops each window that holds it, which is read again
+// at half its reach as any stopped window is, until the one-second window reaches it and
+// the read stops at the second's top.
 func TestALoudSecondFarFromThePoint(t *testing.T) {
 	t.Parallel()
 	s := newLogServer()
@@ -2365,18 +2257,22 @@ func TestALoudSecondFarFromThePoint(t *testing.T) {
 		s.Add("prod/web/app", logstest.Stamped(time.Duration(51+i)*time.Second, "quiet"))
 	}
 	o := backwardOpts()
-	o.Batch, o.Until, o.Near = 501, after(81*time.Second), &Rate{Kept: 1, Bytes: 30}
-	o.Limits = limitsOf(smallCaps)
+	c := smallCaps
+	c.Stream = 64 << 10
+	o.Until, o.Limits = after(81*time.Second), limitsOf(c)
 	shape := filling(&o, 501)
 
 	r := readBackward(t.Context(), s.Get, web, o)
 
-	// The window from the start is stopped at the loud second, and the one from the
-	// second after completes. The one-second window that stops the stream sends no
-	// end: its lines are an island.
-	got := shape(r)
-	assert.Len(t, got, 2, "windows: %v", got)
-	assert.Equal(t, []string{"2026-10-08T10:00:00Z", "2026-10-08T10:00:51Z", "2026-10-08T10:00:50Z"}, sinces(s))
+	// Two windows are read whole, then each one from 10:00:51 back is stopped at the
+	// loud second's ninth line. The one-second window that ends the read sends no end:
+	// its lines are dropped.
+	assert.Equal(t, []string{"10|", "20|", "47/", "27/", "17/", "12/", "10/", "9/"}, shape(r))
+	assert.Equal(t, []string{
+		"2026-10-08T10:01:11Z", "2026-10-08T10:00:51Z", "2026-10-08T10:00:11Z",
+		"2026-10-08T10:00:31Z", "2026-10-08T10:00:41Z", "2026-10-08T10:00:46Z",
+		"2026-10-08T10:00:48Z", "2026-10-08T10:00:49Z", "2026-10-08T10:00:50Z",
+	}, sinces(s))
 	var loud LoudSecond
 	require.ErrorAs(t, r.Err, &loud)
 	assert.Equal(t, at(50*time.Second), loud.At)

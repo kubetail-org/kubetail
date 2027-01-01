@@ -742,11 +742,12 @@ for that read (G3). Each instance's own limits, on its bytes and its requests, h
 the two reads apart.
 
 A read also passes its budget by what it must read to find where to stop: the second of the
-line it goes on from, the line it is in when the budget runs out, a window it reads again
-smaller. Each is at most one second of log, so at most 1 MiB. So the most a page downloads is
-its shared budget plus a few such reads for each try of each instance: 64 MiB plus up to 4 MiB
-a try (targets). The count of those reads is not promised. G26 bounds the tries. The limits count the bytes of the response
-bodies the service reads, and every try counts against them.
+line it goes on from, the line it is in when the budget runs out, the one second it reads in
+place of a longer window it stopped. Each is at most one second of log, so at most 1 MiB. So the
+most a page downloads is its shared budget plus a few such reads for each try of each instance:
+64 MiB plus up to 4 MiB a try (targets). The count of those reads is not promised. G26 bounds
+the tries. The limits count the bytes of the response bodies the service reads, and every try
+counts against them.
 
 A look for a restart the cluster cache does not show yet (G25) is outside that bound. It reads
 the current or the previous log, for the first line past a second or for the line the read went

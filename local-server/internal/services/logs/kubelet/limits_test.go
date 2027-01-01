@@ -138,7 +138,7 @@ func TestATailsFillReadsItsShare(t *testing.T) {
 	assert.Equal(t, int64((64<<20)/100), FollowLimits(DefaultQuota, 100).allowance)
 }
 
-// No limits leave every byte: a window is sized to the byte target alone, and
+// No limits leave every byte: a window's target is the byte target, and
 // nothing cuts or stops the read.
 func TestNoLimitsLeaveEveryByte(t *testing.T) {
 	t.Parallel()

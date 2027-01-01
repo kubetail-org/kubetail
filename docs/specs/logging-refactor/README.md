@@ -249,8 +249,7 @@ skipped.
 
 - A forward read stops at the batch it is in. What it read is written, and the rest of the gap
   stays a gap.
-- A backward read stops between two windows. A window cut part way is written as an island: a
-  chunk linked to nothing.
+- A backward read stops between two windows. A window cut part way is dropped.
 
 The next demand starts a new read from the file's new edge. A read is never handed from one
 demand to the next.
@@ -264,7 +263,7 @@ syncer holds its stream's row (`Store.Hold`) for as long as it lives.
 | Today | After |
 | --- | --- |
 | Chunk links (`Prev`, `Next`, `Merge`) | Stay. They are how the file records that nothing lies between two reads |
-| Islands | Stay, as a fact of the file: a window cut part way proves nothing about its newer end |
+| Islands | Stay, as a fact of the file: a chunk linked to nothing, which a read apart from the others leaves |
 | `Store.WriteHeld` | Stays, called by the syncer alone |
 | `Tail.Committed` and the `Tailed` gap | Stay, as the follow's own state. Pages now wait at it too, which fixes #2824 |
 | The `serves` check before a write | Stays, in the syncer alone, as `Locate`. The kubelet names no container instance, so a write must check the mirror still shows the instance where it asked for it |

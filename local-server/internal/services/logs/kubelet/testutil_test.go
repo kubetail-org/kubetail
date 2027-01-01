@@ -20,7 +20,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"regexp"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -232,10 +231,4 @@ func enabledCluster() *cluster.Cluster {
 		Enabled: true,
 		Source:  cluster.ClusterSpecSource{Kubeconfig: &cluster.ClusterSpecSourceKubeconfig{Context: "dev"}},
 	}}
-}
-
-// matching keeps the lines whose message matches pattern, as a page's grep does.
-func matching(pattern string) func(logline.Record) bool {
-	re := regexp.MustCompile(pattern)
-	return func(rec logline.Record) bool { return logline.Matches(re, rec.Message) }
 }

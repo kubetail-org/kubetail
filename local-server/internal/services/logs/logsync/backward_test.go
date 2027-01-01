@@ -22,8 +22,8 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
-	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -61,9 +61,9 @@ func servesFinishedWeb1(context.Context, Instance) (kubelet.Log, bool, error) {
 // On an empty file, a demand going older from the log's end that wants ten lines reads
 // one tailLines window of eleven, which leaves the moment it began in to the next
 // window: 10:00:50 to 10:00:59. That is ten, one short of eleven, so a window of time
-// follows, sized at the first window's rate for the one line missing: two seconds,
-// 10:00:47 to 10:00:49. It links up to the first, and the rest is a live gap. The
-// demand proves the range past the newest line, and the one between the windows.
+// follows, which reaches back ten seconds from 10:00:49, the moment included: 10:00:39
+// to 10:00:49. It links up to the first, and the rest is a live gap. The demand proves
+// the range past the newest line, and the one between the windows.
 func TestADemandOlderOffTheEndReadsATailLinesWindowThenWindowsOfTime(t *testing.T) {
 	t.Parallel()
 	reg, row := testRegistry(t, noJanitor, servesWeb1)
@@ -74,17 +74,17 @@ func TestADemandOlderOffTheEndReadsATailLinesWindowThenWindowsOfTime(t *testing.
 
 	want := []Proved{between(49, 50), {From: posAt(59).Next(), To: logstore.Newest.Prev()}}
 	assert.Equal(t, Outcome{Ending: Covered, Proved: want}, o)
-	assert.Equal(t, []logstore.Span{{From: posAt(47), To: posAt(59)}}, spansOf(t, reg, row))
+	assert.Equal(t, []logstore.Span{{From: posAt(39), To: posAt(59)}}, spansOf(t, reg, row))
 	chunks, lines := saved(t, reg, row)
 	for _, c := range chunks {
 		assert.False(t, c.AtBeginning)
 		assert.False(t, c.AtEnd)
 	}
-	assert.Equal(t, web1Lines(47, 59), lines)
+	assert.Equal(t, web1Lines(39, 59), lines)
 	// The first request finds the log's first line.
 	require.Len(t, b.Requests(), 3)
 	assert.Equal(t, "11", b.Requests()[1].Get("tailLines"))
-	assert.Equal(t, "2026-10-18T10:00:47Z", b.Requests()[2].Get("sinceTime"))
+	assert.Equal(t, "2026-10-18T10:00:39Z", b.Requests()[2].Get("sinceTime"))
 }
 
 // A finished instance's first window off the end marks its newest chunk at-end, and no
@@ -120,47 +120,31 @@ func TestADemandOlderOffAFinishedLogOfOneLineMarksItsChunkAtEnd(t *testing.T) {
 	assert.True(t, chunks[0].AtBeginning)
 }
 
-// With 10:00:50 to 10:00:59 saved, a demand going older from 10:00:50 for ten lines
-// reads a window of time that ends at that line, and links up to it. The window is
-// sized from the rate of the saved lines above, a line a second, for eleven lines and
-// half again: fifteen seconds, which hold enough. One span from 10:00:35 to 10:00:59.
+// With 10:00:50 to 10:00:59 saved, a demand going older from 10:00:50 for five lines
+// reads a window of time that ends at that line, and links up to it. The window reaches
+// back ten seconds, which hold enough. One span from 10:00:40 to 10:00:59.
 // The link records the range between, but the demand proves it too.
 func TestADemandOlderUnderASavedLineLinksUpToIt(t *testing.T) {
 	t.Parallel()
 	reg, row := savedRegistry(t, noJanitor, servesWeb1, logstore.Fill{Lines: web1Lines(50, 59)})
 	b := web1Backend()
-	d := older(posAt(50), 10)
+	d := older(posAt(50), 5)
 	d.From = passed(web1Line(50))
 
 	o, err := handleOn(t, reg, row, b).Cover(t.Context(), d)
 	require.NoError(t, err)
 
 	assert.Equal(t, Outcome{Ending: Covered, Proved: []Proved{between(49, 50)}}, o)
-	assert.Equal(t, []logstore.Span{{From: posAt(35), To: posAt(59)}}, spansOf(t, reg, row))
+	assert.Equal(t, []logstore.Span{{From: posAt(40), To: posAt(59)}}, spansOf(t, reg, row))
 	_, lines := saved(t, reg, row)
-	assert.Equal(t, web1Lines(35, 59), lines)
+	assert.Equal(t, web1Lines(40, 59), lines)
 	require.Len(t, b.Requests(), 2)
-	assert.Equal(t, "2026-10-18T10:00:35Z", b.Requests()[1].Get("sinceTime"))
+	assert.Equal(t, "2026-10-18T10:00:40Z", b.Requests()[1].Get("sinceTime"))
 	assert.False(t, b.Requests()[1].Has("tailLines"))
 }
 
-// With too few saved lines above the gap to measure a rate, the first window of time
-// reaches back ten seconds.
-func TestADemandOlderUnderTooFewSavedLinesReachesBackTenSeconds(t *testing.T) {
-	t.Parallel()
-	reg, row := savedRegistry(t, noJanitor, servesWeb1, logstore.Fill{Lines: web1Lines(55, 59)})
-	b := web1Backend()
-	d := older(posAt(55), 10)
-	d.From = passed(web1Line(55))
-
-	_, err := handleOn(t, reg, row, b).Cover(t.Context(), d)
-	require.NoError(t, err)
-
-	assert.Equal(t, "2026-10-18T10:00:45Z", b.Requests()[1].Get("sinceTime"))
-}
-
 // A demand older from a line the file no longer holds joins it by its sum, and writes
-// the windows alone: ten seconds back, which hold ten lines, one short, then two more.
+// the windows alone: ten seconds back, which hold ten lines, one short, then twenty more.
 func TestADemandOlderJoinsALineTheFileNoLongerHolds(t *testing.T) {
 	t.Parallel()
 	reg, row := testRegistry(t, noJanitor, servesWeb1)
@@ -171,9 +155,9 @@ func TestADemandOlderJoinsALineTheFileNoLongerHolds(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, Outcome{Ending: Covered, Proved: []Proved{between(39, 40), between(49, 50)}}, o)
-	assert.Equal(t, []logstore.Span{{From: posAt(38), To: posAt(49)}}, spansOf(t, reg, row))
+	assert.Equal(t, []logstore.Span{{From: posAt(20), To: posAt(49)}}, spansOf(t, reg, row))
 	_, lines := saved(t, reg, row)
-	assert.Equal(t, web1Lines(38, 49), lines)
+	assert.Equal(t, web1Lines(20, 49), lines)
 }
 
 // A window that takes every line down to the demand's far bound ends the read: it
@@ -394,15 +378,15 @@ func TestADemandOlderCancelledWhileItLocatesBeforeAGETSendsNone(t *testing.T) {
 }
 
 // A demand older whose context ends inside a window that is then cut part way writes
-// the island, and sends no GET for the window that would replace it (G35).
+// none of its lines, and sends no GET to read it again (G35).
 func TestADemandOlderCancelledInsideACutWindowSendsNoGETAfter(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	reg, row := savedRegistry(t, noJanitor, servesWeb1, logstore.Fill{Lines: web1Lines(50, 59)})
-	b := backendOf(secondsFrom(0, 59), map[int]int{36: 100})
-	// Inside the window from 10:00:35, which a hundred lines at 10:00:36 cut.
-	h, err := reg.Handle(row, web1, Caller{Backend: kubelet.New(cancelAfter(b.Get, 2, cancel))})
+	b := backendOf(secondsFrom(0, 59), map[int]int{45: 100})
+	// Inside the window from 10:00:40, which a hundred lines at 10:00:45 cut.
+	h, err := reg.Handle(row, web1, Caller{Backend: kubelet.New(cancelAfter(b.Get, 2, cancel)), Limits: limitsOf(kubelet.Quota{Query: 2000})})
 	require.NoError(t, err)
 	defer h.Release()
 	d := older(posAt(50), 10)
@@ -412,43 +396,53 @@ func TestADemandOlderCancelledInsideACutWindowSendsNoGETAfter(t *testing.T) {
 
 	require.ErrorIs(t, err, context.Canceled)
 	assert.Len(t, b.Requests(), 2)
-	spans := spansOf(t, reg, row)
-	require.Len(t, spans, 2)
-	assert.Equal(t, posAt(35), spans[0].From)
-	assert.Equal(t, logstore.Span{From: posAt(50), To: posAt(59)}, spans[1])
+	_, lines := saved(t, reg, row)
+	assert.Equal(t, web1Lines(50, 59), lines)
 }
 
 // A read writes the lines its demand's Keep rejects too: Keep counts what fills a page,
 // and the file holds every line the kubelet served. With no line kept, the read goes
-// back to the log's first line.
+// back to the log's first line, and each window reaches back twice as far as the one
+// before: a window widens by the lines it held, kept or not.
 func TestADemandOlderWritesTheLinesItsKeepRejects(t *testing.T) {
 	t.Parallel()
 	reg, row := testRegistry(t, noJanitor, servesWeb1)
 	d := older(logstore.Newest, 10)
 	d.Keep = func(int64, string) bool { return false }
+	b := web1Backend()
 
-	_, err := handleOn(t, reg, row, web1Backend()).Cover(t.Context(), d)
+	_, err := handleOn(t, reg, row, b).Cover(t.Context(), d)
 	require.NoError(t, err)
 
 	assert.Equal(t, []logstore.Span{{From: posAt(0), To: posAt(59)}}, spansOf(t, reg, row))
 	_, lines := saved(t, reg, row)
 	assert.Equal(t, web1Lines(0, 59), lines)
+	var sinces []string
+	// The first request finds the log's first line.
+	for _, q := range b.Requests()[1:] {
+		sinces = append(sinces, q.Get("sinceTime"))
+	}
+	assert.Equal(t, []string{"", "2026-10-18T10:00:39Z", "2026-10-18T10:00:19Z", "2026-10-18T10:00:00Z"}, sinces)
 }
 
-// A log emptied between the read's GETs holds no line older than the demand: it
-// writes nothing, and proves the range down to the log's beginning.
+// A log emptied between the read's GETs gives its first window no line, which fails the
+// read. The next try finds the log empty: it writes nothing, and proves the range down
+// to the log's beginning.
 func TestADemandOlderOverALogEmptiedUnderItProvesItsRange(t *testing.T) {
 	t.Parallel()
-	b := web1Backend()
-	// Before the window's GET: the probe for the first line is done.
-	reg, row := testRegistry(t, noJanitor, after(b, 1, b.Clear))
+	synctest.Test(t, func(t *testing.T) {
+		b := web1Backend()
+		// Before the window's GET: the probe for the first line is done.
+		reg, row := testRegistry(t, noJanitor, after(b, 1, b.Clear))
 
-	o, err := handleOn(t, reg, row, b).Cover(t.Context(), older(logstore.Newest, 10))
-	require.NoError(t, err)
+		o, err := triedOn(t, reg, row, b, PageTries).Cover(t.Context(), older(logstore.Newest, 10))
+		require.NoError(t, err)
 
-	assert.Equal(t, Outcome{Ending: Covered, Proved: []Proved{{From: logstore.Oldest, To: logstore.Newest.Prev()}}}, o)
-	chunks, _ := saved(t, reg, row)
-	assert.Empty(t, chunks)
+		assert.Equal(t, Outcome{Ending: Covered, Proved: []Proved{{From: logstore.Oldest, To: logstore.Newest.Prev()}}}, o)
+		chunks, _ := saved(t, reg, row)
+		assert.Empty(t, chunks)
+		assert.Len(t, b.Requests(), 3, "a probe and a window, then the next try's probe")
+	})
 }
 
 // backendOf is a log of the given seconds past 10:00, one line each, saying as web-1's
@@ -490,60 +484,34 @@ func TestADemandOlderLeavesWhatItWantsInOneSpan(t *testing.T) {
 	assert.GreaterOrEqual(t, len(lines), 21)
 }
 
-// With 10:00:50 to 10:00:59 saved, the first window of time reaches back fifteen
-// seconds. A hundred lines at 10:00:36 make it far busier than planned, so it is cut
-// in that second, and what it read before that second is an island linked to nothing.
-// The window that replaces it reads from 10:00:37, and holds enough. The island claims
-// no line it did not read whole, and none of the second it was cut in (G18, G23).
-func TestADemandOlderLeavesAnIslandOfAWindowCutPartWay(t *testing.T) {
+// With 10:00:50 to 10:00:59 saved, the first window of time reaches back ten seconds. A
+// hundred lines at 10:00:45 take it past the 1,900 bytes its limits leave it, so it is
+// cut in that second and its lines are dropped: the file claims none of them. The
+// limits are spent, so the read takes the one-second window, 10:00:49, and ends Cut at
+// its line (G18, G24).
+func TestADemandOlderDropsAWindowCutPartWay(t *testing.T) {
 	t.Parallel()
 	reg, row := savedRegistry(t, noJanitor, servesWeb1, logstore.Fill{Lines: web1Lines(50, 59)})
-	b := backendOf(secondsFrom(0, 59), map[int]int{36: 100})
+	b := backendOf(secondsFrom(0, 59), map[int]int{45: 100})
 	d := older(posAt(50), 10)
 	d.From = passed(web1Line(50))
 
-	o, err := handleOn(t, reg, row, b).Cover(t.Context(), d)
+	o, err := limitedHandleOn(t, reg, row, b, limitsOf(kubelet.Quota{Query: 2000})).Cover(t.Context(), d)
 	require.NoError(t, err)
 
-	assert.Equal(t, Outcome{Ending: Covered, Proved: []Proved{between(49, 50)}}, o)
-	spans := spansOf(t, reg, row)
-	require.Len(t, spans, 2)
-	assert.Equal(t, logstore.Span{From: posAt(35), To: posAt(35)}, spans[0], "the island ends before the busy second")
-	assert.Equal(t, logstore.Span{From: posAt(37), To: posAt(59)}, spans[1])
+	assert.Equal(t, Outcome{Ending: Cut, Edge: new(posAt(49)), Cause: errSpent, Proved: []Proved{between(49, 50)}}, o)
+	assert.Equal(t, []logstore.Span{{From: posAt(49), To: posAt(59)}}, spansOf(t, reg, row))
+	_, lines := saved(t, reg, row)
+	assert.Equal(t, web1Lines(49, 59), lines)
 	require.Len(t, b.Requests(), 3)
-	assert.Equal(t, "2026-10-18T10:00:35Z", b.Requests()[1].Get("sinceTime"))
-	assert.Equal(t, "2026-10-18T10:00:37Z", b.Requests()[2].Get("sinceTime"))
-}
-
-// An island the file fails to write fails the demand.
-func TestADemandOlderFailsWhenTheFileFailsAnIslandsWrite(t *testing.T) {
-	t.Parallel()
-	b := backendOf(secondsFrom(0, 59), map[int]int{36: 100})
-	file, row := testFile(t, noJanitor)
-	_, err := file.Write(t.Context(), []logstore.Fill{{Stream: row, Lines: web1Lines(50, 59)}}, false)
-	require.NoError(t, err)
-	var once sync.Once
-	locate := func(ctx context.Context, inst Instance) (kubelet.Log, bool, error) {
-		// The window cut part way has been read: the file goes before its island's write.
-		if len(b.Requests()) == 2 {
-			once.Do(func() { assert.NoError(t, file.Close()) })
-		}
-		return servesWeb1(ctx, inst)
-	}
-	reg := NewRegistry(file, locate, nil, DefaultTiming)
-	t.Cleanup(func() { _ = reg.Close() })
-	d := older(posAt(50), 10)
-	d.From = passed(web1Line(50))
-
-	_, err = handleOn(t, reg, row, b).Cover(t.Context(), d)
-
-	require.ErrorIs(t, err, logstore.ErrClosed)
+	assert.Equal(t, "2026-10-18T10:00:40Z", b.Requests()[1].Get("sinceTime"))
+	assert.Equal(t, "2026-10-18T10:00:49Z", b.Requests()[2].Get("sinceTime"))
 }
 
 // With 10:00:50 to 10:00:59 saved and no line from 10:00:30 to 10:00:49, the first
-// window holds no line but the one it goes on from: it writes nothing. The window older
-// than it reaches the log's first line, links up over it, and marks its chunk
-// at-beginning: one span from 10:00:00 (G18, G21).
+// window holds no line but the one it goes on from: it writes nothing, and the next
+// reaches back eight times as far. That one reaches the log's first line, links up over
+// the empty one, and marks its chunk at-beginning: one span from 10:00:00 (G18, G21).
 func TestADemandOlderLinksUpOverAnEmptyWindow(t *testing.T) {
 	t.Parallel()
 	reg, row := savedRegistry(t, noJanitor, servesWeb1, logstore.Fill{Lines: web1Lines(50, 59)})
@@ -567,8 +535,7 @@ func TestADemandOlderLinksUpOverAnEmptyWindow(t *testing.T) {
 
 // With a test that keeps one line a minute, a demand for 3 lines reads back until the
 // span that ends at the log's last line holds 4 kept lines. The tailLines window off
-// the end keeps none, and a window stopped part way stays an island below the span
-// (G18, G19).
+// the end keeps none (G18, G19).
 func TestADemandOlderWithASparseGrepReadsUntilItHoldsOneMore(t *testing.T) {
 	t.Parallel()
 	reg, row := testRegistry(t, noJanitor, servesWeb1)
@@ -643,7 +610,7 @@ func TestADemandOlderWhoseFirstWindowHoldsOneMomentEndsCutAtItsFirstLine(t *test
 
 // With 10:00:50 to 10:00:59 saved and no line from 10:00:30 to 10:00:49, a demand going
 // older from 10:00:50 that has sent its GETs once the first window ends is cut at
-// that window's start, 10:00:35: the window held no line but the one it goes on from.
+// that window's start, 10:00:40: the window held no line but the one it goes on from.
 // It proves the window (G19, G24).
 func TestADemandOlderCutAfterAnEmptyWindowEndsAtItsStart(t *testing.T) {
 	t.Parallel()
@@ -655,12 +622,12 @@ func TestADemandOlderCutAfterAnEmptyWindowEndsAtItsStart(t *testing.T) {
 	o, err := limitedHandleOn(t, reg, row, b, limitsOf(kubelet.Quota{Gets: 2, Query: 1 << 20})).Cover(t.Context(), d)
 	require.NoError(t, err)
 
-	edge := posAt(35)
+	edge := posAt(40)
 	assert.Equal(t, Outcome{Ending: Cut, Edge: &edge, Cause: errSpent, Proved: []Proved{{From: edge, To: posAt(50).Prev()}}}, o)
 	_, lines := saved(t, reg, row)
 	assert.Equal(t, web1Lines(50, 59), lines)
 	require.Len(t, b.Requests(), 2)
-	assert.Equal(t, "2026-10-18T10:00:35Z", b.Requests()[1].Get("sinceTime"))
+	assert.Equal(t, "2026-10-18T10:00:40Z", b.Requests()[1].Get("sinceTime"))
 }
 
 // A backward read cut before any window completed ends Cut with no edge and proves
@@ -693,8 +660,7 @@ func TestADemandOlderThatMeetsALoudSecondEndsCutAtItsTop(t *testing.T) {
 	edge := posAt(45)
 	assert.Equal(t, &edge, o.Edge)
 	assert.Equal(t, Proved{From: edge, To: posAt(46).Prev()}, o.Proved[0])
-	spans := spansOf(t, reg, row)
-	assert.Equal(t, logstore.Span{From: posAt(46), To: posAt(59)}, spans[len(spans)-1])
+	assert.Equal(t, []logstore.Span{{From: posAt(46), To: posAt(59)}}, spansOf(t, reg, row))
 }
 
 // With 10:00:50 to 10:00:59 saved, a demand going older from 10:00:50 that one window
@@ -729,8 +695,8 @@ func TestADemandOlderLinksUpToTheLineAReadGoingNewerFoundFirst(t *testing.T) {
 		up    logstore.Pos
 		spans []logstore.Span
 	}{
-		{"the gap's edge", posAt(50), []logstore.Span{{From: posAt(29), To: posAt(59)}}},
-		{"inside the chunk", posAt(55), []logstore.Span{{From: posAt(29), To: posAt(44)}, {From: posAt(50), To: posAt(59)}}},
+		{"the gap's edge", posAt(50), []logstore.Span{{From: posAt(34), To: posAt(59)}}},
+		{"inside the chunk", posAt(55), []logstore.Span{{From: posAt(34), To: posAt(44)}, {From: posAt(50), To: posAt(59)}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
