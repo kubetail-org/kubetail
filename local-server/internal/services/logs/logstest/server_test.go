@@ -856,6 +856,29 @@ func TestTheServerKeepsACopyOfEachQuery(t *testing.T) {
 	assert.Equal(t, query(), s.Requests()[0])
 }
 
+// RestartAfter runs show while it holds Mu, so no request is served between show
+// and the restart.
+func TestRestartAfterHoldsMuAcrossShowAndTheRestart(t *testing.T) {
+	t.Parallel()
+	s := newServer()
+	lines := LineEvery(2)
+	s.Add(webKey, lines[0])
+
+	showed := false
+	s.RestartAfter(webKey, func() {
+		showed = true
+		if s.Mu.TryLock() {
+			// Unlocked, or the restart's own Lock would hang instead of failing.
+			s.Mu.Unlock()
+			t.Error("show runs outside Mu")
+		}
+	}, lines[1])
+
+	assert.True(t, showed)
+	assert.Equal(t, body(lines[1]), get(t, s, query()))
+	assert.Equal(t, body(lines[0]), get(t, s, query("previous=true")))
+}
+
 // Restart keeps a copy of its lines, so a later Add leaves the caller's alone.
 func TestRestartCopiesItsLines(t *testing.T) {
 	t.Parallel()

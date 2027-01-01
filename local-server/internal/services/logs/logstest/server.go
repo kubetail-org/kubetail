@@ -311,6 +311,21 @@ func (s *Server) AddPart(key, line string) {
 func (s *Server) Restart(key string, lines ...string) {
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
+	s.restart_UNSAFE(key, lines...)
+}
+
+// RestartAfter is Restart with show run first, under the same hold of Mu, so no
+// request is served between the two. show tells the mirror of the new instance: a
+// kubelet runs an instance before its status names it, so no read may find the old
+// instance's log served under the new one's status. show must not take Mu.
+func (s *Server) RestartAfter(key string, show func(), lines ...string) {
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	show()
+	s.restart_UNSAFE(key, lines...)
+}
+
+func (s *Server) restart_UNSAFE(key string, lines ...string) {
 	old := s.log_UNSAFE(key)
 	old.stop()
 	s.logs[key+"/previous"], s.logs[key] = old, newHistory(s.Part, lines...)
