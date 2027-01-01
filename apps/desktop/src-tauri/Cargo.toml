@@ -265,7 +265,7 @@ libc = "0.2"
 # `app.rs`), GTK's own file chooser, modal over the app's GTK window. Tauri
 # already links it at this version.
 [target.'cfg(target_os = "linux")'.dependencies]
-zbus = { version = "6.10", default-features = false, features = ["tokio", "proxy"] }
+zbus = { version = "6.12", default-features = false, features = ["tokio", "proxy"] }
 gtk = "0.18"
 
 # Windows-only: force-terminate Local-Server by pid via TerminateProcess once
