@@ -591,7 +591,8 @@ no cursor that way.
 
 A page never hands back the cursor it was given, unless it is a `Follow`. Each `Prev` or `Next`
 page moves the traversal toward its end. It passes no unread line of the view on the way, but
-one a notice or a hole reports. A traversal of stable history over a closed window ends.
+one a notice or a hole reports, or one G25 loses. A traversal of stable history over a closed
+window ends.
 
 Where continuity is lost, a page may repeat lines at that place (G47). Its cursor still moves
 past what the page read of the log as it now is, so the same line is not given on page after
@@ -777,6 +778,26 @@ corrected (G45).
 
 Example: `web-1`'s instance A finishes at 10:00:20.4 and instance B writes at 10:00:20.7. A page
 read after the restart shows B's line once, under B.
+
+The first case can also lose every line of the instance before the restart, with no hole and no
+notice. It can when all of these hold:
+
+- A page is read before the cluster cache shows the restart or that instance's finish, and
+  reads a line of the new instance.
+- Every line of that instance lies in the second it started in. A start time is in whole
+  seconds, and one line past that second is enough to tell the restart. Or its start time is
+  unknown, as while the cluster cache shows the container waiting to start again.
+- The page holds no line of that instance to go on from.
+- The caller goes on from that page's `Next` or `Follow`.
+
+A new first page with no `Seen`, read after the cluster cache shows the restart, gives those
+lines under their own instance, as long as the cluster still serves them.
+
+Example: `web-1`'s instance A starts at 10:00:03, writes one line at 10:00:03.4 and crashes.
+Instance B writes at 10:00:06 and 10:00:07. With `PageSize` 1, a first page read while the
+cluster cache shows only A gives 10:00:06 under A. The cluster cache then shows B, and the pages
+from that page's `Next` give 10:00:06 and 10:00:07 under B. None gives 10:00:03.4. Had A also
+written at 10:00:04, no line would be lost.
 
 ### Exclusions
 
@@ -1401,6 +1422,7 @@ the message gets its rest as a line at that part's time, as G49 says of a rest s
 | A pod was deleted | Nothing. Its lines leave the view (G20) |
 | The cluster cache lags the cluster | Nothing. A deleted pod is read, and a new pod is not, until the cache shows the change |
 | A container restarted, and the cluster cache lagged it or the restart fell within one second | Nothing. A later page corrects it under G25's conditions. An open tail is not corrected (G45) |
+| A container restarted, the cluster cache lagged it, and the previous instance wrote only in the second it started in, or its start time is unknown | Nothing. A page or tail that goes on from a page read before the cache showed the restart can miss every line of that instance. A new first page with no `Seen` gives them (G25) |
 | A pod was deleted and another created under its name, and the cluster cache lagged it | Nothing. The new pod's lines can be delivered under the old pod's instance, until a later page under G25's conditions |
 | A late line was dropped, or its pod deleted, before the next page | Nothing (G12) |
 | A workload bound to a UID was deleted under a tail | A `source-deleted` notice. The tail reads the pods it leaves and does not end (G42) |
