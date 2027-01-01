@@ -520,6 +520,11 @@ A later instance normally starts after the earlier one ends, so timestamp order 
 order. When a node's clock is set back between the two, a page shows their lines interleaved. A
 caller tells them apart by `stream.instance`.
 
+If both instances wrote the same message at the same timestamp, and the node has since rotated
+the later instance's copy away, a read that goes on from that line takes the earlier copy for a
+restart. A page then stops at that line each time, and an open tail tries the instance again,
+as long as the node serves the earlier instance's log. This is an exception to G19.
+
 Example: `web-1`'s instance A wrote from 10:00:00 to 10:00:30. The node's clock was set back,
 and instance B wrote from 10:00:10. A page shows A's and B's lines interleaved from 10:00:10 to
 10:00:30.
@@ -739,6 +744,10 @@ smaller. Each is at most one second of log, so at most 1 MiB. So the most a page
 its shared budget plus a few such reads for each try of each instance: 64 MiB plus up to 4 MiB
 a try (targets). The count of those reads is not promised. G26 bounds the tries. The limits count the bytes of the response
 bodies the service reads, and every try counts against them.
+
+A look for a restart the cluster cache does not show yet (G25) is outside that bound. It reads
+the container's other log up to its first line, or the whole second of the line the read went
+on from, however loud that second is.
 
 An instance whose next line lies past the page's last line keeps its position. It has nothing
 to give this page.
@@ -1411,6 +1420,7 @@ the message gets its rest as a line at that part's time, as G49 says of a rest s
 | A caller stopped taking a tail's frames, and the cluster dropped lines meanwhile | A hole on the next record of that instance (G46) |
 | The log file's budget is too small for the lines its open pages and tails hold unread | The page or tail fails with an error (`errNoProgress`), rather than grow the file past its budget (G46) |
 | The node's clock was set back between two instances of one container | Nothing. A page interleaves them by timestamp, and each record names its instance (G14) |
+| Across a clock set back, two instances of one container wrote the same message at the same timestamp, and the later one's copy was rotated away | Nothing. A page stops at that line, and an open tail tries the instance again, while the node serves the earlier instance's log (G14) |
 | A pod joined a tail that started from now, on a node whose clock disagrees with the user's machine's | Nothing. It is read from a slightly different moment (G39) |
 | A tail that started from now is resumed, and an instance had sent nothing | Nothing. The new tail reads that instance from a slightly different place (G43) |
 | A container sends lines slowly | Nothing. The page takes as long as the container keeps sending (G24) |
