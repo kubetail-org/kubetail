@@ -1588,7 +1588,7 @@ func TestAReplacementThatCannotReadOrWriteFails(t *testing.T) {
 		t.Parallel()
 		reg, row := savedRegistry(t, noJanitor, servesWeb1, logstore.Fill{Lines: []logstore.Line{x, y}})
 		b := logstest.NewBackend(stamped(time.Second, "y"))
-		b.Script(logstest.Answer{}, logstest.Answer{Deny: &logstest.Denial{Code: 401, Message: "Unauthorized"}})
+		b.Script(logstest.Answer{}, logstest.Answer{}, logstest.Answer{Deny: &logstest.Denial{Code: 401, Message: "Unauthorized"}})
 		b.Refused = asStatus
 
 		_, err := handleOn(t, reg, row, b).Cover(t.Context(), d)
@@ -1600,7 +1600,8 @@ func TestAReplacementThatCannotReadOrWriteFails(t *testing.T) {
 		reg, row := savedRegistry(t, noJanitor, servesWeb1, logstore.Fill{Lines: []logstore.Line{x, y}})
 		ctx, cancel := context.WithCancel(t.Context())
 		b := logstest.NewBackend(stamped(time.Second, "y"))
-		h, err := reg.Handle(row, web1, Caller{Backend: kubelet.New(cancelAfter(b.Get, 2, cancel))})
+		b.Refused = asStatus
+		h, err := reg.Handle(row, web1, Caller{Backend: kubelet.New(cancelAfter(b.Get, 3, cancel))})
 		require.NoError(t, err)
 		t.Cleanup(h.Release)
 
@@ -1613,9 +1614,9 @@ func TestAReplacementThatCannotReadOrWriteFails(t *testing.T) {
 		reg, row := savedRegistry(t, noJanitor, servesWeb1, logstore.Fill{Lines: []logstore.Line{x, y}})
 		ctx, cancel := context.WithCancel(t.Context())
 		b := logstest.NewBackend(stamped(time.Second, "y"))
-		b.Script(logstest.Answer{}, logstest.Answer{Deny: &logstest.Denial{Code: 401, Message: "Unauthorized"}})
+		b.Script(logstest.Answer{}, logstest.Answer{}, logstest.Answer{Deny: &logstest.Denial{Code: 401, Message: "Unauthorized"}})
 		b.Refused = asStatus
-		h, err := reg.Handle(row, web1, Caller{Backend: kubelet.New(cancelAfter(b.Get, 2, cancel))})
+		h, err := reg.Handle(row, web1, Caller{Backend: kubelet.New(cancelAfter(b.Get, 3, cancel))})
 		require.NoError(t, err)
 		t.Cleanup(h.Release)
 
