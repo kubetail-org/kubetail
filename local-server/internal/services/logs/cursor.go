@@ -68,6 +68,9 @@ type pageCursor struct {
 	// excluded is the view's exclusions, in the order of instances
 	// (mergeExclusions), nil for none.
 	excluded []Exclusion
+	// held is each instance the request's Seen names a line of, where that entry
+	// counts (mergeSeen). No continuation carries it: it is what the caller holds.
+	held map[InstanceKey]bool
 }
 
 // firstCursor is the cursor of req's first page at now, the page's clock: the scope,

@@ -508,7 +508,7 @@ func (pq *pageQuery) past(r *reader) bool {
 		return false
 	}
 	if r.dir == logline.Newer {
-		return pq.cursor.pastNewer(r.st, r.at, pq.resolved.streams, len(pq.req.Seen) > 0)
+		return pq.cursor.pastNewer(r.st, r.at, pq.resolved.streams)
 	}
 	end, ok := finishedBy(r.st)
 	return ok && r.far != nil && r.far.TS >= end
@@ -529,10 +529,10 @@ func finishedBy(st stream) (int64, bool) {
 // later instance of its container among streams.
 //
 // A line the caller holds of a later instance is no such proof: a live tail sends a
-// later instance's lines while an earlier one's are to come (G15). So no later instance
-// counts where the request has Seen (seen), and a position an earlier request's Seen
-// left in c, one with neither a sum nor a cut, counts in none.
-func (c pageCursor) pastNewer(st stream, at logstore.Pos, streams []stream, seen bool) bool {
+// later instance's lines while an earlier one's are to come (G15). So a later instance
+// the request's Seen names (pageCursor.held) does not count, and neither does a
+// position an earlier request's Seen left in c, one with neither a sum nor a cut.
+func (c pageCursor) pastNewer(st stream, at logstore.Pos, streams []stream) bool {
 	end, ok := finishedBy(st)
 	if !ok {
 		return false
@@ -540,9 +540,9 @@ func (c pageCursor) pastNewer(st stream, at logstore.Pos, streams []stream, seen
 	if at.TS >= end {
 		return true
 	}
-	return !seen && slices.ContainsFunc(streams, func(later stream) bool {
+	return slices.ContainsFunc(streams, func(later stream) bool {
 		p, ok := c.positions[keyOf(later)]
-		passed := ok && (p.hasSum || p.atCut)
+		passed := ok && !c.held[keyOf(later)] && (p.hasSum || p.atCut)
 		return passed && keyOf(later).ContainerKey == keyOf(st).ContainerKey && later.age() > st.age() && p.Pos().TS >= end
 	})
 }

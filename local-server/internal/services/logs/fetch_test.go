@@ -5294,32 +5294,51 @@ func TestANextWithoutSeenNamesAPreviousLogTheFirstPagesSeenLineIsPast(t *testing
 	assert.True(t, namesWebPrevious(next.Notices), "%v", next.Notices)
 }
 
-// A page reads B, and C's 10:00:07. B's log then answers a 503. The Next, sent without
-// Seen, gives C's next line and no notice: the pages passed a line of C, so they are
-// past B (G22).
+// A page reads B, and C's 10:00:07. B's log then answers a 503. The Next gives C's
+// next line and no notice: the pages passed a line of C, so they are past B. A Seen
+// entry beside it changes nothing where it names no line of C the page counts: one of
+// another container, one of an instance the view does not read, and one of C outside
+// the window (G22, G33).
 func TestANextPastALaterInstancesLineIgnoresAPreviousInstancesFailure(t *testing.T) {
 	t.Parallel()
 	const key = "prod/web-1/app"
-	s := newLogServer()
-	s.Add(key, stampedLines(1, 2)...)
-	s.Restart(key, stampedLines(7, 8)...)
-	f := webMirror(t)
-	f.store.Apply(t, restartedWeb1())
-	svc, _ := serviceOver(t, f, s)
-	svc.set.pageTries.Waits = []time.Duration{time.Millisecond, time.Millisecond}
+	seenOf := func(pod, container string, id string, d time.Duration) []string {
+		return []string{logline.Encode(logline.Cursor{Namespace: "prod", PodName: pod, ContainerName: container, ContainerID: id, Timestamp: at(d)})}
+	}
+	for _, tc := range []struct {
+		name string
+		seen []string
+	}{
+		{"with no Seen", nil},
+		{"beside a Seen line of another container", seenOf("web-2", "app", containerID("uid-web-2", "app", 0), 3*time.Second)},
+		{"beside a Seen line of an instance the view does not read", seenOf("job-1", "main", containerID("uid-job-1", "main", 0), 3*time.Second)},
+		{"beside a Seen line of C outside the window", seenOf("web-1", "app", containerID("uid-web-1", "app", 1), 2*time.Minute)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s := newLogServer()
+			s.Add(key, stampedLines(1, 2)...)
+			s.Restart(key, stampedLines(7, 8)...)
+			s.Add("prod/web-2/app")
+			f := webMirror(t)
+			f.store.Apply(t, restartedWeb1())
+			svc, _ := serviceOver(t, f, s)
+			svc.set.pageTries.Waits = []time.Duration{time.Millisecond, time.Millisecond}
 
-	first, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: web1Scope, PageFrom: PageFromFirst, Until: timeAt(time.Minute), PageSize: 3})
-	require.NoError(t, err)
-	require.Equal(t, []int{1, 2, 7}, secondsOf(first.Records))
-	s.SetRefusal(key+"/previous", &logstest.Denial{Code: http.StatusServiceUnavailable, Message: "no"})
-	asked := len(s.RequestsOf(key + "/previous"))
-	next, err := svc.Fetch(t.Context(), "7", FetchRequest{Cursor: first.Page.Next})
-	require.NoError(t, err)
+			first, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, PageFrom: PageFromFirst, Until: timeAt(time.Minute), PageSize: 3})
+			require.NoError(t, err)
+			require.Equal(t, []int{1, 2, 7}, secondsOf(first.Records))
+			s.SetRefusal(key+"/previous", &logstest.Denial{Code: http.StatusServiceUnavailable, Message: "no"})
+			asked := len(s.RequestsOf(key + "/previous"))
+			next, err := svc.Fetch(t.Context(), "7", FetchRequest{Cursor: first.Page.Next, Seen: tc.seen})
+			require.NoError(t, err)
 
-	assert.Equal(t, []int{8}, secondsOf(next.Records))
-	assert.Empty(t, next.Notices)
-	assert.Empty(t, next.Excluded)
-	assert.Greater(t, len(s.RequestsOf(key+"/previous")), asked, "the page did not meet the failure")
+			assert.Equal(t, []int{8}, secondsOf(next.Records))
+			assert.Empty(t, next.Notices)
+			assert.Empty(t, next.Excluded)
+			assert.Greater(t, len(s.RequestsOf(key+"/previous")), asked, "the page did not meet the failure")
+		})
+	}
 }
 
 // A page stands at the live end of B's follow, which has yet to save B's last lines,

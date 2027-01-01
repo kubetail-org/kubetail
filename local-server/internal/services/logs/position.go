@@ -727,7 +727,7 @@ func decodeSeen(seen []string) ([]logline.Cursor, error) {
 // (holdsSeen), so its instance reads from the window's edge, or goes on from c's own
 // position: a page cursor holds no position outside its window (decodeCursor).
 func (c pageCursor) withSeen(seen []logline.Cursor, resolved []stream) pageCursor {
-	c.positions = mergeSeen(c.positions, seen, c.dir, func(key InstanceKey, line logline.Cursor) bool {
+	c.positions, c.held = mergeSeen(c.positions, seen, c.dir, func(key InstanceKey, line logline.Cursor) bool {
 		i := slices.IndexFunc(resolved, func(st stream) bool { return keyOf(st) == key })
 		return i >= 0 && c.holdsSeen(line, resolved[i], resolved)
 	})
@@ -735,26 +735,29 @@ func (c pageCursor) withSeen(seen []logline.Cursor, resolved []stream) pageCurso
 }
 
 // mergeSeen is positions with seen merged in, the farther of two lines of one instance
-// going dir standing. An entry keep rejects is dropped; a nil keep drops none. An entry
-// that takes a position's place keeps the hole it owes (G21).
-func mergeSeen(positions map[InstanceKey]position, seen []logline.Cursor, dir logline.Direction, keep func(InstanceKey, logline.Cursor) bool) map[InstanceKey]position {
+// going dir standing, and held, each instance an entry names. An entry keep rejects is
+// dropped; a nil keep drops none. An entry that takes a position's place keeps the hole
+// it owes (G21).
+func mergeSeen(positions map[InstanceKey]position, seen []logline.Cursor, dir logline.Direction, keep func(InstanceKey, logline.Cursor) bool) (merged map[InstanceKey]position, held map[InstanceKey]bool) {
 	if len(seen) == 0 {
-		return positions
+		return positions, nil
 	}
-	merged := make(map[InstanceKey]position, len(positions)+len(seen))
+	merged = make(map[InstanceKey]position, len(positions)+len(seen))
 	maps.Copy(merged, positions)
+	held = map[InstanceKey]bool{}
 	for _, line := range seen {
 		key := InstanceKey{ContainerKey: line.ContainerKey, ContainerID: line.ContainerID}
 		if keep != nil && !keep(key, line) {
 			continue
 		}
+		held[key] = true
 		p, ok := merged[key]
 		if ok && comparePosIn(dir, line.Pos(), p.Pos()) <= 0 {
 			continue
 		}
 		merged[key] = position{Cursor: line, hole: p.hole}
 	}
-	return merged
+	return merged, held
 }
 
 // holdsSeen is whether c's window holds line, a Seen entry of st: in its range, in a

@@ -154,7 +154,7 @@ func tailStartCursor(req TailRequest, now time.Time) (TailRequest, pageCursor, *
 	}
 	// No window holds a tail's Seen: an entry older than the start still positions its
 	// instance (G43). One of an instance the view does not read starts no reader.
-	c.positions = mergeSeen(c.positions, seen, c.dir, nil)
+	c.positions, c.held = mergeSeen(c.positions, seen, c.dir, nil)
 	c.excluded = mergeExclusions(c.excluded, excluded)
 	grep, err := logline.CompileGrep(c.scope.Grep)
 	if err != nil {
@@ -358,7 +358,7 @@ func (t *tail) open(ctx context.Context, resolved resolvedScope) error {
 // a later instance. Such an instance has nothing for the tail to read, whatever else
 // is known of it.
 func (t *tail) past(st stream, streams []stream) bool {
-	return t.start.pastNewer(st, t.start.startOf(st).at, streams, len(t.req.Seen) > 0)
+	return t.start.pastNewer(st, t.start.startOf(st).at, streams)
 }
 
 // demandLimits is the limits of one demand of tr. The tail demands for as long as it
