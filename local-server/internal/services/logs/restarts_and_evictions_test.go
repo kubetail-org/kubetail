@@ -307,6 +307,44 @@ func TestAPageReachingAHeldLineRotatedAwayGivesTheLineInItsPlaceWithAHole(t *tes
 	assert.Nil(t, next.Page.Next)
 }
 
+// A page ends on a, and the file holds a and, apart, x at a later timestamp, with m
+// between them unread. The node then rotates a and m away, and serves x unchanged or y
+// at its place. The next page cannot join a, so the stretch from a to the timestamp may
+// have held lines: the line it gives there carries the hole (G21, G47).
+func TestAPageReachingAHeldLineFromOneRotatedAwayReportsTheStretchBetween(t *testing.T) {
+	t.Parallel()
+	const key = "prod/web-1/app"
+	const ts = 9500 * time.Millisecond
+	for _, tc := range []struct{ name, served string }{
+		{"the held line is served", "x"},
+		{"another line is served in its place", "y"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s := newLogServer()
+			s.Add(key, stampedAt(time.Second, "a"), stampedAt(5*time.Second, "m"), stampedAt(ts, "x"), stampedAt(ts, "y"))
+			svc, f := serviceOver(t, sharedMirror(t), s)
+			first, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: web1Scope, PageFrom: PageFromFirst, PageSize: 1})
+			require.NoError(t, err)
+			require.Equal(t, []string{"a"}, messagesOf(first.Records))
+			evictWeb1(t, svc, f)
+			seed(t, svc, f, rowOf("web-1", "app"),
+				logstore.Fill{Lines: []logstore.Line{{Pos: posAt(time.Second), Message: "a"}}},
+				logstore.Fill{Lines: []logstore.Line{{Pos: posAt(ts), Message: "x"}}},
+			)
+
+			s.Clear(key)
+			s.Add(key, stampedAt(ts, tc.served))
+			next, err := svc.Fetch(t.Context(), "7", FetchRequest{Cursor: first.Page.Next})
+			require.NoError(t, err)
+
+			assert.Equal(t, []string{tc.served}, messagesOf(next.Records))
+			assert.Equal(t, []*logline.Gap{gapOf(time.Second, ts)}, holesOf(next.Records))
+			assert.Empty(t, next.Notices)
+		})
+	}
+}
+
 // Going older, a page ends on z, the third line of its timestamp. The file then drops
 // what it read below z, or z too, and the node rotates the first line away, so y and z
 // each move up a place. The next page gives the timestamp again, its oldest line
