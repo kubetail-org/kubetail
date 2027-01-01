@@ -164,7 +164,7 @@ func writeFills(ctx context.Context, st stmts, ret Retention, fills []Fill) ([]i
 		chunks = append(chunks, ids...)
 	}
 	for _, id := range streamsOf(fills) {
-		if _, err := trimFinished(ctx, st, id); err != nil {
+		if _, _, err := trimFinished(ctx, st, id); err != nil {
 			return nil, err
 		}
 	}

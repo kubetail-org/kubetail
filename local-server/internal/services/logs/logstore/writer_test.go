@@ -252,7 +252,7 @@ func TestATailResumesTheChunkItContinues(t *testing.T) {
 }
 
 // A batch written to a stream past its finished_at, the next instance's lines under a
-// lagging mirror's id, is trimmed to it.
+// lagging mirror's id, is trimmed to it, and its tail has committed the last line kept.
 func TestABatchPastAFinishedStreamIsTrimmed(t *testing.T) {
 	t.Parallel()
 	s, _ := newWriterStore(t, testRetention)
@@ -261,10 +261,30 @@ func TestABatchPastAFinishedStreamIsTrimmed(t *testing.T) {
 	ids, err := s.PutStreams(t.Context(), []Stream{row})
 	require.NoError(t, err)
 
-	require.NoError(t, openTail(t, s, ids[0], nil, false).Close(t.Context(), lines(at(1, 0), at(9, 0))))
+	tail := openTail(t, s, ids[0], nil, false)
+	require.NoError(t, tail.Close(t.Context(), lines(at(1, 0), at(2, 0), at(9, 0))))
 
-	assert.Equal(t, []Pos{at(1, 0)}, positions(t, s, ids[0]))
-	assert.Equal(t, []Chunk{chunk(at(1, 0), at(1, 0))}, chunksOfStream(t, s, ids[0]))
+	assert.Equal(t, []Pos{at(1, 0), at(2, 0)}, positions(t, s, ids[0]))
+	assert.Equal(t, []Chunk{chunk(at(1, 0), at(2, 0))}, chunksOfStream(t, s, ids[0]))
+	assert.Equal(t, uint64(1), tail.Commits())
+	assert.Equal(t, new(at(2, 0)), tail.Committed())
+}
+
+// A batch the trim removes whole has committed nothing of its tail's.
+func TestABatchTrimmedWholeCommitsNothing(t *testing.T) {
+	t.Parallel()
+	s, _ := newWriterStore(t, testRetention)
+	row := app()
+	row.FinishedAt = second(2)
+	ids, err := s.PutStreams(t.Context(), []Stream{row})
+	require.NoError(t, err)
+
+	tail := openTail(t, s, ids[0], nil, false)
+	require.NoError(t, tail.Close(t.Context(), lines(at(9, 0))))
+
+	assert.Empty(t, positions(t, s, ids[0]))
+	assert.Zero(t, tail.Commits())
+	assert.Nil(t, tail.Committed())
 }
 
 // A write that fails loses its lines, so the tail fails: it takes no more lines, which
