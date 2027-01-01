@@ -362,6 +362,59 @@ func TestAJoinerWhosePodIsDeletedStillSendsItsSavedLines(t *testing.T) {
 	assert.NotContains(t, tl.byKey, web1A)
 }
 
+// web-1 joins, and its pod is deleted before the loop takes the join's answer: the
+// reader sends its saved lines and gives back its handle. An answer that the cluster
+// no longer serves web-1's previous log then names it after those lines (G22). Any
+// other answer names nothing.
+func TestAJoinerWhosePodIsDeletedNamesItsUnservedPreviousLog(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name     string
+		unserved error
+		notices  []Notice
+	}{
+		{"unserved", errSkipped, []Notice{{
+			Code:    refusal.CodeStreamSkipped,
+			Message: errSkipped.Error(),
+			Stream:  &refusal.Stream{Namespace: "prod", PodName: "web-1", ContainerName: "app", Previous: true},
+		}}},
+		{"served", nil, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := webMirror(t)
+			tl, ctx := reconcilingTail(t, f, webServer(), TailRequest{Scope: zoneScope, Since: timeAt(0)})
+			require.NoError(t, tl.reconcile(ctx, nil))
+			web1 := tailReaderOf(t, tl, web1A)
+			awaitSaved(t, web1.r, 5)
+			out := make(chan TailFrame, 8)
+			f.store.Delete(t, webPod("web-1", "node-a", container{name: "app"}, container{name: "istio-proxy"}))
+			require.NoError(t, tl.reconcile(ctx, out))
+			require.NotContains(t, tl.byKey, web1A)
+			a := recvFollow(t, tl)
+			if tc.unserved != nil {
+				// As a joiner's probe answers: no follow was asked for.
+				tl.release(a.following, nil)
+				a.following, a.unserved = nil, tc.unserved
+			}
+
+			require.NoError(t, tl.takeFollow(ctx, out, a))
+
+			close(out)
+			frames := framesIn(out)
+			lines := len(frames) - len(tc.notices)
+			require.GreaterOrEqual(t, lines, 0)
+			assert.Equal(t, []int{0, 5}, secondsOf(frameRecords(t, frames[:lines])))
+			var notices []Notice
+			for _, fr := range frames[lines:] {
+				require.NotNil(t, fr.Notice, "a frame that is not a notice: %s", describeFrame(fr))
+				notices = append(notices, *fr.Notice)
+			}
+			assert.Equal(t, tc.notices, notices)
+		})
+	}
+}
+
 // web-1's reader crosses the gap a rotation left, the grep rejects the line past it,
 // and web's ReplicaSet releases the pod, which runs on. The reader keeps the hole, and
 // the tail names it as it ends (G21).
