@@ -41,6 +41,8 @@ cache](../../../docs/adr/2026-10-17-the-log-cache.md).
   (`dropUnproven`). →
   [ADR](../../../docs/adr/2026-12-22-drop-what-a-restart-leaves-unproven.md),
   [ADR](../../../docs/adr/2027-01-01-drop-from-the-next-runs-start-when-the-clock-was-set-back.md).
+- **The kubelet is the one backend**: no tier, no grep, `pattern` is `''`. →
+  [ADR: read logs through the kubelet alone](../../../docs/adr/2027-01-01-read-logs-through-the-kubelet-alone.md).
 
 ## The line (`logline`)
 
@@ -107,13 +109,12 @@ change in `scope.go` bumps each tool's contract. "View" is the panel the user lo
 owns the log store and is the cluster service's `CacheFileOwner`.
 
 - **A scope resolves inside one `ReadActive`**, which hands out each instance once with its
-  container's two ids; workloads walk down controller references. With no
-  container named, each pod's default: the `default-container` annotation, else the first, never
-  an init container. A source with a `UID` reads that object alone (`boundTo`): one recreated
-  under its name is `Missing`. A source with nothing
-  now is not refused: it carries a `SourceState`.
-  Refused: `Unmirrored`, `NoNodes`, more than `MaxStreams` containers, or a reading cut at its row
-  or byte cap.
+  container's two ids; workloads walk down controller references. With no container named, each
+  pod's default: the `default-container` annotation, else the first, never an init container. A
+  source with a `UID` reads that object alone (`boundTo`): one recreated under its name is
+  `Missing`. A source with nothing now is not refused: it carries a `SourceState`. Refused:
+  `Unmirrored`, `NoNodes`, more than `MaxStreams` containers, or a reading cut at its row or byte
+  cap.
 - **`ForModel` redacts each message before `capMessage` cuts it**, so a cut never leaves a fragment
   of a secret.
 - **A page cursor holds everything a continuation needs and nothing of the file**: deflated,
@@ -191,10 +192,9 @@ owns the log store and is the cluster service's `CacheFileOwner`.
 
 ## Test fixtures (`logstest`)
 
-`logstest.Server` is the fake read tests trust. `server_test.go` pins each
-parameter, and **`testdata/kubelet.json` is how a real kubelet answers**, run on both fakes and
-on kind (`_kind_test.go`); change those first. A `kubelet` test sets `Refused` to a `StatusError`. The fake cluster service stays in `logs`' `testutil_test.go`;
-`kubelet`'s claim tests carry a smaller one.
+`logstest.Server` is the fake read tests trust. `server_test.go` pins each parameter, and
+**`testdata/kubelet.json` is how a real kubelet answers**, run on both fakes and on kind
+(`_kind_test.go`); change those first. A `kubelet` test sets `Refused` to a `StatusError`.
 `breakFile` fails a log file's statements from under the service (a raising trigger fails a write,
 a dropped table every read of it); `logstore`'s tests do the same with `refuse`, `refuseClose` and
-`alter`. A test package keeps its own copies of the one-line helpers (`at`, `line`).
+`alter`.
