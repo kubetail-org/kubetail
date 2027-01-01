@@ -19,9 +19,14 @@
 // until the connector's session is read. Each tile opens its provider's dialog;
 // *All providers* opens the list of every provider.
 import { cn } from '@kubetail/ui/lib/utils';
-import { ChevronRight, CircleCheck } from 'lucide-react';
+import { Check, ChevronRight, LayoutGrid } from 'lucide-react';
 import { useRef, useState } from 'react';
 
+import Google from '@/assets/onboarding/google.svg?react';
+import Anthropic from '@/assets/providers/anthropic.svg?react';
+import Ollama from '@/assets/providers/ollama.svg?react';
+import OpenAI from '@/assets/providers/openai.svg?react';
+import OpenRouter from '@/assets/providers/openrouter.svg?react';
 import { ChatGPTPlanDialog } from '@/components/settings/chatgpt-plan-dialog';
 import { useFirstConnectionConfirm } from '@/lib/chatgpt-plan-confirm';
 import { CHATGPT_ID, GOOGLE_ID, OPENROUTER_ID, useConnectors } from '@/lib/connectors';
@@ -41,15 +46,53 @@ type Tile = {
   served: string[];
   // Takes no key or sign-in, so the credentials cannot change what it says.
   keyless?: true;
+  // What its box draws: the provider's mark.
+  mark: React.ReactNode;
 };
 
 const TILES: Tile[] = [
-  { name: 'ChatGPT', detail: 'Sign in', opens: CHATGPT_ID, served: [CHATGPT_ID] },
-  { name: 'Anthropic', detail: 'API key', opens: 'anthropic', served: ['anthropic'] },
-  { name: 'Google', detail: 'Sign in or API key', opens: GOOGLE_ID, served: GOOGLE_PROVIDER_IDS },
-  { name: 'OpenRouter', detail: 'Sign in or API key', opens: OPENROUTER_ID, served: [OPENROUTER_ID] },
-  { name: 'Ollama', detail: 'Runs on your machine', opens: 'ollama', served: ['ollama'], keyless: true },
-  { name: 'All providers', detail: 'OpenAI, Bedrock and 8 more', served: [] },
+  {
+    name: 'ChatGPT',
+    detail: 'Sign in',
+    opens: CHATGPT_ID,
+    served: [CHATGPT_ID],
+    mark: <OpenAI aria-hidden className="size-5" />,
+  },
+  {
+    name: 'Anthropic',
+    detail: 'API key',
+    opens: 'anthropic',
+    served: ['anthropic'],
+    mark: <Anthropic aria-hidden className="size-5" />,
+  },
+  {
+    name: 'Google',
+    detail: 'Sign in or API key',
+    opens: GOOGLE_ID,
+    served: GOOGLE_PROVIDER_IDS,
+    mark: <Google aria-hidden />,
+  },
+  {
+    name: 'OpenRouter',
+    detail: 'Sign in or API key',
+    opens: OPENROUTER_ID,
+    served: [OPENROUTER_ID],
+    mark: <OpenRouter aria-hidden className="size-5" />,
+  },
+  {
+    name: 'Ollama',
+    detail: 'On device',
+    opens: 'ollama',
+    served: ['ollama'],
+    keyless: true,
+    mark: <Ollama aria-hidden className="size-5" />,
+  },
+  {
+    name: 'All providers',
+    detail: 'OpenAI, Bedrock +8',
+    served: [],
+    mark: <LayoutGrid aria-hidden strokeWidth={1.5} className="size-4.5 text-muted-foreground" />,
+  },
 ];
 
 // Providers that take a sign-in alone: served, they are connected, whatever the
@@ -117,7 +160,7 @@ export function ProviderTiles() {
   };
   return (
     <>
-      <div data-testid="provider-tiles" className="grid h-40.5 w-full grid-cols-3 grid-rows-2 gap-2.5">
+      <div data-testid="provider-tiles" className="flex gap-2.5">
         {TILES.map((tile) => {
           const state = stateOf(tile);
           // A tile not drawn yet keeps its cell, so the grid and the column do not move.
@@ -129,7 +172,7 @@ export function ProviderTiles() {
               onOpen={() => (tile.opens ? openProvider(tile.opens) : show('all'))}
             />
           ) : (
-            <div key={tile.name} data-testid="provider-tile-pending" />
+            <div key={tile.name} data-testid="provider-tile-pending" className="h-23 w-29 shrink-0" />
           );
         })}
       </div>
@@ -161,23 +204,41 @@ export function ProviderTiles() {
 
 function ProviderTile({ tile, state, onOpen }: { tile: Tile; state: TileState; onOpen: () => void }) {
   const connected = state === 'connected' || state === 'key-found';
+  // *All providers* opens the list: navigation, not a choice, so it has no border.
+  const all = !tile.opens;
   return (
     <button
       type="button"
       disabled={state === 'checking'}
       onClick={onOpen}
       className={cn(
-        'flex flex-col gap-1 rounded-xl border border-input bg-popover py-3.5 pr-3.5 pl-4 text-left shadow-[0_1px_2px_rgb(0_0_0/0.04)] outline-none hover:bg-accent focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:hover:bg-popover',
-        connected && 'border-[1.5px] border-primary',
+        'group relative flex h-23 w-29 shrink-0 flex-col items-center justify-center gap-1.5 rounded-xl pt-3 pb-2.5 outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 disabled:hover:bg-background',
+        !all && 'border border-border bg-background shadow-[0_1px_2px_rgb(0_0_0/0.04)] focus-visible:border-ring',
+        connected &&
+          'border-[1.5px] border-primary bg-info-50 hover:bg-info-50 dark:bg-primary/15 dark:hover:bg-primary/15',
       )}
     >
-      <span className="flex items-center justify-between gap-2 text-sm font-medium text-popover-foreground">
-        {tile.name}
-        {!tile.opens && <ChevronRight aria-hidden className="size-4 text-foreground" />}
+      <span
+        className={cn(
+          'flex size-9 items-center justify-center rounded-[10px] bg-card',
+          !connected && 'group-hover:bg-background',
+          state === 'checking' && 'opacity-50',
+        )}
+      >
+        {tile.mark}
       </span>
-      <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+      <span className="flex items-center gap-0.5 text-xs leading-[normal] font-medium text-foreground">
+        {tile.name}
+        {all && <ChevronRight aria-hidden className="size-3 text-foreground" />}
+      </span>
+      <span className={cn('text-[10px] leading-[normal] text-muted-foreground', connected && 'text-success')}>
         <Detail tile={tile} state={state} />
       </span>
+      {connected && (
+        <span className="absolute top-1.5 left-17.5 flex size-4 items-center justify-center rounded-full bg-primary">
+          <Check aria-hidden strokeWidth={3} className="size-2.5 text-background" />
+        </span>
+      )}
     </button>
   );
 }
@@ -185,19 +246,9 @@ function ProviderTile({ tile, state, onOpen }: { tile: Tile; state: TileState; o
 function Detail({ tile, state }: { tile: Tile; state: TileState }) {
   switch (state) {
     case 'connected':
-      return (
-        <>
-          <CircleCheck aria-hidden className="size-3.5 text-success" />
-          Connected
-        </>
-      );
+      return 'Connected';
     case 'key-found':
-      return (
-        <>
-          <CircleCheck aria-hidden className="size-3.5 text-success" />
-          API key found
-        </>
-      );
+      return 'API key found';
     case 'checking':
       return CHECKING_KEYCHAIN;
     case 'not-connected':

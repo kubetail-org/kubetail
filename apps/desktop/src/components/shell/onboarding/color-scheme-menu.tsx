@@ -22,6 +22,7 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from '@kubetail/ui/elements/dropdown-menu';
+import { cn } from '@kubetail/ui/lib/utils';
 import { type LucideIcon, Monitor, Moon, Sun } from 'lucide-react';
 
 import { type ColorSchemePreference, useColorScheme } from '@/lib/theme';
@@ -32,14 +33,15 @@ const SCHEMES: { value: ColorSchemePreference; label: string; icon: LucideIcon }
   { value: 'dark', label: 'Dark', icon: Moon },
 ];
 
-export function ColorSchemeMenu() {
+// `className` restyles the button for the surface it sits on, as the hero's translucent one.
+export function ColorSchemeMenu({ className }: { className?: string }) {
   const { preference, setPreference } = useColorScheme();
   const Picked = SCHEMES.find((s) => s.value === preference)!.icon;
   return (
     // Not modal: a modal menu's backdrop would take a drag's press from the band.
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger
-        render={<Button type="button" variant="ghost" size="icon" className="text-muted-foreground" />}
+        render={<Button type="button" variant="ghost" size="icon" className={cn('text-muted-foreground', className)} />}
         aria-label="Color scheme"
       >
         <Picked className="size-5" aria-hidden />

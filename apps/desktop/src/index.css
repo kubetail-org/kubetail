@@ -23,6 +23,8 @@
   --app-bar: #edf0f6;
   --app-bar-capsule: var(--card);
   --app-bar-tab-active: var(--background);
+  /* The tile of `AppMark`'s master for the theme, which the onboarding hero is painted in. */
+  --app-mark-tile: #456ede;
   /* A log line's colours are fancy-ansi's defaults but where the theme's background would
      drown them: white on the light one. */
   --ansi-white: #8a9099;
@@ -37,6 +39,7 @@
   --app-bar: #282e3a;
   --app-bar-capsule: #343b49;
   --app-bar-tab-active: #4a5262;
+  --app-mark-tile: #1e3a8a;
   /* Black on the dark one; white goes back to its default. */
   --ansi-black: #7a808b;
   --ansi-bright-black: #949aa5;
@@ -65,6 +68,7 @@
   --color-app-bar-capsule: var(--app-bar-capsule);
   --color-app-bar-tab-active: var(--app-bar-tab-active);
   --color-sidebar-hover: var(--sidebar-hover);
+  --color-app-mark-tile: var(--app-mark-tile);
   /* The omnibox's pill and its active tab. */
   --shadow-pill: 0 0.75px 1.5px -0.75px rgb(0 0 0 / 0.1), 0 0.75px 2.25px 0 rgb(0 0 0 / 0.1);
 
@@ -141,6 +145,18 @@
     }
     to {
       background-position: -100% 0;
+    }
+  }
+
+  /* The onboarding splash's loading bar: a segment crossing its track. */
+  --animate-splash-load: splash-load 1.2s ease-in-out infinite;
+
+  @keyframes splash-load {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(250%);
     }
   }
 }

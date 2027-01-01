@@ -188,14 +188,16 @@ describe('ProviderTiles', () => {
       'AnthropicAPI key',
       'GoogleSign in or API key',
       'OpenRouterSign in or API key',
-      'OllamaRuns on your machine',
-      'All providersOpenAI, Bedrock and 8 more',
+      'OllamaOn device',
+      'All providersOpenAI, Bedrock +8',
     ]);
     for (const t of tiles) {
       expect(t).toBeEnabled();
-      expect(t).toHaveClass('border-input');
       expect(t).not.toHaveClass('border-primary');
     }
+    // *All providers* is navigation, not a choice: it alone has no border.
+    expect(tiles.filter((t) => t.classList.contains('border-border'))).toHaveLength(5);
+    expect(tiles[5]).not.toHaveClass('border');
   });
 
   it('holds each tile until the watches that can change it answer, keeping its cell', () => {
@@ -207,15 +209,17 @@ describe('ProviderTiles', () => {
     credentials({}, false);
     const { rerender } = render(<ProviderTiles />);
     const grid = screen.getByTestId('provider-tiles');
-    expect(grid).toHaveClass('h-40.5', 'grid-rows-2');
+    expect(grid).toHaveClass('flex');
     // *All providers* reads no watch.
-    expect(drawn()).toEqual(['All providersOpenAI, Bedrock and 8 more']);
+    expect(drawn()).toEqual(['All providersOpenAI, Bedrock +8']);
     expect(within(grid).getAllByTestId('provider-tile-pending')).toHaveLength(5);
+    // A held tile keeps its size, so the row does not move.
+    expect(within(grid).getAllByTestId('provider-tile-pending')[0]).toHaveClass('h-23', 'w-29');
 
     // Ollama takes no credential, so the catalog alone settles it.
     serve([]);
     rerender(<ProviderTiles />);
-    expect(drawn()).toEqual(['OllamaRuns on your machine', 'All providersOpenAI, Bedrock and 8 more']);
+    expect(drawn()).toEqual(['OllamaOn device', 'All providersOpenAI, Bedrock +8']);
     expect(grid.children[0]).toHaveAttribute('data-testid', 'provider-tile-pending');
 
     credentials();

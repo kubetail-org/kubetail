@@ -35,11 +35,30 @@ vi.mock('@/lib/desktop-settings', () => ({
 }));
 // The screen reads the catalog and the credentials; its own suite covers it.
 vi.mock('./screen', () => ({
-  OnboardingScreen: ({ onFinish }: { onFinish: () => void }) => (
-    <button type="button" onClick={onFinish}>
-      finish
-    </button>
+  OnboardingScreen: ({ onFinish }: { onFinish: (finish: unknown) => void }) => (
+    <>
+      <button type="button" onClick={() => onFinish(null)}>
+        finish
+      </button>
+      <button type="button" onClick={() => onFinish({ question: 'Why?', clusterID: 'a' })}>
+        ask
+      </button>
+    </>
   ),
+}));
+// What the gate hands the app, as the app's layout would read it.
+const firstQuestion = vi.hoisted(() => ({ current: null as { pending: unknown; taken: () => void } | null }));
+vi.mock('@/lib/first-question', () => ({
+  FirstQuestionProvider: ({
+    value,
+    children,
+  }: {
+    value: { pending: unknown; taken: () => void };
+    children: unknown;
+  }) => {
+    firstQuestion.current = value;
+    return children;
+  },
 }));
 
 const { OnboardingGate } = await import('./gate');
@@ -159,6 +178,21 @@ describe('OnboardingGate', () => {
     act(() => settings.onUpdate!({ schemaVersion: 1, onboardingCompleted: true }));
     expect(screen.getByText('the app')).toBeInTheDocument();
     expect(settings.update).not.toHaveBeenCalled();
+  });
+
+  it('hands the app the question asked on the last step, until the app takes it', () => {
+    renderGate();
+    fireEvent.click(screen.getByRole('button', { name: 'ask' }));
+    expect(screen.getByText('the app')).toBeInTheDocument();
+    expect(firstQuestion.current?.pending).toEqual({ question: 'Why?', clusterID: 'a' });
+    act(() => firstQuestion.current!.taken());
+    expect(firstQuestion.current?.pending).toBeNull();
+  });
+
+  it('hands the app no question when onboarding ends without one', () => {
+    renderGate();
+    fireEvent.click(screen.getByRole('button', { name: 'finish' }));
+    expect(firstQuestion.current?.pending).toBeNull();
   });
 
   it('stops listening when it unmounts', () => {

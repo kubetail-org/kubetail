@@ -40,6 +40,7 @@ import { ClusterNamespacesProvider } from '@/lib/cluster-namespaces';
 import { DashboardChatTabsProvider } from '@/lib/dashboard-chat-tabs';
 import { DashboardViewProvider } from '@/lib/dashboard-view';
 import { DialogProvider } from '@/lib/dialog';
+import { useHandOffFirstQuestion } from '@/lib/first-question';
 import { IncidentsProvider } from '@/lib/incidents';
 import { LogWindowsProvider } from '@/lib/log-windows';
 import { NotificationsProvider } from '@/lib/notifications';
@@ -74,6 +75,7 @@ export function AppLayout() {
           <IncidentsProvider>
             <NotificationsProvider>
               <FixWindowCluster />
+              <FirstQuestionHandoff />
               {/* The dashboard chat's open tabs live as long as the window, so a navigation
           made while the right sidebar is closed still opens its chat's tab. */}
               <DashboardChatTabsProvider>
@@ -134,6 +136,12 @@ export function AppLayout() {
       </ChatSwitchProvider>
     </ChatOutboxProvider>
   );
+}
+
+// Inside the chat outbox, which the question's draft joins.
+function FirstQuestionHandoff() {
+  useHandOffFirstQuestion();
+  return null;
 }
 
 // A leaf of its own, so the cluster watch's batches re-render it alone, not the layout.
