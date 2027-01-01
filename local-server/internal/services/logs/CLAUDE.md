@@ -11,8 +11,7 @@ A **tail** is the cursor tail a caller opens (`TailFromCursor`, `cursorTail`,
 [`docs/read-contracts/go.md`](../../../../apps/desktop/docs/read-contracts/go.md)). A **tailer** is one
 stream's following read beneath it, shared by every tail of that stream.
 
-Each sub-package is a leaf beneath `logs`; none imports it. The root `.gitignore` ignores `logs`
-folders, so this package has its own exception there.
+Each sub-package is a leaf beneath `logs`; none imports it.
 
 ## The file (`logstore`)
 
@@ -86,7 +85,7 @@ words. The sentinels a scope raises (`ErrNoCache`, `ErrSyncing`, `ErrTooMany`) l
   (other <500) fails it; transient (5xx, 408, 429, no answer, any error with no status) is tried
   again (`logsync.Tries`); limit (`LoudSecond`, checked first) stops at a too-loud second.
 - **A backward read sizes its windows from nearby rates** (`sizing.go`) and **a page reads within
-  limits** (`limits.go`): the numbers and the reasoning are the ADR's. → [ADR: backward log reads
+  limits** (`limits.go`). → [ADR: backward log reads
   assume normal logs](../../../docs/adr/2026-10-18-backward-reads-assume-normal-logs.md).
   - A window counts each line as the body carried it, before cleaning; a rate from the file
     estimates that (`WireBytes`).
@@ -144,7 +143,8 @@ owns the log store and is the cluster service's `CacheFileOwner`.
   transient failure is such a stop, and the page names its stream.
 - **A change to a read path answers to `TestServicePagesJoinWithoutLossOrRepeat`,
   `TestTheFileKeepsItsInvariant` and `TestChangingHistoryIsReported`** (seeded, over `built`), a
-  tail's to `TestATailSendsEveryLineAcrossRestarts`.
+  tail's to `TestATailSendsEveryLineAcrossRestarts`. `restarts_and_evictions_test.go` and
+  `TestATailGoesOnPastItsDroppedChunkInAChunkOfItsOwn` (`logstore`) pin single cases.
 - **A read that reaches its backend's beginning never links**: it writes an `at_beginning` chunk
   with no link, so the hole is a lost gap. →
   [ADR: a head read never links](../../../docs/adr/2026-10-17-a-head-read-never-links.md).

@@ -965,6 +965,34 @@ func TestADemandWhoseLimitsAreSpentStillSavesOneLine(t *testing.T) {
 	assert.Equal(t, []logstore.Span{{From: posAt(10), To: posAt(11)}}, spansOf(t, reg, row))
 }
 
+// x is saved, and the node rotates it away: the log holds y and z at its timestamp, then
+// w and a later line. A demand from x whose limits are spent replaces the timestamp whole
+// and ends there, with nothing said of w. The demand from z saves w and ends Cut at it
+// (G24, G47).
+func TestADemandThatReplacesATimestampOnSpentLimitsLeavesTheNextLineDue(t *testing.T) {
+	t.Parallel()
+	x := web1Line(9)
+	y, z := logstore.Line{Pos: x.Pos, Message: "y"}, logstore.Line{Pos: x.Pos.Next(), Message: "z"}
+	w := web1Line(20)
+	reg, row := savedRegistry(t, noJanitor, servesWeb1, logstore.Fill{Lines: []logstore.Line{x}})
+	b := logstest.NewBackend(stamped(9*time.Second, "y"), stamped(9*time.Second, "z"), stamped(20*time.Second, w.Message), stamped(21*time.Second, "later"))
+	b.Refused = asStatus
+	h := limitedHandleOn(t, reg, row, b, limitsOf(kubelet.Quota{}))
+
+	o, err := h.Cover(t.Context(), Demand{At: x.Pos, From: passed(x), Want: 100, Keep: keepAll})
+	require.NoError(t, err)
+	assert.Equal(t, Outcome{Ending: Covered}, o)
+	_, lines := saved(t, reg, row)
+	assert.Equal(t, []logstore.Line{y, z}, lines)
+	assert.Equal(t, []logstore.Span{{From: y.Pos, To: z.Pos}}, spansOf(t, reg, row))
+
+	o, err = h.Cover(t.Context(), Demand{At: z.Pos, From: passed(z), Want: 100, Keep: keepAll})
+	require.NoError(t, err)
+	assert.Equal(t, Outcome{Ending: Cut, Edge: &w.Pos, Cause: errSpent, Proved: []Proved{{From: z.Pos.Next(), To: w.Pos.Prev()}}}, o)
+	_, lines = saved(t, reg, row)
+	assert.Equal(t, []logstore.Line{y, z, w}, lines)
+}
+
 // A demand from 10:00:00 whose log holds over a kilobyte at 10:00:05, the loud limit,
 // saves the lines before that second and those of it read before the limit, and ends
 // Cut, too loud, past every line of the second: at its last nanosecond's last place.
