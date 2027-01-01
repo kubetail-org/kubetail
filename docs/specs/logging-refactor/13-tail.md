@@ -65,9 +65,8 @@ now.
 
 - A `Seen` entry older than the start still applies: its instance reads past that line. A page
   reads such an entry from the window's edge (step 10), and a tail does not.
-- **A tail takes `Seen` beside a cursor whose window has a counted `After`**, which a page
-  refuses ([step 10](10-padding-and-seen.md)). The tail drops the padding before it checks
-  `Seen`, so every tail it opens can be resumed.
+- **A tail takes `Seen` beside a cursor whose window has a padding.** The tail drops the padding
+  before it checks `Seen`, so every tail it opens can be resumed.
 
 ### 3. Catch up
 
@@ -291,7 +290,7 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 4. The response echoes the request as it ran and its `ResolvedAt`. (G36)
 5. `web-1`'s node clock is five minutes behind. A tail opened from the current time as `Since`,
    with `web-1`'s last line as `Seen`, sends `web-1`'s next line. (G43)
-6. A tail from a `Follow` whose window has a counted `After` sends lines and drops. A tail from
+6. A tail from a `Follow` whose window has a padding sends lines and drops. A tail from
    the same cursor with `Seen` is not refused, and sends the next line. (G36, G43)
 7. A tail drops while it catches up, after a line of `web-1`'s instance B and before any of
    instance A, whose lines are stamped later. A tail opened from the same start with B's line as

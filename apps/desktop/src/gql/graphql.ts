@@ -332,9 +332,9 @@ export type IncidentTriageVerdict =
  */
 export type LogsFetchInput = {
   after?: LogsPaddingInput | null | undefined;
-  /** The window's padding past each bound. */
+  /** The window's padding past each bound. Beside a `cursor`, `lines` alone, sent again with each. */
   before?: LogsPaddingInput | null | undefined;
-  /** A page's `prev`, `next` or `follow` as it came. It holds the scope and the window, so sending either beside it is refused. */
+  /** A page's `prev`, `next` or `follow` as it came. It holds the scope and the window, so sending either beside it is refused, but for a padding's `lines`, which it never holds. */
   cursor?: string | null | undefined;
   /** The view's exclusions, each a `LogExclusion`'s `token`, with a cursor or without: an instance here or in the cursor is not read. One the server did not write is refused as `cursor-invalid`. */
   excluded?: Array<string> | null | undefined;
@@ -347,16 +347,21 @@ export type LogsFetchInput = {
   /** 1 to 500; null or 0 is the server's default. */
   pageSize?: number | null | undefined;
   scope?: LogsScopeInput | null | undefined;
-  /** A line the caller has of each container, by its `cursor`: with `First`, or beside a `next` or `follow`, that container reads from strictly past it; with `Last`, from strictly before it. Every other container reads from the window's edge, or from where the page left it beside a `cursor`. A first page from `Last` with `seen` hands each entry on in its `prev`, moved back as its container is read, so a container whose clock runs behind never reads past it. Refused with padding on a first page, beside a `prev`, and beside a cursor whose `after` is a count. */
+  /** A line the caller has of each container, by its `cursor`: with `First`, or beside a `next` or `follow`, that container reads from strictly past it; with `Last`, from strictly before it. Every other container reads from the window's edge, or from where the page left it beside a `cursor`. A first page from `Last` with `seen` hands each entry on in its `prev`, moved back as its container is read, so a container whose clock runs behind never reads past it. Refused with padding on a first page, and beside a `prev`. */
   seen?: Array<string> | null | undefined;
   /** The range's bounds, each including every line at that moment. Null is open. */
   since?: string | null | undefined;
   until?: string | null | undefined;
 };
 
-/** How far the window extends past one end of the range, to show the lines around it: a number of lines, or a span as an ISO 8601 duration such as `PT5M`, at most seven days. Give one. */
+/**
+ * How far the window extends past one end of the range, to show the lines around it. At most one
+ * field is set.
+ */
 export type LogsPaddingInput = {
+  /** The number of lines nearest that end, at most 100. They are around the range, not around each match, and the grep does not apply to them. The count is over every source, merged by time. They come on the page that reaches that end, past its `pageSize`, and a `padding-short` notice says why there are fewer. */
   lines?: number | null | undefined;
+  /** An ISO 8601 duration such as `PT5M`, at most seven days. */
   span?: string | null | undefined;
 };
 

@@ -35,9 +35,9 @@ func TestAWindowThatCannotBeReadIsRefused(t *testing.T) {
 		code refusal.Code
 	}{
 		{"since after until", Window{Since: timeAt(5 * time.Second), Until: timeAt(3 * time.Second)}, refusal.CodeInvalidRange},
-		{"lines and a span", Window{Before: Padding{Lines: 1, Span: time.Second}}, refusal.CodeConflictingParameters},
+		{"a count of lines", Window{After: Padding{Lines: 1}}, refusal.CodeBadPadding},
+		{"a count and a span", Window{Before: Padding{Lines: 1, Span: time.Second}}, refusal.CodeBadPadding},
 		{"a negative count", Window{After: Padding{Lines: -1}}, refusal.CodeBadPadding},
-		{"too many lines", Window{After: Padding{Lines: MaxPageSize + 1}}, refusal.CodeBadPadding},
 		{"a negative span", Window{Before: Padding{Span: -time.Second}}, refusal.CodeBadPadding},
 		{"too long a span", Window{Before: Padding{Span: MaxPaddingSpan + time.Second}}, refusal.CodeBadPadding},
 	} {
@@ -48,7 +48,7 @@ func TestAWindowThatCannotBeReadIsRefused(t *testing.T) {
 		})
 	}
 	assert.NoError(t, checkWindow(Window{Since: timeAt(time.Second), Until: timeAt(time.Second)}), "one moment is a range")
-	assert.NoError(t, checkWindow(Window{Before: Padding{Lines: MaxPageSize}, After: Padding{Span: MaxPaddingSpan}}))
+	assert.NoError(t, checkWindow(Window{Before: Padding{Span: MaxPaddingSpan}, After: Padding{Span: MaxPaddingSpan}}))
 }
 
 // A window with no padding starts and ends at its bounds, each including its moment,

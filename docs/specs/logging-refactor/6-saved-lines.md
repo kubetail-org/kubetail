@@ -64,8 +64,7 @@ Example: the file holds 10:00:00 to 10:00:09 and 10:00:30 to 10:00:39. A demand 
   goes on from them.
 - **A walk has a byte budget** (`settings.walkBudget`). One that spends it stops Cut at its last
   line, and the page ends there with more to read. One that spends it on the last line before
-  its far bound stops Far. The read of a first page's counted padding behind takes none: its
-  count bounds it (step 10).
+  its far bound stops Far.
 - **A chunk evicted between two walks is a gap on the second**, and is demanded again.
 
 ## Tasks

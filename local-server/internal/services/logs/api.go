@@ -34,8 +34,10 @@ const (
 	// plus the ellipsis clean writes, so a line the file cut arrives whole at the
 	// default cap.
 	MaxMessageBytesCap = logline.MaxMessage + len("…")
-	// MaxPaddingSpan is the most a span of padding may be.
-	MaxPaddingSpan = 7 * 24 * time.Hour
+	// MaxPaddingSpan is the most a span of padding may be, and MaxPaddingLines the most
+	// lines.
+	MaxPaddingSpan  = 7 * 24 * time.Hour
+	MaxPaddingLines = 100
 )
 
 // PageFrom is where a window's first page comes from.
@@ -47,8 +49,10 @@ const (
 )
 
 // Padding is how far a window extends past one end of its range, to show the
-// lines around it: a number of lines or a span of time. At most one is set; both
-// zero means none.
+// lines around it: a number of lines, up to MaxPaddingLines, or a span of time, up to
+// MaxPaddingSpan, at most one set and zero for none. Lines are the nearest the range over
+// every container, whatever the grep, on the page that reaches that end of it. Fetch reads
+// them as pages of their own; a page cursor never holds a count.
 type Padding struct {
 	Lines int
 	Span  time.Duration
@@ -65,14 +69,18 @@ type Window struct {
 // for people. It is about this page alone; a continuation carries none forward,
 // and raises its own. Stream is the container it names, nil for none. Reason is
 // why a stream-skipped notice skipped its container, or why a padding-short
-// notice's padding ended, empty on every other. Exclusion is set on a
-// stream-excluded notice alone: the instance the page or tail excluded.
+// notice's padding ended where a limit or a failed read ended it, empty on every other.
+// Exclusion is set on a stream-excluded notice alone: the instance the page or tail
+// excluded. Dir is set on the padding-short notice of a count, and on the stream-excluded
+// notice of an instance only a read of context left out, as the side read: Older for
+// Before, Newer for After. It is empty on every other.
 type Notice struct {
 	Code      refusal.Code
 	Message   string
 	Stream    *refusal.Stream
 	Reason    refusal.Code
 	Exclusion *Exclusion
+	Dir       logline.Direction
 }
 
 // FetchRequest is one page. A first page sets Scope, what is read, Window, when, and
@@ -82,8 +90,10 @@ type Notice struct {
 // Cursor, one of a page's Prev, Next or Follow as it came: the cursor holds the
 // scope and the window. Beside a Next or Follow it may set Seen, merged into the
 // cursor's entries, the newer line standing. An entry outside the window positions
-// nothing. PageSize is the lines a page holds, 1 to MaxPageSize, 0 for
-// DefaultPageSize. MaxMessageBytes cuts each message, 0 for the service's own cap.
+// nothing. Beside any Cursor, Before and After may each be a number of lines, which no
+// cursor holds, so a caller sends them again with each. PageSize is the lines of the range a
+// page holds, 1 to MaxPageSize, 0 for DefaultPageSize; lines of context are past it.
+// MaxMessageBytes cuts each message, 0 for the service's own cap.
 // MaxPageBytes caps the sum of a page's messages, 0 for MaxPageBytesCap. The three
 // are read on every page.
 // ForModel, read on every page too, passes each message through logline.ForModel
@@ -118,13 +128,16 @@ type Page struct {
 }
 
 // FetchResponse is one page of the window, oldest first. Request is the request as it
-// ran: defaults filled, caps applied, and for a continuation the Scope and Window
-// the page cursor holds. ResolvedAt is the first page's clock. Notices is never
-// nil: empty with nothing to say. Excluded is every exclusion in effect, the
-// request's, its cursor's and the page's own, nil with none. One of an instance the
-// view no longer reads is in effect nowhere, and is left out. Dir is the way the page
-// read: a page of fewer lines keeps those at the end it read from, the oldest going
-// Newer and the newest going Older.
+// ran: defaults filled, caps applied, ServerUID the server the page read, and for a
+// continuation the Scope and Window the page cursor holds. Its Before and After keep a
+// number of lines as asked, read or not; a line of context is one stamped outside the
+// echoed bounds. ResolvedAt is the first page's clock. Notices is never nil: empty with
+// nothing to say. Excluded is every exclusion in effect, the request's, its cursor's and
+// the page's own, nil with none. An instance only the read of a counted padding left out is
+// not in it, nor in the page's cursors: its stream-excluded notice alone names it. One of
+// an instance the view no longer reads is in effect nowhere, and is left out. Dir is the
+// way the page read: a page of fewer lines keeps those at the end it read from, the oldest
+// going Newer and the newest going Older.
 type FetchResponse struct {
 	Request    FetchRequest
 	ResolvedAt time.Time
@@ -133,6 +146,9 @@ type FetchResponse struct {
 	Records    []logline.Record
 	Notices    []Notice
 	Excluded   []Exclusion
+	// bytesCut is whether MaxPageBytes left out a line the page would otherwise show,
+	// which a side of counted context reports as its read limit.
+	bytesCut bool
 }
 
 // TailRequest is one tail. It starts from Since, that moment's lines included, or from

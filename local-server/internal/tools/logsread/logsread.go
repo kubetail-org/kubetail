@@ -16,7 +16,9 @@
 // checks the call's scope against the mirror as LogsView does, reads one page of
 // its window through the log service, or the page a printed token names, and
 // answers the page as a sample whose header prints the tokens to read on with. The
-// call's action keeps what the model read. It asks no one.
+// service reads the lines of context a call counts around the range, and the tool trims
+// those that do not fit the answer. The call's action keeps what the model read. It asks
+// no one.
 package logsread
 
 import (
@@ -109,8 +111,8 @@ func (t *Tool) Action(json.RawMessage, string) (tools.Action, error) {
 }
 
 // RunShown reads one page, the first of the call's window or the one its cursor
-// names, and answers the sample with what the model read as the action. A first
-// page resolves its scope against the mirror; a cursor's holds the scope as the
+// names, with the lines of context the call counts around the range, and answers the
+// sample with what the model read as the action. A first page resolves its scope against the mirror; a cursor's holds the scope as the
 // read that printed it resolved it, which resolving again could change. A refusal
 // names what to change and never the model's text.
 func (t *Tool) RunShown(ctx context.Context, rt tools.Runtime, raw json.RawMessage) (string, bool, *tools.Action) {
@@ -130,6 +132,15 @@ func (t *Tool) RunShown(ctx context.Context, rt tools.Runtime, raw json.RawMessa
 	defer cancel()
 	req := in.request(view.LogsScopeInput)
 	req.ServerUID = rt.ServerUID
+	// The range is read alone until it fits, then once with its context: a slow side must
+	// not spend the deadline of a range that is still to be read again.
+	before, after := req.Before, req.After
+	req.Before.Lines, req.After.Lines = 0, 0
+	limit := t.inlineLimit
+	counted := before.Lines > 0 || after.Lines > 0
+	if counted {
+		limit -= contextReserve
+	}
 	for {
 		resp, err := t.logs.Fetch(readCtx, rt.ClusterID, req)
 		switch {
@@ -141,21 +152,34 @@ func (t *Tool) RunShown(ctx context.Context, rt tools.Runtime, raw json.RawMessa
 		case err != nil:
 			return logsinput.RefusalIn(rt, err), true, nil
 		}
+		// A chat's run reads whichever server the cluster reaches, but one call reads one:
+		// the range's rereads and its context are pinned to the server its first read met.
+		req.ServerUID = resp.Request.ServerUID
 		s := sampleOf(resp)
 		header := s.header(in, notes)
-		if text := s.output(header); len(text) <= t.inlineLimit {
+		if len(s.output(header)) <= limit {
+			if counted {
+				req.Before, req.After = before, after
+				if s, err = t.withContext(readCtx, rt.ClusterID, req, s, func(s sample) string { return s.header(in, notes) }); err != nil {
+					return logsinput.RefusalIn(rt, err), true, nil
+				}
+			}
 			read := s.action()
-			return text, false, &tools.Action{Description: in.Description, LogsRead: &read}
+			return s.output(s.header(in, notes)), false, &tools.Action{Description: in.Description, LogsRead: &read}
 		}
 		// The header's tokens are printed whole, a line per stream each, so a wide
 		// page's lines get what the header leaves of the limit: the page is read again
 		// with as many lines as fit, which its request line then prints. The count is
 		// always under the page's, so the loop ends.
-		fit := s.fitting(t.inlineLimit - len(header))
+		fit := s.fitting(s.records, s.resp.Dir, limit-len(header))
 		if fit == 0 && len(s.records) <= 1 {
 			// Not one line fits beside the header. A token cut to fit reads on from
 			// nowhere, so the page is refused.
-			return logsinput.Result(map[string]any{"error": "too-large", "message": tooLarge}), true, nil
+			message := tooLarge
+			if counted {
+				message += ", or drop before and after, whose notices need room too"
+			}
+			return logsinput.Result(map[string]any{"error": "too-large", "message": message}), true, nil
 		}
 		// A page of one line prints shorter tokens than this one, so it is tried
 		// before the page is refused.

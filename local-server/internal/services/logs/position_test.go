@@ -168,62 +168,6 @@ func TestALiveWindowsNewestPageReadOlderSetsFollow(t *testing.T) {
 	assert.Equal(t, map[InstanceKey]position{keyOf(webStream): positionAt(webStream, 5), keyOf(web2Stream): seen}, follow.positions)
 }
 
-// The Follow of a newest page read older that read its counted After behind owes what
-// the After still owes, or holds the edge the page found of it (G3, G5).
-func TestANewestPagesFollowOwesItsCountedAfter(t *testing.T) {
-	t.Parallel()
-	c := liveFrom(logline.Older, nil)
-	c.window.Until, c.window.After = timeAt(2*time.Minute), Padding{Lines: 3}
-	c.start, c.fromLast = c.window.edgeBehind(logline.Older), true
-	results := []readerResult{readerRead(webStream, stopFar, 5)}
-	results[0].first = &results[0].passed[0]
-
-	now := at(time.Minute)
-	short := c
-	short.passedAfter = 1
-	owing := decoded(t, short.nextCursors(results, results[0].records, nil, true, false, c.excluded, now).Follow)
-	assert.Equal(t, 2, owing.owedIn(logline.Newer))
-	assert.Nil(t, owing.padEdge)
-
-	full := c
-	full.passedAfter, full.padEdge = 3, &paddingEdge{after: true}
-	found := decoded(t, full.nextCursors(results, results[0].records, nil, true, false, c.excluded, now).Follow)
-	assert.Equal(t, 0, found.owedIn(logline.Newer))
-	assert.Equal(t, full.padEdge, found.padEdge, "the window is live till its Until")
-}
-
-// A counted After the newest page read older finds short still owes the rest on the
-// way back: paged older through Prev and newer again, the pages show the one line it
-// found and poll for the two it owes (G3, G5).
-func TestACountedAfterFoundShortIsOwedBackThroughPrev(t *testing.T) {
-	t.Parallel()
-	c := liveFrom(logline.Older, nil)
-	now := at(10 * time.Second)
-	c.window.Until, c.window.After, c.window.resolvedAt = timeAt(4*time.Second), Padding{Lines: 3}, now
-	c.start, c.fromLast = c.window.edgeBehind(logline.Older), true
-	// The first page found one line of the After, which it stands behind.
-	c.passedAfter = 1
-	newest := []readerResult{readerRead(webStream, stopFull, 5, 3, 2)}
-	newest[0].first = &newest[0].passed[0]
-	shown := newest[0].records[:2]
-
-	page := c.nextCursors(newest, shown, cutAfter(newest, shown[1]), true, false, c.excluded, now)
-	assert.Equal(t, 2, decoded(t, page.Follow).owedIn(logline.Newer))
-	prev := decoded(t, page.Prev)
-	assert.Equal(t, 3, prev.owedIn(logline.Newer), "the page left the After, which owes its count from the range")
-
-	older := []readerResult{readerRead(webStream, stopEnd, 2)}
-	older[0].first = &older[0].passed[0]
-	next := decoded(t, prev.nextCursors(older, older[0].records, nil, false, false, prev.excluded, now).Next)
-	assert.Equal(t, 3, next.owedIn(logline.Newer))
-
-	newer := []readerResult{readerRead(webStream, stopFar, 2, 3, 5)}
-	newer[0].first = &newer[0].passed[0]
-	last := next.nextCursors(newer, newer[0].records, nil, false, false, next.excluded, now)
-	assert.Nil(t, last.Next)
-	assert.Equal(t, 2, decoded(t, last.Follow).owedIn(logline.Newer), "the window stays live for the two lines it owes")
-}
-
 // An instance leaves the counted padding behind once the page shows every line its
 // reader found there: its position inside the padding is dropped, and it reads on from
 // the range's bound. One with a padding line the page left out keeps its position, so
@@ -971,8 +915,7 @@ func TestAPageTowardAPaddingsEdgeEndsAtItsLine(t *testing.T) {
 }
 
 // A page cut inside the counted padding behind it that shows more of its lines than
-// the pages passed, one of them written late, has passed none, and its cursor still
-// decodes (G3, G12).
+// the pages passed, one of them written late, has passed none (G3, G12).
 func TestACursorHasPassedNoFewerThanNoneOfTheCountedPaddingBehind(t *testing.T) {
 	t.Parallel()
 	c := newerFrom(map[InstanceKey]position{keyOf(webStream): positionAt(webStream, 0)})
@@ -987,8 +930,6 @@ func TestACursorHasPassedNoFewerThanNoneOfTheCountedPaddingBehind(t *testing.T) 
 
 	require.True(t, ok)
 	assert.Zero(t, next.passedBefore)
-	_, err := decodeCursor(next.encode())
-	require.NoError(t, err)
 }
 
 // At the first moment a line can be stamped at, the place before its every line going
@@ -1003,8 +944,8 @@ func TestAPlaceBeforeTheFirstMomentDoesNotWrap(t *testing.T) {
 	assert.Equal(t, first, stepIn(logline.Newer, before))
 
 	c := newerFrom(map[InstanceKey]position{keyOf(webStream): {Cursor: webStream.instanceCursor().At(before), atCut: true}})
-	c.window.Since, c.window.Before, c.window.resolvedAt = timeAt(4*time.Second), Padding{Lines: 1}, closed
-	c.start, c.padEdge = c.window.edgeBehind(logline.Newer), beforeEdge(nil, 0)
+	c.window.resolvedAt = closed
+	c.start = c.window.edgeBehind(logline.Newer)
 	again, err := decodeCursor(c.encode())
 	require.NoError(t, err)
 	assert.Equal(t, c.positions, again.positions)

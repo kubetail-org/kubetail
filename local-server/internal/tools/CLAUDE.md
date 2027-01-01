@@ -169,12 +169,13 @@ beneath), whose `Logs` is a real log service over a fake API server. The service
   **A source the mirror does not hold yet opens**: a view waits for it. A refusal is one JSON line
   with a code, never the model's text.
 - **LogsRead is the model's read of a window of logs, a page at a time.** `Shown` and `Bounded`
-  (30 s; the page's own deadline is 25 s, past which it answers `timed-out`), never `Gated`. A
-  `cursor` call sends the token and the caps alone, since the token holds the scope as the read
-  that printed it resolved it. **Every page is asked with `ForModel`**, so the service redacts each
-  message before it cuts it; a page token is printed whole after the redaction. Its action holds the
-  window as it ran, the lines the model read, and `viewAround`, the scope's view at its first line's
-  moment, unpinned. → [ADR: a log read is a window over a range](../../../apps/desktop/docs/adr/2026-10-23-a-log-read-is-a-window-over-a-range.md),
+  (30 s, its reads 25 s), never `Gated`. A `cursor` call sends the token, which holds the
+  scope, the caps and counts of context. **The service reads the lines a count asks for**; the
+  tool trims past its inline limit (`context.go`). **Every page is asked with
+  `ForModel`**, so a message is redacted, then cut; a token prints whole. Its action is the
+  window, the lines, and `viewAround`, the view at the first. →
+  [ADR: a read is a window](../../../apps/desktop/docs/adr/2026-10-23-a-log-read-is-a-window-over-a-range.md),
+  [its context](../../../apps/desktop/docs/adr/2027-01-01-count-a-log-pages-context-above-the-page-engine.md),
   [the model reads logs](../../../apps/desktop/docs/security/2026-10-17-the-model-reads-logs.md).
 - **LogsWatch is a follow of a scope that runs as a background task and wakes the model once, when
   it ends.** `Shown` and `Bounded` (30 s), never `Gated`. A watch starts now, at `since`, or from a

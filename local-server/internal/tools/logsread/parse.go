@@ -33,8 +33,8 @@ const (
 const momentForms = "an RFC 3339 time at any precision, or an ISO 8601 duration back from now such as PT15M"
 
 // input is one call's arguments: the scope's, the window and the end the first
-// page comes from, or the cursor a read printed, nil for none; and the caps every
-// page names.
+// page comes from, or the cursor a read printed, nil for none, whose window holds a
+// number of lines of padding alone; and the caps every page names.
 type input struct {
 	logsinput.Input
 	window   logs.Window
@@ -70,8 +70,8 @@ func parse(raw json.RawMessage, now time.Time) (input, error) {
 		return input{}, err
 	}
 	if cursor != "" {
-		if in.NamesScope() || since != "" || until != "" || in.window != (logs.Window{}) || pageFrom != "" {
-			return input{}, logsinput.BadInput("cursor", "a token already names the sources, filters, grep, range, padding and page_from: send it with page_size, max_message_bytes and max_page_bytes alone")
+		if in.NamesScope() || since != "" || until != "" || in.window.Before.Span > 0 || in.window.After.Span > 0 || pageFrom != "" {
+			return input{}, logsinput.BadInput("cursor", "a token already names the sources, filters, grep, range, a padding of time and page_from: send it alone, or with page_size, max_message_bytes, max_page_bytes, and before or after as a number of lines")
 		}
 		in.cursor = &cursor
 		return in, nil
@@ -109,13 +109,13 @@ func momentOf(s string, now time.Time, end logsinput.End, field string) (*time.T
 }
 
 // request is the page the call reads: a first page of the scope view resolved
-// to, or the cursor alone, each with the caps and for the model.
+// to, or the cursor with its counts of context, each with the caps and for the model.
 func (in input) request(view logs.Scope) logs.FetchRequest {
-	req := logs.FetchRequest{PageSize: in.pageSize, MaxMessageBytes: in.maxMessageBytes, MaxPageBytes: in.maxPageBytes, ForModel: true}
+	req := logs.FetchRequest{Window: in.window, PageSize: in.pageSize, MaxMessageBytes: in.maxMessageBytes, MaxPageBytes: in.maxPageBytes, ForModel: true}
 	if in.cursor != nil {
 		req.Cursor = in.cursor
 		return req
 	}
-	req.Scope, req.Window, req.PageFrom = view, in.window, in.pageFrom
+	req.Scope, req.PageFrom = view, in.pageFrom
 	return req
 }

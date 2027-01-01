@@ -76,18 +76,16 @@ func sincePastClock(w Window, resolvedAt time.Time) bool {
 }
 
 // checkWindow refuses a window that cannot be read: Since after Until is
-// invalid-range; padding with both a count and a span is conflicting-parameters; a
-// count over MaxPageSize lines or a span over MaxPaddingSpan is bad-padding.
+// invalid-range; padding with a count of lines, or with a span that is negative or over
+// MaxPaddingSpan, is bad-padding.
 func checkWindow(w Window) error {
 	if w.Since != nil && w.Until != nil && w.Since.After(*w.Until) {
 		return refusal.New(refusal.CodeInvalidRange, "since is after until")
 	}
 	for _, p := range []Padding{w.Before, w.After} {
 		switch {
-		case p.Lines != 0 && p.Span != 0:
-			return refusal.New(refusal.CodeConflictingParameters, "padding is a number of lines or a span of time, not both")
-		case p.Lines < 0 || p.Lines > MaxPageSize:
-			return refusal.New(refusal.CodeBadPadding, fmt.Sprintf("padding is between 0 and %d lines", MaxPageSize))
+		case p.Lines != 0:
+			return refusal.New(refusal.CodeBadPadding, "padding is a span of time")
 		case p.Span < 0 || p.Span > MaxPaddingSpan:
 			return refusal.New(refusal.CodeBadPadding, fmt.Sprintf("padding is a span between 0 and %s", MaxPaddingSpan))
 		}

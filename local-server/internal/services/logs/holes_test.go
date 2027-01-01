@@ -895,11 +895,11 @@ func TestAPageTurnedBackGivesTheHoleAgainWithItsLine(t *testing.T) {
 	assert.Equal(t, holeFrom(9, 40), back.Records[0].Gap)
 }
 
-// A first page from the end, with a counted After of one line, gives the lines below
-// a lost gap of one instance, while the padding's one line is another's. No line in
-// the window carries the hole, so the page names it, whether or not a line of the
-// instance past the gap lies at the padding's edge (G3, G21).
-func TestAHoleBelowALineThePaddingLeftOutIsNamed(t *testing.T) {
+// A first page from the end, whose padding of a second ends at 10:00:05, gives the lines
+// below a lost gap of one instance. That instance's first line past the gap carries the
+// hole where it lies on the padding's edge. Where it lies past the edge no line in the
+// window carries the hole, so the page names it (G3, G21).
+func TestAHoleAtAPaddingsEdgeIsCarriedOrNamed(t *testing.T) {
 	t.Parallel()
 	span := func(seconds ...int) logstore.Fill {
 		var lines []logstore.Line
@@ -908,19 +908,21 @@ func TestAHoleBelowALineThePaddingLeftOutIsNamed(t *testing.T) {
 		}
 		return logstore.Fill{Lines: lines, AtBeginning: true}
 	}
-	web2 := web2Stream
-	web2.gen.state, web2.current = stateRunning, web2.gen.instance
 	for _, tc := range []struct {
 		name       string
 		web1, web2 []logstore.Fill
 		seconds    []int
-		holed      stream
-		hole       *logline.Gap
+		holes      []*logline.Gap
+		notices    []Notice
 	}{
-		// The padding ends at web-2's 10:00:05, short of web-1's 10:00:06.
-		{"past the edge", []logstore.Fill{span(1, 2), span(6, 7)}, []logstore.Fill{span(3, 5, 8)}, []int{1, 2, 3, 5}, web1Stream(), holeFrom(2, 6)},
-		// The padding is web-1's 10:00:05, and web-2's 10:00:05 is left out.
-		{"at the edge", []logstore.Fill{span(3, 5, 8)}, []logstore.Fill{span(1, 2), span(5, 6, 7)}, []int{1, 2, 3, 5}, web2, holeFrom(2, 5)},
+		{
+			"past the edge", []logstore.Fill{span(1, 2), span(6, 7)}, []logstore.Fill{span(3, 5, 8)},
+			[]int{1, 2, 3, 5}, []*logline.Gap{nil, nil, nil, nil}, []Notice{holeNotice(web1Stream().lineKey(), *holeFrom(2, 6))},
+		},
+		{
+			"on the edge", []logstore.Fill{span(3, 5, 8)}, []logstore.Fill{span(1, 2), span(5, 6, 7)},
+			[]int{1, 2, 3, 5, 5}, []*logline.Gap{nil, nil, nil, nil, holeFrom(2, 5)}, []Notice{},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -929,12 +931,12 @@ func TestAHoleBelowALineThePaddingLeftOutIsNamed(t *testing.T) {
 			seed(t, svc, f, rowOf("web-1", "app"), tc.web1...)
 			seed(t, svc, f, rowOf("web-2", "app"), tc.web2...)
 
-			resp, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, PageFrom: PageFromLast, Until: timeAt(4 * time.Second), After: Padding{Lines: 1}})
+			resp, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, PageFrom: PageFromLast, Until: timeAt(4 * time.Second), After: Padding{Span: time.Second}})
 			require.NoError(t, err)
 
 			assert.Equal(t, tc.seconds, secondsOf(resp.Records))
-			assert.Equal(t, []*logline.Gap{nil, nil, nil, nil}, holesOf(resp.Records))
-			assert.Equal(t, []Notice{holeNotice(tc.holed.lineKey(), *tc.hole)}, resp.Notices)
+			assert.Equal(t, tc.holes, holesOf(resp.Records))
+			assert.Equal(t, tc.notices, resp.Notices)
 		})
 	}
 }

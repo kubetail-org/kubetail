@@ -4177,7 +4177,7 @@ func TestLogsFetchAnswersAFirstPage(t *testing.T) {
 	}
 	fake := &fakeLogs{page: logs.FetchResponse{
 		Request: logs.FetchRequest{
-			Scope: scope, Window: logs.Window{Since: &stamp, Before: logs.Padding{Lines: 10}, After: logs.Padding{Span: 5 * time.Minute}},
+			Scope: scope, Window: logs.Window{Since: &stamp, Before: logs.Padding{Span: 10 * time.Second}, After: logs.Padding{Span: 5 * time.Minute}},
 			PageFrom: logs.PageFromFirst, PageSize: 100, MaxMessageBytes: 16387, MaxPageBytes: 1 << 20,
 		},
 		ResolvedAt: stamp.Add(time.Hour),
@@ -4189,25 +4189,62 @@ func TestLogsFetchAnswersAFirstPage(t *testing.T) {
 	defer srv.Close()
 
 	data, errs := mutation(t, srv.URL, `{ logsFetch(id: "7", request: {scope: `+logsScope+`, since: "2026-10-08T10:00:00Z",
-		before: {lines: 10}, after: {span: "PT300S"}, pageFrom: First}) {
+		before: {span: "PT10S"}, after: {span: "PT300S"}, pageFrom: First}) {
 		request { sources { name } grep since until before { lines span } after { lines span } pageFrom pageSize maxMessageBytes maxPageBytes }
 		resolvedAt page { prev next follow } records { message truncatedBytes cursor } notices { code message } } }`)
 
 	require.Empty(t, errs)
 	assert.Equal(t, logs.FetchRequest{
-		Scope: scope, Since: &stamp, Before: logs.Padding{Lines: 10}, After: logs.Padding{Span: 5 * time.Minute},
+		Scope: scope, Since: &stamp, Before: logs.Padding{Span: 10 * time.Second}, After: logs.Padding{Span: 5 * time.Minute},
 		PageFrom: logs.PageFromFirst,
 	}, fake.fetched)
 	page := data["logsFetch"].(map[string]any)
 	assert.Equal(t, map[string]any{
 		"sources": []any{map[string]any{"name": "web"}}, "grep": "error", "since": "2026-10-08T10:00:00Z", "until": nil,
-		"before": map[string]any{"lines": float64(10), "span": ""}, "after": map[string]any{"lines": float64(0), "span": "PT5M"},
+		"before": map[string]any{"lines": float64(0), "span": "PT10S"}, "after": map[string]any{"lines": float64(0), "span": "PT5M"},
 		"pageFrom": "First", "pageSize": float64(100), "maxMessageBytes": float64(16387), "maxPageBytes": float64(1 << 20),
 	}, page["request"])
 	assert.Equal(t, "2026-10-08T11:00:00Z", page["resolvedAt"])
 	assert.Equal(t, map[string]any{"prev": nil, "next": "next-cursor", "follow": nil}, page["page"])
 	assert.Equal(t, []any{map[string]any{"message": "hello", "truncatedBytes": float64(3), "cursor": logsLine(stamp).Cursor()}}, page["records"])
 	assert.Equal(t, []any{map[string]any{"code": "padding-short", "message": "fewer lines before"}}, page["notices"])
+}
+
+// A padding counted in lines reaches the service as asked, and the page comes back with its
+// lines and the echoed count.
+func TestLogsFetchAnswersLinesOfContext(t *testing.T) {
+	stamp := time.Date(2026, 10, 8, 10, 0, 0, 0, time.UTC)
+	window := logs.Window{Since: &stamp, Until: &stamp, Before: logs.Padding{Lines: 2}}
+	fake := &fakeLogs{page: logs.FetchResponse{
+		Request: logs.FetchRequest{Window: window},
+		Records: []logline.Record{*logsLine(stamp.Add(-2)), *logsLine(stamp.Add(-1)), *logsLine(stamp)},
+	}}
+	srv := httptest.NewServer(graph.NewServer(context.Background(), &graph.Resolver{Logs: fake}))
+	defer srv.Close()
+
+	data, errs := mutation(t, srv.URL, `{ logsFetch(id: "7", request: {scope: `+logsScope+`, since: "2026-10-08T10:00:00Z", until: "2026-10-08T10:00:00Z",
+		before: {lines: 2}, pageFrom: Last}) { request { before { lines span } } records { timestamp } } }`)
+
+	require.Empty(t, errs)
+	assert.Equal(t, window, fake.fetched.Window)
+	assert.Equal(t, map[string]any{
+		"request": map[string]any{"before": map[string]any{"lines": float64(2), "span": ""}},
+		"records": []any{
+			map[string]any{"timestamp": "2026-10-08T09:59:59.999999998Z"}, map[string]any{"timestamp": "2026-10-08T09:59:59.999999999Z"},
+			map[string]any{"timestamp": "2026-10-08T10:00:00Z"},
+		},
+	}, data["logsFetch"])
+}
+
+// A tail takes no padding: its input has no field for one.
+func TestLogsTailTakesNoPadding(t *testing.T) {
+	srv := httptest.NewServer(graph.NewServer(context.Background(), &graph.Resolver{Logs: &fakeLogs{}}))
+	defer srv.Close()
+
+	_, errs := mutation(t, srv.URL, `subscription { logsTail(id: "7", request: {cursor: "c", before: {lines: 2}}) { type } }`)
+
+	require.Len(t, errs, 1)
+	assert.Equal(t, "GRAPHQL_VALIDATION_FAILED", errs[0].Extensions["code"])
 }
 
 // A continuation's cursor reaches the service as it came, with seen beside it,

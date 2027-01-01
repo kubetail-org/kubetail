@@ -33,26 +33,40 @@ import (
 const notesBudget = 4 << 10
 
 // sample is a page as the model reads it: the response and its records, each
-// message through logline.ForModel. The service ran it already and it changes
-// nothing run again; it stays the one gate a line reaches the model through.
+// message through logline.ForModel. before and after are the lines of context counted
+// around the range, apart from the page's own.
+// The service ran ForModel already and it changes nothing run again; it stays the one
+// gate a line reaches the model through.
 type sample struct {
-	resp    logs.FetchResponse
-	records []logline.Record
+	resp                   logs.FetchResponse
+	before, records, after []logline.Record
 }
 
 func sampleOf(resp logs.FetchResponse) sample {
-	s := sample{resp: resp, records: make([]logline.Record, len(resp.Records))}
+	records := make([]logline.Record, len(resp.Records))
 	for i, rec := range resp.Records {
 		rec.Message = logline.ForModel(rec.Message)
-		s.records[i] = rec
+		records[i] = rec
 	}
-	return s
+	w, first, last := resp.Request.Window, 0, len(records)
+	for w.Before.Lines > 0 && first < last && logsinput.PlaceOf(records[first], resp) == logsinput.PlaceBefore {
+		first++
+	}
+	for w.After.Lines > 0 && first < last && logsinput.PlaceOf(records[last-1], resp) == logsinput.PlaceAfter {
+		last--
+	}
+	return sample{resp: resp, before: records[:first], records: records[first:last], after: records[last:]}
 }
 
-// lines is each record as the model reads it, marked with its place in the window.
-func (s sample) lines() []string {
-	lines := make([]string, len(s.records))
-	for i, rec := range s.records {
+// joined is every record the sample shows, oldest first: the page's between its context.
+func (s sample) joined() []logline.Record {
+	return slices.Concat(s.before, s.records, s.after)
+}
+
+// lines is each of records as the model reads it, marked with its place in the window.
+func (s sample) lines(records []logline.Record) []string {
+	lines := make([]string, len(records))
+	for i, rec := range records {
 		lines[i] = logsinput.LineText(rec, logsinput.PlaceOf(rec, s.resp))
 	}
 	return lines
@@ -60,16 +74,16 @@ func (s sample) lines() []string {
 
 // output is the sample as the model reads it: header, then one line per record.
 func (s sample) output(header string) string {
-	return strings.Join(append([]string{header}, s.lines()...), "\n")
+	return strings.Join(append([]string{header}, s.lines(s.joined())...), "\n")
 }
 
-// fitting is how many of the sample's records print within room bytes, each with the
-// newline before it, counted from the end a page of fewer lines keeps
+// fitting is how many of records, a page read dir, print within room bytes, each with
+// the newline before it, counted from the end a page of fewer lines keeps
 // (logs.FetchResponse.Dir). It counts a record whole: its hole's line, timestamp,
 // stream and marks as well as its message.
-func (s sample) fitting(room int) int {
-	lines := s.lines()
-	if s.resp.Dir == logline.Older {
+func (s sample) fitting(records []logline.Record, dir logline.Direction, room int) int {
+	lines := s.lines(records)
+	if dir == logline.Older {
 		slices.Reverse(lines)
 	}
 	for i, line := range lines {
@@ -81,11 +95,29 @@ func (s sample) fitting(room int) int {
 	return len(lines)
 }
 
+// size is the bytes records print in, each with the newline before it.
+func (s sample) size(records []logline.Record) int {
+	n := 0
+	for _, line := range s.lines(records) {
+		n += len("\n") + len(line)
+	}
+	return n
+}
+
+// countText is n lines in words.
+func countText(n int) string {
+	if n == 1 {
+		return "1 line"
+	}
+	return strconv.Itoa(n) + " lines"
+}
+
 // header is the lines before the records: the read in words, the request as it
-// ran, the page's tokens, its notices and the instances the read left out, which a
-// continuation's token carries on. The words and the notices are cluster
-// text, redacted as a receipt is; the tokens go after the redaction, which could
-// change them.
+// ran, the page's tokens, its notices and the instances the read left out. A
+// continuation's token carries on those of the response's Excluded; one that only a
+// read of context left out is excluded from context alone, and is tried again. The words
+// and the notices are cluster text, redacted as a receipt is; the tokens go after the
+// redaction, which could change them.
 func (s sample) header(in input, notes []logsinput.Note) string {
 	scope := s.resp.Request.Scope
 	typed := in.Sources
@@ -93,17 +125,24 @@ func (s sample) header(in input, notes []logsinput.Note) string {
 		typed = logsinput.SourcesOf(scope.Sources)
 	}
 	var b strings.Builder
-	switch n := len(s.records); n {
-	case 0:
+	if n := len(s.records); n == 0 {
 		b.WriteString("No lines of ")
-	case 1:
-		b.WriteString("Read 1 line of ")
-	default:
-		fmt.Fprintf(&b, "Read %d lines of ", n)
+	} else {
+		b.WriteString("Read " + countText(n) + " of ")
 	}
 	b.WriteString(logsinput.SourcesText(typed))
 	if scope.Grep != "" {
 		b.WriteString(", matching /" + scope.Grep + "/")
+	}
+	var around []string
+	if n := len(s.before); n > 0 {
+		around = append(around, countText(n)+" before")
+	}
+	if n := len(s.after); n > 0 {
+		around = append(around, countText(n)+" after")
+	}
+	if len(around) > 0 {
+		b.WriteString(", with " + strings.Join(around, " and "))
 	}
 	b.WriteString(".")
 	b.WriteString(notesText(typed, scope.Sources, notes))
@@ -114,6 +153,18 @@ func (s sample) header(in input, notes []logsinput.Note) string {
 	}
 	for _, e := range s.resp.Excluded {
 		notices.AddExcluded(e)
+	}
+	for _, n := range s.resp.Notices {
+		// The notice's message does not name the container. One of an instance that left the
+		// view is not in Excluded either: only a Dir says a read of context left it out.
+		e := n.Exclusion
+		switch {
+		case e == nil || slices.ContainsFunc(s.resp.Excluded, func(x logs.Exclusion) bool { return x.Key() == e.Key() }):
+		case n.Dir != "":
+			notices.AddContextExcluded(*e)
+		default:
+			notices.AddExcluded(*e)
+		}
 	}
 	return strings.Join(append(lines, notices.Lines()...), "\n")
 }
@@ -133,16 +184,22 @@ func notesText(typed []logsinput.Source, sources []tools.LogsViewSource, notes [
 }
 
 // requestText is the request as the service ran it, under the call's own keys:
-// an open bound open, a padding of nothing 0, and page_from left out on a
-// continuation. With until open and after set, resolved_at is where the after
+// an open bound open, a side with no padding left out, and page_from left out on a
+// continuation. Lines of context print as asked for, read or not, so a call made from the
+// line asks again. With until open and after set, resolved_at is where the after
 // padding starts.
 func (s sample) requestText() string {
 	req := s.resp.Request
 	parts := []string{"since=" + boundText(req.Since), "until=" + boundText(req.Until)}
-	if req.Until == nil && req.After != (logs.Padding{}) {
+	if req.Until == nil && req.After.Span > 0 {
 		parts = append(parts, "resolved_at="+logsinput.Stamp(s.resp.ResolvedAt))
 	}
-	parts = append(parts, "before="+paddingText(req.Before), "after="+paddingText(req.After))
+	if text := paddingText(req.Before); text != "" {
+		parts = append(parts, "before="+text)
+	}
+	if text := paddingText(req.After); text != "" {
+		parts = append(parts, "after="+text)
+	}
 	if req.PageFrom != "" {
 		parts = append(parts, "page_from="+string(req.PageFrom))
 	}
@@ -151,18 +208,22 @@ func (s sample) requestText() string {
 	return "request: " + strings.Join(parts, " ")
 }
 
+// paddingText is one side's padding under the call's key, "" for none.
+func paddingText(p logs.Padding) string {
+	switch {
+	case p.Span > 0:
+		return iso8601.Format(p.Span)
+	case p.Lines > 0:
+		return strconv.Itoa(p.Lines)
+	}
+	return ""
+}
+
 func boundText(at *time.Time) string {
 	if at == nil {
 		return "open"
 	}
 	return logsinput.Stamp(*at)
-}
-
-func paddingText(p logs.Padding) string {
-	if p.Span > 0 {
-		return iso8601.Format(p.Span)
-	}
-	return strconv.Itoa(p.Lines)
 }
 
 // pageText is the page's three tokens, none for each the page has not.
@@ -177,9 +238,11 @@ func (s sample) pageText() string {
 	return "page: prev=" + token(p.Prev) + " next=" + token(p.Next) + " follow=" + token(p.Follow)
 }
 
-// action is the sample as the row keeps it: the window the service ran, the lines
-// the model read, whether the page had more either way, its notices, and the view
-// View around this opens at the first line's moment.
+// action is the sample as the row keeps it: the window the service ran, with a count of
+// context only on a side that shows a line of it, since the chat's card takes padding after
+// an open until as the range's end there; the lines the model read,
+// whether the page had more either way, its notices, and the view View around this
+// opens at the first line's moment.
 func (s sample) action() tools.LogsReadAction {
 	req := s.resp.Request
 	read := tools.LogsReadAction{
@@ -187,18 +250,25 @@ func (s sample) action() tools.LogsReadAction {
 		ResolvedAt: s.resp.ResolvedAt, Lines: []tools.LogsReadLine{}, OlderMore: s.resp.Page.Prev != nil,
 		NewerMore: s.resp.Page.Next != nil, Notices: []tools.LogsNotice{},
 	}
+	if len(s.before) == 0 {
+		read.Before.Lines = 0
+	}
+	if len(s.after) == 0 {
+		read.After.Lines = 0
+	}
 	if req.PageFrom != "" {
 		read.PageFrom = &req.PageFrom
 	}
-	for _, rec := range s.records {
+	records := s.joined()
+	for _, rec := range records {
 		read.Lines = append(read.Lines, logsinput.ReadLine(rec))
 	}
 	for _, n := range s.resp.Notices {
 		row := logs.Notice{Code: n.Code, Message: logline.ForModel(n.Message), Stream: n.Stream, Reason: n.Reason}
 		read.Notices = append(read.Notices, tools.LogsNoticeOf(row))
 	}
-	if len(s.records) > 0 {
-		read.ViewAround = logsinput.ViewAround(req.Scope, s.records[0].Timestamp, s.resp.ResolvedAt)
+	if len(records) > 0 {
+		read.ViewAround = logsinput.ViewAround(req.Scope, records[0].Timestamp, s.resp.ResolvedAt)
 	}
 	return read
 }

@@ -146,16 +146,17 @@ A **first page** names:
   filters on the node a pod runs on, and an optional grep, a regular expression matched against
   each message.
 - **Window.** `Since` and `Until` bound the range. Either can be left open. `Before` pads the
-  range with older lines and `After` with newer ones. Each padding is a number of lines or a
-  span of time, never both.
+  range with older lines and `After` with newer ones. Each padding is a span of time or a number
+  of lines (G3).
 - **PageFrom.** Which end the first page comes from. `PageFromFirst` serves the oldest lines of
   the window first. `PageFromLast` serves the newest.
 - **Seen**, optionally, and only when the window has no padding: line cursors of lines the
   caller already holds, one per instance (G33).
 
 A **continuation** sends one `Cursor`: an earlier page's `Prev`, `Next` or `Follow`, unchanged.
-The cursor holds the scope and the window, so a request that sends those again is refused.
-Beside a `Next` or a `Follow` it may send `Seen` (G33).
+The cursor holds the scope and the window, so a request that sends those again is refused. The one
+part it does not hold is a padding's number of lines, which a continuation may send (G3). Beside a
+`Next` or a `Follow` it may send `Seen` (G33).
 
 Any request may send **Excluded**: the exclusions the caller holds for the view (G31).
 
@@ -164,7 +165,7 @@ inherit them from the page before it.
 
 | Cap | Meaning | Default, when 0 | Most |
 | --- | --- | --- | --- |
-| `PageSize` | lines on the page | 100 | 500. A larger one is refused |
+| `PageSize` | lines of the range on the page; counted padding is extra | 100 | 500. A larger one is refused |
 | `MaxMessageBytes` | longest message, cut past it | 16 KiB plus the 3-byte `…` | the default. A larger one is lowered to it |
 | `MaxPageBytes` | sum of the page's messages | 1 MiB | 1 MiB. A larger one is lowered to it |
 
@@ -190,8 +191,9 @@ A response carries:
   - `Next` reads the page of newer lines.
   - `Follow` polls the end of a live window for lines written since. It is set in place of
     `Next`, never beside it.
-- **Request**, as it ran: defaults filled, caps lowered, and on a continuation the scope and
-  window the cursor holds.
+- **Request**, as it ran: defaults filled, caps lowered, `ServerUID` the server the page read,
+  and on a continuation the scope and window the cursor holds. A padding's number of lines is
+  echoed as asked, read or not.
 - **ResolvedAt**, the time on the user's machine when the first page ran. Every page of one
   window reports the same value.
 - **Excluded**: every exclusion in effect for the view, new and inherited.
@@ -308,64 +310,59 @@ Example: `Since` 10:00:03 and `Until` 10:00:05 give 10:00:03 and 10:00:05.
 **A line's place in the window is its timestamp against the bounds the response echoes.**
 Guarantee, any history.
 
-- With an open `Until` and no `After`, every line stamped at or after `Since` is in the range,
-  however late it is written.
-- With an open `Until` and `After` set, the range ends one nanosecond before `ResolvedAt`. A
+- With an open `Until` and no span of `After`, every line stamped at or after `Since` is in the
+  range, however late it is written.
+- With an open `Until` and a span of `After`, the range ends one nanosecond before `ResolvedAt`. A
   line stamped at or after `ResolvedAt` is padding.
   A `Since` at or after `ResolvedAt` moves to `ResolvedAt` and leaves the range empty: every
-  line from `ResolvedAt` on is `After`'s padding, and `Before` counts back from `ResolvedAt`. It
+  line from `ResolvedAt` on is `After`'s padding, and `Before` reaches back from `ResolvedAt`. It
   is not `invalid-range`.
 
 `ResolvedAt` is the user's machine's clock, and a timestamp is a node's. A node whose clock runs
-ahead of the user's machine has lines counted as padding earlier than a node whose clock is
+ahead of the user's machine has lines taken as padding earlier than a node whose clock is
 right.
 
 Example: a first page runs at 10:00:10 with an open `Until` and `After` of 1 minute. A line
 stamped 10:00:10 is padding, not range, and the grep does not apply to it.
 
 Example: a first page runs at 10:00:10 with `Since` 10:00:12, an open `Until` and `After` of 1
-line. A node whose clock runs ahead stamped the line the user picked 10:00:12. The range is
-empty, and the `After` is the first line stamped at or after 10:00:10. The first page reads no
-later than its clock, so a line stamped after 10:00:10 comes on the first poll (G5).
+minute. A node whose clock runs ahead stamped the line the user picked 10:00:12. The range is
+empty, and the padding is every line stamped from 10:00:10 to 10:01:10. The line the user picked
+is in it.
 
 #### G3. Padding
 
-**Padding by span moves a bound by that much time. Padding by count is a number of lines past
-the bound, shared by all the pages of the window.** Guarantee, any history.
+**Padding is a span of time past a bound, or the given number of lines nearest it.** Guarantee,
+any history.
 
-A count is counted over the merged lines of the view, not per container. As pages move away
-from the bound they deliver up to the count in all, and no more. A count is 0 to 500 lines and
-a span 0 to 7 days.
+A span is 0 to 7 days. The padding is every line stamped within that much time of the bound, the
+far moment included, and the pages of the window share it.
 
-A first page reads the counted padding behind the bound it starts from. Where that padding
-ends is the window's edge on that side, and its cursors carry it: no later page reads past it,
-whichever way it reads. A line written behind the pages after the first page is a late line
-(G12), beyond the count. Forward pages do not show it. Pages back toward the edge may still show
-one stamped at or nearer than the edge, by an instance the first page did not read, such as a
-container restarted since.
-
-A cursor counts a padding by its place among the padding's lines. An exclusion or a late line
-changes which lines lie there. So pages that turn back inside a counted padding after either
-may deliver a line past the count, and a full counted `After` may open again. No line is lost.
-
-A limit, a loud second, a failed read or a restart can end that read short of its count. The
-padding then ends there, and it is not read again. The page says so:
-
-- `padding-short` with the reason `read-limit` for a limit (G24);
-- the loud second's notice (G23);
-- `padding-short` with its container for a container that restarted during the read (G20);
-- `padding-short` with the failure's reason and its container for a read that failed (G26). Lines
-  of other containers past that place are left out with it. A failed read of an instance none of
-  the page's reads found a line of ends nothing: the page excludes the instance.
-
-Where the reads of several containers stop short, the padding ends at the stop nearest the
-bound, and the page names that one alone. A stop past it leaves out no line.
-
-The padding's read has a quarter of the bytes the page's containers share to itself, which the
-range's read cannot spend (G24).
-
-Example: `Until` 10:00:04, `After` of 2 lines, `PageSize` 1. Four pages show 10:00:00, 10:00:03,
+Example: `Until` 10:00:04, `After` of 8 seconds, `PageSize` 1. Four pages show 10:00:00, 10:00:03,
 10:00:05 and 10:00:12. The last two are padding, and the last page has no `Next`.
+
+A number is 0 to 100 lines. They are the nearest past the bound over every instance of the view,
+merged by time, and never a line stamped at the bound.
+
+- They come on the page that reaches that end of the range: `Before` with no `Prev`, `After` with no
+  `Next` and no `Follow`. No cursor holds the number, so a caller sends it with each request.
+- Beside a cursor, only the side the page reads toward comes: `Before` with a `Prev`, `After` with a
+  `Next` or a `Follow`. So polling a quiet live range gives the lines before it once, on its first
+  page.
+- The page's cursors are the range's own.
+- The range spends `MaxPageBytes` first, and the sides share what it leaves.
+- A side with fewer lines says why in a `padding-short` notice. Its reason is `read-failed` or
+  `denied` for a failed read, `read-limit` where the page's bytes ran out, and empty for the rest: no
+  more lines, an excluded instance, a read that stopped before the end, an open bound, a cursor
+  padded by a span, or a page not at that end. Only a side whose read reached the end of every
+  instance says no line is left.
+- An instance only a side's read excludes is named by that side's `stream-excluded` notice alone,
+  which says so. It is not excluded from the view: the page's `Excluded` and cursors do not hold it.
+
+Example: `Since` and `Until` 10:00:05, `Before` of 1 line and `After` of 2. The page shows 10:00:03,
+10:00:05 and 10:00:12, and a `padding-short` notice says no newer line can be read.
+
+Withdrawn: a cursor that holds a padding counted in lines.
 
 #### G4. An open Since
 
@@ -374,28 +371,23 @@ any history.
 
 The notice is `empty-padding`. It is sent only when the request asked for `Before`.
 
-A counted `Before` that finds fewer lines than it asked for starts the window at the oldest line
-the view can read. The page that finds this says so with `padding-short`.
+With an open `Until`, a span of padding after it is measured from `ResolvedAt`. A number of lines
+past either open bound answers none, with `padding-short` in place of `empty-padding`.
 
-With an open `Until`, padding after it is measured from `ResolvedAt`.
-
-Example: `Since` 10:00:00 with `Before` of 3 lines shows the four lines and `padding-short`.
+Example: an open `Since` with `Before` of 1 minute shows the four lines and `empty-padding`.
 
 #### G5. Follow
 
 **A live window's newest page sets `Follow`.** Guarantee, any history.
 
-A window is **live** while any of these holds:
+A window is **live** while either of these holds:
 
-- its end is open;
-- its end is later than the clock of the user's machine when the page runs; or
-- its `After` is a count that is not yet filled.
-
-A counted `After` fills by polls as its lines arrive. The pages before the first poll read it
-up to the first page's clock, or up to `Until` where that is later. The window closes when it
-is full.
+- its end is open; or
+- its end is later than the clock of the user's machine when the page runs.
 
 Example: a window with an open `Until`. The page that shows 10:00:12 sets `Follow` and no `Next`.
+
+Withdrawn: a window kept live by a padding counted in lines.
 
 ### The lines
 
@@ -404,14 +396,13 @@ Example: a window with an open `Until`. The page that shows 10:00:12 sets `Follo
 **Node filters apply to every line. The grep applies to the range alone.** Guarantee, any
 history.
 
-A padding line is not matched against the grep. So a counted padding delivers its count of
-lines whatever the grep, and shows what happened just outside the range. Padding is around the
-range, not around each match.
+A padding line is not matched against the grep. So the padding shows what happened just outside
+the range, whatever the grep. Padding is around the range, not around each match.
 
 The grep matches the message without its color sequences, as the log file holds it (G8).
 
-Example: `Since` 10:00:04, `Until` 10:00:06, `Before` and `After` of 1 line, and a grep that
-matches no line but 10:00:05. The page shows 10:00:03, 10:00:05 and 10:00:12.
+Example: `Since` 10:00:04, `Until` 10:00:06, `Before` of 1 second, `After` of 6 seconds, and a
+grep that matches no line but 10:00:05. The page shows 10:00:03, 10:00:05 and 10:00:12.
 
 #### G7. One merged list
 
@@ -734,9 +725,9 @@ the page needs a read from gets one. To keep that, each instance has a reserve t
 budget cannot spend: one line toward newer lines, or one second of log toward older ones. A
 try that fails has spent its reserve, and the next try gets another.
 
-A first page that reads a counted padding behind its bound keeps a quarter of the shared bytes
-for that read (G3). Each instance's own limits, on its bytes and its requests, hold for each of
-the two reads apart.
+Each side of a padding counted in lines is read with limits of its own, as a page is.
+
+Withdrawn: the share of the budget kept for a padding counted in lines.
 
 A read also passes its budget by what it must read to find where to stop: the second of the
 line it goes on from, the line it is in when the budget runs out, the one second it reads in
@@ -802,11 +793,13 @@ view. The page goes on with the others.** Guarantee, any history.
 - The page that excludes an instance keeps the lines of it that it read, up to where the read
   stopped, and names the instance in a `stream-excluded` notice. A live tail sends the notice
   at once. Lines of the instance the log file holds and the tail had not sent are not sent.
-- A first page's read of its counted padding that fails ends the padding there, and the page
-  says so (G3). The next page reads away from that failure, so it would not meet it.
 
 Example: `web-1`'s node answers 503 three times. The page shows 10:00:03 and 10:00:12, names
 `web-1` in a `stream-excluded` notice, and `Excluded` lists it.
+
+A side of a padding counted in lines that cannot be read keeps the range and the other side (G3).
+An instance excluded while one side is read is not read for the other, unless that side's read was
+an error, which excludes none (G35).
 
 #### G27. What each failure does
 
@@ -937,11 +930,12 @@ history.
 
 Beside a `Next` or a `Follow`, `Seen` is merged into the cursor's own positions, and the newer line
 of each instance is used. An entry outside the window leaves the cursor's position. `Seen` beside a
-`Prev` is refused. So is a page's `Seen` beside a cursor whose window has a counted `After`. A
-tail takes `Seen` beside such a cursor, since it drops the padding (G36).
+`Prev` is refused.
 
 Example: `Seen` names `web-1`'s 10:00:00, with `PageFromFirst`. The page shows 10:00:03,
 10:00:05 and 10:00:12.
+
+Withdrawn: the refusal of `Seen` beside a cursor whose `After` is counted in lines.
 
 ### Errors
 
@@ -952,9 +946,9 @@ history.
 
 | Code | Why |
 | --- | --- |
-| `conflicting-parameters` | a first page and a cursor together, or neither; a cursor with a scope or a window; `Seen` with padding or beside a `Prev`; a page's `Seen` beside a cursor whose `After` is counted; a padding with both `Lines` and `Span`; a `PageFrom` that is neither end; a tail with both `Since` and a cursor, or neither |
+| `conflicting-parameters` | a first page and a cursor together, or neither; a cursor with a scope or a window; `Seen` with padding on a first page, or beside a `Prev`; a `PageFrom` that is neither end; a tail with both `Since` and a cursor, or neither |
 | `invalid-range` | `Since` after `Until` |
-| `bad-padding` | a negative count or span, more than 500 lines, or a span over 7 days |
+| `bad-padding` | a negative padding, over 100 lines or over 7 days, or one with both a number of lines and a span |
 | `bad-page` | a `PageSize` below 0 or over 500, or a negative byte cap |
 | `bad-grep` | a grep that does not compile, or one over 1000 bytes |
 | `bad-scope` | a filter field or a source kind the service cannot read, or a scope over 256 KiB as JSON |
@@ -981,6 +975,11 @@ Example: a request with a cursor and a `Since` is `conflicting-parameters`.
 | The resolve, any read of the page or a follow the page waited on finds the cluster on another server than `ServerUID` names | The cluster service's identity error. It wins over every other row: a page cancelled in the same moment still answers it |
 | The log file fails | The file's error |
 | The caller's context ends | The context's error |
+
+During the read of a side of a padding counted in lines, a failure that makes a page an error (a
+401, `revoked`, `replaced`, a log file failure, the caller's deadline) is that side's
+`padding-short` notice with its reason, and the range is still answered. Another server, or a
+caller's cancel, is still the error.
 
 An error hands out no cursor and no exclusion. The same request sent again is tried from the
 start.
@@ -1012,8 +1011,8 @@ history.
 - A request with both, or with neither, is `conflicting-parameters`.
 - A caller that wants new lines alone sends the current time as `Since`. Like any bound, it is
   compared with each instance's own timestamps (G2, G13).
-- `Seen` may go beside either start, a cursor whose window has a counted `After` among them. So
-  every tail can be resumed (G43).
+- `Seen` may go beside either start, a cursor whose window has a padding among them. So every
+  tail can be resumed (G43).
 - `Excluded` may go beside either start.
 - A tail from a cursor takes the cursor's scope and its position for each instance. It drops
   the window's end and its padding, and applies the grep to every line from there on (G38).
@@ -1396,9 +1395,6 @@ the message gets its rest as a line at that part's time, as G49 says of a rest s
 | An instance was excluded | A `stream-excluded` notice and the `Excluded` list. The viewer shows a warning (G26 to G32) |
 | An instance was excluded from a live tail before the tail sent every line the log file holds of it, or named a gap past the last line it sent | The `stream-excluded` notice alone. A page that does not carry the exclusion reads the instance again (G29, G40) |
 | A second too loud for a page to read | A `stream-skipped` notice, `too-loud` (G23) |
-| A first page's counted padding ended short of its count, at a limit, a loud second, a failed read or a restart | `padding-short` with its reason, or the loud second's notice. The padding ends there (G3) |
-| A line was written into a counted padding after the first page read it | It is a late line, beyond the count. Forward pages do not show it. Pages back toward the edge may, where an instance the first page did not read wrote it (G3, G12) |
-| Pages turned back inside a counted padding after an exclusion, or after a line was written late into it | Nothing. The padding may deliver a line past its count, and a full counted `After` may open again (G3) |
 | A message over 16 KiB | It ends with `…`. The record's count of cut bytes leaves this cut out (G8) |
 | A line arrived late | It is on a later forward page, out of timestamp order. A backward page does not show it (G12) |
 | A clock went backward inside one instance | Nothing (G17) |
@@ -1416,5 +1412,6 @@ the message gets its rest as a line at that part's time, as G49 says of a rest s
 | Across a clock set back, two instances of one container wrote the same message at the same timestamp, in the same place among the lines stamped then, and the node rotated the later copy away | Nothing. Pages going newer can stop at the same place each time, and a live reader can keep trying (G14) |
 | A tail opened on an instance before the follow of another tail had saved up to its edge | Nothing when the rest is sent live, stamped before lines already sent (G37). A `stream-skipped` notice for the stretch up to the edge when the tail can never send it, as when the pod is deleted first (G21) |
 | A tail opened with the current time as `Since`, on an instance whose node's clock disagrees with the user's machine's | Nothing. Its lines are compared with `Since` by their own timestamps: a clock behind leaves out new lines until it reaches `Since`, and a clock ahead adds lines written before the tail opened (G13, G36) |
+| A line was written, or an instance changed, between the read of a range and of its padding counted in lines | Nothing. They are not one snapshot (G3) |
 | A container sends lines slowly | Nothing. The page takes as long as the container keeps sending (G24) |
 | A page reached an instance as a tail's follow of it connected, before the cluster sent the follow its backlog | Nothing. The page reads that instance up to the last line the follow received. On a live window the next poll shows the rest. A closed window's traversal can end without them (G18) |
