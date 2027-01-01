@@ -399,7 +399,7 @@ The pull request from `wip/logging-refactor` into `main` is squash-merged. It do
 same change:
 
 - **`local-server/internal/services/logs/CLAUDE.md`**: rewrite *The service* and *Tails* for the
-  syncer and the reader. Drop the lines about tiers and patterns under *The file*.
+  syncer and the reader.
 - **`local-server/internal/services/logs/README.md`**: remove the line that says it describes
   the engine being built. Check each guarantee against the test that cites it.
 - **The doc comments of `Fetch` and `TailFromCursor`.**
@@ -409,8 +409,6 @@ same change:
 - **A new ADR**: a view excludes a container instance it cannot read, and goes on. It records
   why availability comes first, why an exclusion is never undone inside a view, and why it
   travels with the view. It names the rule of #2813 as the one rejected.
-- **`2026-10-17-the-log-cache.md`**: mark it amended by a new ADR that removes the tiers and the
-  pattern.
 - **`2026-12-22-a-tail-reads-by-instance-in-restart-order.md`** and
   **`2026-12-22-show-the-previous-and-current-runs-of-living-pods.md`**: update or supersede what
   each says about a tailer, a skipped instance and a reader's retries.
@@ -422,5 +420,4 @@ same change:
 - **Open one issue for each item of [`next-steps.md`](next-steps.md)**, and copy into it what
   the item records. Label one that needs a spec `needs-spec`.
 - Delete `docs/specs/logging-refactor/`, once those issues hold what it recorded.
-- Close #2827 and #2824. Close #2813 and #2825 as superseded, each with a link to the landing
-  pull request.
+- Close #2827. Close #2813 as superseded, with a link to the landing pull request.
