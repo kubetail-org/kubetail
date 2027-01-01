@@ -50,6 +50,10 @@ type pageCursor struct {
 	// excluded is the view's exclusions, in the order of instances
 	// (mergeExclusions), nil for none.
 	excluded []Exclusion
+	// named is each previous instance whose log a page before named as one the
+	// cluster no longer serves (G22), in the order of instances, nil for none. The
+	// pages after serve the file's lines of it and name it no more.
+	named []InstanceKey
 	// held is each instance the request's Seen names a line of, where that entry
 	// counts (mergeSeen). No continuation carries it: it is what the caller holds.
 	held map[InstanceKey]bool
@@ -89,8 +93,8 @@ const maxCursorBytes = 1 << 20
 const maxMoves = 1 << 20
 
 // maxScopeBytes bounds a scope's JSON as a cursor carries it. A cursor holds its scope
-// whole, and nothing else in it is unbounded: its positions and its exclusions are of
-// instances its view reads (exclusionsIn), and its JSON writes a character in at most
+// whole, and nothing else in it is unbounded: its positions, its exclusions and named are
+// of instances its view reads (exclusionsIn, instancesIn), and its JSON writes a character in at most
 // twice its bytes (marshalCursor). So with this a cursor a page writes always fits
 // maxCursorBytes, its string and its JSON alike.
 const maxScopeBytes = 256 << 10
@@ -138,6 +142,15 @@ type cursorJSON struct {
 	Positions     []positionJSON    `json:"positions,omitempty"`
 	Moves         int               `json:"moves,omitempty"`
 	Excluded      cursorExclusions  `json:"excluded,omitempty"`
+	Named         []instanceJSON    `json:"named,omitempty"`
+}
+
+// instanceJSON is an InstanceKey as JSON, spelled as an exclusion spells it.
+type instanceJSON struct {
+	Namespace     string `json:"ns"`
+	PodName       string `json:"pod"`
+	ContainerName string `json:"c"`
+	ID            string `json:"id"`
 }
 
 // cursorExclusions is a cursor's exclusions. Each is taken only as a page spells it, so
@@ -340,6 +353,21 @@ func (j cursorJSON) cursor() (pageCursor, error) {
 	if len(c.excluded) < len(excluded) {
 		return pageCursor{}, errBadCursor
 	}
+	for _, ij := range j.Named {
+		if !validContainerName(ij.Namespace, ij.PodName, ij.ContainerName) || !logline.ValidContainerID(ij.ID) {
+			return pageCursor{}, errBadCursor
+		}
+		c.named = append(c.named, InstanceKey{
+			Namespace: ij.Namespace, PodName: ij.PodName, ContainerName: ij.ContainerName,
+			ContainerID: ij.ID,
+		})
+	}
+	// Sorted on the way in too; an instance named twice is a cursor no page wrote.
+	n := len(c.named)
+	c.named = mergeInstances(c.named, nil)
+	if len(c.named) < n {
+		return pageCursor{}, errBadCursor
+	}
 	return c, nil
 }
 
@@ -384,6 +412,9 @@ func (c pageCursor) json() []byte {
 	for _, e := range c.excluded {
 		j.Excluded = append(j.Excluded, exclusionJSONOf(e))
 	}
+	for _, key := range c.named {
+		j.Named = append(j.Named, instanceJSON{Namespace: key.Namespace, PodName: key.PodName, ContainerName: key.ContainerName, ID: key.ContainerID})
+	}
 	return marshalCursor(j)
 }
 
@@ -415,6 +446,25 @@ func (j scopeJSON) scope() Scope {
 // runtime's id.
 func compareInstances(a, b InstanceKey) int {
 	return cmp.Or(logline.CompareNames(a.ContainerKey, b.ContainerKey), cmp.Compare(a.ContainerID, b.ContainerID))
+}
+
+// mergeInstances is the union of a and b, each instance once, in the order of
+// instances, nil for none.
+func mergeInstances(a, b []InstanceKey) []InstanceKey {
+	out := slices.Concat(a, b)
+	slices.SortFunc(out, compareInstances)
+	return slices.Compact(out)
+}
+
+// instancesIn is those of keys that one of streams reads.
+func instancesIn(keys []InstanceKey, streams []stream) []InstanceKey {
+	var out []InstanceKey
+	for _, key := range keys {
+		if slices.ContainsFunc(streams, func(st stream) bool { return keyOf(st) == key }) {
+			out = append(out, key)
+		}
+	}
+	return out
 }
 
 // inUTC is t in UTC, nil for nil.

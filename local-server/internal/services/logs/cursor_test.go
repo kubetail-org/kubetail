@@ -124,6 +124,9 @@ func goldenCursors() []goldenCursor {
 	excluding := with(first, positionAt(web2Stream, 3))
 	excluding.excluded = []Exclusion{exclusionOf(webStream), denied}
 
+	naming := with(first, positionAt(webStream, 5))
+	naming.named = []InstanceKey{keyOf(webStream), keyOf(web2Stream)}
+
 	scoped := first
 	scoped.scope = Scope{
 		Sources: []ScopeSource{{Namespace: "prod", Kind: SourcePod, Name: "web-1", AllContainers: true, Previous: true, UID: "uid-web-1"}},
@@ -153,6 +156,7 @@ func goldenCursors() []goldenCursor {
 			return with(last, before, after)
 		}()},
 		{name: "with exclusions", want: excluding},
+		{name: "with previous logs named unserved", want: naming},
 	}
 }
 
@@ -278,6 +282,7 @@ func TestACursorNoPageWroteIsRefused(t *testing.T) {
 		names     = `"namespace":"prod","pod":"web-1","container":"app","containerID":"containerd://a"`
 		line      = names + `,"time":"2026-10-08T10:00:05Z","ordinal":0`
 		exclusion = `"ns":"prod","pod":"web-1","c":"app","id":"containerd://a","reason":"read-failed"`
+		instance  = `"ns":"prod","pod":"web-1","c":"app","id":"containerd://a"`
 	)
 	for _, tc := range []struct {
 		name, cursor string
@@ -333,6 +338,9 @@ func TestACursorNoPageWroteIsRefused(t *testing.T) {
 		{"a null list of exclusions", deflated(t, head+`,"excluded":null}`)},
 		{"a second list of exclusions", deflated(t, head+`,"excluded":[{`+exclusion+`}],"excluded":[]}`)},
 		{"a second list after an empty one", deflated(t, head+`,"excluded":[],"excluded":[{`+exclusion+`}]}`)},
+		{"one instance named twice", deflated(t, head+`,"named":[{`+instance+`},{`+instance+`}]}`)},
+		{"a named instance Kubernetes could not hold", deflated(t, head+`,"named":[{"ns":"Prod","pod":"web-1","c":"app","id":"containerd://a"}]}`)},
+		{"a named instance with no id", deflated(t, head+`,"named":[{"ns":"prod","pod":"web-1","c":"app"}]}`)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -397,8 +405,9 @@ func randomText(r *rand.Rand, chars string, n int) string {
 }
 
 // The largest cursor a page writes fits maxCursorBytes, its JSON and its string: a
-// scope at maxScopeBytes, paddings at their longest, and a position and an exclusion
-// for each of MaxStreams containers' two instances, with every field at its longest.
+// scope at maxScopeBytes, paddings at their longest, and a position, an exclusion
+// and a previous log named unserved for each of MaxStreams containers' two instances,
+// with every field at its longest.
 // So encode never writes a cursor decodeCursor refuses.
 func TestTheLargestCursorAPageWritesFits(t *testing.T) {
 	t.Parallel()
@@ -453,8 +462,10 @@ func TestTheLargestCursorAPageWritesFits(t *testing.T) {
 					},
 					Instance: p.ContainerID, Reason: refusal.CodeReadFailed,
 				})
+				c.named = append(c.named, c.excluded[len(c.excluded)-1].Key())
 			}
 			c.excluded = mergeExclusions(c.excluded, nil)
+			c.named = mergeInstances(c.named, nil)
 			c.moves = maxMoves - 1
 
 			s := c.encode()
@@ -490,6 +501,25 @@ func TestACursorsExclusionsDecodeToASet(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []Exclusion{web1, web2}, back.excluded)
 	c.excluded = back.excluded
+	assert.Equal(t, c.encode(), back.encode())
+}
+
+// A cursor with no previous log named decodes to an empty set, and one with them in
+// any order to the set in the order of instances, which encodes to one string (G22).
+func TestACursorsNamedLogsDecodeToASet(t *testing.T) {
+	t.Parallel()
+	c, err := firstCursor(FetchRequest{Scope: webScope, PageFrom: PageFromFirst, Until: timeAt(time.Minute)}, at(time.Hour))
+	require.NoError(t, err)
+	back, err := decodeCursor(c.encode())
+	require.NoError(t, err)
+	assert.Nil(t, back.named)
+
+	web1, web2 := keyOf(webStream), keyOf(web2Stream)
+	c.named = []InstanceKey{web2, web1}
+	back, err = decodeCursor(c.encode())
+	require.NoError(t, err)
+	assert.Equal(t, []InstanceKey{web1, web2}, back.named)
+	c.named = back.named
 	assert.Equal(t, c.encode(), back.encode())
 }
 

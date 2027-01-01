@@ -4201,7 +4201,10 @@ func TestAPageCutByItsBudgetNamesAnUnservedPreviousLogOnceItReachesTheBreak(t *t
 			require.Greater(t, len(pages), 1)
 			assert.Equal(t, tc.first, secondsOf(pages[0].Records))
 			assert.Equal(t, tc.named, namesWebPrevious(pages[0].Notices), "%v", pages[0].Notices)
-			assert.True(t, slices.ContainsFunc(pages, func(p FetchResponse) bool { return namesWebPrevious(p.Notices) }))
+			// The page after the one that names the log meets the failure again, and names
+			// it no more.
+			naming := slices.DeleteFunc(slices.Clone(pages), func(p FetchResponse) bool { return !namesWebPrevious(p.Notices) })
+			assert.Len(t, naming, 1)
 			assert.Equal(t, []int{3, 4, 5}, slices.Concat(secondsOfPages(pages)...))
 		})
 	}
@@ -4268,6 +4271,34 @@ func TestAPageCutShortOfAnUnservedPreviousLogsBreakNamesNoneThoughItsGrepRejects
 				assert.Equal(t, last, namesWebPrevious(page.Notices), "page %d: %v", i, page.Notices)
 			}
 		})
+	}
+}
+
+// web-2's lines keep the pages going past where web-1's previous log, which the cluster
+// no longer serves, broke off. Each page after the one that reaches the break reads the
+// log again from its last line and meets the failure again, but names it no more (G22).
+func TestAnUnservedPreviousLogIsNamedOnOnePageThoughAnotherPodKeepsThePagesGoing(t *testing.T) {
+	t.Parallel()
+	const key = "prod/web-1/app"
+	s := newLogServer()
+	s.Add(key, stampedLines(3, 4, 5)...)
+	s.Restart(key, stampedLines(20)...)
+	s.SetRefusal(key+"/previous", &logstest.Denial{Code: http.StatusOK, Message: previousFailure, Late: true})
+	s.Add("prod/web-2/app", stampedLines(1, 2, 6, 7, 8, 9)...)
+	f := webMirror(t)
+	f.store.Apply(t, web1At(1))
+	svc, _ := serviceOver(t, f, s)
+	sources := slices.Concat(podSource("web-1", true, "app").Sources, podSource("web-2", false, "app").Sources)
+
+	pages := pagesFrom(t, svc, FetchRequest{Sources: sources, PageFrom: PageFromFirst, Until: timeAt(10 * time.Second), PageSize: 2})
+
+	assert.Equal(t, []int{1, 2, 3, 4, 5, 6, 7, 8, 9}, slices.Concat(secondsOfPages(pages)...))
+	// The page that shows the log's last line reaches the break.
+	breaks := slices.IndexFunc(pages, func(p FetchResponse) bool { return slices.Contains(secondsOf(p.Records), 5) })
+	require.GreaterOrEqual(t, breaks, 0)
+	require.Greater(t, len(pages), breaks+1)
+	for i, page := range pages {
+		assert.Equal(t, i == breaks, namesWebPrevious(page.Notices), "page %d: %v", i, page.Notices)
 	}
 }
 

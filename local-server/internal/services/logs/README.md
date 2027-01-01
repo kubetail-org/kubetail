@@ -203,7 +203,8 @@ A response carries:
 ## Paging
 
 Each page's cursors carry everything the next page needs: the scope, the window, `ResolvedAt`, a
-position per instance, and the view's exclusions. The service keeps nothing about a view
+position per instance, the view's exclusions, and each previous log a page named as no longer
+served (G22). The service keeps nothing about a view
 between calls, and a cursor does not expire with time.
 
 Read older lines with `Prev`, newer lines with `Next`, and poll with `Follow`. A `Follow` page
@@ -678,6 +679,8 @@ notice, and the page serves what the log file holds of it.** Guarantee, any hist
 A retry would not bring the log back, so this is an answer, not a failure. Nothing is excluded.
 
 - A previous log that breaks off part way is named on the page that read its lines.
+- A traversal names each such log on one page. The pages after it, either way, serve what the log
+  file holds of it and name it no more.
 - A tail names the log as soon as it finds out. What the log file holds of it is still sent.
 - A page ignores the failure of a previous instance that lies wholly outside what it reads: one
   that finished before the page's start, or before a line of a later instance its pages passed.
