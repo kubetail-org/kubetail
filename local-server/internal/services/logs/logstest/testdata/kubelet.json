@@ -80,6 +80,31 @@
       ]
     },
     {
+      "id": "crlf",
+      "name": "A line ends at a carriage return and newline, and the runtime drops both",
+      "steps": [
+        {"write": "a\r\nb"},
+        {"read": {}, "body": "{a} a\n"}
+      ]
+    },
+    {
+      "id": "crlf-part",
+      "name": "A message of 16 KiB ended by a carriage return and newline is one record",
+      "steps": [
+        {"write": "<x*16384>"},
+        {"write": "\r\nb"},
+        {"read": {"tailLines": "1", "limitBytes": "32"}, "body": "{a} x"}
+      ]
+    },
+    {
+      "id": "cr-at-read-end",
+      "name": "A carriage return that ends a 4 KiB read is read with the next one",
+      "steps": [
+        {"write": "<x*4095>\r<y*16383>"},
+        {"read": {}, "body": "{a} <x*4095>\r<y*12288>"}
+      ]
+    },
+    {
       "id": "mixed-streams",
       "name": "A line of the other stream between two parts of a message is merged into it (G51)",
       "steps": [
@@ -106,6 +131,49 @@
         {"write": "a\n"},
         {"read": {"previous": "true"}, "status": 400, "message": "previous terminated container \"app\" in pod {...} not found"},
         {"read": {"previous": "true"}, "status": 400, "message": "previous terminated container \"app\" in pod {...} not found"}
+      ]
+    },
+    {
+      "id": "waiting",
+      "name": "A container waiting to start again serves its last instance for a plain read and for previous alike",
+      "steps": [
+        {"write": "a\n"},
+        {"restart": true},
+        {"write": "b\n"},
+        {"wait": true},
+        {"read": {}, "body": "{b} b\n"},
+        {"read": {"previous": "true"}, "body": "{b} b\n"}
+      ]
+    },
+    {
+      "id": "waiting-unfinished",
+      "name": "A waiting container's last message, left with no newline, is served as it stands",
+      "steps": [
+        {"write": "a\n"},
+        {"write": "b"},
+        {"wait": true},
+        {"read": {}, "body": "{a} a\n{b} b"},
+        {"read": {"previous": "true"}, "body": "{a} a\n{b} b"}
+      ]
+    },
+    {
+      "id": "waiting-buffered",
+      "name": "The runtime writes a message's first 16 KiB only once it has read past them, here when the output closes",
+      "steps": [
+        {"write": "<x*16384>"},
+        {"write": "y"},
+        {"write": "err\n", "stream": "stderr"},
+        {"wait": true},
+        {"read": {"tailLines": "2", "limitBytes": "32"}, "body": "{a} x"}
+      ]
+    },
+    {
+      "id": "restart-unfinished",
+      "name": "A restart ends the previous instance's last message, left with no newline, as it stands",
+      "steps": [
+        {"write": "x"},
+        {"restart": true},
+        {"read": {"previous": "true"}, "body": "{a} x"}
       ]
     },
     {

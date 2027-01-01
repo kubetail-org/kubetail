@@ -22,11 +22,14 @@ package logstest
 //
 // A row's step does one thing:
 //
-//   - write: text to the container's stdout, or to stream. The runtime cuts it into
-//     records at a newline or at 16 KiB, and holds a shorter rest until its newline.
+//   - write: text to the container's stdout, or to stream. The runtime reads it up
+//     to a newline or 4 KiB at a time, and cuts it into records at a newline or
+//     once a message passes 16 KiB. It holds a shorter rest until its newline, or
+//     until the instance ends, when the rest is a last part.
 //   - next_second: wait until the next second has begun.
 //   - rotate: rotate the log file, as the kubelet does past its size limit.
 //   - restart: start the container's next instance.
+//   - wait: end the container's instance, and hold it waiting to start again.
 //   - lose_previous: delete the previous instance's log file from the node.
 //   - follow: open a follow with the query given; followed: wait until its body
 //     is the template given, then check it stays so, with the follow open.
@@ -96,6 +99,7 @@ type tableStep struct {
 	NextSecond   bool              `json:"next_second"`
 	Rotate       bool              `json:"rotate"`
 	Restart      bool              `json:"restart"`
+	Wait         bool              `json:"wait"`
 	LosePrevious bool              `json:"lose_previous"`
 	Follow       map[string]string `json:"follow"`
 	Followed     *string           `json:"followed"`
@@ -230,7 +234,7 @@ func (s tableStep) expected(tmpl string, kubelet version) answers {
 // it adds its own to.
 func (s tableStep) check(known times) error {
 	actions := 0
-	for _, set := range []bool{s.Write != nil, s.NextSecond, s.Rotate, s.Restart, s.LosePrevious, s.Follow != nil, s.Followed != nil, s.Read != nil} {
+	for _, set := range []bool{s.Write != nil, s.NextSecond, s.Rotate, s.Restart, s.Wait, s.LosePrevious, s.Follow != nil, s.Followed != nil, s.Read != nil} {
 		if set {
 			actions++
 		}
@@ -401,6 +405,7 @@ type tableKubelet interface {
 	nextSecond(t *testing.T)
 	rotate(t *testing.T)
 	restart(t *testing.T)
+	wait(t *testing.T)
 	losePrevious(t *testing.T)
 	// read is a GET's status and its body, or the message of the Status it is
 	// refused with.
@@ -424,6 +429,8 @@ func runRow(t *testing.T, row tableRow, r tableRun) {
 			k.rotate(t)
 		case step.Restart:
 			k.restart(t)
+		case step.Wait:
+			k.wait(t)
 		case step.LosePrevious:
 			k.losePrevious(t)
 		case step.Follow != nil:
@@ -549,6 +556,7 @@ type fakeLog interface {
 	addPart(line string)
 	rotate()
 	restart()
+	wait()
 	// losePrevious deletes the previous instance's log file, so a read of it
 	// answers d.
 	losePrevious(d Denial)
@@ -574,6 +582,7 @@ func (k *tableServer) add(line string)     { k.s.Add(k.key, line) }
 func (k *tableServer) addPart(line string) { k.s.AddPart(k.key, line) }
 func (k *tableServer) rotate()             { k.s.Clear(k.key) }
 func (k *tableServer) restart()            { k.s.Restart(k.key) }
+func (k *tableServer) wait()               { k.s.Exit(k.key) }
 
 func (k *tableServer) losePrevious(d Denial) {
 	k.s.Clear(k.key + "/previous")
@@ -606,6 +615,7 @@ func (k *tableBackend) add(line string)     { k.b.Add(line) }
 func (k *tableBackend) addPart(line string) { k.b.AddPart(line) }
 func (k *tableBackend) rotate()             { k.b.Clear() }
 func (k *tableBackend) restart()            { k.b.Restart() }
+func (k *tableBackend) wait()               { k.b.Wait() }
 
 // losePrevious empties the previous log and scripts d. A Backend refuses only
 // by its script, so d answers the next read alone.
@@ -635,33 +645,84 @@ func (k *tableBackend) follow(t *testing.T, q url.Values) *followBody {
 }
 
 // fakeKubelet writes a row's log to a fake as containerd writes a container's
-// output: each stream is cut into records at a newline or at 16 KiB, each stamped
-// as it is written, a millisecond apart. A rest with no newline waits for one.
+// output. It reads each stream as bufio.Reader.ReadLine does, up to a newline or
+// 4 KiB at a time, and writes a message once it ends, or its first 16 KiB as a
+// part once it holds more. Each record is stamped as it is written, a millisecond
+// apart.
 type fakeKubelet struct {
-	log     fakeLog
-	pod     string
-	now     time.Time
-	pending map[string]string
+	log fakeLog
+	pod string
+	now time.Time
+	// unread is each stream's output containerd has yet to read, and message
+	// what it has read of the message it is writing.
+	unread, message map[string]string
 }
 
+// readSize is the most bytes containerd reads of a stream at once.
+const readSize = 4 << 10
+
 func newFakeKubelet(log fakeLog, row tableRow) *fakeKubelet {
-	return &fakeKubelet{log: log, pod: row.ID, now: at(500 * time.Millisecond), pending: map[string]string{}}
+	k := &fakeKubelet{log: log, pod: row.ID, now: at(500 * time.Millisecond)}
+	k.clear()
+	return k
 }
 
 func (k *fakeKubelet) write(_ *testing.T, stream, text string) {
-	p := k.pending[stream] + text
-	for {
-		if i := strings.IndexByte(p, '\n'); i >= 0 && i <= defaultPart {
-			k.log.add(k.stamp(p[:i]))
-			p = p[i+1:]
-		} else if len(p) > defaultPart {
-			k.log.addPart(k.stamp(p[:defaultPart]))
-			p = p[defaultPart:]
-		} else {
-			break
+	k.unread[stream] += text
+	for k.readOutput(stream, false) {
+	}
+}
+
+// readOutput has containerd read stream's next piece: up to a "\n" or "\r\n", which
+// it drops, or 4 KiB, or once the output has closed whatever is left. It is false
+// when none is ready.
+func (k *fakeKubelet) readOutput(stream string, closed bool) bool {
+	unread := k.unread[stream]
+	n := min(len(unread), readSize)
+	if i := strings.IndexByte(unread[:n], '\n'); i >= 0 {
+		n = i + 1
+	} else if n == 0 || (n < readSize && !closed) {
+		return false
+	} else if n == readSize && unread[n-1] == '\r' {
+		// ReadLine leaves a "\r" that fills its buffer for the next read, in case
+		// a "\n" follows it.
+		n--
+	}
+	k.unread[stream] = unread[n:]
+	text, ended := strings.CutSuffix(unread[:n], "\n")
+	if ended {
+		text = strings.TrimSuffix(text, "\r")
+	}
+	message := k.message[stream] + text
+	if len(message) > defaultPart {
+		k.log.addPart(k.stamp(message[:defaultPart]))
+		message = message[defaultPart:]
+	}
+	if ended {
+		k.log.add(k.stamp(message))
+		message = ""
+	}
+	k.message[stream] = message
+	return true
+}
+
+// close closes the instance's output as containerd does: it reads what is left of
+// each stream and writes a message with no newline yet as a part with no end. It
+// closes stdout first, one of the orders containerd's two streams can close in.
+func (k *fakeKubelet) close() {
+	for _, stream := range []string{"stdout", "stderr"} {
+		for k.readOutput(stream, true) {
+		}
+		if message := k.message[stream]; message != "" {
+			k.log.addPart(k.stamp(message))
 		}
 	}
-	k.pending[stream] = p
+	k.clear()
+}
+
+// clear empties what containerd holds of either stream.
+func (k *fakeKubelet) clear() {
+	k.unread, k.message = map[string]string{}, map[string]string{}
 }
 
 // stamp is text as a record written now.
@@ -677,8 +738,13 @@ func (k *fakeKubelet) nextSecond(*testing.T) {
 func (k *fakeKubelet) rotate(*testing.T) { k.log.rotate() }
 
 func (k *fakeKubelet) restart(*testing.T) {
+	k.close()
 	k.log.restart()
-	k.pending = map[string]string{}
+}
+
+func (k *fakeKubelet) wait(*testing.T) {
+	k.close()
+	k.log.wait()
 }
 
 func (k *fakeKubelet) losePrevious(*testing.T) {

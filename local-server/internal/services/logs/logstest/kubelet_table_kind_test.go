@@ -78,6 +78,9 @@ const (
 	clusterQuiet = 5 * time.Second
 
 	podImage = "busybox:1.36"
+	// unpullableImage is an image no node can pull: a container set to it waits
+	// to start until the test ends.
+	unpullableImage = "kubelet-table.invalid/waits:1"
 )
 
 // filler is a line a rotation's filler writes, which no template holds. The
@@ -248,6 +251,14 @@ type podState struct {
 		ContainerStatuses []struct {
 			RestartCount int  `json:"restartCount"`
 			Ready        bool `json:"ready"`
+			State        struct {
+				Waiting *struct{} `json:"waiting"`
+			} `json:"state"`
+			LastState struct {
+				Terminated *struct {
+					ContainerID string `json:"containerID"`
+				} `json:"terminated"`
+			} `json:"lastState"`
 		} `json:"containerStatuses"`
 	} `json:"status"`
 }
@@ -402,6 +413,19 @@ func (k *kindContainer) restart(t *testing.T) {
 	k.waitFor(t, "the container to restart", func() bool {
 		st := k.state(t).Status.ContainerStatuses[0]
 		return st.RestartCount == count+1 && st.Ready
+	})
+	k.open = ""
+}
+
+// wait sets the container's image to one no node can pull, so the kubelet ends the
+// instance and holds the container waiting, and waits until the pod's status says
+// so. The kubelet serves the same log whatever the container waits for: it reads
+// the last terminated instance's log before it looks at why the container waits.
+func (k *kindContainer) wait(t *testing.T) {
+	k.c.kubectl(t, "set", "image", "-n", tableNamespace, "pod/"+k.pod, "app="+unpullableImage)
+	k.waitFor(t, "the container to wait to start again", func() bool {
+		st := k.state(t).Status.ContainerStatuses[0]
+		return st.State.Waiting != nil && st.LastState.Terminated != nil && st.LastState.Terminated.ContainerID != ""
 	})
 	k.open = ""
 }
