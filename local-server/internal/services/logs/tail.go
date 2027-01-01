@@ -599,10 +599,15 @@ func (t *tail) releaseNow(following *logsync.Following, syncer *logsync.Handle) 
 }
 
 // close releases what the tail holds: its follows, its syncers, its watches and the
-// claim.
+// claim. A reader whose join's answer the loop never took leaves its handle to the
+// join, which gave it back as the live part ended (readLive).
 func (t *tail) close() {
 	for tr := range t.readers() {
-		t.releaseNow(tr.following, tr.syncer)
+		syncer := tr.syncer
+		if tr.stopJoin != nil {
+			syncer = nil
+		}
+		t.releaseNow(tr.following, syncer)
 	}
 	if t.view != nil {
 		t.view.stop()

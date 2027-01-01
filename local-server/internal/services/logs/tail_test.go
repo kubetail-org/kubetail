@@ -3237,3 +3237,58 @@ func TestAJoinerThatLeavesKeepsItsProbesFatalAnswer(t *testing.T) {
 
 	assert.True(t, isUnauthorized(err), "got %v", err)
 }
+
+// countReleases counts each handle tl gives back, from now.
+func countReleases(tl *tail) (released func(h *logsync.Handle) int) {
+	var mu sync.Mutex
+	counts := map[*logsync.Handle]int{}
+	release := tl.releaseHandle
+	tl.releaseHandle = func(h *logsync.Handle) {
+		release(h)
+		mu.Lock()
+		defer mu.Unlock()
+		counts[h]++
+	}
+	return func(h *logsync.Handle) int {
+		mu.Lock()
+		defer mu.Unlock()
+		return counts[h]
+	}
+}
+
+// A tail ends while a reader joins, before its loop takes the join's answer. The join
+// gives the handle back, and the tail's close does not give it again.
+func TestATailThatEndsWhileAReaderJoinsGivesItsHandleBackOnce(t *testing.T) {
+	t.Parallel()
+	s := webServer()
+	svc, f := followService(t, s)
+	tl, tr, _, end := joiningTail(t, svc, f, s)
+	released := countReleases(tl)
+	h := tr.syncer
+
+	end()
+
+	assert.Equal(t, 1, released(h))
+	followClosed(t, s)
+}
+
+// A join's answer carries a 401, which ends the tail with the reader still joining.
+// The answer's handle is the reader's once the loop takes it, and the tail's close
+// gives it back.
+func TestATailEndedByAJoinsAnswerGivesItsHandleBackOnce(t *testing.T) {
+	t.Parallel()
+	s := webServer()
+	svc, f := followService(t, s)
+	tl, tr, ctx, end := joiningTail(t, svc, f, s)
+	released := countReleases(tl)
+	h := tr.syncer
+	// A join whose follow fails answers no follow.
+	a := recvFollow(t, tl)
+	a.following.Release()
+	a.following, a.err = nil, &kubelet.StatusError{Code: http.StatusUnauthorized, Message: "Unauthorized"}
+
+	require.Error(t, tl.followed(ctx, nil, a))
+	end()
+
+	assert.Equal(t, 1, released(h))
+}

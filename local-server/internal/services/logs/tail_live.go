@@ -133,11 +133,12 @@ func (t *tail) stop(tr *tailReader, state readerState) {
 }
 
 // share counts the instances the live part reads, whose demands share one query's
-// bytes (demandLimits).
+// bytes (demandLimits). A reader whose previous log the cluster no longer serves asks
+// for nothing: every gap it meets is lost (reader.gapAt).
 func (t *tail) share() {
 	reading := int64(0)
 	for tr := range t.readers() {
-		if tr.state == readerReading {
+		if tr.state == readerReading && tr.r.unserved == nil {
 			reading++
 		}
 	}
@@ -403,11 +404,12 @@ func (t *tail) followUnserved(ctx context.Context, out chan<- TailFrame, tr *tai
 // unfollow gives back the follow of tr, whose previous log the cluster no longer
 // serves: it would ask for the log again. The gap the reader's first look stopped at
 // is lost now, and its first line carries the hole. No try is left to fail, so its
-// outage ends.
+// outage ends, and it shares no query (share).
 func (t *tail) unfollow(tr *tailReader) {
 	t.release(tr.following, nil)
 	tr.following, tr.outage, tr.retryAt, tr.askedRetryAt = nil, outage{}, time.Time{}, time.Time{}
 	tr.r.lookAgain()
+	t.share()
 }
 
 // demand sends d, tr's demand, on a goroutine of its own, whose answer comes back to
