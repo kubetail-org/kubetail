@@ -164,8 +164,8 @@ owns the log store and is the cluster service's `CacheFileOwner`.
 - **A tail asks for no previous log that finished before its start.** `NoNodes` refuses its open.
 - **A tail has one reader per instance** (`reader.go`). The request that serves it (`stream.ask`) is
   worked out from the latest resolve, never kept.
-- **A container's instances are sent in restart order**, which only the pod's status tells. No
-  line is dropped to keep it: a later instance, excluded or not, waits until each earlier stops.
+- **Live, no reader waits on another instance**: order holds within one alone. →
+  [ADR](../../../docs/adr/2027-01-01-send-a-tails-instances-as-they-are-read.md).
 - **A done reader stays done.** `readerState`'s table says what a reader owes in each state.
 - A reader ended by an error sends one `stream-skipped` notice a generation, unless
   waiting to start or gone. An unserved previous log is named when found

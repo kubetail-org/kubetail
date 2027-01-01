@@ -190,55 +190,77 @@ func (c *restartScript) String() string {
 	return b.String()
 }
 
+// deletePod deletes the pod and takes the tail's frames to its end, so a line the tail
+// sends once more, after every line has come, is in sent too.
+func (c *restartScript) deletePod() {
+	c.t.Helper()
+	c.steps = append(c.steps, "the pod is deleted")
+	c.f.store.Delete(c.t, web1At(len(c.wrote)-1))
+	// One frame: the resolve it brings ends the tail, which then takes no other. A
+	// resolve the last restart brought can end it first, and close the watch.
+	ended := make(chan struct{})
+	defer close(ended)
+	go func() {
+		select {
+		case c.f.pods <- bookmark:
+		case <-ended:
+		}
+	}()
+	for {
+		select {
+		case fr, ok := <-c.frames:
+			if !ok {
+				require.NoError(c.t, c.failed(), c)
+				return
+			}
+			switch {
+			case fr.Record != nil:
+				c.sent = append(c.sent, *fr.Record)
+			case fr.Ended != nil:
+				require.Equal(c.t, refusal.CodeFinished, fr.Ended.Code, c)
+			default:
+				c.t.Fatalf("an unexpected frame: %+v, notice %+v\n%s", fr, fr.Notice, c)
+			}
+		case <-time.After(testutil.Timeout): // coverage:ignore the failsafe arm: reaching it waits out Timeout
+			c.t.Fatalf("the tail did not end\n%s", c)
+		}
+	}
+}
+
 // check is what is wrong with what the tail sent, complete when every line the script
 // wrote must have come. The lines of one instance come once each, in the order written
-// and with none skipped, and no instance's come before an earlier one's. A healthy node
-// loses nothing, so no line carries a hole.
+// and with none skipped, whatever comes between them of another's. A healthy node loses
+// nothing, so no line carries a hole.
 func (c *restartScript) check(complete bool) (found problems) {
-	var want []string
-	for i, seconds := range c.wrote {
-		for _, second := range seconds {
-			want = append(want, fmt.Sprintf("%d/%d", i, second))
+	checked := 0
+	for i, want := range c.wrote {
+		got := secondsOfInstance(c.sent, appInstance("web-1", i))
+		checked += len(got)
+		// A pod deleted under the tail takes the lines its follow had not saved with it:
+		// the newest of the running instance and of the one before. What the tail sent of
+		// each is then the first lines it wrote, with none skipped.
+		if !complete && i >= len(c.wrote)-2 {
+			want = want[:min(len(want), len(got))]
+		}
+		if !slices.Equal(got, want) {
+			found.add("the tail sent %v of instance %d, want %v\n%s", got, i, want, c)
 		}
 	}
-	got := make([]string, len(c.sent))
-	// sentBy is how many lines the tail sent of each instance.
-	sentBy := make([]int, len(c.wrote))
-	instance := map[string]int{}
-	for i := range c.wrote {
-		instance[containerID("uid-web-1", "app", i)] = i
+	if checked != len(c.sent) {
+		found.add("the tail sent %d lines of no instance the script ran\n%s", len(c.sent)-checked, c)
 	}
-	for i, rec := range c.sent {
-		got[i] = fmt.Sprintf("%d/%d", instance[rec.ContainerID], int(rec.Timestamp.Sub(at(0))/time.Second))
-		sentBy[instance[rec.ContainerID]]++
+	for _, rec := range c.sent {
 		if rec.Gap != nil {
-			found.add("%s carries a hole, %v", got[i], rec.Gap)
+			found.add("the line at %s carries a hole, %v", rec.Timestamp, rec.Gap)
 		}
-	}
-	// A pod deleted under the tail takes the lines its follow had not saved with it:
-	// the newest of the running instance and of the one before. What the tail sent of
-	// each is then the first lines it wrote, with none skipped.
-	if !complete {
-		want = nil
-		for i, seconds := range c.wrote {
-			if i >= len(c.wrote)-2 {
-				seconds = seconds[:min(len(seconds), sentBy[i])]
-			}
-			for _, second := range seconds {
-				want = append(want, fmt.Sprintf("%d/%d", i, second))
-			}
-		}
-	}
-	if strings.Join(got, " ") != strings.Join(want, " ") {
-		found.add("the tail sent %v, want %v\n%s", got, want, c)
 	}
 	return found
 }
 
 // runRestartScript runs the script of seed: web-1's app writes and restarts up to
 // three times under a live tail from 10:00, the test waiting for the tail between
-// steps or not. It ends with a last line the tail must send, or with the pod's deletion,
-// which ends the tail.
+// steps or not. The pod's deletion ends it, after a last line the tail must send on some
+// seeds.
 func runRestartScript(t *testing.T, seed uint64) problems {
 	rng := rand.New(rand.NewPCG(seed, 6))
 	s := newLogServer()
@@ -277,47 +299,18 @@ func runRestartScript(t *testing.T, seed uint64) problems {
 		c.write(3)
 	}
 
-	if rng.IntN(3) == 0 {
-		c.steps = append(c.steps, "the pod is deleted")
-		f.store.Delete(t, web1At(len(c.wrote)-1))
-		// One frame: the resolve it brings ends the tail, which then takes no other. A
-		// resolve the last restart brought can end it first, and close the watch.
-		ended := make(chan struct{})
-		defer close(ended)
-		go func() {
-			select {
-			case f.pods <- bookmark:
-			case <-ended:
-			}
-		}()
-		for {
-			select {
-			case fr, ok := <-c.frames:
-				if !ok {
-					require.NoError(t, tl.Frames.Err(), c)
-					return c.check(false)
-				}
-				switch {
-				case fr.Record != nil:
-					c.sent = append(c.sent, *fr.Record)
-				case fr.Ended != nil:
-					require.Equal(t, refusal.CodeFinished, fr.Ended.Code, c)
-				default:
-					t.Fatalf("an unexpected frame: %+v, notice %+v\n%s", fr, fr.Notice, c)
-				}
-			case <-time.After(testutil.Timeout): // coverage:ignore the failsafe arm: reaching it waits out Timeout
-				t.Fatalf("the tail did not end\n%s", c)
-			}
-		}
+	complete := rng.IntN(3) != 0
+	if complete {
+		c.s.Add(restartKey, stampedLines(c.next(1)...)...)
+		c.await(len(c.wrote), "every line")
 	}
-	c.s.Add(restartKey, stampedLines(c.next(1)...)...)
-	c.await(len(c.wrote), "every line")
-	return c.check(true)
+	c.deletePod()
+	return c.check(complete)
 }
 
 // Whatever web-1's app writes and however it restarts, a live tail sends each
-// instance's lines once, in order, an earlier instance's before a later one's, and
-// loses none a healthy node still serves (G16, G38, G41).
+// instance's lines once, in order, and loses none a healthy node still serves (G15,
+// G38).
 func TestATailSendsEveryLineAcrossRestarts(t *testing.T) {
 	t.Parallel()
 	for seed := range uint64(seeds(200)) {

@@ -34,7 +34,7 @@ func TestAnExcludedReaderSendsNothingSavedAfterItsReadsSettled(t *testing.T) {
 	file, row := readerFile(t)
 	commit(t, file, row, 0, 2)
 	tl := liveTailOf(liveReader(file, row, web1Stream(), liveCoverer{}, logstore.Oldest))
-	tr := tl.containers[web1App].readers[0]
+	tr := tailReaderOf(t, tl, web1A)
 	tr.state = readerLeaving
 	tr.exclusion = Exclusion{Stream: tr.r.st.lineKey(), Reason: refusal.CodeReadFailed}
 	demandDone := make(chan struct{})
@@ -44,7 +44,7 @@ func TestAnExcludedReaderSendsNothingSavedAfterItsReadsSettled(t *testing.T) {
 	commit(t, file, row, 3, 4)
 	out := make(chan TailFrame, 10)
 
-	require.NoError(t, tl.sendLeaving(t.Context(), out, tr, true))
+	require.NoError(t, tl.sendLeaving(t.Context(), out, tr))
 
 	close(out)
 	var records []logline.Record
@@ -66,7 +66,7 @@ func TestAnExcludedReaderWhoseSettleCannotReadTheFileFailsItsTurn(t *testing.T) 
 	t.Parallel()
 	file, row := readerFile(t)
 	tl := liveTailOf(liveReader(file, row, web1Stream(), liveCoverer{}, logstore.Oldest))
-	tr := tl.containers[web1App].readers[0]
+	tr := tailReaderOf(t, tl, web1A)
 	tr.state = readerLeaving
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -74,7 +74,7 @@ func TestAnExcludedReaderWhoseSettleCannotReadTheFileFailsItsTurn(t *testing.T) 
 	close(demandDone)
 	tr.settled = tl.settle(ctx, tr, nil, demandDone)
 
-	err := tl.sendLeaving(t.Context(), make(chan TailFrame, 10), tr, true)
+	err := tl.sendLeaving(t.Context(), make(chan TailFrame, 10), tr)
 
 	assert.ErrorIs(t, err, context.Canceled)
 }

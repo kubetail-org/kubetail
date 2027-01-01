@@ -104,11 +104,12 @@ func (t *tail) keepFatal(err error) {
 }
 
 // followsFailure is the fatal failure of a follow the tail holds or held (release),
-// nil with none. It looks at every follow, not only the first that failed: one that
-// ended on another server is noted on the claim, behind an earlier 401 too.
+// nil with none. Of several it is the first by its reader's instance (sortedReaders).
+// It looks at every follow all the same: one that ended on another server is noted on
+// the claim, behind an earlier 401 too.
 func (t *tail) followsFailure() error {
 	first := t.fatal
-	for tr := range t.readers() {
+	for _, tr := range t.sortedReaders() {
 		err := followFailure(tr.following)
 		t.claim.Move.Note(err)
 		first = cmp.Or(first, err)
@@ -151,16 +152,17 @@ func (t *tail) end(ctx context.Context, out chan<- TailFrame, err error) error {
 	}
 	// A follow's end the loop has yet to take still names or excludes its instance, and
 	// a fatal one is the ending's, whatever the drain meets after it.
-	for tr := range t.readers() {
+	readers := t.sortedReaders()
+	for _, tr := range readers {
 		if _, err := t.followEnded(ctx, out, tr); err != nil && ctx.Err() != nil {
 			return ctx.Err() // coverage:ignore only a cancel as a tail ends
 		}
 	}
 	t.fatal = t.followsFailure()
-	if err := t.drain(ctx, out, slices.Collect(t.readers())); err != nil {
+	if err := t.drain(ctx, out, readers); err != nil {
 		return err
 	}
-	for tr := range t.readers() {
+	for _, tr := range readers {
 		if err := t.sendHole(ctx, out, tr); err != nil {
 			return err
 		}
@@ -220,11 +222,10 @@ func (t *tail) collect(ctx context.Context, out chan<- TailFrame) error {
 // this one, so a busy stream would otherwise keep its drain going for good. No request
 // serves a deleted pod, and a tail that ends waits for none, so no gap is demanded, and
 // a demand in flight is cancelled, its answer dropped; what it saved is sent. A joining
-// reader sends what the file holds of it too, in its turn, and so does an excluded one
-// still to take its own. A reader with no line still to send (sending) sends nothing.
-// Each reader's lines, hole and, for an excluded instance still to take its turn,
-// stream-excluded notice go out before the next reader's lines: a container's
-// instances keep restart order, as at their turns (sendLeaving).
+// reader sends what the file holds of it too, and so does an excluded one still to take
+// its turn. A reader with no line still to send (sending) sends nothing. Each reader's
+// lines, hole and, for an excluded instance still to take its turn, stream-excluded
+// notice go out before the next reader's lines.
 func (t *tail) drain(ctx context.Context, out chan<- TailFrame, readers []*tailReader) error {
 	readers = slices.DeleteFunc(slices.Clone(readers), func(tr *tailReader) bool {
 		return !tr.sending()
@@ -246,7 +247,7 @@ func (t *tail) drain(ctx context.Context, out chan<- TailFrame, readers []*tailR
 		if err := t.drainTo(ctx, out, tr, held[i]); err != nil {
 			return err
 		}
-		if tr.state == readerLeaving && tr.excluded() {
+		if tr.state == readerLeaving {
 			if err := sendTailFrame(ctx, out, TailFrame{Notice: new(excludedNotice(tr.exclusion))}); err != nil {
 				return err
 			}

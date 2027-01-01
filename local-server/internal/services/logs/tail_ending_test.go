@@ -45,7 +45,7 @@ func TestADrainSendsLinesPastAGap(t *testing.T) {
 	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(a, 4, 5)}, false)
 	require.NoError(t, err)
 	tl := restartedTail(file, a, b, liveEnd)
-	ra := tl.containers[web1App].readers[0]
+	ra := tailReaderOf(t, tl, web1A)
 	ra.r.at = posAt(2 * time.Second)
 	out := make(chan TailFrame, 10)
 
@@ -75,7 +75,7 @@ func TestADrainsHoleStartsNoOlderThanTheReadersPlace(t *testing.T) {
 	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(a, 10, 10)}, false)
 	require.NoError(t, err)
 	tl := restartedTail(file, a, b, liveEnd)
-	ra := tl.containers[web1App].readers[0]
+	ra := tailReaderOf(t, tl, web1A)
 	start := posAt(7 * time.Second).Prev()
 	ra.r.at, ra.r.lookFrom = start, &start
 	out := make(chan TailFrame, 10)
@@ -94,12 +94,12 @@ func TestADrainsHoleStartsNoOlderThanTheReadersPlace(t *testing.T) {
 
 // A and B joined together, and B's follow was taken while A's is still asked for. The
 // tail ends. It sends what the file holds of A, then of B: a joining reader's saved
-// lines are not dropped (G16, G42).
+// lines are not dropped (G42).
 func TestATailThatEndsSendsAJoiningInstancesSavedLines(t *testing.T) {
 	t.Parallel()
 	file, a, b := restartedFile(t)
 	tl := restartedTail(file, a, b, liveEnd)
-	ra := tl.containers[web1App].readers[0]
+	ra := tailReaderOf(t, tl, web1A)
 	ra.state, ra.stopJoin = readerJoining, func() {}
 	out := make(chan TailFrame, 10)
 
@@ -261,7 +261,7 @@ func TestADeletedPodsReaderThatCannotSendWhatTheFileHoldsFails(t *testing.T) {
 			out := make(chan TailFrame)
 			tc.spoil(t, out, cancel, file, dir)
 
-			err = tl.drain(ctx, out, []*tailReader{tl.containers[web1App].readers[0]})
+			err = tl.drain(ctx, out, []*tailReader{tailReaderOf(t, tl, web1A)})
 
 			require.ErrorContains(t, err, tc.want)
 		})
@@ -403,7 +403,7 @@ func TestAJoinerThatLeavesBeforeItsFollowIsTakenLosesNoFatalFailure(t *testing.T
 	ids, err := reg.PutStreams(t.Context(), []logstore.Stream{rowOf("web-1", "app")})
 	require.NoError(t, err)
 	tr := tl.newReader(web1Stream(), ids[0])
-	tl.containers[web1App] = &instances{readers: []*tailReader{tr}}
+	tl.byKey[web1A] = tr
 	ctx, cancel := context.WithCancel(t.Context())
 	defer func() { cancel(); tl.running.Wait(); tl.close() }()
 	require.NoError(t, tl.readLive(ctx, tr))
@@ -446,7 +446,7 @@ func TestASharedFollowsFatalFailureIsTheTailsUntilItsReaderGivesItBack(t *testin
 			}), TailRequest{Scope: zoneScope, Since: timeAt(0)})
 			require.NoError(t, tl.reconcile(ctx, nil))
 			takeFollows(t, ctx, tl, 1)
-			web1 := tailReaderOf(t, tl, "web-1")
+			web1 := tailReaderOf(t, tl, web1A)
 			other, err := tl.reg.Handle(web1.r.row, web1.r.st.syncerInstance(), logsync.Caller{Backend: tl.backend})
 			require.NoError(t, err)
 			defer other.Release()
@@ -510,7 +510,7 @@ func TestATailThatEndsFatallyTakesARefusalStillOut(t *testing.T) {
 	t.Parallel()
 	file, row := readerFile(t)
 	tl := liveTailOf(liveReader(file, row, web1Stream(), liveEnd, logstore.Oldest))
-	tr := tl.containers[web1App].readers[0]
+	tr := tailReaderOf(t, tl, web1A)
 	d := logsync.Demand{}
 	tr.demand = &d
 	denied := fmt.Errorf("read failed: %w", &kubelet.StatusError{Code: http.StatusForbidden})
@@ -540,7 +540,7 @@ func TestATailThatEndsTakesAJoinersFatalAnswer(t *testing.T) {
 	t.Parallel()
 	file, row := readerFile(t)
 	tl := liveTailOf(liveReader(file, row, web1Stream(), liveEnd, logstore.Oldest))
-	tr := tl.containers[web1App].readers[0]
+	tr := tailReaderOf(t, tl, web1A)
 	tr.state = readerJoining
 	tl.joins = 1
 	go func() { tl.follows <- followAnswer{reader: tr, syncer: tr.syncer, err: unauthorized()} }()
@@ -593,7 +593,7 @@ func TestATailThatEndsNamesAJoinersUnservedLog(t *testing.T) {
 	tl := liveTailOf(liveReader(file, row, web1Stream(), liveEnd, posAt(3*time.Second)))
 	tl.reg = logsync.NewRegistry(file, nil, nil, logsync.DefaultTiming)
 	t.Cleanup(func() { _ = tl.reg.Close() })
-	tr := tl.containers[web1App].readers[0]
+	tr := tailReaderOf(t, tl, web1A)
 	t.Cleanup(tr.unlisten)
 	tr.state = readerJoining
 	tl.joins = 1
@@ -888,7 +888,7 @@ func TestATailEndsAsRevokedOnceAFollowOfItMetAnotherServer(t *testing.T) {
 	svc, f := followService(t, server)
 	f.lease.serverUID = "uid-2"
 	tl := followedTailFrom(t, svc, f, server, false)
-	hf := tl.containers[web1App].readers[0].following
+	hf := tailReaderOf(t, tl, web1A).following
 	require.Eventually(t, func() bool { return hf.State().EndedBy != nil }, testutil.Timeout, time.Millisecond)
 
 	err := tl.endingAtClose(t.Context(), tl.end(t.Context(), make(chan TailFrame, 10), errors.New("boom")))
@@ -905,7 +905,7 @@ func TestATailEndsByAnotherServerAFollowMetThoughItsLoopNeverLooked(t *testing.T
 	svc, f := followService(t, server)
 	f.lease.serverUID = "uid-2"
 	tl := followedTailFrom(t, svc, f, server, false)
-	hf := tl.containers[web1App].readers[0].following
+	hf := tailReaderOf(t, tl, web1A).following
 	require.Eventually(t, func() bool { return hf.State().EndedBy != nil }, testutil.Timeout, time.Millisecond)
 
 	err := tl.endingAtClose(t.Context(), ErrTooMany)
@@ -921,7 +921,7 @@ func TestATailNotesAnotherServerOfAFollowItLetsGoUntaken(t *testing.T) {
 	svc, f := followService(t, server)
 	f.lease.serverUID = "uid-2"
 	tl := followedTailFrom(t, svc, f, server, false)
-	tr := tl.containers[web1App].readers[0]
+	tr := tailReaderOf(t, tl, web1A)
 	hf := tr.following
 	tr.following = nil
 	require.Eventually(t, func() bool { return hf.State().EndedBy != nil }, testutil.Timeout, time.Millisecond)

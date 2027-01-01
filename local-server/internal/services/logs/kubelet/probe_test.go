@@ -233,8 +233,7 @@ func TestAProbeThatGetsNoAnswerFails(t *testing.T) {
 }
 
 // A previous log the kubelet cannot read answers a 200 whose body is the failure, as a
-// reader's late failure: the probe fails, and does not take it for an empty log (G22,
-// G41).
+// reader's late failure: the probe fails, and does not take it for an empty log (G22).
 func TestALateFailureOfAPreviousLogFailsTheProbe(t *testing.T) {
 	t.Parallel()
 	failure := "failed to open log file \"/var/log/pods/web/app/0.log\": no such file or directory"
@@ -275,7 +274,7 @@ func TestALateFailureOfAPreviousLogFailsTheProbe(t *testing.T) {
 // The newest message of a previous log is still being written, and the read of the
 // log's start, which tells whether a finished line comes before it, ends in a late
 // failure, or fails: the probe fails, and does not take the failure for a log with no
-// finished line (G22, G41).
+// finished line (G22).
 func TestAFailedReadOfTheLogsStartFailsTheProbe(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

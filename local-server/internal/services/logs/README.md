@@ -278,8 +278,8 @@ A **core** guarantee is one the service is built and tested to keep in the commo
 | Errors | G34, G35 |
 | Tails | G36 to G40, G42, G44, G46 |
 
-Every other guarantee is **best effort**: G3, G4, G12 to G14, G16, G22, G25, G33, G41, G43 and
-G47. It holds as stated. It is the first to be narrowed: where keeping it would take a mechanism
+Every other guarantee is **best effort**: G3, G4, G12 to G14, G22, G25, G33, G43 and G47. It
+holds as stated. It is the first to be narrowed: where keeping it would take a mechanism
 of its own, it becomes a limit.
 
 - A case a core guarantee cannot cover is still reported, by a cut, a notice or a hole. A loss
@@ -534,29 +534,22 @@ and instance B wrote from 10:00:10. A page shows A's and B's lines interleaved f
 
 #### G15. Live order within an instance
 
-**Live tailing keeps log order within each instance. It sends lines of different containers
+**Live tailing keeps log order within each instance. It sends lines of different instances
 as each becomes available, in no order between them.** Guarantee, any history.
+
+Two instances of one container are two instances here. After a restart, the earlier instance's
+last lines can come after the later one's first. Each record names its instance
+(`stream.instance`), so a caller can tell them apart.
 
 Example: a live tail sends `web-2`'s 10:00:12 as soon as it is read. `web-1`'s 10:00:11, read a
 moment later, comes after it.
 
-#### G16. Restart order
+Example: `web-1` restarts from instance A into instance B. The read of A's last line is slow. The
+tail sends B's first lines, then A's last line.
 
-**Live tailing sends the instances of one container in restart order, whatever their
-timestamps.** Guarantee, any history.
+#### G16. Withdrawn
 
-Only the pod's status tells the order of a container's instances, since a node's clock can be
-set back. A later instance's lines wait for the earlier instance's, for as long as the earlier
-one is still read (G41).
-
-An earlier instance's line that reaches the log file late is still sent, though a later
-instance has sent lines: catching up can leave one behind (G37). No line is dropped to keep
-the order.
-
-Catching up is paging, so it follows G14 instead.
-
-Example: `web-1` restarts at 10:00:20 into instance B, on a clock set back to 10:00:10. The tail
-sends A's last lines, then B's.
+This number is withdrawn, and is not used again. G15 states the order of a live tail.
 
 #### G17. Timestamps that go backward
 
@@ -664,7 +657,7 @@ A hole says that lines may be missing between two timestamps. It does not say th
   before it, though the read started past the hole.
 
 The end of an earlier instance of a container may be missing too. That is no hole: a notice
-names the instance's log (G22, G41).
+names the instance's log (G22).
 
 A hole with no later record to carry it is reported in a `stream-skipped` notice:
 
@@ -695,6 +688,7 @@ notice, and the page serves what the log file holds of it.** Guarantee, any hist
 A retry would not bring the log back, so this is an answer, not a failure. Nothing is excluded.
 
 - A previous log that breaks off part way is named on the page that read its lines.
+- A tail names the log as soon as it finds out. What the log file holds of it is still sent.
 - A page ignores the failure of a previous instance that lies wholly outside what it reads: one
   that finished before the page's start, or before the caller's `Seen` line of a later instance.
 
@@ -1018,6 +1012,7 @@ any history.
 - A tail from a cursor takes the cursor's scope and its position for each instance. It drops
   the window's end and its padding, and applies the grep to every line from there on (G38).
 - A `Prev` cursor is `cursor-invalid`.
+- A tail does not ask for a previous log that finished before the tail's start.
 
 A request that G34 refuses, and one for a cluster Kubetail no longer connects to (`revoked`),
 fails as the call's error, before any frame.
@@ -1094,6 +1089,7 @@ sends none of them.
   - for a tail from now, `ResolvedAt`, compared with the pod's own timestamps. A pod on a node
     whose clock disagrees with the user's machine's is read from a slightly different moment.
 - A pod that leaves the view and comes back is read from the line after the last one it sent.
+- Live, an instance first seen after the tail has sent a line of a later instance is read too.
 - A view with no container yet is not refused. The tail waits, and reads each container from
   the tail's start when it appears. The same holds for a container that has not started.
 - Under a node filter, a pod's lines stop when its node no longer passes the filter, and start
@@ -1113,7 +1109,8 @@ any history.
 
 - A failure of the whole connection is not such a failure: a 401, or a cluster Kubetail no
   longer connects to, ends the tail (G42).
-- The other containers keep streaming while the failing one is tried again.
+- The other instances keep streaming while the failing one is tried again, another instance of
+  its container among them. A previous log that fails for a moment is tried again too.
 - If it recovers within about two minutes (a target), its lines arrive from the one after the
   last line sent, and no notice is sent. Lines the cluster dropped during the outage are a hole
   (G21), and a line can be repeated where continuity was lost (G47).
@@ -1127,41 +1124,9 @@ Example: `web-1`'s node drops off the network for one minute. The tail sends `we
 all along and no notice, then `web-1`'s lines. Had the outage lasted three minutes, the tail
 would have excluded `web-1` after two and gone on with `web-2`.
 
-#### G41. An instance that holds up the next
+#### G41. Withdrawn
 
-**A later instance waits until the earlier instance stops being read, and no longer.**
-Guarantee, any history.
-
-A later instance's lines wait for the earlier instance's (G16). The earlier instance stops
-being read when:
-
-- it is read to its end,
-- it leaves the view, or
-- it is excluded (G40).
-
-The tail then goes on with the later instance. An earlier instance that is slow but still read
-is waited for.
-
-While a later instance waits, the tail asks for the earlier instance's lines again every ten
-seconds. It gives up on none of them.
-
-Further rules for a previous instance:
-
-- A previous log the cluster does not serve is named in a notice as soon as the tail finds out.
-  What the log file holds of it is still sent.
-- A previous log that fails for a moment is asked for again.
-- A refusal of a later instance is reported only when its turn comes.
-- A tail does not ask for a previous log that finished before the tail's start.
-- Live, an instance first seen after the tail has sent a line of a later instance is read
-  too. Its lines come next, and the later instance's wait for them.
-
-Example: `web-1` restarts. The node cannot serve instance A's log for a minute. Instance B's
-lines wait. After the minute the tail sends the rest of A's lines, then B's, with none missing.
-Had the node not served A's log for three minutes, the tail would have excluded A after two and
-gone on with B.
-
-Example: the node removed A's log, and the log file holds A's lines up to 10:00:04. The tail
-sends a notice that names `web-1`'s previous log, then A's lines up to 10:00:04, then B's.
+This number is withdrawn, and is not used again. No instance waits for another (G15).
 
 #### G42. Endings
 
@@ -1436,6 +1401,7 @@ the message gets its rest as a line at that part's time, as G49 says of a rest s
 | A caller stopped taking a tail's frames, and the cluster dropped lines meanwhile | A hole on the next record of that instance (G46) |
 | The log file's budget is too small for the lines its open pages and tails hold unread | The page or tail fails with an error (`errNoProgress`), rather than grow the file past its budget (G46) |
 | The node's clock was set back between two instances of one container | Nothing. A page interleaves them by timestamp, and each record names its instance (G14) |
+| A live tail sent a container's later instance before the last lines of its earlier one | Nothing more. Each record names its instance (G15) |
 | Across a clock set back, two instances of one container wrote the same message at the same timestamp, in the same place among the lines stamped then, and the node rotated the later copy away | Nothing. Pages going newer can stop at the same place each time, and a live reader can keep trying (G14) |
 | A pod joined a tail that started from now, on a node whose clock disagrees with the user's machine's | Nothing. It is read from a slightly different moment (G39) |
 | A tail that started from now is resumed, and an instance had sent nothing | Nothing. The new tail reads that instance from a slightly different place (G43) |

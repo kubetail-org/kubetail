@@ -397,16 +397,12 @@ func endingTail(scope Scope, gone, finished []bool, readers []endingReader) *tai
 	tl := newTail(nil, "7", &kubelet.Claim{}, nil, pageCursor{scope: scope}, nil, TailRequest{Scope: scope})
 	tl.outlooks = outlooksOf(scope, gone, finished)
 	for _, r := range readers {
-		pc := podContainer{podUID: r.st.gen.uid, container: r.st.key.ContainerName}
-		if tl.containers[pc] == nil {
-			tl.containers[pc] = &instances{}
-		}
 		tr := &tailReader{r: &reader{st: r.st}, state: r.state}
 		if r.excluded != "" {
 			tr.exclusion = exclusionOf(r.st)
 			tr.exclusion.Reason = r.excluded
 		}
-		tl.containers[pc].readers = append(tl.containers[pc].readers, tr)
+		tl.byKey[keyOf(r.st)] = tr
 	}
 	return tl
 }

@@ -36,7 +36,7 @@ In `local-server/internal/services/logs`:
 | `fetch.go` | `Service.Fetch`, and `pageQuery`: one page being answered |
 | `tail.go` | `Service.TailFromCursor`, and `tail`: one tail's loop |
 | `view.go` | A tail's view of the mirror: its watches, and `reconcile` |
-| `instances.go` | A tail's readers for one container, in restart order |
+| `instances.go` | A tail's reader of one instance, and its states |
 | `outage.go` | A tail's clock for one failing container |
 | `reader.go` | `reader`: the walk over one stream's saved lines. `lineReader` and `coverer` |
 | `holes.go` | The hole a record carries |
