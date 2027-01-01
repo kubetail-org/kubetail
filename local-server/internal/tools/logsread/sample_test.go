@@ -18,6 +18,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -54,6 +56,7 @@ func TestTheWidestPagePrintsItsTokensWhole(t *testing.T) {
 		sources = append(sources, fmt.Sprintf(`{"namespace":%q,"resource":"pods/%s"}`, ns, pod))
 	}
 	l := logsinputtest.LogsOf(t, objects...)
+	l.Conn.HTTPClient = &http.Client{Transport: pageTransport{l.Server}}
 	msg := strings.Repeat("x", logsinput.SampleBudget/100-1)
 	for i, pod := range pods {
 		for s := range 3 {
@@ -73,4 +76,14 @@ func TestTheWidestPagePrintsItsTokensWhole(t *testing.T) {
 	assert.LessOrEqual(t, len(header)+logsinput.SampleBudget, tools.InlineLimit, "header %d bytes", len(header))
 	after, _ := readOf(t, l, `{"cursor":"`+next+`","page_size":100}`)
 	assert.Len(t, messagesOf(after), 100)
+}
+
+// pageTransport serves finite log reads in memory. The wide page exercises
+// pagination across 100 streams without depending on a loopback connection.
+type pageTransport struct{ server *logstest.Server }
+
+func (p pageTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	recorder := httptest.NewRecorder()
+	p.server.ServeHTTP(recorder, req)
+	return recorder.Result(), nil
 }
