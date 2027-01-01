@@ -781,6 +781,11 @@ A page read after the cluster cache shows the change, and for a restart the old 
 finish time, gives each such line once, under its own instance, as long as the cluster still
 serves the log the line belongs to. An open tail is not corrected (G45).
 
+When the runtime loses a container before kubelet records that it finished, kubelet names an
+older instance in its place, or none. An instance the cluster cache no longer names leaves the
+view (G20) with every line saved under it, and a page gives the new instance's lines under the
+new instance.
+
 Example: `web-1`'s instance A finishes at 10:00:20.4 and instance B writes at 10:00:20.7. A page
 read after the restart shows B's line once, under B.
 
