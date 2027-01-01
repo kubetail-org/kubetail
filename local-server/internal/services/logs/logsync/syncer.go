@@ -62,7 +62,8 @@ type Caller struct {
 	// Tries is how a failed read is tried again.
 	Tries Tries
 	// Move is where a locate for the caller's demand or probe notes that the cluster
-	// is on another server (syncer.locate), nil to note nowhere.
+	// is on another server (syncer.locate), and a demand that waits on a follow notes
+	// the follow's (atFollow), nil to note nowhere.
 	Move *kubelet.ServerMove
 }
 

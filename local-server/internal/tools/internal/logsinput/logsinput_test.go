@@ -61,11 +61,22 @@ func TestARefusalListsTheContainersItsObjectHas(t *testing.T) {
 }
 
 // A workload with hundreds of containers answers within a result's limit: the
-// refusal lists the names that fit and counts the rest.
+// refusal lists the names that fit and counts the rest. A name is counted as it
+// prints: one of control characters prints six bytes a character.
 func TestARefusalListsNoMoreContainersThanFit(t *testing.T) {
+	for name, char := range map[string]string{"plain names": "c", "names that print longer": "\x01"} {
+		t.Run(name, func(t *testing.T) {
+			refusalFits(t, char)
+		})
+	}
+}
+
+// refusalFits checks the refusal of 2000 containers named with char.
+func refusalFits(t *testing.T, char string) {
+	t.Helper()
 	names := make([]string, 2000)
 	for i := range names {
-		names[i] = fmt.Sprintf("%s-%04d", strings.Repeat("c", 58), i)
+		names[i] = fmt.Sprintf("%s-%04d", strings.Repeat(char, 58), i)
 	}
 
 	got := Refusal(&Refused{Code: refusal.CodeNoContainer, Source: 0, Containers: names})

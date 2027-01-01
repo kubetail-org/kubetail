@@ -626,8 +626,10 @@ func (t *tail) release(following *logsync.Following, syncer *logsync.Handle) {
 	}
 }
 
-// releaseNow is release on the caller's goroutine.
+// releaseNow is release on the caller's goroutine. It notes another server the follow
+// ended on: a joiner's follow the loop never took has no other reader.
 func (t *tail) releaseNow(following *logsync.Following, syncer *logsync.Handle) {
+	t.claim.Move.Note(followFailure(following))
 	if following != nil {
 		following.Release()
 	}

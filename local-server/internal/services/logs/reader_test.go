@@ -2417,7 +2417,9 @@ func TestAWalkWhoseSpanAtTheFollowARestartDropsReadsOn(t *testing.T) {
 		return kubelet.Log{Key: web1Stream().key, Instance: id}, true, nil
 	}
 	backend := kubelet.New(b.Get)
-	open := func(context.Context) (kubelet.Backend, func(), error) { return backend, func() {}, nil }
+	open := func(context.Context) (logsync.FollowClaim, error) {
+		return logsync.FollowClaim{Backend: backend, Release: func() {}}, nil
+	}
 	timing := logsync.DefaultTiming
 	timing.Grace = 0
 	reg := logsync.NewRegistry(file, locate, open, timing)

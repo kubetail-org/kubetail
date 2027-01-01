@@ -48,9 +48,9 @@ func sendEnded(ctx context.Context, out chan<- TailFrame, err error) error {
 // came first. This is the one place that ranks a tail's endings:
 //
 //  1. The tail's own cancel: no frame follows it.
-//  2. Another server, met by the loop or by any read of the tail (kubelet.ServerMove).
-//     A tail that met a 401 on one pod and another server on a second ends by the
-//     server.
+//  2. Another server, met by the loop, by any read of the tail (kubelet.ServerMove) or
+//     by a follow it holds, though the loop ended before it looked. A tail that met a
+//     401 on one pod and another server on a second ends by the server.
 //  3. A fatal failure the tail met (tail.fatal), though the ending's drain failed
 //     after it.
 //  4. Under a closed file: a refusal the tail had reached, one whose drain the close
@@ -61,6 +61,9 @@ func (t *tail) endingAtClose(ctx context.Context, err error) error {
 		return err
 	}
 	t.claim.Move.Note(err)
+	for tr := range t.readers() {
+		t.claim.Move.Note(followFailure(tr.following))
+	}
 	if moved := t.claim.Move.Err(); moved != nil {
 		return moved
 	}
@@ -116,20 +119,21 @@ func (t *tail) followsFailure() error {
 // end is the error that ends the tail after a step of its loop that answered err, nil
 // when the tail goes on. With no err, a follow's fatal failure ends the tail
 // (followsFailure), ahead of a view from which nothing more can come (viewEnding): a
-// reader's last turn can come before its follow's change. Once the step, or any read of
-// the tail, has met another server (kubelet.ServerMove), the tail ends as revoked,
-// whatever the step answered. A refusal, wherever a step met it, ends the tail as the
+// reader's last turn can come before its follow's change. Once the step, a follow or
+// any read of the tail has met another server (kubelet.ServerMove), the tail ends as
+// revoked, whatever the step answered. A refusal, wherever a step met it, ends the tail as the
 // user reads it (sendEnded), once the tail has sent what it holds. Every result the loop has yet to take is taken first (collect), so none
 // outlives the tail unread. Then go what the file holds of each instance with lines
 // still to send (drain), each hole no line will carry, the start cursor's for an
 // instance the tail never read too (unread), and the stream-excluded notice of an
 // excluded instance still to take its turn, after its lines, so the caller holds the
 // exclusion. A fatal failure known by the drain ends the tail in place of the ending it
-// had; one met after it is past the ending. Any other err ends the tail as it is.
+// had; one met after it is past the ending, but for another server (endingAtClose).
+// Any other err ends the tail as it is.
 func (t *tail) end(ctx context.Context, out chan<- TailFrame, err error) error {
-	if err == nil {
-		err = t.followsFailure()
-	}
+	// Asked whatever the step answered: it notes a follow that ended on another
+	// server.
+	err = cmp.Or(err, t.followsFailure())
 	if err == nil {
 		err = t.viewEnding()
 	}

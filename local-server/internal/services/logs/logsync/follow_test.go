@@ -76,10 +76,10 @@ type claims struct{ out, taken atomic.Int32 }
 func followRegistry(t *testing.T, file *logstore.Store, b *logstest.Backend, locate Locate, timing Timing) (*Registry, *claims) {
 	t.Helper()
 	c := &claims{}
-	open := func(context.Context) (kubelet.Backend, func(), error) {
+	open := func(context.Context) (FollowClaim, error) {
 		c.out.Add(1)
 		c.taken.Add(1)
-		return kubelet.New(b.Get), func() { c.out.Add(-1) }, nil
+		return FollowClaim{Backend: kubelet.New(b.Get), Release: func() { c.out.Add(-1) }}, nil
 	}
 	reg := NewRegistry(file, locate, open, timing)
 	t.Cleanup(func() { _ = reg.Close() })
@@ -356,7 +356,9 @@ func retiredRegistry(t *testing.T, file *logstore.Store, b *logstest.Backend, li
 		}
 		return &retiredBody{ReadCloser: body, lines: lines}, nil
 	}
-	open := func(context.Context) (kubelet.Backend, func(), error) { return kubelet.New(get), func() {}, nil }
+	open := func(context.Context) (FollowClaim, error) {
+		return FollowClaim{Backend: kubelet.New(get), Release: func() {}}, nil
+	}
 	reg := NewRegistry(file, servesWeb1, open, noGrace)
 	t.Cleanup(func() { _ = reg.Close() })
 	return reg
@@ -602,6 +604,60 @@ func TestAFollowTriesAgainAStatusThatIsNotItsInstances(t *testing.T) {
 			})
 		})
 	}
+}
+
+// A GET answers a 400, and the mirror, asked whether the 400 speaks for the instance,
+// answers once as another server. The follow ends by that: its next try would find the
+// mirror well again and read on.
+func TestAFollowWhoseFailedGETFindsAnotherServerEnds(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		var located atomic.Int32
+		b := backendUpTo(30)
+		b.Script(logstest.Answer{Deny: &logstest.Denial{Code: http.StatusBadRequest, Message: "no"}})
+		file, row := testFile(t, noJanitor)
+		reg, _ := followRegistry(t, file, b, func(context.Context, Instance) (kubelet.Log, bool, error) {
+			if located.Add(1) == 2 {
+				return kubelet.Log{}, false, cluster.ErrIdentityMismatch
+			}
+			return web1Log, true, nil
+		}, noGrace)
+
+		hf := followOn(t, handleOn(t, reg, row, b), nil)
+		synctest.Wait()
+
+		require.True(t, ended(hf))
+		assert.ErrorIs(t, hf.State().EndedBy, cluster.ErrIdentityMismatch)
+		assert.Len(t, b.Requests(), 1)
+	})
+}
+
+// A follow whose claim met another server ends by it, though its GET answered a
+// failure a try mends: the GET's wait for an answer can run out first.
+func TestAFollowWhoseClaimMetAnotherServerEndsThoughItsGETFailedAnotherWay(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		var move kubelet.ServerMove
+		var gets atomic.Int32
+		get := func(context.Context, string, url.Values) (io.ReadCloser, error) {
+			gets.Add(1)
+			move.Note(cluster.ErrIdentityMismatch)
+			return nil, kubelet.ErrNoAnswer
+		}
+		open := func(context.Context) (FollowClaim, error) {
+			return FollowClaim{Backend: kubelet.New(get), Move: &move, Release: func() {}}, nil
+		}
+		file, row := testFile(t, noJanitor)
+		reg := NewRegistry(file, servesWeb1, open, noGrace)
+		t.Cleanup(func() { _ = reg.Close() })
+
+		hf := followOn(t, handleOn(t, reg, row, backendUpTo(-1)), nil)
+		synctest.Wait()
+
+		require.True(t, ended(hf))
+		assert.ErrorIs(t, hf.State().EndedBy, cluster.ErrIdentityMismatch)
+		assert.EqualValues(t, 1, gets.Load())
+	})
 }
 
 // A 403 ends the follow as denied though the mirror cannot say how the instance is
@@ -1292,13 +1348,13 @@ func TestAClosedRegistryStartsNoFollow(t *testing.T) {
 		file, row := testFile(t, noJanitor)
 		var reg *Registry
 		var out atomic.Int32
-		open := func(context.Context) (kubelet.Backend, func(), error) {
+		open := func(context.Context) (FollowClaim, error) {
 			out.Add(1)
 			// Close's first step, which refuses every start from then on.
 			reg.mu.Lock()
 			reg.cancel(errClosing)
 			reg.mu.Unlock()
-			return kubelet.New(b.Get), func() { out.Add(-1) }, nil
+			return FollowClaim{Backend: kubelet.New(b.Get), Release: func() { out.Add(-1) }}, nil
 		}
 		reg = NewRegistry(file, servesWeb1, open, noGrace)
 		t.Cleanup(func() { _ = reg.Close() })
@@ -1322,8 +1378,8 @@ func TestAFollowThatCannotStartFails(t *testing.T) {
 		t.Parallel()
 		b := backendUpTo(30)
 		file, row := testFile(t, noJanitor)
-		open := func(context.Context) (kubelet.Backend, func(), error) {
-			return nil, nil, kubelet.ErrRevoked
+		open := func(context.Context) (FollowClaim, error) {
+			return FollowClaim{}, kubelet.ErrRevoked
 		}
 		reg := NewRegistry(file, servesWeb1, open, noGrace)
 		t.Cleanup(func() { _ = reg.Close() })
@@ -1581,11 +1637,11 @@ func TestAFollowGivesItsClaimBackBeforeItIsDone(t *testing.T) {
 		file, row := testFile(t, noJanitor)
 		var hf *Following
 		var doneFirst, givenBack atomic.Bool
-		open := func(context.Context) (kubelet.Backend, func(), error) {
-			return kubelet.New(b.Get), func() {
+		open := func(context.Context) (FollowClaim, error) {
+			return FollowClaim{Backend: kubelet.New(b.Get), Release: func() {
 				doneFirst.Store(ended(hf))
 				givenBack.Store(true)
-			}, nil
+			}}, nil
 		}
 		reg := NewRegistry(file, servesWeb1, open, noGrace)
 		t.Cleanup(func() { _ = reg.Close() })
@@ -1740,10 +1796,10 @@ func TestAFollowStartsOnceTheFillBeforeItHasEnded(t *testing.T) {
 	// claimed runs as a start takes its claim, which is before it waits for its turn.
 	var out atomic.Int32
 	claimed := func() {}
-	open := func(context.Context) (kubelet.Backend, func(), error) {
+	open := func(context.Context) (FollowClaim, error) {
 		out.Add(1)
 		claimed()
-		return kubelet.New(b.Get), func() { out.Add(-1) }, nil
+		return FollowClaim{Backend: kubelet.New(b.Get), Release: func() { out.Add(-1) }}, nil
 	}
 	reg := NewRegistry(file, servesWeb1, open, noGrace)
 	t.Cleanup(func() { _ = reg.Close() })
@@ -1910,10 +1966,10 @@ func TestAStartWhoseCallerGaveUpPublishesNoFollow(t *testing.T) {
 	file, row := testFile(t, noJanitor)
 	ctx, cancel := context.WithCancel(t.Context())
 	var out atomic.Int32
-	open := func(context.Context) (kubelet.Backend, func(), error) {
+	open := func(context.Context) (FollowClaim, error) {
 		out.Add(1)
 		cancel()
-		return kubelet.New(b.Get), func() { out.Add(-1) }, nil
+		return FollowClaim{Backend: kubelet.New(b.Get), Release: func() { out.Add(-1) }}, nil
 	}
 	reg := NewRegistry(file, servesWeb1, open, noGrace)
 	t.Cleanup(func() { _ = reg.Close() })
@@ -2175,11 +2231,11 @@ func TestACallerThatComesWhileAFollowStartsJoinsIt(t *testing.T) {
 		file, row := testFile(t, noJanitor)
 		claimed := make(chan struct{})
 		var taken, out atomic.Int32
-		open := func(context.Context) (kubelet.Backend, func(), error) {
+		open := func(context.Context) (FollowClaim, error) {
 			taken.Add(1)
 			out.Add(1)
 			<-claimed
-			return kubelet.New(b.Get), func() { out.Add(-1) }, nil
+			return FollowClaim{Backend: kubelet.New(b.Get), Release: func() { out.Add(-1) }}, nil
 		}
 		reg := NewRegistry(file, servesWeb1, open, noGrace)
 		t.Cleanup(func() { _ = reg.Close() })
@@ -2217,15 +2273,15 @@ func TestACallerThatComesWhileAFollowStopsStartsAnotherAfterTheStop(t *testing.T
 		file, row := testFile(t, noJanitor)
 		givingBack := make(chan struct{})
 		var taken, out atomic.Int32
-		open := func(context.Context) (kubelet.Backend, func(), error) {
+		open := func(context.Context) (FollowClaim, error) {
 			n := taken.Add(1)
 			out.Add(1)
-			return kubelet.New(b.Get), func() {
+			return FollowClaim{Backend: kubelet.New(b.Get), Release: func() {
 				if n == 1 {
 					<-givingBack
 				}
 				out.Add(-1)
-			}, nil
+			}}, nil
 		}
 		reg := NewRegistry(file, servesWeb1, open, noGrace)
 		t.Cleanup(func() { _ = reg.Close() })
@@ -2353,8 +2409,8 @@ func TestAFollowInItsGraceThatFallsBehindIsNotJoinedAsItEnds(t *testing.T) {
 			}
 			return heldClose{body, closing}, nil
 		}
-		open := func(context.Context) (kubelet.Backend, func(), error) {
-			return kubelet.New(get), func() {}, nil
+		open := func(context.Context) (FollowClaim, error) {
+			return FollowClaim{Backend: kubelet.New(get), Release: func() {}}, nil
 		}
 		reg := NewRegistry(file, servesWeb1, open, DefaultTiming)
 		t.Cleanup(func() { _ = reg.Close() })
@@ -2411,8 +2467,8 @@ func TestAFollowWhoseInstanceMovesIsNotJoinedAsItsGETCloses(t *testing.T) {
 			}
 			return heldClose{body, closing}, nil
 		}
-		open := func(context.Context) (kubelet.Backend, func(), error) {
-			return kubelet.New(get), func() {}, nil
+		open := func(context.Context) (FollowClaim, error) {
+			return FollowClaim{Backend: kubelet.New(get), Release: func() {}}, nil
 		}
 		reg := NewRegistry(file, locate, open, noGrace)
 		t.Cleanup(func() { _ = reg.Close() })
@@ -2466,8 +2522,8 @@ func TestAFollowWhoseHandOverFailsFatallyIsNotJoinedAsItsGETCloses(t *testing.T)
 			}
 			return heldClose{body, closing}, nil
 		}
-		open := func(context.Context) (kubelet.Backend, func(), error) {
-			return kubelet.New(get), func() {}, nil
+		open := func(context.Context) (FollowClaim, error) {
+			return FollowClaim{Backend: kubelet.New(get), Release: func() {}}, nil
 		}
 		reg := NewRegistry(file, locate, open, noGrace)
 		t.Cleanup(func() { _ = reg.Close() })
@@ -2528,7 +2584,7 @@ func TestAFollowWhoseStartReadsAClosedFileGetsTheRegistrysCause(t *testing.T) {
 	h := handleOn(t, reg, row, b)
 	require.NoError(t, reg.CloseWith(boom))
 
-	_, err := h.s.startFollow(t.Context(), nil, kubelet.New(b.Get), func() {})
+	_, err := h.s.startFollow(t.Context(), nil, FollowClaim{Backend: kubelet.New(b.Get), Release: func() {}})
 
 	assert.Equal(t, boom, err)
 }

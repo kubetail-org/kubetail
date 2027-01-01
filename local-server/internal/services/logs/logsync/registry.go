@@ -66,9 +66,19 @@ var DefaultTiming = Timing{
 }
 
 // OpenBackend claims the cluster a log file caches, for a follow: the follow reads over
-// it for its whole life, its grace included, and owes release. A follow never reads
-// over a caller's claim, which ends with the caller.
-type OpenBackend func(ctx context.Context) (b kubelet.Backend, release func(), err error)
+// the claim for its whole life, its grace included. A follow never reads over a
+// caller's claim, which ends with the caller.
+type OpenBackend func(ctx context.Context) (FollowClaim, error)
+
+// FollowClaim is a follow's claim on its cluster.
+type FollowClaim struct {
+	// Backend reads over the claim.
+	Backend kubelet.Backend
+	// Move is where the claim notes another server, nil for a claim that notes none.
+	Move *kubelet.ServerMove
+	// Release gives the claim back. The follow owes it.
+	Release func()
+}
 
 // File is the read side of a log file: what a reader in logs walks. It has no method
 // that writes, so the compiler holds the rule that only a syncer writes lines and

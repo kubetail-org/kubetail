@@ -774,6 +774,58 @@ func TestATailThatMetAnotherServerEndsByItThoughA401CameFirst(t *testing.T) {
 	assert.Equal(t, &errIdentityMoved, (<-out).Ended)
 }
 
+// A follow the tail holds ends on another server, and a step then answers another
+// failure, as a second follow that cannot start does: the tail ends as revoked, not by
+// that failure.
+func TestATailEndsAsRevokedOnceAFollowOfItMetAnotherServer(t *testing.T) {
+	t.Parallel()
+	server := webServer()
+	svc, f := followService(t, server)
+	f.lease.serverUID = "uid-2"
+	tl := followedTailFrom(t, svc, f, server, false)
+	hf := tl.containers[web1App].readers[0].following
+	require.Eventually(t, func() bool { return hf.State().EndedBy != nil }, testutil.Timeout, time.Millisecond)
+
+	err := tl.endingAtClose(t.Context(), tl.end(t.Context(), make(chan TailFrame, 10), errors.New("boom")))
+
+	assert.ErrorIs(t, err, cluster.ErrIdentityMismatch)
+}
+
+// A tail whose loop ended before it looked at a follow it holds ends by the other
+// server that follow met: a watch's ending skips the look, and a follow can end during
+// a refusal's drain.
+func TestATailEndsByAnotherServerAFollowMetThoughItsLoopNeverLooked(t *testing.T) {
+	t.Parallel()
+	server := webServer()
+	svc, f := followService(t, server)
+	f.lease.serverUID = "uid-2"
+	tl := followedTailFrom(t, svc, f, server, false)
+	hf := tl.containers[web1App].readers[0].following
+	require.Eventually(t, func() bool { return hf.State().EndedBy != nil }, testutil.Timeout, time.Millisecond)
+
+	err := tl.endingAtClose(t.Context(), ErrTooMany)
+
+	assert.ErrorIs(t, err, cluster.ErrIdentityMismatch)
+}
+
+// A follow the tail lets go of without its loop having taken it, as a joiner's is when
+// the tail ends first, still tells the tail of another server it ended on.
+func TestATailNotesAnotherServerOfAFollowItLetsGoUntaken(t *testing.T) {
+	t.Parallel()
+	server := webServer()
+	svc, f := followService(t, server)
+	f.lease.serverUID = "uid-2"
+	tl := followedTailFrom(t, svc, f, server, false)
+	tr := tl.containers[web1App].readers[0]
+	hf := tr.following
+	tr.following = nil
+	require.Eventually(t, func() bool { return hf.State().EndedBy != nil }, testutil.Timeout, time.Millisecond)
+
+	tl.releaseNow(hf, nil)
+
+	assert.ErrorIs(t, tl.claim.Move.Err(), cluster.ErrIdentityMismatch)
+}
+
 // A step of the loop that answers another failure ends the tail as revoked once a
 // read of it has met another server, and sends what the tail holds first.
 func TestATailEndsAsRevokedOnceAReadOfItMetAnotherServer(t *testing.T) {
