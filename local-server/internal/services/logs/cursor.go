@@ -142,7 +142,7 @@ type cursorJSON struct {
 	Positions     []positionJSON    `json:"positions,omitempty"`
 	Moves         int               `json:"moves,omitempty"`
 	Excluded      cursorExclusions  `json:"excluded,omitempty"`
-	Named         []instanceJSON    `json:"named,omitempty"`
+	Named         cursorNamed       `json:"named,omitempty"`
 }
 
 // instanceJSON is an InstanceKey as JSON, spelled as an exclusion spells it.
@@ -153,26 +153,41 @@ type instanceJSON struct {
 	ID            string `json:"id"`
 }
 
-// cursorExclusions is a cursor's exclusions. Each is taken only as a page spells it, so
-// a field left out, null or out of place, which would read as its zero value, is a
-// cursor no page wrote. The list is too: a null list, or a second one, which would
-// replace the first, is refused. A cursor without the list has none.
+// cursorExclusions is a cursor's exclusions, decoded as a cursor list
+// (unmarshalCursorList).
 type cursorExclusions []exclusionJSON
 
 func (es *cursorExclusions) UnmarshalJSON(b []byte) error {
-	if *es != nil || bytes.Equal(b, []byte("null")) {
+	return unmarshalCursorList((*[]exclusionJSON)(es), b)
+}
+
+// cursorNamed is a cursor's previous logs named unserved, decoded as a cursor list
+// (unmarshalCursorList).
+type cursorNamed []instanceJSON
+
+func (ns *cursorNamed) UnmarshalJSON(b []byte) error {
+	return unmarshalCursorList((*[]instanceJSON)(ns), b)
+}
+
+// unmarshalCursorList decodes b into list, a list a cursor carries. Each entry is taken
+// only as a page spells it, so a field left out, null or out of place, which would read
+// as its zero value, is a cursor no page wrote. The list is too: a null list, or a
+// second one, which would replace the first, is refused. A cursor without the list has
+// none.
+func unmarshalCursorList[T any](list *[]T, b []byte) error {
+	if *list != nil || bytes.Equal(b, []byte("null")) {
 		return errBadCursor
 	}
 	var raws []json.RawMessage
 	if err := json.Unmarshal(b, &raws); err != nil {
 		return err
 	}
-	*es = make(cursorExclusions, len(raws))
+	*list = make([]T, len(raws))
 	for i, raw := range raws {
-		if err := json.Unmarshal(raw, &(*es)[i]); err != nil {
+		if err := json.Unmarshal(raw, &(*list)[i]); err != nil {
 			return err
 		}
-		if !bytes.Equal(marshalCursor((*es)[i]), raw) {
+		if !bytes.Equal(marshalCursor((*list)[i]), raw) {
 			return errBadCursor
 		}
 	}
@@ -454,6 +469,26 @@ func mergeInstances(a, b []InstanceKey) []InstanceKey {
 	out := slices.Concat(a, b)
 	slices.SortFunc(out, compareInstances)
 	return slices.Compact(out)
+}
+
+// withNamed is page with named added to each of its cursors' previous logs named
+// unserved.
+func withNamed(page Page, named []InstanceKey) Page {
+	return Page{Prev: addNamed(page.Prev, named), Next: addNamed(page.Next, named), Follow: addNamed(page.Follow, named)}
+}
+
+// addNamed is the cursor token encodes with named added to its previous logs named
+// unserved, nil for nil.
+func addNamed(token *string, named []InstanceKey) *string {
+	if token == nil {
+		return nil
+	}
+	c, err := decodeCursor(*token)
+	if err != nil { // coverage:ignore a page's own cursor decodes
+		return token
+	}
+	c.named = mergeInstances(c.named, named)
+	return new(c.encode())
 }
 
 // instancesIn is those of keys that one of streams reads.

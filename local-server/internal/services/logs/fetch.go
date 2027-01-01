@@ -104,7 +104,9 @@ func (s *Service) fetchPage(ctx context.Context, id cluster.ClusterID, req Fetch
 	from.named = instancesIn(mergeInstances(pq.cursor.named, pq.named), current)
 	place := from.nextCursors(pq.readerResults, records, cutAt, pq.req.Cursor == nil, viewMoved, handedOn, now)
 	notices = append(notices, pq.holesLeft(place)...)
-	return pq.answer(records, place, notices, handedOn), nil
+	resp = pq.answer(records, place, notices, handedOn)
+	resp.named = from.named
+	return resp, nil
 }
 
 // endedByClose is err, a page's error under ctx, or errServiceClosed where the
@@ -258,6 +260,7 @@ func pageSpecOf(req FetchRequest, now time.Time) (pageSpec, error) {
 		return pageSpec{}, err
 	}
 	c.excluded = mergeExclusions(c.excluded, excluded)
+	c.named = mergeInstances(c.named, req.named)
 	grep, err := logline.CompileGrep(c.scope.Grep)
 	if err != nil {
 		return pageSpec{}, err

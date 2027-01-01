@@ -116,6 +116,10 @@ type FetchRequest struct {
 	MaxPageBytes    int
 	ForModel        bool
 	ServerUID       string
+
+	// named is each previous log a page before named as unserved, beside the cursor's:
+	// a side of counted context reads with the range's.
+	named []InstanceKey
 }
 
 // Page is the page's place in the window, each a page cursor, nil where there is
@@ -149,6 +153,8 @@ type FetchResponse struct {
 	// bytesCut is whether MaxPageBytes left out a line the page would otherwise show,
 	// which a side of counted context reports as its read limit.
 	bytesCut bool
+	// named is each previous log the page's cursors carry as named unserved.
+	named []InstanceKey
 }
 
 // TailRequest is one tail. It starts from Since, that moment's lines included, or from

@@ -341,6 +341,11 @@ func TestACursorNoPageWroteIsRefused(t *testing.T) {
 		{"one instance named twice", deflated(t, head+`,"named":[{`+instance+`},{`+instance+`}]}`)},
 		{"a named instance Kubernetes could not hold", deflated(t, head+`,"named":[{"ns":"Prod","pod":"web-1","c":"app","id":"containerd://a"}]}`)},
 		{"a named instance with no id", deflated(t, head+`,"named":[{"ns":"prod","pod":"web-1","c":"app"}]}`)},
+		{"a named instance with a field no page writes", deflated(t, head+`,"named":[{`+instance+`,"x":1}]}`)},
+		{"a named instance's keys out of order", deflated(t, head+`,"named":[{"pod":"web-1","ns":"prod","c":"app","id":"containerd://a"}]}`)},
+		{"a null list of named instances", deflated(t, head+`,"named":null}`)},
+		{"a second list of named instances", deflated(t, head+`,"named":[{`+instance+`}],"named":[]}`)},
+		{"a second named list after an empty one", deflated(t, head+`,"named":[],"named":[{`+instance+`}]}`)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
