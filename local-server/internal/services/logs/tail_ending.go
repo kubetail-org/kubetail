@@ -140,8 +140,11 @@ func (t *tail) followsFailure() error {
 // Any other err ends the tail as it is.
 func (t *tail) end(ctx context.Context, out chan<- TailFrame, err error) error {
 	// Asked whatever the step answered: it notes a follow that ended on another
-	// server.
-	err = cmp.Or(err, t.followsFailure())
+	// server. A fatal step gives way to it, so follows that failed together end the
+	// tail the same whichever change the loop took first.
+	if follows := t.followsFailure(); err == nil || fatalOf(err) != nil {
+		err = cmp.Or(follows, err)
+	}
 	if err == nil {
 		err = t.viewEnding()
 	}
