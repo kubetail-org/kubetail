@@ -927,6 +927,63 @@ func TestALiveDemandThatFailsBesideAQuietFollowAsksAgain(t *testing.T) {
 	})
 }
 
+// web-1's follow fails, and the demand for its gap fails with its tries spent: the
+// next demand waits the follow's longest backoff. The follow ends as its pod leaves
+// the mirror: the reader asks for the gap again at once.
+func TestALiveDemandAsksAgainOnceItsFailingFollowEnds(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		c := outageCluster{web1: outageBackend(), web1Gone: new(atomic.Bool)}
+		c.web1.Script(unavailableTimes(1000)...)
+		var demands atomic.Int32
+		failOnce := liveCoverer{cover: func(context.Context, logsync.Demand) (logsync.Outcome, error) {
+			if demands.Add(1) == 1 {
+				return logsync.Outcome{Ending: logsync.Failed, Cause: errBroken}, nil
+			}
+			return logsync.Outcome{Ending: logsync.Live}, nil
+		}}
+		tl, tr := web1Tail(t, c, failOnce)
+		framesOf(t, tl)
+		passFor(time.Second)
+		require.Equal(t, int32(1), demands.Load())
+
+		c.web1Gone.Store(true)
+		passFor(10 * time.Second)
+
+		require.True(t, tr.following.State().Ended)
+		assert.GreaterOrEqual(t, demands.Load(), int32(2))
+	})
+}
+
+// A follow's end drops the wait it added to the reader's next demand, and keeps the
+// one the server asked for.
+func TestAFollowsEndKeepsTheServersRetryAfter(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	throttled := &kubelet.StatusError{Code: http.StatusTooManyRequests, RetryAfter: 30 * time.Second}
+	for _, tc := range []struct {
+		name  string
+		cause error
+		wait  time.Duration
+		want  time.Time
+		drops bool
+	}{
+		{"the follow's wait alone", errBroken, time.Minute, time.Time{}, true},
+		{"the server's wait, shorter", throttled, time.Minute, now.Add(30 * time.Second), true},
+		{"the server's wait, longer", throttled, 10 * time.Second, now.Add(30 * time.Second), false},
+		{"the server's wait alone", throttled, 0, now.Add(30 * time.Second), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tr := &tailReader{}
+			tr.retryLater(tc.cause, now, tc.wait)
+
+			assert.Equal(t, tc.drops, tr.liftFollowWait())
+			assert.Equal(t, tc.want, tr.retryAt)
+			assert.False(t, tr.liftFollowWait())
+		})
+	}
+}
+
 // web-1's follow reads on while the node answers its gap's demand 429 with a
 // Retry-After of a minute. The follow's commits wake the reader, which sends no demand
 // of the gap before the minute is up.

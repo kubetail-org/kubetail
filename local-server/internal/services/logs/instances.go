@@ -160,8 +160,9 @@ type liveState struct {
 	// of its failing demands: the zero outage while none runs.
 	outage outage
 	// retryAt is when the reader's next demand may be sent after one whose tries were
-	// spent, whoever holds the clock: zero for at once.
-	retryAt time.Time
+	// spent, whoever holds the clock: zero for at once. askedRetryAt is the part of it
+	// the server asked for; the wait past it is a trying follow's (tail.outageFailed).
+	retryAt, askedRetryAt time.Time
 }
 
 // demandHasSaved is whether tr's last demand's own read has written a line
@@ -174,13 +175,25 @@ func (tr *tailReader) demandHasSaved() bool {
 // cause, its tries spent: for wait, or longer where the server asked for longer
 // (kubelet.StatusError.RetryAfter).
 func (tr *tailReader) retryLater(cause error, now time.Time, wait time.Duration) {
-	if se, ok := errors.AsType[*kubelet.StatusError](cause); ok {
+	tr.retryAt, tr.askedRetryAt = time.Time{}, time.Time{}
+	if se, ok := errors.AsType[*kubelet.StatusError](cause); ok && se.RetryAfter > 0 {
+		tr.askedRetryAt = now.Add(se.RetryAfter)
 		wait = max(wait, se.RetryAfter)
 	}
-	tr.retryAt = time.Time{}
 	if wait > 0 {
 		tr.retryAt = now.Add(wait)
 	}
+}
+
+// liftFollowWait drops the wait a trying follow added to the reader's next demand,
+// once the follow has ended: the demand goes when the server asked, or at once. It
+// answers whether it dropped one.
+func (tr *tailReader) liftFollowWait() bool {
+	if !tr.retryAt.After(tr.askedRetryAt) {
+		return false
+	}
+	tr.retryAt = tr.askedRetryAt
+	return true
 }
 
 // beforeRetry is whether now is too soon for the instance's next demand (retryAt).
@@ -192,7 +205,7 @@ func (tr *tailReader) beforeRetry(now time.Time) bool {
 // the tail waits out. Its next demand goes at once, and the clock ends where its
 // demands hold it.
 func (tr *tailReader) demandsWorked() {
-	tr.retryAt = time.Time{}
+	tr.retryAt, tr.askedRetryAt = time.Time{}, time.Time{}
 	tr.outage.endDemands()
 }
 

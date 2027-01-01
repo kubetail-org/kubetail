@@ -482,7 +482,7 @@ func (t *tail) followUnserved(ctx context.Context, out chan<- TailFrame, tr *tai
 // outage ends.
 func (t *tail) unfollow(tr *tailReader) {
 	t.release(tr.following, nil)
-	tr.following, tr.outage, tr.retryAt = nil, outage{}, time.Time{}
+	tr.following, tr.outage, tr.retryAt, tr.askedRetryAt = nil, outage{}, time.Time{}, time.Time{}
 	tr.r.lookAgain()
 }
 
@@ -627,10 +627,10 @@ var errUnknownEnding = errors.New("logs: a demand ended as none does")
 // try may mend, and answers whether the reader walks again now. It walks what the read
 // saved, and its next demand of the gap waits (tailReader.retryLater). With its follow
 // trying, the follow holds the clock (observeFollow), and the demand waits the
-// follow's longest backoff, since a quiet follow may commit nothing to wake the
-// reader. With no follow trying, none or one that has ended, the failure holds the
-// clock (outage.demandFailed), and the next demand is the next try, sent at once or
-// when the server asked. A clock run out sends none (ranOutBy).
+// follow's longest backoff, or until the follow ends, since a quiet follow may commit
+// nothing to wake the reader. With no follow trying, none or one that has ended, the
+// failure holds the clock (outage.demandFailed), and the next demand is the next try,
+// sent at once or when the server asked. A clock run out sends none (ranOutBy).
 func (t *tail) outageFailed(tr *tailReader, o logsync.Outcome) bool {
 	now := time.Now()
 	wait := t.s.set.timing.RetryCap
