@@ -79,6 +79,10 @@ type fakeService struct {
 	// first use; closing one ends that watch with workloadsErr.
 	workloads    map[string]chan cluster.ClusterCachedDataObjectCollectionWatchFrame
 	workloadsErr error
+	// watching, when set, runs as each watch of the mirror or the record opens, handed
+	// its resource ("clusters" for the record's). The func it returns runs as the watch
+	// ends, before its frames close.
+	watching func(resource string) (ended func())
 
 	acquireErr, watchErr, watchObjectsErr, readActiveErr, healthErr, queryErr error
 	// onAcquire runs as a claim is acquired, before the lease is handed out.
@@ -272,7 +276,7 @@ func (fc fakeCachedData) WatchObjectCollectionByNamespaces(ctx context.Context, 
 
 func (fc fakeCachedData) WatchObjectCollection(ctx context.Context, _ cluster.ClusterID, _ cluster.ClusterCacheID, _, resource string) (*cluster.Stream[cluster.ClusterCachedDataObjectCollectionWatchFrame], error) {
 	fc.f.mu.Lock()
-	watchErr, frames, framesErr, podsDone, opened, opening := fc.f.watchObjectsErr, fc.f.pods, fc.f.podsErr, fc.f.podsDone, fc.f.podsOpened, fc.f.opening
+	watchErr, frames, framesErr, podsDone, opened, opening, watching := fc.f.watchObjectsErr, fc.f.pods, fc.f.podsErr, fc.f.podsDone, fc.f.podsOpened, fc.f.opening, fc.f.watching
 	switch resource {
 	case "pods":
 	case "nodes":
@@ -290,10 +294,12 @@ func (fc fakeCachedData) WatchObjectCollection(ctx context.Context, _ cluster.Cl
 	if opened != nil {
 		opened.Fire(struct{}{})
 	}
+	ended := startWatch(watching, resource)
 	if podsDone != nil {
 		context.AfterFunc(ctx, func() { close(podsDone) })
 	}
 	return cluster.NewStream(ctx, func(ctx context.Context, out chan<- cluster.ClusterCachedDataObjectCollectionWatchFrame) error {
+		defer ended()
 		for {
 			select {
 			case frame, ok := <-frames:
@@ -306,6 +312,15 @@ func (fc fakeCachedData) WatchObjectCollection(ctx context.Context, _ cluster.Cl
 			}
 		}
 	}), nil
+}
+
+// startWatch runs watching, when set, as a watch of resource opens, and returns what
+// to run as the watch ends.
+func startWatch(watching func(resource string) (ended func()), resource string) (ended func()) {
+	if watching == nil {
+		return func() {}
+	}
+	return watching(resource)
 }
 
 type fakeClusters struct {
@@ -325,12 +340,14 @@ func (fc fakeClusters) ReadActive(ctx context.Context, _ cluster.ClusterID, read
 
 func (fc fakeClusters) WatchCollectionByID(ctx context.Context, _ cluster.ClusterID) (*cluster.Stream[cluster.ClusterCollectionWatchFrame], error) {
 	fc.f.mu.Lock()
-	frames, err := fc.f.frames, fc.f.watchErr
+	frames, err, watching := fc.f.frames, fc.f.watchErr, fc.f.watching
 	fc.f.mu.Unlock()
 	if err != nil {
 		return nil, err
 	}
+	ended := startWatch(watching, "clusters")
 	return cluster.NewStream(ctx, func(ctx context.Context, out chan<- cluster.ClusterCollectionWatchFrame) error {
+		defer ended()
 		if frames == nil {
 			<-ctx.Done()
 			return nil
@@ -387,6 +404,26 @@ func serving(t testing.TB, h http.Handler) *fakeService {
 		t.Fatal(err)
 	}
 	return &fakeService{lease: &fakeLease{serverUID: "uid-1", conn: &cluster.Connection{BaseURL: base, HTTPClient: srv.Client()}}}
+}
+
+// inMemory is a lease on cluster uid-1 whose connection reads log with no socket,
+// for a service under testing/synctest: a goroutine reading a socket is never durably
+// blocked, so the bubble would never settle.
+func inMemory(log *logstest.Backend) *fakeLease {
+	client := &http.Client{Transport: backendTransport{log}}
+	return &fakeLease{serverUID: "uid-1", conn: &cluster.Connection{BaseURL: &url.URL{Scheme: "https", Host: "api.test"}, HTTPClient: client}}
+}
+
+// backendTransport answers each request from log: a 200 with the body it gives, or
+// the refusal it returns.
+type backendTransport struct{ log *logstest.Backend }
+
+func (b backendTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	body, err := b.log.Get(req.Context(), req.URL.Path, req.URL.Query())
+	if err != nil {
+		return nil, err
+	}
+	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: body, Request: req}, nil
 }
 
 // recordAt is a cluster record whose last probe reached serverUID's server.

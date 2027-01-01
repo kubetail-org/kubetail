@@ -16,7 +16,10 @@ package logs
 
 import (
 	"errors"
+	"maps"
+	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -156,6 +159,63 @@ func TestCloseEndsAnOpenPageAndTail(t *testing.T) {
 	assert.ErrorIs(t, err, logstore.ErrClosed)
 	_, err = svc.TailFromCursor(t.Context(), "7", TailRequest{Scope: web1Scope})
 	assert.ErrorIs(t, err, logstore.ErrClosed)
+}
+
+// Close returns only once no goroutine of an open tail is left. The view's forwards
+// and the claim's watch of the record each return after their watch ends, and in each
+// case the watches one join waits for take an hour to end. The bubble's clock moves
+// only while every goroutine waits, so no wait on Close's path lasts that long: a
+// watch Close does not wait for is still open when it returns.
+func TestCloseLeavesNoGoroutineOfATail(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		slow func(resource string) bool
+	}{
+		{"the view's watches", func(resource string) bool { return resource != "clusters" }},
+		{"the claim's watch", func(resource string) bool { return resource == "clusters" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				f := webMirror(t)
+				f.lease = inMemory(outageBackend())
+				var mu sync.Mutex
+				open := map[string]int{}
+				f.watching = func(resource string) func() {
+					mu.Lock()
+					defer mu.Unlock()
+					open[resource]++
+					return func() {
+						if tc.slow(resource) {
+							time.Sleep(time.Hour)
+						}
+						mu.Lock()
+						defer mu.Unlock()
+						open[resource]--
+					}
+				}
+				svc := New(f, t.TempDir(), testRetention)
+				t.Cleanup(func() { assert.NoError(t, svc.Close()) })
+				_, err := svc.TailFromCursor(t.Context(), "7", TailRequest{Scope: web1Scope})
+				require.NoError(t, err)
+				synctest.Wait()
+				mu.Lock()
+				opened := maps.Clone(open)
+				mu.Unlock()
+				require.Positive(t, opened["pods"], "the view watches the pods")
+				require.Positive(t, opened["clusters"], "the claim watches the record")
+
+				require.NoError(t, svc.Close())
+
+				mu.Lock()
+				defer mu.Unlock()
+				for resource, n := range open {
+					assert.Zero(t, n, "a watch of %s was open when Close returned", resource)
+				}
+			})
+		})
+	}
 }
 
 // Clear empties a cache's log file and leaves it usable; Remove retires it for good.
