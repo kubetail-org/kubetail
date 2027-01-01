@@ -2824,10 +2824,10 @@ func TestATailFromNowSendsNoOldLineOfAnInstanceTheMirrorLosesForAMoment(t *testi
 }
 
 // web1Waiting is web's objects with web-1's app waiting to start again: the mirror
-// names its last instance alone, which a plain request serves.
+// names its last instance alone, which a plain request serves, finished at 10:00:05.
 func web1Waiting() []map[string]any {
 	objects := webObjects()
-	web1 := webPod("web-1", "node-a", container{name: "app", restarted: true}, container{name: "istio-proxy"})
+	web1 := restartedWeb1()
 	app := web1["status"].(map[string]any)["containerStatuses"].([]any)[0].(map[string]any)
 	app["state"] = map[string]any{"waiting": map[string]any{"reason": "CrashLoopBackOff"}}
 	objects[2] = web1
@@ -2839,7 +2839,9 @@ var waitingToStart = &logstest.Denial{Code: http.StatusBadRequest, Message: `con
 
 // A tail waits for a container that waits to start again, and says nothing. Once it
 // starts, the tail reads the instance before it, then the new one from the tail's
-// start (G39).
+// start (G39). The node starts it before the mirror shows it, as a cluster does: a
+// plain read of the waiting instance in between gets the new one's line, which the
+// trim drops past the waiting instance's finish.
 func TestATailWaitsForAContainerToStartAndReadsItFromItsStart(t *testing.T) {
 	t.Parallel()
 	f := newMirror(t, web1Waiting()...)
@@ -2853,7 +2855,7 @@ func TestATailWaitsForAContainerToStartAndReadsItFromItsStart(t *testing.T) {
 
 	s.SetRefusal("prod/web-1/app", nil)
 	s.Restart("prod/web-1/app", logstest.Stamped(15*time.Second, "e"))
-	f.store.Apply(t, webPod("web-1", "node-a", container{name: "app", restarted: true}, container{name: "istio-proxy"}))
+	f.store.Apply(t, restartedWeb1())
 	tell(t, f.pods, bookmark)
 	tell(t, f.pods, podFrame(cluster.CollectionWatchFrameModified, "web-1"))
 	resolves.Await(t, "the resolve after web-1 started")
