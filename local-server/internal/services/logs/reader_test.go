@@ -2396,9 +2396,10 @@ func (s *restartingSyncer) Cover(ctx context.Context, d logsync.Demand) (logsync
 
 // A walk going older from 10:00:20 meets a follow that has saved up to 10:00:09: its
 // demand ends Covered at the follow's stretch, with no request. The container then
-// restarts at 10:00:05, and the file drops what the follow saved past that second. The
-// walk meets the gap again and sends its demand once more, which the queue answers
-// now the follow has ended: the gap past a finished instance is lost. The walk crosses
+// restarts at 10:00:05, and again, so the node serves none of the instance's log, and
+// the file drops what the follow saved past that second. The walk meets the gap again
+// and sends its demand once more, which the queue answers now the follow has ended:
+// the gap past a finished instance is lost. The walk crosses
 // it and hands out what is left, and the call does not fail.
 func TestAWalkWhoseSpanAtTheFollowARestartDropsReadsOn(t *testing.T) {
 	t.Parallel()
@@ -2449,6 +2450,7 @@ func TestAWalkWhoseSpanAtTheFollowARestartDropsReadsOn(t *testing.T) {
 	s.restart = func() {
 		assert.Len(t, b.Requests(), requests, "the first demand sent a request")
 		moved.Store(true)
+		b.Restart()
 		b.Restart()
 		require.Eventually(t, func() bool { return !hf.State().Connected }, testutil.Timeout, time.Millisecond, "the follow's GET never ended")
 		last, current := rowOf("web-1", "app"), rowOf("web-1", "app")

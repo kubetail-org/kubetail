@@ -17,6 +17,7 @@ package logs
 import (
 	"fmt"
 	"math/rand/v2"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -49,6 +50,8 @@ type restartScript struct {
 	second int
 	// starts is the second each instance started in.
 	starts []int
+	// lag is how long after the node the mirror shows a restart.
+	lag time.Duration
 	// sent is the tail's records so far, and steps what the script did, for a failure
 	// to show.
 	sent  []logline.Record
@@ -87,8 +90,10 @@ func (c *restartScript) next(n int) []int {
 // its instance finished in may lose or repeat a line, so the next instance starts two
 // seconds on.
 //
-// The node restarts the container before the mirror shows it, as a cluster does, and
-// the status gives each instance's times.
+// The node restarts the container the script's lag before the mirror shows it, as a
+// cluster does, and the status gives each instance's times. No read of the node's logs
+// tells an instance that wrote no line past the second it started in from the next
+// (restartedPast), so the mirror shows such an instance's restart first.
 //
 // Now and then the container restarts twice before the mirror tells of it, so the
 // tail first sees the middle instance as the previous one, and joins it and the
@@ -98,15 +103,29 @@ func (c *restartScript) restart() {
 	times := 1 + c.rng.IntN(4)/3
 	c.await(len(c.wrote)+times-2, "the lines the node is about to drop")
 	for range times {
+		told := c.wroteAfterStart(len(c.wrote) - 1)
 		c.second += 2
 		c.starts = append(c.starts, c.second)
 		c.wrote = append(c.wrote, nil)
 		c.steps = append(c.steps, fmt.Sprintf("restart into instance %d", len(c.wrote)-1))
+		if !told {
+			c.f.store.Apply(c.t, web1Started(c.starts))
+		}
 		c.s.Restart(restartKey, stampedLines(c.next(c.rng.IntN(3))...)...)
-		c.f.store.Apply(c.t, web1Started(c.starts))
+		if told {
+			// Latency injected into the mirror to make a race determinate: a real
+			// mirror shows a restart a watch round trip after the node made it.
+			time.Sleep(c.lag)
+			c.f.store.Apply(c.t, web1Started(c.starts))
+		}
 	}
 	tell(c.t, c.f.pods, bookmark)
 	sendPod(c.t, c.f, "web-1")
+}
+
+// wroteAfterStart is whether instance i wrote a line past the second it started in.
+func (c *restartScript) wroteAfterStart(i int) bool {
+	return slices.ContainsFunc(c.wrote[i], func(second int) bool { return second > c.starts[i] })
 }
 
 // web1Started is web-1 running its app container's last instance of starts, the second
@@ -238,7 +257,10 @@ func runRestartScript(t *testing.T, seed uint64) problems {
 			}
 		}
 	}
-	c := &restartScript{t: t, rng: rng, f: f, s: s, wrote: [][]int{nil}, starts: []int{0}}
+	// The mirror's lag, 25 or 50 ms, is drawn from a stream of its own, so a seed runs
+	// one script whatever the lag.
+	lag := time.Duration(1+rand.New(rand.NewPCG(seed, 7)).IntN(2)) * 25 * time.Millisecond
+	c := &restartScript{t: t, rng: rng, f: f, s: s, wrote: [][]int{nil}, starts: []int{0}, lag: lag}
 	c.s.Add(restartKey, stampedLines(c.next(rng.IntN(3))...)...)
 	tl, _ := tailOf(t, svc, TailRequest{Scope: web1Scope, Since: timeAt(0)})
 	c.frames, c.failed = tl.Frames.Frames, tl.Frames.Err
@@ -281,7 +303,7 @@ func runRestartScript(t *testing.T, seed uint64) problems {
 				case fr.Ended != nil:
 					require.Equal(t, refusal.CodeFinished, fr.Ended.Code, c)
 				default:
-					t.Fatalf("an unexpected frame: %+v\n%s", fr, c)
+					t.Fatalf("an unexpected frame: %+v, notice %+v\n%s", fr, fr.Notice, c)
 				}
 			case <-time.After(testutil.Timeout): // coverage:ignore the failsafe arm: reaching it waits out Timeout
 				t.Fatalf("the tail did not end\n%s", c)
