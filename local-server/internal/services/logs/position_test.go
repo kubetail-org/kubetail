@@ -1079,6 +1079,20 @@ func TestSeenOfAnInstanceTheViewDoesNotReadPositionsNothing(t *testing.T) {
 	assert.Equal(t, map[InstanceKey]position{keyOf(webStream): at0}, got.positions)
 }
 
+// An entry for an instance the cursor excludes positions nothing, and its instance is
+// not held (G19, G33).
+func TestSeenOfAnInstanceTheCursorExcludesPositionsNothing(t *testing.T) {
+	t.Parallel()
+	web0, _ := seenAt(webStream, 0)
+	web12, at12 := seenAt(web2Stream, 12)
+	c := newerFrom(nil)
+	c.excluded = []Exclusion{exclusionOf(webStream)}
+
+	got := c.withSeen([]logline.Cursor{web0, web12}, []stream{webStream, web2Stream})
+	assert.Equal(t, map[InstanceKey]position{keyOf(web2Stream): at12}, got.positions)
+	assert.Equal(t, map[InstanceKey]bool{keyOf(web2Stream): true}, got.held)
+}
+
 // A Seen entry that is not a line's cursor is cursor-invalid (G34).
 func TestASeenEntryThatIsNoLineIsRefused(t *testing.T) {
 	t.Parallel()

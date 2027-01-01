@@ -932,6 +932,7 @@ history.
 - An entry outside the window reads its instance from the window's edge. A tail is the
   exception: an entry older than its start still applies (G43).
 - An entry for an instance the view does not read adds no lines.
+- An entry for an instance the page excludes places nothing: no way back leads to it.
 - Of two entries for one instance, the one farther in the reading direction is used: the newer
   with `PageFromFirst`, the older with `PageFromLast`.
 
