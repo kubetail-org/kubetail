@@ -737,10 +737,6 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
   (naming the node's name as the uid) apart from those naming its API uid. The object's Events
   card shows both. **Shape:** resolve the reference through a watch of the one object by
   namespace and name, or have Local-Server record the alias.
-- **A recreated Node takes its predecessor's kubelet events.** The kubelet names its Node with
-  the node's name as the uid, so its events match any Node of that name
-  (`isEventAbout`, `src/lib/cluster-cached-data-events.tsx`). **Shape:** leave out a kubelet
-  event last seen before the Node's `creationTimestamp`.
 - **No way from an object's events to the Events page.** The object's Events card lists the
   object's events alone; the Events page has no filter to open it on. **Shape:** a filter on the
   Events page (by object, and text like the kind tables'), and *Open in Events* at the foot of the

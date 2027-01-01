@@ -72,9 +72,9 @@ type EventsCardProps = EventsWatch & { gvr: GVR; object: ClusterCachedDataObject
 
 export function EventsCard({ gvr, object, events, phase }: EventsCardProps) {
   const about = useMemo(() => {
-    const { uid, kind, namespace, name, rawJSON } = object;
+    const { uid, kind, namespace, name, creationTimestamp, rawJSON } = object;
     const staticPodUID = staticPodUIDOf(gvr, rawJSON);
-    const involved = involvedObjectFor({ ...gvr, uid, kind, namespace, name, staticPodUID });
+    const involved = involvedObjectFor({ ...gvr, uid, kind, namespace, name, creationTimestamp, staticPodUID });
     return sortRows(
       events.filter((e) => isEventAbout(e, involved)),
       lastSeenSortValue,
