@@ -1051,8 +1051,10 @@ func TestWhatALiveDemandsAnswerDoesToItsInstance(t *testing.T) {
 			t.Parallel()
 			file, row := readerFile(t)
 			var demands atomic.Int32
+			asked := testutil.NewSignal()
 			c := liveCoverer{cover: func(context.Context, logsync.Demand) (logsync.Outcome, error) {
 				demands.Add(1)
+				asked.Fire()
 				return tc.outcome, nil
 			}}
 			tl := liveTailOf(liveReader(file, row, tc.st, c, logstore.Oldest))
@@ -1063,6 +1065,7 @@ func TestWhatALiveDemandsAnswerDoesToItsInstance(t *testing.T) {
 			frames := runLive(t, tl)
 
 			if tc.reason == "" {
+				asked.Wait(t, "web-1's demand")
 				noFrame(t, frames)
 				assert.Equal(t, int32(1), demands.Load())
 				return
