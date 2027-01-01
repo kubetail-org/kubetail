@@ -237,11 +237,10 @@ func (t *tail) drain(ctx context.Context, out chan<- TailFrame, readers []*tailR
 	})
 	held := make([]logstore.Pos, len(readers))
 	for i, tr := range readers {
-		saved, err := t.newestSaved(ctx, tr)
-		if err != nil {
+		var err error
+		if held[i], err = t.newestSaved(ctx, tr); err != nil {
 			return err
 		}
-		held[i] = saved.at
 	}
 	for i, tr := range readers {
 		if err := t.drainTo(ctx, out, tr, held[i]); err != nil {
@@ -249,6 +248,19 @@ func (t *tail) drain(ctx context.Context, out chan<- TailFrame, readers []*tailR
 		}
 	}
 	return nil
+}
+
+// newestSaved is the place of the newest line the file holds of tr's instance, or the
+// log's beginning where it holds none.
+func (t *tail) newestSaved(ctx context.Context, tr *tailReader) (logstore.Pos, error) {
+	newest := logstore.Oldest
+	err := tr.r.file.Read(ctx, func(rd logstore.Reader) error {
+		return rd.Lines(tr.r.row, logstore.Newest, logstore.Oldest, func(l logstore.Line) bool {
+			newest = l.Pos
+			return false
+		})
+	})
+	return newest, err
 }
 
 // drainTo sends the lines the file holds of tr past its place and up to to (drain),

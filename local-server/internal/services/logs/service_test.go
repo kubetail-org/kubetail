@@ -39,7 +39,7 @@ func TestATailWhoseOpenPanicsLeavesTheService(t *testing.T) {
 	svc.set.now = func() time.Time { panic("boom") }
 
 	assert.PanicsWithValue(t, "boom", func() {
-		_, _ = svc.TailFromCursor(t.Context(), "7", TailRequest{Scope: web1Scope})
+		_, _ = svc.TailFromCursor(t.Context(), "7", TailRequest{Scope: web1Scope, Since: timeAt(0)})
 	})
 
 	closed := make(chan error, 1)
@@ -157,7 +157,7 @@ func TestCloseEndsAnOpenPageAndTail(t *testing.T) {
 	assert.ErrorIs(t, tail.Frames.Err(), logstore.ErrClosed)
 	_, err = svc.Fetch(t.Context(), "7", FetchRequest{Sources: web1Scope.Sources, PageFrom: PageFromFirst})
 	assert.ErrorIs(t, err, logstore.ErrClosed)
-	_, err = svc.TailFromCursor(t.Context(), "7", TailRequest{Scope: web1Scope})
+	_, err = svc.TailFromCursor(t.Context(), "7", TailRequest{Scope: web1Scope, Since: timeAt(0)})
 	assert.ErrorIs(t, err, logstore.ErrClosed)
 }
 
@@ -197,7 +197,7 @@ func TestCloseLeavesNoGoroutineOfATail(t *testing.T) {
 				}
 				svc := New(f, t.TempDir(), testRetention)
 				t.Cleanup(func() { assert.NoError(t, svc.Close()) })
-				_, err := svc.TailFromCursor(t.Context(), "7", TailRequest{Scope: web1Scope})
+				_, err := svc.TailFromCursor(t.Context(), "7", TailRequest{Scope: web1Scope, Since: timeAt(0)})
 				require.NoError(t, err)
 				synctest.Wait()
 				mu.Lock()

@@ -49,14 +49,14 @@ timer. It shares no state with another goroutine.
 
 **Either start is one page cursor.**
 
-- With no cursor, the tail builds a first page's cursor from `Since`, or from now.
+- With no cursor, the tail builds a first page's cursor from `Since`.
 - With a page's `Next` or `Follow`, it takes that cursor, drops its `Until` and its padding since
   a tail does not stop, and merges in the request's `Seen`, the newer line of a container
   standing.
 
-**Refused before it opens**: a start that does not go together (`Seen` alone, a `Prev` cursor),
-more than 100 containers, a label filter with no nodes to apply it over, a grep that does not
-compile, a log file that is closed.
+**Refused before it opens**: a start that does not go together (neither `Since` nor a cursor, or
+both), a `Prev` cursor, more than 100 containers, a label filter with no nodes to apply it over, a
+grep that does not compile, a log file that is closed.
 
 The response echoes the request as it ran, and `ResolvedAt`: the cursor's first page's clock, or
 now.
@@ -65,8 +65,6 @@ now.
 
 - A `Seen` entry older than the start still applies: its instance reads past that line. A page
   reads such an entry from the window's edge (step 10), and a tail does not.
-- A tail from now resumes with its `ResolvedAt` as `Since`. That is approximate for an instance
-  that sent nothing: the first tail read it from its edge, which the caller does not hold.
 - **A tail takes `Seen` beside a cursor whose window has a counted `After`**, which a page
   refuses ([step 10](10-padding-and-seen.md)). The tail drops the padding before it checks
   `Seen`, so every tail it opens can be resumed.
@@ -108,8 +106,7 @@ over more than a second, or the log rotated between the two reads.
   that hole when it starts it, and the first line that passes the grep carries it.
 - **An instance with an empty log has no edge.** It has nothing to catch up on, and its follow
   starts from the log's beginning. Its reader stands where catching up left it, its place in the
-  cursor or the window's start, or on a tail from now past the newest line the file holds of
-  it, so the live part sends no line the file holds before it. Any
+  cursor or the window's start, so the live part sends no line the file holds before it. Any
   other reader stands at the later of its edge and that place, so a tail never sends a line
   stamped before `Since`.
 - **The desktop's clock plays no part.** A node whose clock is an hour ahead or an hour behind
@@ -120,7 +117,6 @@ instance in place of the window's one `Until`.
 
 | The tail starts from | Catching up |
 | --- | --- |
-| Now | None. Each follow starts past its edge |
 | `Since` in the past | From `Since` to each edge |
 | A page's `Next` | From the cursor's positions to each edge |
 | A page's `Follow`, with or without `Seen` | From the cursor's positions to each edge. Usually a few lines or none |
@@ -182,17 +178,18 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 
 1. **Open.** The start cursor, the refusals, the response. Status: Done.
 
-   - `tailStartCursor` builds the start: a first page's cursor from `Since`, or from now with
-     no `Since` echoed, or the decoded cursor with its `Until`, both paddings and their counts
-     dropped. An instance with no position starts at the window's `Since` (G39). `Seen` merges
-     in with no window check (`mergeSeen`, which a page's `withSeen` shares), so an entry older
-     than the start positions its instance. `TailRequest.Excluded` is new, decoded and merged
-     with the cursor's as a page's. The viewer sends it from step 16.
-   - Refused before anything is read: a cursor beside `Since` or a scope, and `Seen` with no
-     start, as `conflicting-parameters`; a `Prev`, with `Seen` or without, as `cursor-invalid`;
-     a negative message cap as `bad-page`; a grep, a scope, a `Seen` entry or an exclusion a
-     page would refuse. The resolve refuses more than 100 containers, `TailFromCursor` a label
-     filter with no nodes before it claims the cluster, and the registry a closed log file.
+   - `tailStartCursor` builds the start: a first page's cursor from `Since`, or the decoded
+     cursor with its `Until`, both paddings and their counts dropped. An instance with no
+     position starts at the window's `Since` (G39). `Seen` merges in with no window check
+     (`mergeSeen`, which a page's `withSeen` shares), so an entry older than the start
+     positions its instance. `TailRequest.Excluded` is new, decoded and merged with the
+     cursor's as a page's. The viewer sends it from step 16.
+   - Refused before anything is read: a cursor beside `Since` or a scope, and a request
+     with neither start, as `conflicting-parameters`; a `Prev`, with `Seen` or without, as
+     `cursor-invalid`; a negative message cap as `bad-page`; a grep, a scope, a `Seen`
+     entry or an exclusion a page would refuse. The resolve refuses more than 100 containers,
+     `TailFromCursor` a label filter with no nodes before it claims the cluster, and the
+     registry a closed log file.
    - The echoed request has the cursor's scope on a cursor start and the message cap filled.
    - `close` gives back the claim, so a tail that does not open holds nothing.
    - Cases 1 to 4 are tested at `tailStartCursor` and through `TailFromCursor`'s refusals; its
@@ -234,10 +231,6 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
      before a moment, owing its first live line a hole over the moment; with no edge, where
      catching up left it, its place in the cursor or the window's start; and at that place
      when it is past the edge. It still owes a hole catching up crossed and gave to no line.
-     A tail from now catches up nothing, and each reader stands at its edge, in its node's
-     own time, or with no edge past the newest line the file held of it before its probe,
-     at the log's beginning where it held none: a clock behind the desktop's holds back no
-     line.
    - The edge cases are `kubelet/probe_test.go` (every GET of the probe) and
      `logsync/edge_test.go` (the probe, a demand up to the edge and the follow from it). The
      cases where a rest opens with a timestamp are in `kubelet/read_test.go`. Tail tests over
@@ -290,14 +283,14 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 
 **Open**
 
-1. A tail opened with `Seen` and no start is refused. So is one from a `Prev` cursor. (G36)
+1. A tail opened with no start is refused, with `Seen` or without. So is one from a `Prev`
+   cursor. (G36)
 2. A tail of more than 100 containers is refused before any is read. (G34, G36)
 3. A tail from a page's `Follow` takes the cursor's scope and positions, and ignores its `Until`.
    (G36)
 4. The response echoes the request as it ran and its `ResolvedAt`. (G36)
-5. `web-1`'s node clock is five minutes behind. A tail from now sends one of its lines and
-   drops. A tail opened with the first's `ResolvedAt` as `Since` and that line as `Seen` sends
-   `web-1`'s next line. (G43)
+5. `web-1`'s node clock is five minutes behind. A tail opened from the current time as `Since`,
+   with `web-1`'s last line as `Seen`, sends `web-1`'s next line. (G43)
 6. A tail from a `Follow` whose window has a counted `After` sends lines and drops. A tail from
    the same cursor with `Seen` is not refused, and sends the next line. (G36, G43)
 7. A tail drops while it catches up, after a line of `web-1`'s instance B and before any of

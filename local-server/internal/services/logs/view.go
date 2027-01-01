@@ -209,13 +209,12 @@ func (t *tail) retryResolve(err error) error {
 // readers as they are (retryResolve).
 //
 // A reader of an instance that joined starts from the tail's start (startOf): its
-// place in the start cursor, Seen's included, or else the window's Since, the
-// instance's first line when that is open, and the moment the tail resolved at for a
-// tail from now. An instance the tail does not read (add) is done, as at its open. A
-// reader that left keeps its place, and reads on past the last line it sent when its
-// instance joins again. Its pod gone from the mirror, it is dropped (retire). A reader that stays
-// takes the instance as the resolve shows it now, so its next line carries its node's
-// labels as they stand.
+// place in the start cursor, Seen's included, or else the window's Since, or the
+// instance's first line when that is open. An instance the tail does not read (add) is
+// done, as at its open. A reader that left keeps its place, and reads on past the last
+// line it sent when its instance joins again. Its pod gone from the mirror, it is
+// dropped (retire). A reader that stays takes the instance as the resolve shows it now,
+// so its next line carries its node's labels as they stand.
 func (t *tail) reconcile(ctx context.Context, out chan<- TailFrame) error {
 	resolved, err := t.resolve(ctx)
 	switch {

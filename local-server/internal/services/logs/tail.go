@@ -123,17 +123,16 @@ func (t *tail) runWhileOpen(ctx context.Context, out chan<- TailFrame) error {
 // with Seen merged into its positions and req's Excluded into its exclusions; and its
 // scope's grep.
 //
-// It refuses what a page's request would, and a start that does not go together: Seen
-// with no start is conflicting-parameters, since a tail from now has no line to read
-// past.
+// It refuses what a page's request would, and a start that does not go together: Since
+// and a cursor both, or neither.
 func tailStartCursor(req TailRequest, now time.Time) (TailRequest, pageCursor, *regexp.Regexp, error) {
 	switch {
 	case req.Cursor != nil && req.Since != nil:
 		return TailRequest{}, pageCursor{}, nil, refusal.New(refusal.CodeConflictingParameters, "a tail starts from since or from a page cursor, not both")
 	case req.Cursor != nil && !req.Scope.isZero():
 		return TailRequest{}, pageCursor{}, nil, refusal.New(refusal.CodeConflictingParameters, "a page cursor holds its scope, so a tail from one sends none")
-	case req.Cursor == nil && req.Since == nil && len(req.Seen) > 0:
-		return TailRequest{}, pageCursor{}, nil, refusal.New(refusal.CodeConflictingParameters, "seen goes beside since or a page cursor")
+	case req.Cursor == nil && req.Since == nil:
+		return TailRequest{}, pageCursor{}, nil, refusal.New(refusal.CodeConflictingParameters, "a tail starts from since or from a page cursor")
 	case req.MaxMessageBytes < 0:
 		return TailRequest{}, pageCursor{}, nil, refusal.New(refusal.CodeBadPage, "a byte cap is not negative")
 	}
@@ -172,18 +171,13 @@ func tailStartCursor(req TailRequest, now time.Time) (TailRequest, pageCursor, *
 var errTailFromPrev = refusal.New(refusal.CodeCursorInvalid, "a tail starts from a page's next or follow, not its prev")
 
 // tailCursor is req's start as one page cursor, before Seen: a first page's from Since,
-// or from now, or req's Cursor, a page's Next or Follow, with its Until and its padding
-// dropped, since a tail does not stop. What the padding counted goes with it, so Seen
-// goes beside a cursor whose After is a count (G36). An instance with no position
-// starts at the window's Since (G39).
+// or req's Cursor, a page's Next or Follow, with its Until and its padding dropped,
+// since a tail does not stop. What the padding counted goes with it, so Seen goes
+// beside a cursor whose After is a count (G36). An instance with no position starts at
+// the window's Since (G39).
 func tailCursor(req TailRequest, now time.Time) (pageCursor, error) {
 	if req.Cursor == nil {
-		since := req.Since
-		if since == nil {
-			// The moment resolveWindow reads as the page's clock.
-			since = new(now.UTC().Round(0))
-		}
-		return firstCursor(FetchRequest{Scope: req.Scope, Since: since, PageFrom: PageFromFirst}, now)
+		return firstCursor(FetchRequest{Scope: req.Scope, Since: req.Since, PageFrom: PageFromFirst}, now)
 	}
 	c, err := decodeCursor(*req.Cursor)
 	if err != nil {
@@ -337,12 +331,6 @@ func (t *tail) open(ctx context.Context, resolved resolvedScope) error {
 		if err := t.take(tr); err != nil {
 			return err
 		}
-		if t.fromNow() {
-			// Read before the probe, so a line saved after it is live.
-			if tr.saved, err = t.newestSaved(ctx, tr); err != nil {
-				return err
-			}
-		}
 		if err := t.probe(ctx, tr); err != nil {
 			return err
 		}
@@ -399,24 +387,6 @@ func (t *tail) take(tr *tailReader) error {
 		tr.r.syncer = t.s.covering(tr.r.row, h)
 	}
 	return nil
-}
-
-// fromNow is whether the tail starts from now: from no cursor and no Since.
-func (t *tail) fromNow() bool {
-	return t.req.Cursor == nil && t.req.Since == nil
-}
-
-// newestSaved is past the newest line the file holds of tr's instance, or the log's
-// beginning where it holds none.
-func (t *tail) newestSaved(ctx context.Context, tr *tailReader) (readerStart, error) {
-	start := readerStart{at: logstore.Oldest}
-	err := tr.r.file.Read(ctx, func(rd logstore.Reader) error {
-		return rd.Lines(tr.r.row, logstore.Newest, logstore.Oldest, func(l logstore.Line) bool {
-			start = readerStart{at: l.Pos, from: new(logsync.PassedLineOf(l))}
-			return false
-		})
-	})
-	return start, err
 }
 
 // keep is a tail's test of a line, in its padding too: the grep alone.

@@ -150,9 +150,6 @@ type catchUpState struct {
 	// owed is the hole catching up left the reader owing, where the cursor holds no
 	// position of its instance to carry it.
 	owed *logline.Gap
-	// saved is, on a tail from now, where catching up leaves the reader: past the
-	// newest line the file held of the instance before its probe.
-	saved readerStart
 }
 
 // liveState is what the live part keeps of a reader it reads. A reader that stops

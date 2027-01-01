@@ -47,8 +47,8 @@ reader is started or stopped.
   and one resolve follows.
 - **A stream that joins starts from the tail's start**, or from its `Seen` entry, not from the
   moment it joined. The start is the tail's `Since`; for a tail from a cursor, the `Since` of
-  the cursor's window, or the stream's first line when that is open; and `ResolvedAt` for a tail
-  from now. A resumed tail uses the same rule, so it reads a joiner as the first tail did.
+  the cursor's window, or the stream's first line when that is open. A resumed tail uses
+  the same rule, so it reads a joiner as the first tail did.
 - **A pod that leaves and comes back** is read again past the last line it sent.
 - **A pod whose node's labels move keeps its reader**, and its next line carries the new labels.
 - **A resolve reads one state of the mirror**, whatever commits between its statements.

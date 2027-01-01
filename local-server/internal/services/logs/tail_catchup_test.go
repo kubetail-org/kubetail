@@ -385,47 +385,6 @@ func TestAHoleCatchingUpCrossedIsOwedToTheFirstLiveLine(t *testing.T) {
 	assert.Equal(t, &logline.Gap{After: at(0), Before: at(10 * time.Second)}, web1.r.hole)
 }
 
-// A tail from now stands a reader with no edge past the newest line the file holds of
-// its instance: the node rotated web-1's log empty, so of the lines the file holds none
-// is live, and a line written after the open is (G37, G43).
-func TestATailFromNowSendsNoSavedLineOfAnEmptyLog(t *testing.T) {
-	t.Parallel()
-	s := newLogServer()
-	svc, f := serviceOver(t, sharedMirror(t), s)
-	seed(t, svc, f, rowOf("web-1", "app"), logstore.Fill{Lines: []logstore.Line{{TS: at(0).UnixNano(), Message: "a"}, {TS: at(time.Second).UnixNano(), Message: "b"}}, AtBeginning: true})
-	tl, err := openTail(t.Context(), t, svc, TailRequest{Scope: web1Scope})
-	require.NoError(t, err)
-	caughtUp(t, tl)
-	web1 := tailReaderOf(t, tl, web1A)
-	require.Nil(t, web1.edge)
-	s.Add("prod/web-1/app", logstest.Stamped(5*time.Second, "c"))
-	web1.r.budget = &walkBudget{}
-	web1.r.budget.left.Store(svc.set.walkBudget)
-
-	res, err := web1.r.next(t.Context(), MaxPageSize)
-
-	require.NoError(t, err)
-	assert.Equal(t, []string{"c"}, messagesOf(res.records))
-}
-
-// A tail from now catches up nothing. Each reader stands at its edge, in its node's
-// own time, though that is before now on the desktop's clock, and with no edge and no
-// line in the file at its log's beginning (G37, G43).
-func TestATailFromNowStandsEachReaderAtItsEdge(t *testing.T) {
-	t.Parallel()
-	s := newLogServer()
-	s.Add("prod/web-2/app", logstest.Stamped(3*time.Second, "c"))
-	svc, _ := serviceOver(t, sharedMirror(t), s)
-	tl, err := openTail(t.Context(), t, svc, TailRequest{Scope: webScope})
-	require.NoError(t, err)
-
-	lines, _ := linesOf(caughtUp(t, tl))
-
-	assert.Empty(t, lines)
-	assert.Equal(t, logstore.Pos{TS: at(3 * time.Second).UnixNano()}, tailReaderOf(t, tl, web2A).r.at)
-	assert.Equal(t, logstore.Oldest, tailReaderOf(t, tl, web1A).r.at)
-}
-
 // A reader that stops at a follow's live end, short of its edge, is caught up on one
 // read: it has no edge, and stands where the follow's saved lines end, so the live part
 // sends what the follow saves later. It still owes a hole it crossed (G21, G37).
@@ -829,20 +788,18 @@ func TestCatchingUpSharesAQueryAmongTheInstancesBehind(t *testing.T) {
 	}
 }
 
-// web-1 restarted: A finished at 10:00:05 and B runs. A tail from now, or from after
-// A finished, asks for no log of A, and reads no line of it. One from before reads
-// both (case 9, G36).
+// web-1 restarted: A finished at 10:00:05 and B runs. A tail from after A finished asks
+// for no log of A, and reads no line of it. One from before reads both (case 9, G36).
 func TestATailAsksForNoPreviousLogThatFinishedBeforeItsStart(t *testing.T) {
 	t.Parallel()
 	const key = "prod/web-1/app"
 	for _, tc := range []struct {
 		name    string
-		since   *time.Time
+		since   time.Duration
 		seconds []int
 	}{
-		{"from now", nil, []int{}},
-		{"from after A finished", timeAt(30 * time.Second), []int{}},
-		{"from before A finished", timeAt(0), []int{3, 4, 8, 9}},
+		{"from after A finished", 30 * time.Second, []int{}},
+		{"from before A finished", 0, []int{3, 4, 8, 9}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -852,8 +809,7 @@ func TestATailAsksForNoPreviousLogThatFinishedBeforeItsStart(t *testing.T) {
 			f := webMirror(t)
 			f.store.Apply(t, restartedWeb1())
 			svc, _ := serviceOver(t, f, s)
-			tl, err := openTail(t.Context(), t, svc, TailRequest{Scope: web1Scope, Since: tc.since})
-			require.NoError(t, err)
+			tl := catchingUp(t, svc, web1Scope, tc.since)
 
 			records := recordsOfFrames(caughtUp(t, tl))
 

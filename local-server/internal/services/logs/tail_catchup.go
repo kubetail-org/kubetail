@@ -28,10 +28,7 @@ import (
 // (standAtEdge). It names first each instance the tail's probes excluded. It ends
 // once every instance has reached its edge, its log's end or the live end of a follow
 // another tail shares, is excluded, or is served by no request: a short page proves
-// nothing. An instance with no edge, an empty log, has nothing to catch
-// up on, and neither has a tail from now: its readers stand at their edges, which
-// are in their nodes' own time, so a node's clock behind the desktop's holds back no
-// line, and with no edge past the newest line the file held of the instance. A page
+// nothing. An instance with no edge, an empty log, has nothing to catch up on. A page
 // that fails leaves each reader at its place in the pages sent (stand), so a tail
 // that a refusal ends sends what the file holds past them (G42).
 //
@@ -47,12 +44,11 @@ func (t *tail) catchUp(ctx context.Context, out chan<- TailFrame) error {
 	}
 	c := t.start
 	c.excluded = mergeExclusions(c.excluded, t.excluded)
-	fromNow := t.fromNow()
 	var streams []stream
 	var behind []*tailReader
 	for tr := range t.readers() {
 		streams = append(streams, tr.r.st)
-		if tr.edge != nil && tr.state == readerReading && !c.excludes(tr.r.st) && !fromNow {
+		if tr.edge != nil && tr.state == readerReading && !c.excludes(tr.r.st) {
 			behind = append(behind, tr)
 		}
 	}
@@ -94,8 +90,6 @@ func (t *tail) stand(c pageCursor, streams []stream, caughtUp bool) {
 		case tr.state != readerReading && tr.state != readerExcluded:
 		case excluded:
 			tr.exclude(e, start.hole)
-		case t.fromNow():
-			tr.standAtEdge(tr.saved)
 		case caughtUp:
 			tr.standAtEdge(start)
 		default:

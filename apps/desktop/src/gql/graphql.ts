@@ -377,7 +377,7 @@ export type LogsTailFrameType =
   | 'Line'
   | 'Notice';
 
-/** One tail: what to tail, and where it starts. With neither `since` nor `cursor` it starts from now. */
+/** One tail: what to tail, and where it starts: from `since` or from `cursor`. Refused with neither, as `conflicting-parameters`. */
 export type LogsTailInput = {
   /** A page's `next` or `follow`: each stream reads past where that page left it, and on past the page's window. */
   cursor?: string | null | undefined;
@@ -387,7 +387,7 @@ export type LogsTailInput = {
   maxMessageBytes?: number | null | undefined;
   /** What is tailed. Omitted beside `cursor`, which holds it. */
   scope?: LogsScopeInput | null | undefined;
-  /** The last line the caller has of each container, by its `cursor`: that container reads past it, and one not named reads from the start. Refused alone. */
+  /** The last line the caller has of each container, by its `cursor`: that container reads past it, and one not named reads from the start. */
   seen?: Array<string> | null | undefined;
   /** A start: that moment's lines included. Refused beside `cursor`. */
   since?: string | null | undefined;

@@ -16,12 +16,10 @@ package logs
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -72,7 +70,7 @@ func followCursor(t *testing.T) pageCursor {
 	return c
 }
 
-// A tail that cannot be served is refused with its code, before anything is read: Seen
+// A tail that cannot be served is refused with its code, before anything is read: one
 // with no start, a Prev cursor and more than MaxStreams containers among them. (G34,
 // G36)
 func TestATailThatCannotBeServedIsRefused(t *testing.T) {
@@ -96,6 +94,7 @@ func TestATailThatCannotBeServedIsRefused(t *testing.T) {
 		// mirror builds the cluster the tail reads, sharedMirror's when nil.
 		mirror func(t *testing.T) *fakeService
 	}{
+		{name: "no start", req: TailRequest{Scope: web1Scope}, code: refusal.CodeConflictingParameters},
 		{name: "seen with no start", req: TailRequest{Scope: web1Scope, Seen: []string{entry}}, code: refusal.CodeConflictingParameters},
 		{name: "a cursor and since", req: TailRequest{Cursor: new(followCursor(t).encode()), Since: timeAt(0)}, code: refusal.CodeConflictingParameters},
 		{name: "a cursor with a scope", req: TailRequest{Scope: web1Scope, Cursor: new(followCursor(t).encode())}, code: refusal.CodeConflictingParameters},
@@ -103,13 +102,13 @@ func TestATailThatCannotBeServedIsRefused(t *testing.T) {
 		{name: "a prev cursor with seen", req: TailRequest{Cursor: new(prev.encode()), Seen: []string{entry}}, code: refusal.CodeCursorInvalid},
 		{name: "a cursor no page wrote", req: TailRequest{Cursor: new("token")}, code: refusal.CodeCursorInvalid},
 		{name: "a seen entry no page wrote", req: TailRequest{Scope: web1Scope, Since: timeAt(0), Seen: []string{"token"}}, code: refusal.CodeCursorInvalid},
-		{name: "an exclusion no page wrote", req: TailRequest{Scope: web1Scope, Excluded: []string{"token"}}, code: refusal.CodeCursorInvalid},
-		{name: "a negative message cap", req: TailRequest{Scope: web1Scope, MaxMessageBytes: -1}, code: refusal.CodeBadPage},
-		{name: "a grep that does not compile", req: TailRequest{Scope: Scope{Sources: web1Scope.Sources, Grep: "("}}, code: refusal.CodeBadGrep},
-		{name: "a grep too long", req: TailRequest{Scope: Scope{Sources: web1Scope.Sources, Grep: strings.Repeat("a", logline.MaxGrep+1)}}, code: refusal.CodeBadGrep},
-		{name: "a scope too large for a cursor", req: TailRequest{Scope: scopeOfSize(maxScopeBytes + 1)}, code: refusal.CodeBadScope},
-		{name: "too many containers", req: TailRequest{Scope: webScope}, code: refusal.CodeTooMany, mirror: tooMany},
-		{name: "a node label with no nodes", req: TailRequest{Scope: Scope{Sources: web1Scope.Sources, Filters: []ScopeFilter{{Field: FilterZone, Values: []string{"eu-1a"}}}}}, code: refusal.CodeNoNodes, mirror: noNodes},
+		{name: "an exclusion no page wrote", req: TailRequest{Scope: web1Scope, Excluded: []string{"token"}, Since: timeAt(0)}, code: refusal.CodeCursorInvalid},
+		{name: "a negative message cap", req: TailRequest{Scope: web1Scope, MaxMessageBytes: -1, Since: timeAt(0)}, code: refusal.CodeBadPage},
+		{name: "a grep that does not compile", req: TailRequest{Scope: Scope{Sources: web1Scope.Sources, Grep: "("}, Since: timeAt(0)}, code: refusal.CodeBadGrep},
+		{name: "a grep too long", req: TailRequest{Scope: Scope{Sources: web1Scope.Sources, Grep: strings.Repeat("a", logline.MaxGrep+1)}, Since: timeAt(0)}, code: refusal.CodeBadGrep},
+		{name: "a scope too large for a cursor", req: TailRequest{Scope: scopeOfSize(maxScopeBytes + 1), Since: timeAt(0)}, code: refusal.CodeBadScope},
+		{name: "too many containers", req: TailRequest{Scope: webScope, Since: timeAt(0)}, code: refusal.CodeTooMany, mirror: tooMany},
+		{name: "a node label with no nodes", req: TailRequest{Scope: Scope{Sources: web1Scope.Sources, Filters: []ScopeFilter{{Field: FilterZone, Values: []string{"eu-1a"}}}}, Since: timeAt(0)}, code: refusal.CodeNoNodes, mirror: noNodes},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -138,7 +137,7 @@ func TestATailOverClosedLogFilesIsRefused(t *testing.T) {
 	svc, _ := serviceOver(t, sharedMirror(t), server)
 	require.NoError(t, svc.Close())
 
-	resp, err := svc.TailFromCursor(t.Context(), "7", TailRequest{Scope: web1Scope})
+	resp, err := svc.TailFromCursor(t.Context(), "7", TailRequest{Scope: web1Scope, Since: timeAt(0)})
 
 	assert.ErrorIs(t, err, logstore.ErrClosed)
 	assert.Zero(t, resp)
@@ -166,33 +165,21 @@ func TestATailFromAFollowTakesItsScopeAndPositions(t *testing.T) {
 	assert.Equal(t, logline.Bound{At: logline.MomentAt(at(0)), Inclusive: true}, c.start)
 }
 
-// A tail from now or from Since starts as a first page from that moment would, and
-// its ResolvedAt is now. A tail from now echoes no Since: it has none. (G36)
-func TestATailFromAMomentStartsAsAFirstPage(t *testing.T) {
+// A tail from Since starts as a first page from that moment would, and its ResolvedAt is
+// now. (G36)
+func TestATailFromSinceStartsAsAFirstPage(t *testing.T) {
 	t.Parallel()
 	now := at(20 * time.Second)
-	for _, tc := range []struct {
-		name  string
-		since *time.Time
-		start time.Time
-	}{
-		{name: "now", start: now},
-		{name: "since", since: timeAt(0), start: at(0)},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			sent := TailRequest{Sources: web1Scope.Sources, Grep: "even", Since: tc.since, MaxMessageBytes: 100}
+	sent := TailRequest{Sources: web1Scope.Sources, Grep: "even", Since: timeAt(0), MaxMessageBytes: 100}
 
-			req, c, grep, err := tailStartCursor(sent, now)
-			require.NoError(t, err)
+	req, c, grep, err := tailStartCursor(sent, now)
+	require.NoError(t, err)
 
-			assert.Equal(t, sent, req)
-			assert.Equal(t, "even", grep.String())
-			assert.Equal(t, now, c.window.resolvedAt)
-			assert.Equal(t, logline.Bound{At: logline.MomentAt(tc.start), Inclusive: true}, c.start)
-			assert.Empty(t, c.positions)
-		})
-	}
+	assert.Equal(t, sent, req)
+	assert.Equal(t, "even", grep.String())
+	assert.Equal(t, now, c.window.resolvedAt)
+	assert.Equal(t, logline.Bound{At: logline.MomentAt(at(0)), Inclusive: true}, c.start)
+	assert.Empty(t, c.positions)
 }
 
 // A tail from a Since no line can be stamped at starts at the nearest moment one can,
@@ -224,7 +211,7 @@ func TestATailEchoesSinceAsItRuns(t *testing.T) {
 func TestATailCapsItsMessages(t *testing.T) {
 	t.Parallel()
 	for _, sent := range []int{0, MaxMessageBytesCap + 1} {
-		req, _, _, err := tailStartCursor(TailRequest{Scope: web1Scope, MaxMessageBytes: sent}, at(0))
+		req, _, _, err := tailStartCursor(TailRequest{Scope: web1Scope, Since: timeAt(0), MaxMessageBytes: sent}, at(0))
 		require.NoError(t, err)
 		assert.Equal(t, MaxMessageBytesCap, req.MaxMessageBytes)
 	}
@@ -655,23 +642,6 @@ func TestATailReadsNoExcludedInstance(t *testing.T) {
 
 	assert.Equal(t, []int{0, 5}, secondsOf(takeRecords(t, tl.Frames, 2)))
 	assert.Empty(t, s.RequestsOf("prod/web-2/app"))
-}
-
-// A tail from now that cannot read the file's lines of an instance fails to open.
-func TestATailFromNowThatCannotReadTheFileFailsToOpen(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	svc, f := serviceIn(t, sharedMirror(t), twoWebs(), dir, testRetention)
-	fileOf(t, svc, f)
-	db, err := sql.Open("sqlite", filepath.Join(dir, fmt.Sprint(f.active.Cache.ID)+".db"))
-	require.NoError(t, err)
-	_, err = db.Exec(`DROP TABLE lines`)
-	require.NoError(t, err)
-	require.NoError(t, db.Close())
-
-	_, err = openTail(t.Context(), t, svc, TailRequest{Scope: webScope})
-
-	assert.ErrorContains(t, err, "no such table")
 }
 
 // web2Failing is s with web-2's probe working and every read after it failing.
@@ -1279,8 +1249,8 @@ var tailWorld = features{several: true, live: true}
 
 // A tail over a seeded world catches up in time order, then sends each line its
 // containers write once it has opened, in each instance's log order. It sends no line
-// twice, and every line it does not send is one its grep rejects, one stamped before
-// its Since, or, from now, one written before it opened (G15, G37).
+// twice, and every line it does not send is one its grep rejects or one stamped before
+// its Since (G15, G37).
 func TestTailKeepsItsGuarantees(t *testing.T) {
 	t.Parallel()
 	for seed := range seeds(50) {
@@ -1288,12 +1258,16 @@ func TestTailKeepsItsGuarantees(t *testing.T) {
 			t.Parallel()
 			g := newGen(uint64(seed), tailWorld)
 			c := g.stableCase()
+			if c.req.Since == nil {
+				// A tail has no open Since. This one is before every line.
+				c.req.Since = timeAt(-time.Minute)
+			}
 			p := newServicePager(t, c.w, c.now)
 			p.svc.set.timing.Flush = testutil.Timeout
 			grep, err := logline.CompileGrep(c.req.Grep)
 			require.NoError(t, err)
 			sends := func(l worldLine) bool {
-				return logline.Matches(grep, l.message) && (c.req.Since == nil || !l.ts.Before(*c.req.Since))
+				return logline.Matches(grep, l.message) && !l.ts.Before(*c.req.Since)
 			}
 
 			tl, _ := tailOf(t, p.svc, TailRequest{Sources: p.sources, Grep: c.req.Grep, Since: c.req.Since})
@@ -1302,12 +1276,10 @@ func TestTailKeepsItsGuarantees(t *testing.T) {
 			caughtUp, live := map[string][]worldLine{}, map[string][]worldLine{}
 			total, ahead := 0, 0
 			for _, in := range c.w.read(nil) {
-				if c.req.Since != nil {
-					for _, l := range in.lines {
-						if sends(l) {
-							caughtUp[in.id] = append(caughtUp[in.id], l)
-							ahead++
-						}
+				for _, l := range in.lines {
+					if sends(l) {
+						caughtUp[in.id] = append(caughtUp[in.id], l)
+						ahead++
 					}
 				}
 				ts := at(0)
@@ -1369,28 +1341,26 @@ func secondsOfPod(records []logline.Record, pod string) []int {
 	return out
 }
 
-// web-1's node clock is five minutes behind the desktop's. A tail from now sends the
-// line web-1 writes next and drops. A tail opened with the first's ResolvedAt as Since
-// and that line as Seen sends web-1's line after it, though both are stamped before
-// Since (case 5, G43).
-func TestATailFromNowResumesOnANodeWhoseClockIsBehind(t *testing.T) {
+// web-1's node clock is five minutes behind the desktop's. A tail opened from the
+// desktop's now, with web-1's last line as Seen, sends each line after it, caught up and
+// live, though all are stamped before Since (case 5, G43).
+func TestATailResumesPastASeenLineOnANodeWhoseClockIsBehind(t *testing.T) {
 	t.Parallel()
 	const web1 = "prod/web-1/app"
 	s := newLogServer()
-	s.Add(web1, stampedLines(55*60)...)
+	s.Add(web1, stampedLines(55*60, 55*60+1)...)
 	svc, _ := followService(t, s)
 	svc.set.now = func() time.Time { return at(time.Hour) }
 
-	first, drop := tailOf(t, svc, TailRequest{Scope: web1Scope})
-	s.Add(web1, stampedLines(55*60+1)...)
-	sent := takeRecords(t, first.Frames, 1)
-	drop()
+	seen := logline.Encode(lineAt(webStream.key, 55*time.Minute, 0))
+	tl, _ := tailOf(t, svc, TailRequest{Scope: web1Scope, Since: timeAt(time.Hour), Seen: []string{seen}})
+	caught := takeRecords(t, tl.Frames, 1)
 	s.Add(web1, stampedLines(55*60+2)...)
-	again, _ := tailOf(t, svc, TailRequest{Scope: web1Scope, Since: &first.ResolvedAt, Seen: []string{sent[0].Cursor()}})
+	live := takeRecords(t, tl.Frames, 1)
 
-	assert.Equal(t, at(time.Hour), first.ResolvedAt)
-	assert.Equal(t, []int{55*60 + 1}, secondsOf(sent))
-	assert.Equal(t, []int{55*60 + 2}, secondsOf(takeRecords(t, again.Frames, 1)))
+	assert.Equal(t, at(time.Hour), tl.ResolvedAt)
+	assert.Equal(t, []int{55*60 + 1}, secondsOf(caught))
+	assert.Equal(t, []int{55*60 + 2}, secondsOf(live))
 }
 
 // A tail opened at 10:00:20 from 10:00:00 sends 10:00:00, 10:00:03, 10:00:05 and
@@ -2756,15 +2726,12 @@ func TestASkippedReaderKeepsItsCursorsHole(t *testing.T) {
 	assert.Equal(t, new(holeNotice(st.lineKey(), hole)), (<-out).Notice)
 }
 
-// The mirror loses web-1's container status as a tail from now probes it, and shows
-// it again a moment later. The probe is tried again and finds the edge, so the tail
-// sends no line written before it opened (G36).
-func TestATailFromNowSendsNoOldLineOfAnInstanceTheMirrorLosesForAMoment(t *testing.T) {
+// The mirror loses web-1's container status as a tail probes it, and shows it again a
+// moment later. The probe is tried again and finds the edge (G37).
+func TestATailFindsTheEdgeOfAnInstanceTheMirrorLosesForAMoment(t *testing.T) {
 	t.Parallel()
 	s := webServer()
 	svc, f := serviceOver(t, webMirror(t), s)
-	// As followService: a held line's commit has a test's timeout.
-	svc.set.timing.Flush = testutil.Timeout
 	var calls atomic.Int32
 	f.set(func() {
 		f.beforeReading = func(context.Context) {
@@ -2778,11 +2745,11 @@ func TestATailFromNowSendsNoOldLineOfAnInstanceTheMirrorLosesForAMoment(t *testi
 			}
 		}
 	})
-	resp, _ := tailOf(t, svc, TailRequest{Scope: web1Scope})
 
-	writeWeb(s, "web-1", 21)
+	tl := catchingUp(t, svc, web1Scope, 0)
 
-	assert.Equal(t, []int{21}, secondsOf(takeRecords(t, resp.Frames, 1)))
+	assert.Greater(t, calls.Load(), int32(2), "the mirror lost web-1 under the probe")
+	assert.Equal(t, &logsync.Edge{At: posAt(5 * time.Second), Message: "5"}, tailReaderOf(t, tl, web1A).edge)
 }
 
 // web1Waiting is web's objects with web-1's app waiting to start again: the mirror

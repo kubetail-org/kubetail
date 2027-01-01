@@ -119,7 +119,7 @@ A tail follows the rules of [step 8](8-failures.md#3-an-exclusion), with these o
 
 **To resume after a drop or a close**, the caller opens a new tail with the same `Since` or
 cursor, the cursor of the last line it has from each instance as `Seen`, and the view's
-exclusions. A tail that started from now resumes with its `ResolvedAt` as `Since` (G43).
+exclusions (G43).
 
 **A caller does not open a tail again by itself after `Ended`.** The cause usually still holds,
 so the new tail would end the same way. A person may try again. That is the cursor tail's

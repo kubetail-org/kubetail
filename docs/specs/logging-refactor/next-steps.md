@@ -204,9 +204,5 @@ is the place to settle:
   200 instances
   ([step 9](9-limits.md#2-a-cut)). The numbers are first targets. Settle them against a real
   cluster. A lower loud limit lowers the bound.
-- **An exact resume of a tail that started from now.** An instance that sent nothing before the
-  drop, on a node with a skewed clock, is read from `ResolvedAt` by its own timestamps (G43). A
-  cursor in the tail's response that carries each instance's edge would make it exact, at the
-  cost of a field and a frame on the wire.
 - **Two demands for different stretches of one instance wait for each other.** It costs time,
   never correctness. A later change may run them side by side.

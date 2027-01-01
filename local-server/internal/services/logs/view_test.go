@@ -114,9 +114,8 @@ func web3Server() *logstest.Server {
 }
 
 // A pod added to the Deployment after the tail opened is read from the tail's start,
-// not from the moment it joined: from Since, from its first line under a Follow whose
-// window has an open Since, and from the moment the tail resolved at for a tail from
-// now (case 1, G39).
+// not from the moment it joined: from Since, or from its first line under a Follow whose
+// window has an open Since (case 1, G39).
 func TestAPodThatJoinsIsReadFromTheTailsStart(t *testing.T) {
 	t.Parallel()
 	openFollow := func(t *testing.T) TailRequest {
@@ -133,7 +132,6 @@ func TestAPodThatJoinsIsReadFromTheTailsStart(t *testing.T) {
 	}{
 		{"from since", func(*testing.T) TailRequest { return TailRequest{Scope: webScope, Since: timeAt(time.Second)} }, []int{3, 5, 12}, []int{2, 8, 25}},
 		{"from an open follow", openFollow, []int{0, 3, 5, 12}, []int{0, 2, 8, 25}},
-		{"from now", func(*testing.T) TailRequest { return TailRequest{Scope: webScope} }, []int{}, []int{25}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
