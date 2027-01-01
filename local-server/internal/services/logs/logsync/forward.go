@@ -689,10 +689,11 @@ func answersFor(log, now kubelet.Log) bool {
 //   - in the previous log, the line at from, as joins tells it, which the GET went on
 //     from and did not begin at. from is nil for a GET that went on from none.
 //
-// A waiting container's previous log tells nothing: the node serves its last instance
-// as the current log and the previous one alike. A log the node answers it does not
-// serve proves no restart. A read that could not tell is an error (logHolds). o gives
-// the reads' waits.
+// A restart none of these proves goes unseen, and the previous instance's lines can be
+// lost (G25). A waiting container's previous log tells nothing: the node serves its last
+// instance as the current log and the previous one alike. A log the node answers it does
+// not serve proves no restart. A read that could not tell is an error (logHolds). o
+// gives the reads' waits.
 func restartedPast(ctx context.Context, b kubelet.Backend, log kubelet.Log, o kubelet.Options, from *logstore.Pos, joins func(logstore.Line) bool) (bool, error) {
 	if log.Previous {
 		return false, nil
