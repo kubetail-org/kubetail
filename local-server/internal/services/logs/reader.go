@@ -549,11 +549,18 @@ func (r *reader) findFrom(rd logstore.Reader, chunks []logstore.Chunk, res *read
 	r.hole = joinHoles(r.hole, holeOver(ts, ts))
 	r.at, r.from, res.replaced = logstore.StartOf(ts), nil, true
 	if r.dir == logline.Older {
-		// Past the timestamp's last line, which the replaced chunk holds, or inside
-		// the chunk where it runs on past the timestamp.
+		// Past the timestamp's last line, or inside the chunk where it runs on past
+		// the timestamp. A replacement cut at ChunkBytes holds the timestamp in
+		// several chunks, of which the first alone is marked.
+		last := chunks[i].To
+		for _, c := range chunks {
+			if c.From.TS == ts && c.To.Compare(last) > 0 {
+				last = c.To
+			}
+		}
 		r.at = logstore.EndOf(ts)
-		if c := chunks[i]; c.To.TS == ts {
-			r.at = c.To.Next()
+		if last.TS == ts {
+			r.at = last.Next()
 		}
 	}
 	return nil
