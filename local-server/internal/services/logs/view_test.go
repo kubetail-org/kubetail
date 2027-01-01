@@ -1809,16 +1809,19 @@ func TestAJoinerWhosePreviousLogIsUnauthorizedEndsTheTail(t *testing.T) {
 }
 
 // A reader that left the view before it sent a line joins again, and its probe finds
-// its previous log removed: its next walk looks below its start again. One that has
-// yet to look keeps the look it owes.
+// its previous log removed: its next walk looks below its start again. So does one
+// whose probe answers only after it left, since it probes no more when it joins again.
+// One that has yet to look keeps the look it owes.
 func TestARejoiningReaderFoundUnservedLooksBelowItsStartAgain(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name             string
 		looked, lookFrom *logstore.Pos
+		left             bool
 	}{
-		{"it looked before it left", new(posAt(3 * time.Second)), nil},
-		{"it has yet to look", nil, new(posAt(3 * time.Second))},
+		{"it looked before it left", new(posAt(3 * time.Second)), nil, false},
+		{"it has yet to look", nil, new(posAt(3 * time.Second)), false},
+		{"the answer comes after it left", new(posAt(3 * time.Second)), nil, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -1828,8 +1831,13 @@ func TestARejoiningReaderFoundUnservedLooksBelowItsStartAgain(t *testing.T) {
 			t.Cleanup(func() { _ = tl.reg.Close() })
 			tr := tailReaderOf(t, tl, web1A)
 			tr.r.looked, tr.r.lookFrom = tc.looked, tc.lookFrom
+			a := followAnswer{reader: tr, unserved: errSkipped}
+			if tc.left {
+				// The answer's handle is no longer the reader's.
+				tr.state, tr.syncer = readerLeft, new(logsync.Handle)
+			}
 
-			require.NoError(t, tl.followed(t.Context(), nil, followAnswer{reader: tr, unserved: errSkipped}))
+			require.NoError(t, tl.followed(t.Context(), nil, a))
 			tr.unlisten()
 
 			assert.Equal(t, new(posAt(3*time.Second)), tr.r.lookFrom)

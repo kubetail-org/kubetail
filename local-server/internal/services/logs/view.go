@@ -455,12 +455,14 @@ func (t *tail) takeFollow(ctx context.Context, out chan<- TailFrame, a followAns
 // owns its follow and handle, which it gives back, once the follow's end has excluded
 // the reader's instance (excludeLeft). Its answer that the cluster no longer serves the
 // previous log is still the reader's to name (takeFollow): a pod deleted meanwhile has
-// sent its lines, and will not probe again.
+// sent its lines, and will not probe again. One that joins again probes no more
+// (readLive), so it looks below its start again now.
 func (t *tail) followed(ctx context.Context, out chan<- TailFrame, a followAnswer) error {
 	tr := a.reader
 	if a.syncer != tr.syncer {
 		if a.unserved != nil && tr.r.unserved == nil {
 			tr.r.unserved = &unservedLog{at: logstore.Oldest, cause: a.unserved}
+			tr.r.lookAgain()
 		}
 		err := t.excludeLeft(ctx, out, tr, a.following)
 		t.release(a.following, a.syncer)
