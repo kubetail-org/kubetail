@@ -104,10 +104,11 @@ func (t *tail) keepFatal(err error) {
 }
 
 // followsFailure is the fatal failure of a follow the tail holds or held (release),
-// nil with none. Of several it is the one of the first reader by its instance's key, so
-// the tail ends the same on every run. It looks at every follow all the same: one that
-// ended on another server is noted on the claim, behind an earlier 401 too. It runs
-// after every step of the loop, so it sorts nothing.
+// nil with none: the one the tail kept first (tail.fatal), else of the follows failed
+// when it looks, the first reader's by its instance's key. Which failure the tail meets
+// first depends on timing; each is a valid ending. It looks at every follow all the
+// same: one that ended on another server is noted on the claim, behind an earlier 401
+// too. It runs after every step of the loop, so it sorts nothing.
 func (t *tail) followsFailure() error {
 	var first error
 	var firstKey InstanceKey
@@ -140,11 +141,8 @@ func (t *tail) followsFailure() error {
 // Any other err ends the tail as it is.
 func (t *tail) end(ctx context.Context, out chan<- TailFrame, err error) error {
 	// Asked whatever the step answered: it notes a follow that ended on another
-	// server. A fatal step gives way to it, so follows that failed together end the
-	// tail the same whichever change the loop took first.
-	if follows := t.followsFailure(); err == nil || fatalOf(err) != nil {
-		err = cmp.Or(follows, err)
-	}
+	// server.
+	err = cmp.Or(err, t.followsFailure())
 	if err == nil {
 		err = t.viewEnding()
 	}

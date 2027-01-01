@@ -953,32 +953,3 @@ func TestATailEndsAsRevokedOnceAReadOfItMetAnotherServer(t *testing.T) {
 	}
 	assert.Equal(t, []int{0, 1, 2}, secondsOf(records))
 }
-
-// web-1's and web-2's follows both meet a 401. Whichever change the loop takes first,
-// the tail ends by web-1's, the first instance by key (G42).
-func TestFollowsThatFailTogetherEndTheTailByTheFirstInstance(t *testing.T) {
-	t.Parallel()
-	for _, first := range []InstanceKey{web1A, web2A} {
-		t.Run(first.PodName, func(t *testing.T) {
-			t.Parallel()
-			s := webServer()
-			s.SetRefusal("prod/web-1/app", &logstest.Denial{Code: http.StatusUnauthorized, Message: "web-1"})
-			s.SetRefusal("prod/web-2/app", &logstest.Denial{Code: http.StatusUnauthorized, Message: "web-2"})
-			tl, ctx := reconcilingTail(t, webMirror(t), s, TailRequest{Scope: webScope, Since: timeAt(0)})
-			require.NoError(t, tl.reconcile(ctx, nil))
-			takeFollows(t, ctx, tl, 2)
-			for _, key := range []InstanceKey{web1A, web2A} {
-				tr := tailReaderOf(t, tl, key)
-				require.Eventually(t, func() bool { return tr.following.State().Ended }, testutil.Timeout, time.Millisecond)
-			}
-			want := followFailure(tailReaderOf(t, tl, web1A).following)
-			require.Error(t, want)
-			_, changed := tl.followEnded(ctx, nil, tailReaderOf(t, tl, first))
-			require.Error(t, changed)
-
-			err := tl.end(ctx, make(chan TailFrame, 64), changed)
-
-			assert.Equal(t, want, err)
-		})
-	}
-}

@@ -477,7 +477,7 @@ func (t *tail) readers() iter.Seq[*tailReader] {
 
 // sortedReaders is every reader of the tail by its instance's key. A step that sends
 // for several readers, or ends the tail by one of them, walks them so: what the tail
-// sends and how it ends are then the same on every run.
+// sends, and which reader a step ends it by, are then the same on every run.
 func (t *tail) sortedReaders() []*tailReader {
 	return slices.SortedFunc(t.readers(), func(a, b *tailReader) int {
 		return compareInstances(keyOf(a.r.st), keyOf(b.r.st))
