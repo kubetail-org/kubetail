@@ -662,7 +662,9 @@ func answersFor(log, now kubelet.Log) bool {
 // The previous log is then this instance's, and tells by either of two lines:
 //
 //   - one past the second the instance started in, since the instance before had
-//     finished by then;
+//     finished by then, or past the second that one finished in where it is later:
+//     a clock set back between the two stamps the earlier one's lines past the
+//     later one's start (G14);
 //   - the line at from, as joins tells it, which the GET went on from and did not
 //     begin at. from is nil for a GET that went on from none.
 //
@@ -674,8 +676,9 @@ func restartedPast(ctx context.Context, b kubelet.Backend, log kubelet.Log, o ku
 	}
 	log.Previous = true
 	if log.StartedAt != 0 {
-		// From the end of the second the instance started in.
-		o.Since = momentAt(logstore.FinishedBy(log.StartedAt))
+		// From the end of the second the instance started in, or the one the instance
+		// before finished in.
+		o.Since = momentAt(logstore.FinishedBy(max(log.StartedAt, log.PreviousFinishedAt)))
 		anyLine := func(logstore.Line) bool { return true }
 		if found, err := previousHolds(ctx, b, log, o, anyLine); found || err != nil {
 			return found, err

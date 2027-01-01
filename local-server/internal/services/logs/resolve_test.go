@@ -408,7 +408,8 @@ func TestAStreamCarriesItsInstancesID(t *testing.T) {
 
 // Each stream carries the snapshot its file row keeps once the pod is gone: the
 // pod's UID and labels, whether the container is the pod's default, and when the
-// instance read started and finished.
+// instance read started and finished. The current instance's log also carries when the
+// one before it finished.
 func TestResolveCarriesEachStreamsSnapshot(t *testing.T) {
 	t.Parallel()
 	f := webMirror(t)
@@ -439,6 +440,8 @@ func TestResolveCarriesEachStreamsSnapshot(t *testing.T) {
 	assert.Equal(t, containerID("uid-api", "app", 0), last.gen.instance)
 	assert.Equal(t, at(0).UnixNano(), last.startedAt)
 	assert.Equal(t, at(5*time.Minute-time.Second).UnixNano(), last.finishedAt)
+	assert.Equal(t, at(5*time.Minute-time.Second).UnixNano(), current.log().PreviousFinishedAt)
+	assert.Zero(t, last.log().PreviousFinishedAt)
 }
 
 // A container waiting to start has no log, so its source is idle until it does;

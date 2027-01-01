@@ -814,14 +814,21 @@ func TestALogThatMovedNoLongerServesAsRead(t *testing.T) {
 
 // A node that restarted the container past the instance whose current log a GET serves
 // holds that instance's log as the previous one: a line from past the second the
-// instance started in, or the line the GET went on from. A previous log, or one the
-// node holds no such line in, proves no restart; a fatal failure of its read is the
-// answer.
+// instance started in, or the one the instance before finished in where that is later,
+// or the line the GET went on from. A previous log, or one the node holds no such line
+// in, proves no restart; a fatal failure of its read is the answer.
 func TestARestartPastTheInstanceIsFoundInThePreviousLog(t *testing.T) {
 	t.Parallel()
 	startedAt := func(n int) kubelet.Log {
 		log := web1Log
 		log.StartedAt = posAt(n).TS
+		return log
+	}
+	// setBack is an instance started at 10:00:04 after one that finished at 10:00:n: the
+	// node's clock was set back between them.
+	setBack := func(n int) kubelet.Log {
+		log := startedAt(4)
+		log.PreviousFinishedAt = posAt(n).TS
 		return log
 	}
 	previous := web1Log
@@ -839,13 +846,15 @@ func TestARestartPastTheInstanceIsFoundInThePreviousLog(t *testing.T) {
 		at   *logstore.Pos
 		want bool
 	}{
-		"a previous log":                       {log: previous, b: restarted(), at: &at},
-		"a line past the start":                {log: startedAt(0), b: restarted(), want: true},
-		"no line past the start":               {log: startedAt(0), b: backendUpTo(9)},
-		"the line in the second it started in": {log: startedAt(9), b: restarted(), at: &at, want: true},
-		"no start and no line":                 {log: web1Log, b: restarted()},
-		"no start and the line":                {log: web1Log, b: restarted(), at: &at, want: true},
-		"no start and the line not held":       {log: web1Log, b: backendUpTo(9), at: &at},
+		"a previous log":                                     {log: previous, b: restarted(), at: &at},
+		"a line past the start":                              {log: startedAt(0), b: restarted(), want: true},
+		"no line past the start":                             {log: startedAt(0), b: backendUpTo(9)},
+		"the line in the second it started in":               {log: startedAt(9), b: restarted(), at: &at, want: true},
+		"no start and no line":                               {log: web1Log, b: restarted()},
+		"no start and the line":                              {log: web1Log, b: restarted(), at: &at, want: true},
+		"no start and the line not held":                     {log: web1Log, b: backendUpTo(9), at: &at},
+		"the instance before's lines after a clock set back": {log: setBack(9), b: restarted()},
+		"a line past the instance before's finish":           {log: setBack(5), b: restarted(), want: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -1204,6 +1213,27 @@ func TestADemandOfARestartTheMirrorDoesNotShowWritesNothing(t *testing.T) {
 
 		require.ErrorContains(t, err, "Unauthorized")
 	})
+}
+
+// The node's clock was set back between two instances: the one before wrote through
+// 10:00:09, and the current one started at 10:00:04. The previous log holds lines past
+// the current instance's start, but none past the second the one before finished in,
+// so the demand saves the current instance's lines (G14).
+func TestADemandAfterAClockSetBackBetweenInstancesSavesItsLines(t *testing.T) {
+	t.Parallel()
+	current := web1Log
+	current.StartedAt, current.PreviousFinishedAt = posAt(4).TS, posAt(9).TS
+	locate := func(context.Context, Instance) (kubelet.Log, bool, error) { return current, true, nil }
+	reg, row := testRegistry(t, noJanitor, locate)
+	b := backendUpTo(9)
+	b.Restart(stamped(4*time.Second, "next"))
+
+	o, err := handleOn(t, reg, row, b).Cover(t.Context(), Demand{At: from(0), Want: 100, Keep: keepAll})
+	require.NoError(t, err)
+
+	assert.Equal(t, Covered, o.Ending)
+	_, lines := saved(t, reg, row)
+	assert.Equal(t, []logstore.Line{{Pos: posAt(4), Message: "next"}}, lines)
 }
 
 // The chunk past a demand's gap begins with a line the kubelet serves as another: the
