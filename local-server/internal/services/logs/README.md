@@ -592,7 +592,8 @@ no cursor that way.
 
 A page never hands back the cursor it was given, unless it is a `Follow`. Each `Prev` or `Next`
 page moves the traversal toward its end. It passes no unread line of the view on the way, but
-one a notice or a hole reports. A traversal of stable history over a closed window ends.
+one a notice or a hole reports, or one G25 loses. A traversal of stable history over a closed
+window ends.
 
 Where continuity is lost, a page may repeat lines at that place (G47). Its cursor still moves
 past what the page read of the log as it now is, so the same line is not given on page after
@@ -776,12 +777,33 @@ instance, and serves the container's current log or its previous one. Three case
 
 A container that restarts more than once between two reads is the first case, more than once.
 
-A page read after the cluster cache shows the change gives each such line once, under its own
-instance, as long as the cluster still serves the log the line belongs to. An open tail is not
-corrected (G45).
+A page read after the cluster cache shows the change, and for a restart the old instance's
+finish time, gives each such line once, under its own instance, as long as the cluster still
+serves the log the line belongs to. An open tail is not corrected (G45).
 
 Example: `web-1`'s instance A finishes at 10:00:20.4 and instance B writes at 10:00:20.7. A page
 read after the restart shows B's line once, under B.
+
+The first case can also lose every line of the instance before the restart, with no hole and no
+notice. A page read before the cluster cache shows the restart reads a line of the new instance,
+and looks for the restart on the node. If nothing the node serves proves it, the page delivers
+that line under the old instance, and a caller that goes on from the page's `Next` or `Follow`
+can read on past every line of the old instance. The look can prove nothing, for example,
+when:
+
+- The old instance wrote nothing past the second it started in or, after the node's clock was
+  set back, past the later second the instance before it finished in.
+- The old instance's start time is unknown, or the cluster cache shows the container waiting to
+  start again.
+
+A new first page with no `Seen` gives those lines under their own instance if it is read after
+the cluster cache shows the restart and the old instance's finish time, while the cluster still
+serves the instance's log, and if the request does not exclude the instance (G29).
+
+Example: `web-1`'s instance A starts at 10:00:03, writes one line at 10:00:03.4 and crashes.
+Instance B writes at 10:00:06 and 10:00:07. With `PageFromFirst` and `PageSize` 1, a first page
+read while the cluster cache shows only A gives 10:00:06 under A. The cluster cache then shows B,
+and the pages from that page's `Next` give 10:00:06 and 10:00:07 under B. None gives 10:00:03.4.
 
 ### Exclusions
 
@@ -1406,6 +1428,7 @@ the message gets its rest as a line at that part's time, as G49 says of a rest s
 | A pod was deleted | Nothing. Its lines leave the view (G20) |
 | The cluster cache lags the cluster | Nothing. A deleted pod is read, and a new pod is not, until the cache shows the change |
 | A container restarted, and the cluster cache lagged it or the restart fell within one second | Nothing. A later page corrects it under G25's conditions. An open tail is not corrected (G45) |
+| A container restarted, the cluster cache lagged it, and nothing the node serves proved the restart | Nothing. A page or tail that goes on from a page read before the cache showed the restart can miss every line of the previous instance. A new first page with no `Seen` gives them, read once the cache shows the restart and the instance's finish time, while the cluster serves its log, and if the request does not exclude it (G25) |
 | A pod was deleted and another created under its name, and the cluster cache lagged it | Nothing. The new pod's lines can be delivered under the old pod's instance, until a later page under G25's conditions |
 | A late line was dropped, or its pod deleted, before the next page | Nothing (G12) |
 | A workload bound to a UID was deleted under a tail | A `source-deleted` notice. The tail reads the pods it leaves and does not end (G42) |
