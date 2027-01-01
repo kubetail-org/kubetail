@@ -358,12 +358,7 @@ func (t *tail) open(ctx context.Context, resolved resolvedScope) error {
 // a later instance. Such an instance has nothing for the tail to read, whatever else
 // is known of it.
 func (t *tail) past(st stream, streams []stream) bool {
-	// A Seen line of a later instance proves nothing of an earlier one: a tail sends a
-	// later instance's lines while an earlier one's are still to come (G37).
-	if len(t.req.Seen) > 0 {
-		streams = nil
-	}
-	return t.start.pastNewer(st, t.start.startOf(st).at, streams)
+	return t.start.pastNewer(st, t.start.startOf(st).at, streams, len(t.req.Seen) > 0)
 }
 
 // demandLimits is the limits of one demand of tr. The tail demands for as long as it

@@ -945,6 +945,93 @@ func TestAPreviousLogThatFailsForAMomentIsAskedForAgain(t *testing.T) {
 	assert.True(t, failed.Load())
 }
 
+// A's probe works, and the read that catches it up fails. The caller's Seen line of B is
+// past A's finish, and proves nothing of A: the tail names A, from a moment, and from
+// the Follow of a page that passed B's line while A's follow had lines to save (G15,
+// G40).
+func TestCatchingUpNamesAPreviousInstanceTheCallersSeenLineIsPast(t *testing.T) {
+	t.Parallel()
+	const key = "prod/web-1/app"
+	for _, fromFollow := range []bool{false, true} {
+		t.Run(fmt.Sprintf("from a follow %t", fromFollow), func(t *testing.T) {
+			t.Parallel()
+			s := newLogServer()
+			s.Add(key, stampedLines(3, 4)...)
+			s.Restart(key, stampedLines(7, 8)...)
+			f := webMirror(t)
+			f.store.Apply(t, restartedWeb1())
+			svc, _ := serviceOver(t, f, s)
+			req := TailRequest{Scope: web1Scope, Since: timeAt(0), Seen: []string{seenLineOfB(7)}}
+			if fromFollow {
+				rows, err := fileOf(t, svc, f).PutStreams(t.Context(), []logstore.Stream{rowOf("web-1", "app")})
+				require.NoError(t, err)
+				svc.covering = liveOnce(rows[0], nil, func(context.Context) {})
+				page, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: web1Scope, PageFrom: PageFromFirst})
+				require.NoError(t, err)
+				require.Equal(t, []int{7, 8}, secondsOf(page.Records))
+				s.Add(key, stampedLines(9)...)
+				req = TailRequest{Cursor: page.Page.Follow, Seen: []string{seenLineOfB(8)}}
+			}
+			tl, err := openTail(t.Context(), t, svc, req)
+			require.NoError(t, err)
+			a := tailReaderOf(t, tl, web1A)
+			require.NotNil(t, a.edge)
+			svc.covering = func(r int64, c coverer) coverer {
+				if r != a.r.row {
+					return c
+				}
+				return coverFunc{h: c.(*logsync.Handle), cover: func(context.Context, logsync.Demand) (logsync.Outcome, error) {
+					return logsync.Outcome{Ending: logsync.Failed, Cause: &kubelet.StatusError{Code: http.StatusServiceUnavailable, Message: "no"}}, nil
+				}}
+			}
+
+			frames := caughtUp(t, tl)
+
+			_, notices := linesOf(frames)
+			assert.Equal(t, []refusal.Code{refusal.CodeStreamExcluded}, notices)
+			assert.Equal(t, readerExcluded, a.state)
+			b := []int{8}
+			if fromFollow {
+				b = []int{9}
+			}
+			assert.Equal(t, b, secondsOf(recordsOfFrames(frames)))
+		})
+	}
+}
+
+// Another tail's follow of A is short of A's edge, and the caller's Seen line of B is
+// past A's finish. Catching up waits for the follow, and sends A's lines before B's
+// (G15, G37).
+func TestCatchingUpWaitsForAFollowOfAnInstanceTheCallersSeenLineIsPast(t *testing.T) {
+	t.Parallel()
+	const key = "prod/web-1/app"
+	s := newLogServer()
+	s.Add(key, stampedLines(3, 4)...)
+	s.Restart(key, stampedLines(7, 8)...)
+	f := webMirror(t)
+	f.store.Apply(t, restartedWeb1())
+	svc, _ := serviceOver(t, f, s)
+	tl, err := openTail(t.Context(), t, svc, TailRequest{Scope: web1Scope, Since: timeAt(0), Seen: []string{seenLineOfB(7)}})
+	require.NoError(t, err)
+	a := tailReaderOf(t, tl, web1A)
+	file := fileOf(t, svc, f)
+	svc.covering = liveOnce(a.r.row, savesOf(t, file, a.r.row), func(ctx context.Context) {
+		_, err := file.Write(ctx, []logstore.Fill{{Stream: a.r.row, Lines: secondLines(3), AtBeginning: true}}, false)
+		assert.NoError(t, err)
+	})
+
+	frames := caughtUp(t, tl)
+
+	_, notices := linesOf(frames)
+	assert.Empty(t, notices)
+	assert.Equal(t, []int{3, 4, 8}, secondsOf(recordsOfFrames(frames)))
+}
+
+// seenLineOfB is a Seen entry of B's line at second past 10:00.
+func seenLineOfB(second int) string {
+	return logline.Encode(logline.Cursor{Namespace: "prod", PodName: "web-1", ContainerName: "app", ContainerID: web1B.ContainerID, Timestamp: at(time.Duration(second) * time.Second)})
+}
+
 // web-1 restarted twice after the tail opened: no request serves A, whose catching up
 // reads nothing. Its reader drops its edge and reads on live from its place, and
 // catching up goes on with B, read now as the previous log (G20).
