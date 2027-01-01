@@ -50,13 +50,11 @@ func TestAFirstPagesCursorReadsFromItsEnd(t *testing.T) {
 	assert.Equal(t, web1Scope, c.scope)
 	assert.Equal(t, resolvedWindow{Window: w, resolvedAt: at(time.Minute)}, c.window)
 	assert.Equal(t, logline.Newer, c.dir)
-	assert.Equal(t, c.window.start(), c.start)
 	assert.Empty(t, c.positions)
 
 	c, err = firstCursor(FetchRequest{Scope: web1Scope, Window: w, PageFrom: PageFromLast}, at(time.Minute))
 	require.NoError(t, err)
 	assert.Equal(t, logline.Older, c.dir)
-	assert.Equal(t, c.window.end(), c.start)
 }
 
 // A first page's window is checked before it runs (G1).
@@ -91,9 +89,8 @@ func goldenCursors() []goldenCursor {
 		window: resolvedWindow{Window: Window{Since: timeAt(0), Until: timeAt(time.Minute)}, resolvedAt: at(time.Hour)},
 		dir:    logline.Newer,
 	}
-	first.start = first.window.start()
 	last := first
-	last.dir, last.start = logline.Older, first.window.end()
+	last.dir = logline.Older
 	with := func(c pageCursor, positions ...position) pageCursor {
 		c.positions = map[InstanceKey]position{}
 		for _, p := range positions {
@@ -103,7 +100,7 @@ func goldenCursors() []goldenCursor {
 	}
 	seen := func(st stream, s int) position {
 		p := positionAt(st, s)
-		p.sum, p.hasSum = 0, false
+		p.sum = nil
 		return p
 	}
 	owing := positionAt(web2Stream, 12)
@@ -276,8 +273,7 @@ func TestACursorNoPageWroteIsRefused(t *testing.T) {
 	const (
 		window    = `"window":{"before":{},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"}`
 		head      = `{"schemaVersion":2,"direction":"newer",` + window
-		since     = `{"schemaVersion":2,"direction":"newer","window":{"since":"2026-10-08T10:00:00Z","before":{},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"}`
-		counted   = `{"schemaVersion":2,"direction":"newer","window":{"since":"2026-10-08T10:00:00Z","before":{"lines":3},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"},"start":"2026-10-08T10:00:00Z"`
+		counted   = `{"schemaVersion":2,"direction":"newer","window":{"since":"2026-10-08T10:00:00Z","before":{"lines":3},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"}`
 		until     = `{"schemaVersion":2,"direction":"older","window":{"until":"2026-10-08T10:01:00Z","before":{},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"}`
 		names     = `"namespace":"prod","pod":"web-1","container":"app","containerID":"containerd://a"`
 		line      = names + `,"time":"2026-10-08T10:00:05Z","ordinal":0`
@@ -304,21 +300,10 @@ func TestACursorNoPageWroteIsRefused(t *testing.T) {
 		{"a count of lines before", deflated(t, counted+`}`)},
 		{"a count of lines after", deflated(t, `{"schemaVersion":2,"direction":"newer","window":{"until":"2026-10-08T10:01:00Z","before":{},"after":{"lines":1},"resolvedAt":"2026-10-08T11:00:00Z"}}`)},
 		{"a negative count of moves", deflated(t, head+`,"moves":-1}`)},
-		{"a start no line can have", deflated(t, head+`,"start":"1500-01-01T00:00:00Z"}`)},
-		{"a start with an open since", deflated(t, head+`,"start":"2026-10-08T10:00:00Z"}`)},
-		{"no start with a since", deflated(t, since+`}`)},
-		{"a start before its since", deflated(t, since+`,"start":"2026-10-08T09:59:00Z"}`)},
-		{"a start past its since", deflated(t, since+`,"start":"2026-10-08T10:00:01Z"}`)},
-		{"no start with an until, going older", deflated(t, until+`}`)},
-		{"a start before its until, going older", deflated(t, until+`,"start":"2026-10-08T10:00:00Z"}`)},
-		{"a start with an open until, going older", deflated(t, `{"schemaVersion":2,"direction":"older",`+window+`,"start":"2026-10-08T10:01:00Z"}`)},
-		{"a position before its since", deflated(t, `{"schemaVersion":2,"direction":"newer","window":{"since":"2026-10-08T10:00:05Z","until":"2026-10-08T10:01:00Z","before":{},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"},"start":"2026-10-08T10:00:05Z","positions":[{`+names+`,"time":"2026-10-08T10:00:01Z","ordinal":0}]}`)},
-		{"a position past its until", deflated(t, `{"schemaVersion":2,"direction":"newer","window":{"since":"2026-10-08T10:00:05Z","until":"2026-10-08T10:01:00Z","before":{},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"},"start":"2026-10-08T10:00:05Z","positions":[{`+names+`,"time":"2026-10-08T10:01:01Z","ordinal":0}]}`)},
-		{"a since past the clock with an open until and after", deflated(t, `{"schemaVersion":2,"direction":"newer","window":{"since":"2026-10-08T10:00:12Z","before":{},"after":{"span":1000000000},"resolvedAt":"2026-10-08T10:00:10Z"},"start":"2026-10-08T10:00:12Z"}`)},
-		{"a start inside its span before", deflated(t, `{"schemaVersion":2,"direction":"newer","window":{"since":"2026-10-08T10:00:00Z","before":{"span":30000000000},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"},"start":"2026-10-08T10:00:00Z"}`)},
-		{"a start an open until's span leaves out, going older", deflated(t, `{"schemaVersion":2,"direction":"older","window":{"before":{},"after":{"span":60000000000},"resolvedAt":"2026-10-08T10:00:10Z"},"start":"2026-10-08T10:01:00Z"}`)},
-		{"an open start behind a span before", deflated(t, `{"schemaVersion":2,"direction":"newer","window":{"since":"2026-10-08T10:00:00Z","before":{"span":1000000000},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"}}`)},
-		{"a position before its span before", deflated(t, `{"schemaVersion":2,"direction":"newer","window":{"since":"2026-10-08T10:00:05Z","before":{"span":1000000000},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"},"start":"2026-10-08T10:00:04Z","positions":[{`+names+`,"time":"2026-10-08T10:00:01Z","ordinal":0}]}`)},
+		{"a position before its since", deflated(t, `{"schemaVersion":2,"direction":"newer","window":{"since":"2026-10-08T10:00:05Z","until":"2026-10-08T10:01:00Z","before":{},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"},"positions":[{`+names+`,"time":"2026-10-08T10:00:01Z","ordinal":0}]}`)},
+		{"a position past its until", deflated(t, `{"schemaVersion":2,"direction":"newer","window":{"since":"2026-10-08T10:00:05Z","until":"2026-10-08T10:01:00Z","before":{},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"},"positions":[{`+names+`,"time":"2026-10-08T10:01:01Z","ordinal":0}]}`)},
+		{"a since past the clock with an open until and after", deflated(t, `{"schemaVersion":2,"direction":"newer","window":{"since":"2026-10-08T10:00:12Z","before":{},"after":{"span":1000000000},"resolvedAt":"2026-10-08T10:00:10Z"}}`)},
+		{"a position before its span before", deflated(t, `{"schemaVersion":2,"direction":"newer","window":{"since":"2026-10-08T10:00:05Z","before":{"span":1000000000},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"},"positions":[{`+names+`,"time":"2026-10-08T10:00:01Z","ordinal":0}]}`)},
 		{"a position past its span after", deflated(t, `{"schemaVersion":2,"direction":"newer","window":{"until":"2026-10-08T10:01:00Z","before":{},"after":{"span":1000000000},"resolvedAt":"2026-10-08T11:00:00Z"},"positions":[{`+names+`,"time":"2026-10-08T10:01:02Z","ordinal":0}]}`)},
 		{"a count of moves at its bound", deflated(t, head+`,"moves":`+strconv.Itoa(maxMoves)+`}`)},
 		{"a scope that escapes past its bound", deflated(t, head+`,"scope":{"sources":[{"namespace":"prod","kind":"pod","name":"web-1","containers":["app","`+strings.Repeat("\u2028", 50_000)+`"]}]}}`)},
@@ -329,10 +314,10 @@ func TestACursorNoPageWroteIsRefused(t *testing.T) {
 		{"a position past the file's last moment", deflated(t, head+`,"positions":[{`+names+`,"time":"2500-01-01T00:00:00Z","ordinal":0}]}`)},
 		{"a hole past the file's last moment", deflated(t, head+`,"positions":[{`+line+`,"hole":{"after":"2026-10-08T10:00:01Z","before":"2500-01-01T00:00:00Z"}}]}`)},
 		{"one instance twice", deflated(t, head+`,"positions":[{`+line+`},{`+line+`}]}`)},
-		{"a cut with a sum", deflated(t, until+`,"start":"2026-10-08T10:01:00Z","positions":[{`+line+`,"sum":5,"atCut":true}]}`)},
-		{"a position at the ordinal bound", deflated(t, until+`,"start":"2026-10-08T10:01:00Z","positions":[{`+names+`,"time":"2026-10-08T10:00:05Z","ordinal":`+strconv.Itoa(math.MaxInt)+`}]}`)},
-		{"a cut between two lines of its timestamp", deflated(t, until+`,"start":"2026-10-08T10:01:00Z","positions":[{`+names+`,"time":"2026-10-08T10:00:05Z","ordinal":1,"atCut":true}]}`)},
-		{"a cut that is no instance's", deflated(t, until+`,"start":"2026-10-08T10:01:00Z","positions":[{"time":"2026-10-08T10:00:05Z","ordinal":`+strconv.Itoa(math.MaxInt)+`,"atCut":true}]}`)},
+		{"a cut with a sum", deflated(t, until+`,"positions":[{`+line+`,"sum":5,"atCut":true}]}`)},
+		{"a position at the ordinal bound", deflated(t, until+`,"positions":[{`+names+`,"time":"2026-10-08T10:00:05Z","ordinal":`+strconv.Itoa(math.MaxInt)+`}]}`)},
+		{"a cut between two lines of its timestamp", deflated(t, until+`,"positions":[{`+names+`,"time":"2026-10-08T10:00:05Z","ordinal":1,"atCut":true}]}`)},
+		{"a cut that is no instance's", deflated(t, until+`,"positions":[{"time":"2026-10-08T10:00:05Z","ordinal":`+strconv.Itoa(math.MaxInt)+`,"atCut":true}]}`)},
 		{"a hole in reverse", deflated(t, head+`,"positions":[{`+line+`,"hole":{"after":"2026-10-08T10:00:05Z","before":"2026-10-08T10:00:01Z"}}]}`)},
 		{"an exclusion no page writes", deflated(t, head+`,"excluded":[{"ns":"prod","pod":"web-1","c":"app","id":"containerd://a","reason":"too-loud"}]}`)},
 		{"an exclusion with a field no page writes", deflated(t, head+`,"excluded":[{`+exclusion+`,"x":1}]}`)},
@@ -358,8 +343,7 @@ func TestACursorNoPageWroteIsRefused(t *testing.T) {
 }
 
 // A cursor a page could write decodes: a position at ordinal 0, the edge a reader cut
-// before its first line reads back from, a start that padding moves outward, and a
-// position in the padding.
+// before its first line reads back from, and a position in the padding.
 func TestACursorAPageCouldWriteDecodes(t *testing.T) {
 	t.Parallel()
 	const (
@@ -371,10 +355,8 @@ func TestACursorAPageCouldWriteDecodes(t *testing.T) {
 	}{
 		{"a position at ordinal 0", `{"schemaVersion":2,"direction":"newer","window":{"before":{},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"},"positions":[{` + line + `}]}`},
 		{"a cut's edge going newer", `{"schemaVersion":2,"direction":"newer","window":{"before":{},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"},"positions":[{` + line + `,"atCut":true}]}`},
-		{"a start an open until's padding widens, going older", `{"schemaVersion":2,"direction":"older","window":{"before":{},"after":{"span":60000000000},"resolvedAt":"2026-10-08T10:00:10Z"},"start":"2026-10-08T10:01:10Z"}`},
-		{"a position before a since moved to the clock, in its padding", `{"schemaVersion":2,"direction":"newer","window":{"since":"2026-10-08T10:00:10Z","before":{"span":1000000000},"after":{"span":1000000000},"resolvedAt":"2026-10-08T10:00:10Z"},"start":"2026-10-08T10:00:09Z","positions":[{"namespace":"prod","pod":"web-1","container":"app","containerID":"containerd://a","time":"2026-10-08T10:00:09Z","ordinal":0}]}`},
-		{"a position in the span padding", `{"schemaVersion":2,"direction":"newer","window":{"since":"2026-10-08T10:00:05Z","before":{"span":5000000000},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"},"start":"2026-10-08T10:00:00Z","positions":[{` + line + `}]}`},
-		{"a start padding moves outward", `{"schemaVersion":2,"direction":"newer","window":{"since":"2026-10-08T10:00:00Z","before":{"span":30000000000},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"},"start":"2026-10-08T09:59:30Z"}`},
+		{"a position before a since moved to the clock, in its padding", `{"schemaVersion":2,"direction":"newer","window":{"since":"2026-10-08T10:00:10Z","before":{"span":1000000000},"after":{"span":1000000000},"resolvedAt":"2026-10-08T10:00:10Z"},"positions":[{"namespace":"prod","pod":"web-1","container":"app","containerID":"containerd://a","time":"2026-10-08T10:00:09Z","ordinal":0}]}`},
+		{"a position in the span padding", `{"schemaVersion":2,"direction":"newer","window":{"since":"2026-10-08T10:00:05Z","before":{"span":5000000000},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"},"positions":[{` + line + `}]}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -457,7 +439,7 @@ func TestTheLargestCursorAPageWritesFits(t *testing.T) {
 					Namespace: randomText(r, nameChars, 253), PodName: randomText(r, nameChars, 253),
 					ContainerName: randomText(r, nameChars, 253),
 					ContainerID:   randomText(r, tc.textChars, 256), Timestamp: at(30*time.Second + 123456789), Ordinal: math.MaxInt - 1,
-					sum: math.MaxUint32, hasSum: true,
+					sum:  new(uint32(math.MaxUint32)),
 					hole: &logline.Gap{After: minBound, Before: maxBound},
 				}
 				c.positions[InstanceKey{ContainerKey: p.ContainerKey, ContainerID: p.ContainerID}] = p

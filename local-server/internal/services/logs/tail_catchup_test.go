@@ -65,7 +65,7 @@ func TestATailFromPastTheEdgeCatchesUpNothing(t *testing.T) {
 
 	assert.Equal(t, []string{"12s d"}, lines)
 	web1 := tailReaderOf(t, tl, web1A)
-	assert.Equal(t, logline.StreamPos(tl.start.start, web1.r.st.instanceCursor(), logline.Newer), web1.r.at)
+	assert.Equal(t, logline.StreamPos(tl.start.window.start(), web1.r.st.instanceCursor(), logline.Newer), web1.r.at)
 	// A line outside the window is owed to no one.
 	assert.Nil(t, web1.r.unsaved)
 }
@@ -148,7 +148,7 @@ func TestATailFromACursorOnAReplacedEdgeLineOwesIt(t *testing.T) {
 	web1 := tailReaderOf(t, tl, web1A)
 	st := web1.r.st
 	replaced := logstore.Line{Pos: web1.edge.At, Message: "rotated away"}
-	tl.start.positions = map[InstanceKey]position{keyOf(st): {Cursor: st.instanceCursor().At(replaced.Pos), sum: logsync.PassedLineOf(replaced).Sum, hasSum: true}}
+	tl.start.positions = map[InstanceKey]position{keyOf(st): {Cursor: st.instanceCursor().At(replaced.Pos), sum: new(logsync.PassedLineOf(replaced).Sum)}}
 
 	lines, _ := linesOf(caughtUp(t, tl))
 
@@ -285,7 +285,7 @@ func TestAnEmptyLogIsNotCaughtUp(t *testing.T) {
 	assert.Len(t, s.RequestsOf("prod/web-1/app"), probes)
 	web1 := tailReaderOf(t, tl, web1A)
 	assert.Nil(t, web1.edge)
-	assert.Equal(t, logline.StreamPos(tl.start.start, web1.r.st.instanceCursor(), logline.Newer), web1.r.at)
+	assert.Equal(t, logline.StreamPos(tl.start.window.start(), web1.r.st.instanceCursor(), logline.Newer), web1.r.at)
 }
 
 // A reader with no edge stands where catching up left it, not at the log's beginning:
@@ -1120,19 +1120,18 @@ func TestAReaderCatchingUpLeavesShortOfItsEdgeOwesTheStretch(t *testing.T) {
 	edge := logsync.Edge{At: edgeLine.Pos, Message: edgeLine.Message}
 	st := web1Stream()
 	atLine := func(l logstore.Line) map[InstanceKey]position {
-		return map[InstanceKey]position{keyOf(st): {Cursor: st.instanceCursor().At(l.Pos), sum: logsync.PassedLineOf(l).Sum, hasSum: true}}
+		return map[InstanceKey]position{keyOf(st): {Cursor: st.instanceCursor().At(l.Pos), sum: new(logsync.PassedLineOf(l).Sum)}}
 	}
 	moment := logsync.Edge{At: logstore.Pos{TS: at(5 * time.Second).UnixNano()}.Prev(), Moment: true}
-	momentStart := logline.Bound{At: logline.MomentAt(at(5 * time.Second)), Inclusive: true}
 	for name, tc := range map[string]struct {
 		edge      *logsync.Edge
-		start     logline.Bound
+		since     *time.Time
 		positions map[InstanceKey]position
 		owes      bool
 		caughtUp  bool
 		want      *unsavedEdge
 	}{
-		"at a moment's start":           {edge: &moment, start: momentStart, want: &unsavedEdge{line: logsync.PassedLine{Pos: moment.At.Next()}, after: logstore.Pos{TS: at(5 * time.Second).UnixNano(), Ord: -1}}},
+		"at a moment's start":           {edge: &moment, since: timeAt(5 * time.Second), want: &unsavedEdge{line: logsync.PassedLine{Pos: moment.At.Next()}, after: logstore.Pos{TS: at(5 * time.Second).UnixNano(), Ord: -1}}},
 		"inside a moment":               {edge: &moment, positions: atLine(web1Line(5)), want: &unsavedEdge{line: logsync.PassedLine{Pos: moment.At.Next()}, after: web1Line(5).Pos, onLine: true}},
 		"short of it, owing its line":   {positions: atLine(web1Line(2)), owes: true, want: &unsavedEdge{line: logsync.PassedLineOf(edgeLine), after: web1Line(2).Pos, onLine: true}},
 		"short of it, its line settled": {positions: atLine(web1Line(2))},
@@ -1152,7 +1151,7 @@ func TestAReaderCatchingUpLeavesShortOfItsEdgeOwesTheStretch(t *testing.T) {
 				tr.r.unsaved = &unsavedEdge{line: tr.edgeLine()}
 			}
 
-			tl.stand(pageCursor{dir: logline.Newer, start: tc.start, positions: tc.positions}, []stream{st}, tc.caughtUp)
+			tl.stand(pageCursor{dir: logline.Newer, window: resolvedWindow{Since: tc.since}, positions: tc.positions}, []stream{st}, tc.caughtUp)
 
 			assert.Equal(t, tc.want, tr.r.unsaved)
 		})

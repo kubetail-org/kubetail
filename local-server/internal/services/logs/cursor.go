@@ -41,10 +41,8 @@ type pageCursor struct {
 	scope  Scope
 	window resolvedWindow
 	dir    logline.Direction
-	// start is where the first page started from: an instance with no position starts
-	// there. It is a moment, and its own field: a tail clears the window's end.
-	start logline.Bound
-	// positions is the last line each instance passed, which it goes on from.
+	// positions is the last line each instance passed, which it goes on from. One with
+	// none starts at the window's edge the pages go from (startOf).
 	positions map[InstanceKey]position
 	// moves counts the pages in a row that passed no line, so each hands on a cursor
 	// of its own.
@@ -58,8 +56,8 @@ type pageCursor struct {
 }
 
 // firstCursor is the cursor of req's first page at now, the page's clock: the scope,
-// the window, PageFrom's direction and the window's edge to start from. A bound no
-// line can be stamped at is brought to the nearest moment one can.
+// the window and PageFrom's direction. A bound no line can be stamped at is brought to
+// the nearest moment one can.
 func firstCursor(req FetchRequest, now time.Time) (pageCursor, error) {
 	// Checked as sent: two bounds brought to one moment would hide a Since after its Until.
 	if err := checkWindow(req.Window); err != nil {
@@ -76,7 +74,6 @@ func firstCursor(req FetchRequest, now time.Time) (pageCursor, error) {
 	if req.PageFrom == PageFromLast {
 		c.dir = logline.Older
 	}
-	c.start = c.window.edge(c.dir.Back())
 	return c, nil
 }
 
@@ -138,7 +135,6 @@ type cursorJSON struct {
 	Scope         scopeJSON         `json:"scope"`
 	Window        windowJSON        `json:"window"`
 	Direction     logline.Direction `json:"direction"`
-	Start         *time.Time        `json:"start,omitempty"`
 	Positions     []positionJSON    `json:"positions,omitempty"`
 	Moves         int               `json:"moves,omitempty"`
 	Excluded      cursorExclusions  `json:"excluded,omitempty"`
@@ -281,13 +277,8 @@ func (j cursorJSON) cursor() (pageCursor, error) {
 		Since: inUTC(j.Window.Since), Until: inUTC(j.Window.Until),
 		Before: Padding(j.Window.Before), After: Padding(j.Window.After),
 	}
-	var start logline.Bound
-	if j.Start != nil {
-		start = momentBound(j.Start.UTC())
-	}
 	// Every time is checked in bounds: a time past year 9999 in UTC would not marshal
-	// again, and the file holds none outside them. The start and the positions lie
-	// between the window's edges, resolvedWindow.start and end.
+	// again, and the file holds none outside them.
 	rw := resolvedWindow{Window: w, resolvedAt: j.Window.ResolvedAt.UTC()}
 	switch {
 	case j.Direction != logline.Newer && j.Direction != logline.Older,
@@ -295,8 +286,6 @@ func (j cursorJSON) cursor() (pageCursor, error) {
 		!inBounds(w.Since), !inBounds(w.Until),
 		checkWindow(w) != nil,
 		sincePastClock(w, rw.resolvedAt),
-		!inBounds(j.Start),
-		!startFits(start, rw, j.Direction),
 		j.Moves < 0 || j.Moves >= maxMoves:
 		return pageCursor{}, errBadCursor
 	}
@@ -311,7 +300,6 @@ func (j cursorJSON) cursor() (pageCursor, error) {
 		window: rw,
 		dir:    j.Direction,
 		moves:  j.Moves,
-		start:  start,
 	}
 	if len(j.Positions) > 0 {
 		c.positions = make(map[InstanceKey]position, len(j.Positions))
@@ -332,10 +320,7 @@ func (j cursorJSON) cursor() (pageCursor, error) {
 		if !named || !cutFits || twice {
 			return pageCursor{}, errBadCursor
 		}
-		p.atCut = pj.AtCut
-		if pj.Sum != nil {
-			p.sum, p.hasSum = *pj.Sum, true
-		}
+		p.atCut, p.sum = pj.AtCut, pj.Sum
 		if pj.Hole != nil {
 			p.hole = &logline.Gap{After: pj.Hole.After.UTC(), Before: pj.Hole.Before.UTC()}
 		}
@@ -383,20 +368,14 @@ func (c pageCursor) json() []byte {
 		},
 		Moves: c.moves,
 	}
-	if !c.start.At.IsZero() {
-		j.Start = new(c.start.At.Timestamp.UTC())
-	}
 	keys := slices.SortedFunc(maps.Keys(c.positions), compareInstances)
 	for _, key := range keys {
 		p := c.positions[key]
 		pj := positionJSON{
 			Namespace: p.Namespace, Pod: p.PodName, Container: p.ContainerName,
 			ContainerID: p.ContainerID, Time: p.Timestamp.UTC(), Ordinal: new(p.Ordinal),
+			Sum: p.sum, AtCut: p.atCut,
 		}
-		if p.hasSum {
-			pj.Sum = new(p.sum)
-		}
-		pj.AtCut = p.atCut
 		if p.hole != nil {
 			pj.Hole = &holeJSON{After: p.hole.After.UTC(), Before: p.hole.Before.UTC()}
 		}
@@ -467,9 +446,4 @@ func isCutPlace(c logline.Cursor) bool {
 	}
 	c.Ordinal = 0
 	return c.IsLine()
-}
-
-// startFits is whether start is the one every page gives w going dir: the edge behind it.
-func startFits(start logline.Bound, w resolvedWindow, dir logline.Direction) bool {
-	return start.At.Timestamp.Equal(w.edge(dir.Back()).At.Timestamp)
 }

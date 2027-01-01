@@ -138,6 +138,10 @@ type stop struct {
 	cause error
 }
 
+// atEnd is whether the reader has no line left to read the way it goes: it stopped at
+// its far bound or at its stream's end.
+func (s stop) atEnd() bool { return s.kind == stopFar || s.kind == stopEnd }
+
 type stopKind int
 
 const (
@@ -173,6 +177,9 @@ type readerResult struct {
 	// unserved is the previous log the reader found the cluster no longer serves, nil
 	// with none. Its lines are what the file holds, and the page names it (G22).
 	unserved *unservedLog
+	// atBreak is the first line it read at or past where unserved broke off, kept or
+	// not, nil with none: a late failure breaks off at the last line the read saved.
+	atBreak *logstore.Pos
 	// past is whether the instance has nothing for the page (reader.past): the page
 	// names no log of it and counts it toward no refusal.
 	past bool
@@ -196,9 +203,9 @@ type readerResult struct {
 // A walk is one read transaction, so it sees one state of the file. It crosses from one
 // span to the next only through a link, a lost gap or a range the last demand proved,
 // and never passes a line it did not read. A walk that spends the page's byte budget,
-// which its readers share, stops Cut at its last line, unless it has reached its far
-// bound. It reads at least one line first, so a page whose budget another reader spent
-// still moves.
+// which its readers share, stops Cut at its last line, though no line may lie past it.
+// It reads at least one line first, so a page whose budget another reader spent still
+// moves.
 //
 // Each walk first looks for the line it goes on from. Where a chunk marked replaced
 // begins at that line's timestamp, and the file holds no line at its position with its
@@ -630,15 +637,13 @@ func (r *reader) walkToEdge(ctx context.Context, n int, res *readerResult, o log
 // r reads. It stops when res holds n records or the reader reaches its far bound, which
 // set res.stop, or at a gap it cannot cross, which it answers as the demand to send.
 // The ranges the last demand proved are crossed by this walk alone. Once a line spends
-// the budget it reads no more lines: it stops Cut at that line where a saved line or a
-// gap lies before the far bound, and crosses what the last demand proved to reach it.
+// the budget it stops Cut at that line, and the next page finds what lies past it.
 // Once the cluster no longer serves the instance's log (r.unserved), or while a tail
 // drains the reader (lostToDrain), it crosses every gap a fill could have read as a
 // lost one.
 func (r *reader) walk(rd logstore.Reader, cov logstore.Coverage, n int, res *readerResult) (*logsync.Demand, error) {
 	proved := r.proved
 	r.proved = nil
-	spent := false
 	for {
 		// No line lies past the end, and a step from it leads nowhere: Newest's Next
 		// wraps to the oldest moment, and Oldest's Prev is Oldest.
@@ -656,35 +661,20 @@ func (r *reader) walk(rd logstore.Reader, cov logstore.Coverage, n int, res *rea
 			return nil, nil
 		}
 		if span, ok := spanAt(cov, next); ok {
-			spanEnd := farEndIn(r.dir, span)
-			to := spanEnd
+			to := farEndIn(r.dir, span)
 			if r.far != nil {
 				to = nearerIn(r.dir, to, *r.far)
 			}
-			if spent {
-				// The page has more where a saved line lies before the far bound: the
-				// span's last line, unless the bound cuts the span.
-				more := to == spanEnd
-				if !more {
-					var err error
-					if more, err = rd.HasLine(r.row, r.at, to); err != nil {
-						return nil, err
-					}
-				}
-				if more {
-					res.stop = stop{kind: stopCut, edge: new(res.last.Pos)}
-					return nil, nil
-				}
-				r.at = to
-				continue
-			}
 			r.meetReplaced(next, to)
-			var err error
-			if spent, err = r.readTo(rd, to, n, res); err != nil {
+			spent, err := r.readTo(rd, to, n, res)
+			switch {
+			case err != nil:
 				return nil, err
-			}
-			if len(res.records) >= n {
+			case len(res.records) >= n:
 				res.stop = stop{kind: stopFull}
+				return nil, nil
+			case spent:
+				res.stop = stop{kind: stopCut, edge: new(res.last.Pos)}
 				return nil, nil
 			}
 			continue
@@ -717,12 +707,6 @@ func (r *reader) walk(rd logstore.Reader, cov logstore.Coverage, n int, res *rea
 			r.at = to
 			continue
 		}
-		// A gap no demand proved may hold lines, which a walk that spent its budget
-		// leaves to the next page.
-		if spent {
-			res.stop = stop{kind: stopCut, edge: new(res.last.Pos)}
-			return nil, nil
-		}
 		return &logsync.Demand{At: r.at, Dir: r.dir, From: r.from, Far: r.far, Want: n - len(res.records), Keep: r.keep}, nil
 	}
 }
@@ -752,8 +736,8 @@ func (r *reader) lostToDrain(g logstore.Gap) logstore.Gap {
 }
 
 // crossLost is the place past g, a lost gap at a walk's next place, which the walk
-// crosses to. It is false where g ends the reader, spent or not: no span lies past it
-// the way the reader goes, so the instance gives no more lines.
+// crosses to. It is false where g ends the reader: no span lies past it the way the
+// reader goes, so the instance gives no more lines.
 func (r *reader) crossLost(g logstore.Gap) (logstore.Pos, bool) {
 	if r.dir == logline.Older {
 		if g.After == nil {
@@ -797,6 +781,9 @@ func (r *reader) readTo(rd logstore.Reader, to logstore.Pos, n int, res *readerR
 		r.meetUnsaved(l)
 		if res.first == nil {
 			res.first = new(logsync.PassedLineOf(l))
+		}
+		if r.unserved != nil && res.atBreak == nil && comparePosIn(r.dir, l.Pos, r.unserved.at) >= 0 {
+			res.atBreak = new(l.Pos)
 		}
 		if r.keep(l.TS, l.Message) {
 			rec := r.st.record(l)

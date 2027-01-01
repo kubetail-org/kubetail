@@ -176,19 +176,19 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
    have nothing left there to read (G19). The seeded tests do not generate `Seen` yet: the
    model's cursor is one place for the whole view, and a `Seen` entry places one instance.
 4. **The window with padding.** Status: Done. Pure, with table tests. `decodeCursor` checks every
-   window's start and positions against `resolvedWindow.start` and `end` (`holds`), padded or
-   not. A start fits as `edge` gives it. A `Since` past `ResolvedAt`, with an open `Until` and
-   `After` set, is one no page writes (G2), and is `cursor-invalid`. The reference model's pages
-   are the cursors it must take: the seeded tests read every cursor the service hands out back
-   through it. They generate `Seen` too, on a random stream of its own: the model's cursor holds
-   the caller's line of each instance, and a first page with `Seen` may hand on a way back.
+   window's positions against `resolvedWindow.start` and `end` (`holds`), padded or not. A
+   cursor holds no start: an instance with no position starts at the window's `edge`. A `Since`
+   past `ResolvedAt`, with an open `Until` and `After` set, is one no page writes (G2), and is
+   `cursor-invalid`. The reference model's pages are the cursors it must take: the seeded tests
+   read every cursor the service hands out back through it. They generate `Seen` too, on a random
+   stream of its own: the model's cursor holds the caller's line of each instance, and a first
+   page with `Seen` may hand on a way back.
 5. **A padding edge's place, and the counters beside it.** Status: Done, then withdrawn.
    `decodeCursor` checks a cursor's `paddingEdge` against the read that found it, as it checks
-   its start and positions against the window. A first page reads a counted `After` no farther
-   than `Until` or `ResolvedAt`, the later of the two (`countedAfterEnd`, which `farIn` uses
-   too). An `After` edge stamped past that is one no page writes, and is `cursor-invalid`; one at
-   that moment decodes. Read on from such an edge, a page would show padding lines past the count
-   (G3).
+   its positions against the window. A first page reads a counted `After` no farther than `Until`
+   or `ResolvedAt`, the later of the two (`countedAfterEnd`, which `farIn` uses too). An `After`
+   edge stamped past that is one no page writes, and is `cursor-invalid`; one at that moment
+   decodes. Read on from such an edge, a page would show padding lines past the count (G3).
 
    The edge and the counts agree, too. A cursor carries the way its first page went
    (`fromLast`), which names the counted padding that page read behind it. Only a first page

@@ -63,7 +63,6 @@ func followCursor(t *testing.T) pageCursor {
 		dir:       logline.Newer,
 		positions: map[InstanceKey]position{keyOf(webStream): {Cursor: lineAt(webStream.key, 30*time.Second, 0)}},
 	}
-	c.start = c.window.start()
 	_, err := decodeCursor(c.encode())
 	require.NoError(t, err, "a cursor a page writes")
 	return c
@@ -77,7 +76,6 @@ func TestATailThatCannotBeServedIsRefused(t *testing.T) {
 	entry := logline.Encode(lineAt(webStream.key, 0, 0))
 	prev := followCursor(t)
 	prev.dir = logline.Older
-	prev.start = prev.window.end()
 	counted := followCursor(t)
 	counted.window.After = Padding{Lines: 2}
 	tooMany := func(t *testing.T) *fakeService {
@@ -164,7 +162,7 @@ func TestATailFromAFollowTakesItsScopeAndPositions(t *testing.T) {
 	assert.Equal(t, logline.Newer, c.dir)
 	assert.Equal(t, follow.positions, c.positions)
 	assert.Equal(t, resolvedWindow{Since: timeAt(0), resolvedAt: at(30 * time.Minute)}, c.window)
-	assert.Equal(t, logline.Bound{At: logline.MomentAt(at(0)), Inclusive: true}, c.start)
+	assert.Equal(t, logline.Bound{At: logline.MomentAt(at(0)), Inclusive: true}, c.window.start())
 }
 
 // A tail from Since starts as a first page from that moment would, and its ResolvedAt is
@@ -180,7 +178,7 @@ func TestATailFromSinceStartsAsAFirstPage(t *testing.T) {
 	assert.Equal(t, sent, req)
 	assert.Equal(t, "even", grep.String())
 	assert.Equal(t, now, c.window.resolvedAt)
-	assert.Equal(t, logline.Bound{At: logline.MomentAt(at(0)), Inclusive: true}, c.start)
+	assert.Equal(t, logline.Bound{At: logline.MomentAt(at(0)), Inclusive: true}, c.window.start())
 	assert.Empty(t, c.positions)
 }
 
@@ -203,7 +201,7 @@ func TestATailEchoesSinceAsItRuns(t *testing.T) {
 
 			require.NotNil(t, req.Since)
 			assert.Equal(t, tc.want, *req.Since)
-			assert.Equal(t, logline.Bound{At: logline.MomentAt(tc.want), Inclusive: true}, c.start)
+			assert.Equal(t, logline.Bound{At: logline.MomentAt(tc.want), Inclusive: true}, c.window.start())
 		})
 	}
 }
@@ -289,7 +287,7 @@ func openTail(ctx context.Context, t *testing.T, svc *Service, req TailRequest) 
 	t.Helper()
 	req, c, grep, err := tailStartCursor(req, at(time.Hour))
 	require.NoError(t, err)
-	resolved, err := resolveScope(t.Context(), svc.clusters, "7", "", c.scope, true)
+	resolved, err := resolveWith(t.Context(), svc.clusters, "7", "", c.scope, true, nil)
 	require.NoError(t, err)
 	reg, err := svc.registry("7", resolved.cacheID, resolved.serverUID)
 	require.NoError(t, err)

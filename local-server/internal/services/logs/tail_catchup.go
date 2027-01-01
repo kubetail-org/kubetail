@@ -188,7 +188,7 @@ func (t *tail) catchUpPage(ctx context.Context, out chan<- TailFrame, c pageCurs
 		case next.excludes(rr.st):
 			// The page sent every line the reader read, and no later one walks it.
 			owe(tr, key, rr.hole)
-		case (rr.stop.kind == stopFar || rr.stop.kind == stopEnd) && sentAll:
+		case rr.stop.atEnd() && sentAll:
 			owe(tr, key, rr.hole)
 			switch {
 			case !rr.owesEdge:
