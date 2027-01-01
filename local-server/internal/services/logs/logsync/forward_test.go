@@ -1141,6 +1141,46 @@ func TestADemandPastARotationInsideItsLinesSecondLeavesALostGap(t *testing.T) {
 	assert.Len(t, b.Requests(), 2)
 }
 
+// The line a demand goes on from rotated away, and the read reaches the chunk past the
+// gap, or another line at its first position. With no line before it the whole gap is
+// lost: the file records it where the read returned the chunk's own line, and the demand
+// proves it lost where it did not. With lines before it only the range below the first
+// is lost, and the one past the last is proved empty (G21).
+func TestADemandPastARotationThatReachesTheNextChunkLeavesALostGap(t *testing.T) {
+	t.Parallel()
+	same, other := web1Lines(20, 29), []logstore.Line{{Pos: posAt(20), Message: "old"}}
+	lost := between(9, 20)
+	lost.Lost = true
+	for _, tc := range []struct {
+		name string
+		// first is the second of the node's oldest line.
+		first   int
+		past    []logstore.Line
+		proved  []Proved
+		gapLost bool
+	}{
+		{"the chunk's line", 20, same, nil, true},
+		{"the chunk's line, past others", 15, same, []Proved{between(19, 20)}, true},
+		{"another line", 20, other, []Proved{lost}, false},
+		{"another line, past others", 15, other, []Proved{between(19, 20)}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			reg, row := savedRegistry(t, noJanitor, servesWeb1, logstore.Fill{Lines: web1Lines(0, 9)}, logstore.Fill{Lines: tc.past})
+			b := backendOf(secondsFrom(tc.first, 29), nil)
+
+			o, err := handleOn(t, reg, row, b).Cover(t.Context(), Demand{At: posAt(9), From: passed(web1Line(9)), Want: 100, Keep: keepAll})
+			require.NoError(t, err)
+
+			assert.Equal(t, Outcome{Ending: Covered, Proved: tc.proved}, o)
+			chunks, _ := saved(t, reg, row)
+			gap, ok := logstore.CoverageOf(chunks, true, nil).GapAt(posAt(12))
+			require.True(t, ok)
+			assert.Equal(t, tc.gapLost, gap.Lost)
+		})
+	}
+}
+
 // A log emptied under a saved line holds nothing from its second on: the chunk past the
 // gap is marked at-beginning, and the gap is lost. With no chunk past it, the demand
 // proves its range lost: the log holds no line of it, and the walk crosses it with a
