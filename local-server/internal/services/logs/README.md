@@ -690,7 +690,10 @@ A retry would not bring the log back, so this is an answer, not a failure. Nothi
 - A previous log that breaks off part way is named on the page that read its lines.
 - A tail names the log as soon as it finds out. What the log file holds of it is still sent.
 - A page ignores the failure of a previous instance that lies wholly outside what it reads: one
-  that finished before the page's start, or before the caller's `Seen` line of a later instance.
+  that finished before the page's start, or before a line of a later instance its pages passed.
+- A line of a later instance that the caller holds (`Seen`) is no such proof, in a page or in a
+  tail's catching up: a live tail can send the later instance's lines first (G15). Where the
+  caller holds one, a later page may name the same previous log again.
 
 Example: after two restarts the node removed B's log, and the log file holds half of it. The
 page shows that half and C's lines, with a notice that names `web-1`'s previous log.
