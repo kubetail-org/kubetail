@@ -129,6 +129,16 @@ func (b *Backend) Restart(lines ...string) {
 	b.previous, b.current = b.current, newHistory(b.part, lines...)
 }
 
+// Wait has the container stop and wait to start again: its follows end, and its log
+// is the previous log too, as the kubelet serves a waiting container's last instance
+// for either request.
+func (b *Backend) Wait() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.current.stop()
+	b.previous = b.current
+}
+
 // End ends the log's follows, and any opened after, at what the log holds, as a
 // container that stopped.
 func (b *Backend) End() {

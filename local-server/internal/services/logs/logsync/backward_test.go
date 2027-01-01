@@ -461,6 +461,7 @@ func backendOf(seconds []int, extras map[int]int) *logstest.Backend {
 			b.Add(stamped(time.Duration(n)*time.Second+time.Duration(i+1)*time.Millisecond, fmt.Sprintf("burst %d", i)))
 		}
 	}
+	b.Refused = asStatus
 	return b
 }
 
@@ -832,14 +833,14 @@ func TestADemandOlderUnderTheLogsFirstLineLeavesALostGap(t *testing.T) {
 		t.Parallel()
 		b := backendOf(secondsFrom(30, 59), nil)
 		reg, row := savedRegistry(t, noJanitor, after(b, 1, func() {
-			b.Script(logstest.Answer{Deny: &logstest.Denial{Code: http.StatusUnauthorized, Message: "Unauthorized"}})
+			b.Script(logstest.Answer{Deny: &logstest.Denial{Code: http.StatusInternalServerError, Message: "broke"}})
 		}), logstore.Fill{Lines: web1Lines(0, 9)})
 
 		o, err := handleOn(t, reg, row, b).Cover(t.Context(), older(*upTo(20), 100))
 		require.NoError(t, err)
 
 		assert.Equal(t, Failed, o.Ending)
-		assert.ErrorContains(t, o.Cause, "401 Unauthorized")
+		assert.ErrorContains(t, o.Cause, "broke")
 	})
 }
 

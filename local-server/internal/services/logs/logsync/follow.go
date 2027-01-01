@@ -657,8 +657,11 @@ func (f *follow) try(ctx context.Context, s *syncer, b kubelet.Backend) (end try
 				continue
 			}
 			// The GET stays open meanwhile, and holds its lines.
-			switch restarted, err := restartedFrom(ctx, b, log, from, s.reg.timing.AnswerWait); {
+			switch restarted, err := restartedFrom(ctx, b, log, from, s.reg.timing); {
+			case ctx.Err() != nil:
+				return tryEnded, nil
 			case err != nil:
+				// The look told nothing: the next try makes it again.
 				return tryFailed, err
 			case restarted:
 				// The next try reads the previous log, or ends the follow, once the
@@ -714,14 +717,15 @@ func (f *follow) try(ctx context.Context, s *syncer, b kubelet.Backend) (end try
 
 // restartedFrom is whether the node restarted the container past the instance of log,
 // so a GET of it from from that did not begin at from's line is a later instance's
-// (restartedPast). answerWait bounds the wait for the previous log's answer.
-func restartedFrom(ctx context.Context, b kubelet.Backend, log kubelet.Log, from place, answerWait time.Duration) (bool, error) {
+// (restartedPast). timing bounds the looks' waits.
+func restartedFrom(ctx context.Context, b kubelet.Backend, log kubelet.Log, from place, timing Timing) (bool, error) {
 	var at *logstore.Pos
 	if from.line {
 		at = from.at
 	}
 	joins := func(l logstore.Line) bool { return l.Message == from.message }
-	return restartedPast(ctx, b, log, kubelet.Options{AnswerWait: answerWait}, at, joins)
+	o := kubelet.Options{AnswerWait: timing.AnswerWait, StallWait: timing.StallWait}
+	return restartedPast(ctx, b, log, o, at, joins)
 }
 
 // failedGet is how a try ends whose GET of log failed with err. A 403 is one no try

@@ -261,7 +261,9 @@ func (f *forwardRead) pump(ctx, wctx context.Context) (out Outcome, answered boo
 
 // restarted is whether the node restarted the container past the read's instance, so
 // the read, whose first line is first, is a later instance's (restartedPast). A read
-// that joined the line it went on from is the instance's own.
+// that joined the line it went on from is the instance's own. A look that could not
+// tell is an error, and the read writes nothing: a fatal failure, the demand's own end,
+// or a failedTry, which tried judges.
 func (f *forwardRead) restarted(ctx context.Context, first logstore.Line) (bool, error) {
 	var from *logstore.Pos
 	if e := f.e; e.from != nil {
@@ -273,7 +275,15 @@ func (f *forwardRead) restarted(ctx context.Context, first logstore.Line) (bool,
 	tries := f.h.caller.Tries
 	o := kubelet.Options{AnswerWait: tries.AnswerWait, StallWait: tries.StallWait}
 	restarted, err := restartedPast(ctx, f.h.caller.Backend, f.log, o, from, f.e.joinsFrom)
-	return restarted, kubelet.FatalError(err)
+	switch fatal := kubelet.FatalError(err); {
+	case err == nil:
+		return restarted, nil
+	case fatal != nil:
+		return false, fatal
+	case ctx.Err() != nil:
+		return false, err
+	}
+	return false, &failedTry{error: err, log: f.log}
 }
 
 // finish writes the last batch once the read's lines close, and answers the demand
@@ -669,7 +679,9 @@ func answersFor(log, now kubelet.Log) bool {
 //   - in the previous log, the line at from, as joins tells it, which the GET went on
 //     from and did not begin at. from is nil for a GET that went on from none.
 //
-// A read that fails proves no restart, and only a fatal failure is an error. o gives
+// A waiting container's previous log tells nothing: the node serves its last instance
+// as the current log and the previous one alike. A log the node answers it does not
+// serve proves no restart. A read that could not tell is an error (logHolds). o gives
 // the reads' waits.
 func restartedPast(ctx context.Context, b kubelet.Backend, log kubelet.Log, o kubelet.Options, from *logstore.Pos, joins func(logstore.Line) bool) (bool, error) {
 	if log.Previous {
@@ -682,6 +694,9 @@ func restartedPast(ctx context.Context, b kubelet.Backend, log kubelet.Log, o ku
 		if found, err := logHolds(ctx, b, log, current, anyLine); found || err != nil {
 			return found, err
 		}
+	}
+	if log.Waiting {
+		return false, nil
 	}
 	log.Previous = true
 	if log.StartedAt != 0 {
@@ -699,8 +714,9 @@ func restartedPast(ctx context.Context, b kubelet.Backend, log kubelet.Log, o ku
 	return logHolds(ctx, b, log, o, func(l logstore.Line) bool { return l.Pos == *from && joins(l) })
 }
 
-// logHolds is whether a read of log under o returns a line that matches. Only a fatal
-// failure of the read is an error.
+// logHolds is whether a read of log under o returns a line that matches. A read that
+// ended short of saying so is an error: a fatal or a transient failure, or ctx's end,
+// which a read ends clean.
 func logHolds(ctx context.Context, b kubelet.Backend, log kubelet.Log, o kubelet.Options, matches func(logstore.Line) bool) (bool, error) {
 	r := b.Forward(ctx, log, o)
 	defer drain(r)
@@ -710,7 +726,12 @@ func logHolds(ctx context.Context, b kubelet.Backend, log kubelet.Log, o kubelet
 		}
 	}
 	// The read's ending is set once its lines close.
-	if kubelet.FatalError(r.Err) != nil {
+	switch kind := kubelet.FailureKind(r.Err); {
+	case kind == kubelet.FailFatal:
+		return false, r.Err
+	case ctx.Err() != nil:
+		return false, ctx.Err()
+	case kind == kubelet.FailTransient:
 		return false, r.Err
 	}
 	return false, nil

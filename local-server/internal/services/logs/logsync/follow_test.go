@@ -62,9 +62,7 @@ func backendUpTo(n int) *logstest.Backend {
 	for k := 0; k <= n; k++ {
 		b.Add(web1Text(k))
 	}
-	b.Refused = func(d logstest.Denial) error {
-		return &kubelet.StatusError{Code: d.Code, Message: d.Message, PodGone: d.PodGone, RetryAfter: d.RetryAfter}
-	}
+	b.Refused = asStatus
 	return b
 }
 
@@ -855,6 +853,73 @@ func TestAFollowOfARestartTheMirrorDoesNotShowHandsNothing(t *testing.T) {
 		assert.ErrorIs(t, hf.State().Failure, errRestartUnseen)
 		assert.Equal(t, new(posAt(30)), committed(hf))
 		assert.False(t, ended(hf))
+	})
+}
+
+// A follow whose look for a restart failed and told nothing hands nothing, and tries
+// again.
+func TestAFollowWhoseLookForARestartCannotTellHandsNothing(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		b := backendUpTo(30)
+		file, row := testFile(t, noJanitor)
+		reg, _ := followRegistry(t, file, b, servesWeb1, noGrace)
+		hf := followOn(t, handleOn(t, reg, row, b), nil)
+		tick()
+
+		b.Script(logstest.Answer{}, logstest.Answer{Deny: &logstest.Denial{Code: 503, Message: "unavailable"}})
+		b.Restart(web1Text(40))
+		synctest.Wait()
+		time.Sleep(noGrace.Retry)
+		tick()
+
+		assert.ErrorContains(t, hf.State().Failure, "unavailable")
+		assert.Equal(t, new(posAt(30)), committed(hf))
+		assert.False(t, ended(hf))
+	})
+}
+
+// A follow's look for a restart fails once the previous log, which answered, has sent
+// nothing for the timing's StallWait: it does not hold the follow for good.
+func TestAFollowsLookForARestartFailsOnceItsLogStalls(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		b := backendUpTo(9)
+		b.Restart(web1Text(12))
+		log := web1Log
+		log.StartedAt = posAt(0).TS
+		start := time.Now()
+
+		_, err := restartedFrom(t.Context(), kubelet.New(stallAfter(b.Get, 0)), log, place{}, Timing{StallWait: 3 * time.Second})
+
+		require.ErrorIs(t, err, kubelet.ErrStalled)
+		assert.Equal(t, 3*time.Second, time.Since(start))
+	})
+}
+
+// A follow let go while it looks for a restart ends, and hands nothing.
+func TestAFollowLetGoWhileItLooksForARestartEnds(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		b := backendUpTo(30)
+		file, row := testFile(t, noJanitor)
+		reg, _ := followRegistry(t, file, b, servesWeb1, noGrace)
+		h := handleOn(t, reg, row, b)
+		hf := followOn(t, h, nil)
+		tick()
+
+		b.Script(logstest.Answer{}, logstest.Answer{Hold: make(chan struct{})})
+		b.Restart(web1Text(40))
+		synctest.Wait()
+		time.Sleep(noGrace.Retry)
+		synctest.Wait()
+		require.Len(t, b.Requests(), 3, "the look is held")
+		hf.Release()
+		tick()
+
+		assert.Nil(t, followOf(h))
+		_, lines := saved(t, reg, row)
+		assert.Equal(t, web1Lines(0, 30), lines)
 	})
 }
 

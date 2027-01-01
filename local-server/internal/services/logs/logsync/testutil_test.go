@@ -65,10 +65,13 @@ func web1Backend() *logstest.Backend {
 	for n := range 60 {
 		b.Add(fmt.Sprintf("%s line %d", at(time.Duration(n)*time.Second).Format(logline.KubeletTimeFormat), n))
 	}
-	b.Refused = func(d logstest.Denial) error {
-		return &kubelet.StatusError{Code: d.Code, Message: d.Message, PodGone: d.PodGone, RetryAfter: d.RetryAfter}
-	}
+	b.Refused = asStatus
 	return b
+}
+
+// asStatus is d as the error the kubelet reader makes of a refused GET.
+func asStatus(d logstest.Denial) error {
+	return &kubelet.StatusError{Code: d.Code, Message: d.Message, PodGone: d.PodGone, RetryAfter: d.RetryAfter}
 }
 
 // web1Line is web-1's line at second n.
