@@ -22,8 +22,10 @@ package logstest
 //
 // A row's step does one thing:
 //
-//   - write: text to the container's stdout, or to stream. The runtime cuts it into
-//     records at a newline or at 16 KiB, and holds a shorter rest until its newline.
+//   - write: text to the container's stdout, or to stream. The runtime reads it up
+//     to a newline or 4 KiB at a time, and cuts it into records at a newline or
+//     once a message passes 16 KiB. It holds a shorter rest until its newline, or
+//     until the instance ends, when the rest is a last part.
 //   - next_second: wait until the next second has begun.
 //   - rotate: rotate the log file, as the kubelet does past its size limit.
 //   - restart: start the container's next instance.
@@ -643,33 +645,75 @@ func (k *tableBackend) follow(t *testing.T, q url.Values) *followBody {
 }
 
 // fakeKubelet writes a row's log to a fake as containerd writes a container's
-// output: each stream is cut into records at a newline or at 16 KiB, each stamped
-// as it is written, a millisecond apart. A rest with no newline waits for one.
+// output. It reads each stream up to a newline or 4 KiB at a time, and writes a
+// message once it ends, or its first 16 KiB as a part once it holds more. Each
+// record is stamped as it is written, a millisecond apart.
 type fakeKubelet struct {
-	log     fakeLog
-	pod     string
-	now     time.Time
-	pending map[string]string
+	log fakeLog
+	pod string
+	now time.Time
+	// unread is each stream's output containerd has yet to read, and message
+	// what it has read of the message it is writing.
+	unread, message map[string]string
 }
 
+// readSize is the most bytes containerd reads of a stream at once.
+const readSize = 4 << 10
+
 func newFakeKubelet(log fakeLog, row tableRow) *fakeKubelet {
-	return &fakeKubelet{log: log, pod: row.ID, now: at(500 * time.Millisecond), pending: map[string]string{}}
+	k := &fakeKubelet{log: log, pod: row.ID, now: at(500 * time.Millisecond)}
+	k.clear()
+	return k
 }
 
 func (k *fakeKubelet) write(_ *testing.T, stream, text string) {
-	p := k.pending[stream] + text
-	for {
-		if i := strings.IndexByte(p, '\n'); i >= 0 && i <= defaultPart {
-			k.log.add(k.stamp(p[:i]))
-			p = p[i+1:]
-		} else if len(p) > defaultPart {
-			k.log.addPart(k.stamp(p[:defaultPart]))
-			p = p[defaultPart:]
-		} else {
-			break
+	k.unread[stream] += text
+	for k.readOutput(stream, false) {
+	}
+}
+
+// readOutput has containerd read stream's next piece: up to a newline, or 4 KiB, or
+// once the output has closed whatever is left. It is false when none is ready.
+func (k *fakeKubelet) readOutput(stream string, closed bool) bool {
+	unread := k.unread[stream]
+	n := min(len(unread), readSize)
+	if i := strings.IndexByte(unread[:n], '\n'); i >= 0 {
+		n = i + 1
+	} else if n == 0 || (n < readSize && !closed) {
+		return false
+	}
+	k.unread[stream] = unread[n:]
+	text, ended := strings.CutSuffix(unread[:n], "\n")
+	message := k.message[stream] + text
+	if len(message) > defaultPart {
+		k.log.addPart(k.stamp(message[:defaultPart]))
+		message = message[defaultPart:]
+	}
+	if ended {
+		k.log.add(k.stamp(message))
+		message = ""
+	}
+	k.message[stream] = message
+	return true
+}
+
+// close closes the instance's output as containerd does: it reads what is left of
+// each stream and writes a message with no newline yet as a part with no end. It
+// closes stdout first, one of the orders containerd's two streams can close in.
+func (k *fakeKubelet) close() {
+	for _, stream := range []string{"stdout", "stderr"} {
+		for k.readOutput(stream, true) {
+		}
+		if message := k.message[stream]; message != "" {
+			k.log.addPart(k.stamp(message))
 		}
 	}
-	k.pending[stream] = p
+	k.clear()
+}
+
+// clear empties what containerd holds of either stream.
+func (k *fakeKubelet) clear() {
+	k.unread, k.message = map[string]string{}, map[string]string{}
 }
 
 // stamp is text as a record written now.
@@ -685,20 +729,13 @@ func (k *fakeKubelet) nextSecond(*testing.T) {
 func (k *fakeKubelet) rotate(*testing.T) { k.log.rotate() }
 
 func (k *fakeKubelet) restart(*testing.T) {
+	k.close()
 	k.log.restart()
-	k.pending = map[string]string{}
 }
 
-// wait ends the instance as the runtime does when its output closes: a message
-// with no newline yet is written as it stands, a part with no end.
 func (k *fakeKubelet) wait(*testing.T) {
-	for _, stream := range []string{"stdout", "stderr"} {
-		if p := k.pending[stream]; p != "" {
-			k.log.addPart(k.stamp(p))
-		}
-	}
+	k.close()
 	k.log.wait()
-	k.pending = map[string]string{}
 }
 
 func (k *fakeKubelet) losePrevious(*testing.T) {

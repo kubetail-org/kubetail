@@ -132,6 +132,26 @@
       ]
     },
     {
+      "id": "waiting-buffered",
+      "name": "The runtime writes a message's first 16 KiB only once it has read past them, here when the output closes",
+      "steps": [
+        {"write": "<x*16384>"},
+        {"write": "y"},
+        {"write": "err\n", "stream": "stderr"},
+        {"wait": true},
+        {"read": {"tailLines": "2", "limitBytes": "32"}, "body": "{a} x"}
+      ]
+    },
+    {
+      "id": "restart-unfinished",
+      "name": "A restart ends the previous instance's last message, left with no newline, as it stands",
+      "steps": [
+        {"write": "x"},
+        {"restart": true},
+        {"read": {"previous": "true"}, "body": "{a} x"}
+      ]
+    },
+    {
       "id": "previous-unreadable",
       "name": "A previous log the kubelet cannot read is a 200 whose body is the failure",
       "steps": [
