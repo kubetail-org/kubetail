@@ -288,17 +288,21 @@ func startChunk(ctx context.Context, st stmts, ret Retention, stream int64, prev
 func cutChunks(ret Retention, cur Chunk, fresh bool, lines []Line) []Chunk {
 	var out []Chunk
 	for _, l := range lines {
-		if !fresh && full(ret, cur, l.TS) {
-			out = append(out, cur)
-			prev := cur.To
-			cur = Chunk{From: l.Pos, Prev: &prev}
+		if !fresh {
+			// A line at or before the end is one the row already holds, a fill's that
+			// merged into it: it neither grows the row nor opens the next.
+			if l.Pos.Compare(cur.To) <= 0 {
+				continue
+			}
+			if full(ret, cur, l.TS) {
+				out = append(out, cur)
+				prev := cur.To
+				cur = Chunk{From: l.Pos, Prev: &prev}
+			}
 		}
-		// A line at or before the end is one the row already holds, a fill's that
-		// merged into it; one past the end moves it off the instance's last line.
-		if fresh || l.Pos.Compare(cur.To) > 0 {
-			cur.To, cur.AtEnd = l.Pos, false
-			cur.Bytes += int64(len(l.Message))
-		}
+		// A line past the end moves it off the instance's last line.
+		cur.To, cur.AtEnd = l.Pos, false
+		cur.Bytes += int64(len(l.Message))
 		fresh = false
 	}
 	return append(out, cur)

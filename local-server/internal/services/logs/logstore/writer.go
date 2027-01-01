@@ -280,7 +280,9 @@ func writeBatches(ctx context.Context, st stmts, ret Retention, tails map[*Tail]
 // chunk (clearTimestamp), and dropUnproven can delete it with its lines: extending the
 // copy s holds would write into whatever now starts where it did, leave a moved chunk
 // open, or claim the lines a deleted one lost. A tail whose chunk is gone goes on in a
-// chunk of its own.
+// chunk of its own. So does one whose chunk's end a replacement pulled back
+// (stmtEndChunksBefore): a link from the next chunk to the new end would claim the
+// replaced lines between them, which no eviction of the replacement would then reveal.
 func reloadChunk(ctx context.Context, st stmts, s tailState) (tailState, error) {
 	chunks, err := queryChunks(ctx, st, stmtSelectChunk, s.chunk.ID)
 	if err != nil {
@@ -288,6 +290,10 @@ func reloadChunk(ctx context.Context, st stmts, s tailState) (tailState, error) 
 	}
 	if len(chunks) == 0 {
 		return tailState{}, nil
+	}
+	if chunks[0].To.Compare(s.chunk.To) < 0 {
+		_, err := st.Exec(ctx, stmtCloseChunk, s.chunk.ID)
+		return tailState{}, err
 	}
 	s.chunk = &chunks[0]
 	return s, nil
