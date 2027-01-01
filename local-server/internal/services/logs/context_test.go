@@ -596,6 +596,32 @@ func TestASidesNoticedExclusionIsCarriedToTheNextSide(t *testing.T) {
 	assert.Equal(t, []Notice{want}, slices.DeleteFunc(slices.Clone(resp.Notices), func(n Notice) bool { return n.Code == refusal.CodePaddingShort }))
 }
 
+// Each side reads with the previous logs the range's cursors carry as named unserved,
+// and the answer's cursors carry those a side names too (G22).
+func TestASidesNamedLogsAreCarriedToTheAnswersCursors(t *testing.T) {
+	t.Parallel()
+	web1, web2 := keyOf(webStream), keyOf(web2Stream)
+	back, err := firstCursor(FetchRequest{Scope: webScope, PageFrom: PageFromFirst, Until: timeAt(time.Minute)}, at(time.Hour))
+	require.NoError(t, err)
+	var sent [][]InstanceKey
+	resp, err := fetchWithContext(t.Context(), "7", counted(1, 1, 0, 1), func(_ context.Context, _ cluster.ClusterID, req FetchRequest) (FetchResponse, error) {
+		if req.Since != nil && req.Until != nil {
+			req.MaxPageBytes = 100
+			// Only the cursor back: the side after the range is read.
+			return FetchResponse{Request: req, Records: []logline.Record{{Timestamp: *req.Since, Message: "here"}}, Page: Page{Prev: new(back.encode())}, named: []InstanceKey{web1}}, nil
+		}
+		sent = append(sent, req.named)
+		return FetchResponse{named: []InstanceKey{web1, web2}}, nil
+	})
+	require.NoError(t, err)
+	assert.Equal(t, [][]InstanceKey{{web1}}, sent)
+	require.NotNil(t, resp.Page.Prev)
+	prev, err := decodeCursor(*resp.Page.Prev)
+	require.NoError(t, err)
+	assert.Equal(t, []InstanceKey{web1, web2}, prev.named)
+	assert.Nil(t, resp.Page.Next)
+}
+
 // A container a side left out is named for the sides read without it, not for one the
 // page's bytes left unread.
 func TestAnExclusionNamesOnlyTheSidesRead(t *testing.T) {

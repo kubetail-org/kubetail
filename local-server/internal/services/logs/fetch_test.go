@@ -4201,7 +4201,10 @@ func TestAPageCutByItsBudgetNamesAnUnservedPreviousLogOnceItReachesTheBreak(t *t
 			require.Greater(t, len(pages), 1)
 			assert.Equal(t, tc.first, secondsOf(pages[0].Records))
 			assert.Equal(t, tc.named, namesWebPrevious(pages[0].Notices), "%v", pages[0].Notices)
-			assert.True(t, slices.ContainsFunc(pages, func(p FetchResponse) bool { return namesWebPrevious(p.Notices) }))
+			// The page after the one that names the log meets the failure again, and names
+			// it no more.
+			naming := slices.DeleteFunc(slices.Clone(pages), func(p FetchResponse) bool { return !namesWebPrevious(p.Notices) })
+			assert.Len(t, naming, 1)
 			assert.Equal(t, []int{3, 4, 5}, slices.Concat(secondsOfPages(pages)...))
 		})
 	}
@@ -4269,6 +4272,89 @@ func TestAPageCutShortOfAnUnservedPreviousLogsBreakNamesNoneThoughItsGrepRejects
 			}
 		})
 	}
+}
+
+// web-2's lines keep the pages going past where web-1's previous log, which the cluster
+// no longer serves, broke off. Each page after the one that reaches the break reads the
+// log again from its last line and meets the failure again, but names it no more (G22).
+func TestAnUnservedPreviousLogIsNamedOnOnePageThoughAnotherPodKeepsThePagesGoing(t *testing.T) {
+	t.Parallel()
+	const key = "prod/web-1/app"
+	s := newLogServer()
+	s.Add(key, stampedLines(3, 4, 5)...)
+	s.Restart(key, stampedLines(20)...)
+	s.SetRefusal(key+"/previous", &logstest.Denial{Code: http.StatusOK, Message: previousFailure, Late: true})
+	s.Add("prod/web-2/app", stampedLines(1, 2, 6, 7, 8, 9)...)
+	f := webMirror(t)
+	f.store.Apply(t, web1At(1))
+	svc, _ := serviceOver(t, f, s)
+	sources := slices.Concat(podSource("web-1", true, "app").Sources, podSource("web-2", false, "app").Sources)
+
+	pages := pagesFrom(t, svc, FetchRequest{Sources: sources, PageFrom: PageFromFirst, Until: timeAt(10 * time.Second), PageSize: 2})
+
+	assert.Equal(t, []int{1, 2, 3, 4, 5, 6, 7, 8, 9}, slices.Concat(secondsOfPages(pages)...))
+	// The page that shows the log's last line reaches the break.
+	breaks := slices.IndexFunc(pages, func(p FetchResponse) bool { return slices.Contains(secondsOf(p.Records), 5) })
+	require.GreaterOrEqual(t, breaks, 0)
+	require.Greater(t, len(pages), breaks+1)
+	for i, page := range pages {
+		assert.Equal(t, i == breaks, namesWebPrevious(page.Notices), "page %d: %v", i, page.Notices)
+	}
+}
+
+// web-2's lines keep the range's pages going past where web-1's previous log, which the
+// cluster no longer serves, broke off, and each page asks for two lines after the range.
+// The page that reaches the range's end reads them, and its side reads the log again, but
+// only the page that reaches the break names it (G22).
+func TestAnUnservedPreviousLogTheRangeNamedIsNotNamedAgainByItsContext(t *testing.T) {
+	t.Parallel()
+	const key = "prod/web-1/app"
+	s := newLogServer()
+	s.Add(key, stampedLines(3, 4, 5)...)
+	s.Restart(key, stampedLines(20)...)
+	s.SetRefusal(key+"/previous", &logstest.Denial{Code: http.StatusOK, Message: previousFailure, Late: true})
+	s.Add("prod/web-2/app", stampedLines(1, 2, 6, 7, 8, 9, 11, 12)...)
+	f := webMirror(t)
+	// web1At leaves the previous instance's finish unknown, so the side does not pass it.
+	f.store.Apply(t, web1At(1))
+	svc, _ := serviceOver(t, f, s)
+	sources := slices.Concat(podSource("web-1", true, "app").Sources, podSource("web-2", false, "app").Sources)
+	after := Padding{Lines: 2}
+
+	resp, err := svc.Fetch(t.Context(), "7", FetchRequest{Sources: sources, PageFrom: PageFromFirst, Until: timeAt(10 * time.Second), PageSize: 2, After: after})
+	require.NoError(t, err)
+	pages := []FetchResponse{resp}
+	for resp.Page.Next != nil {
+		require.Less(t, len(pages), 100, "the pages do not end")
+		resp, err = svc.Fetch(t.Context(), "7", FetchRequest{Cursor: resp.Page.Next, PageSize: 2, After: after})
+		require.NoError(t, err)
+		pages = append(pages, resp)
+	}
+
+	// The last page's side gave 11 and 12.
+	assert.Equal(t, []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12}, slices.Concat(secondsOfPages(pages)...))
+	naming := slices.DeleteFunc(slices.Clone(pages), func(p FetchResponse) bool { return !namesWebPrevious(p.Notices) })
+	assert.Len(t, naming, 1)
+}
+
+// A previous log named unserved whose instance the view does not read is carried by no
+// cursor, as an exclusion of it is not (G22, G31).
+func TestANamedLogOfAnInstanceTheViewDoesNotReadIsDropped(t *testing.T) {
+	t.Parallel()
+	svc, _ := serviceOver(t, sharedMirror(t), webServer())
+	gone := webStream
+	gone.key.PodName, gone.gen.instance = "web-0", containerID("uid-web-0", "app", 0)
+
+	resp, err := svc.Fetch(t.Context(), "7", FetchRequest{
+		Scope: webScope, PageFrom: PageFromFirst, Until: timeAt(time.Minute), PageSize: 1,
+		named: []InstanceKey{keyOf(gone), keyOf(webStream)},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []InstanceKey{keyOf(webStream)}, resp.named)
+	require.NotNil(t, resp.Page.Next)
+	next, err := decodeCursor(*resp.Page.Next)
+	require.NoError(t, err)
+	assert.Equal(t, []InstanceKey{keyOf(webStream)}, next.named)
 }
 
 // saysWebPreviousIsUnserved is whether notices say the cluster no longer serves web-1's

@@ -57,7 +57,9 @@ type contextSide struct {
 // cancel fails the whole page. Each side is read without every instance a side before it
 // left out, and one notice names each. The answer's cursors and its Excluded are the
 // range's: an instance a side alone left out is read again from them, and only the side's
-// notices name it.
+// notices name it. A previous log named unserved is named once across the range, its
+// sides and the pages after: each side reads with the logs named before it, and the
+// answer's cursors carry those the sides name.
 func fetchWithContext(ctx context.Context, id cluster.ClusterID, req FetchRequest, fetch pageFetcher) (FetchResponse, error) {
 	if err := checkCounts(req); err != nil {
 		return FetchResponse{}, err
@@ -106,6 +108,7 @@ func fetchWithContext(ctx context.Context, id cluster.ClusterID, req FetchReques
 		e  Exclusion
 	}
 	var leftOut []sideExclusion
+	named := resp.named
 	left := resp.Request.MaxPageBytes - messageBytes(resp.Records)
 	for i, c := range due {
 		// Never a cap of 0, which a page takes as the service's own.
@@ -115,7 +118,7 @@ func fetchWithContext(ctx context.Context, id cluster.ClusterID, req FetchReques
 		}
 		c.read = true
 		sides := len(due) - i
-		page, err := fetch(ctx, id, c.request(resp, excluded, (left+sides-1)/sides))
+		page, err := fetch(ctx, id, c.request(resp, excluded, named, (left+sides-1)/sides))
 		switch {
 		case errors.Is(err, cluster.ErrIdentityMismatch), errors.Is(err, errServiceClosed), err != nil && errors.Is(ctx.Err(), context.Canceled):
 			return FetchResponse{}, err
@@ -124,6 +127,7 @@ func fetchWithContext(ctx context.Context, id cluster.ClusterID, req FetchReques
 			continue
 		}
 		c.fill(page, left)
+		named = mergeInstances(named, page.named)
 		left -= messageBytes(c.records)
 		for _, n := range page.Notices {
 			if n.Code == refusal.CodeStreamExcluded && n.Exclusion != nil {
@@ -136,8 +140,8 @@ func fetchWithContext(ctx context.Context, id cluster.ClusterID, req FetchReques
 				excluded = mergeExclusions(excluded, []Exclusion{e})
 				continue
 			}
-			// The cap a side's page names is its share, which fill words. Two pages of one
-			// container can each name its previous log.
+			// The cap a side's page names is its share, which fill words. A notice the answer
+			// already holds is not given twice.
 			if n.Code != refusal.CodePageByteLimitExceeded && !slices.ContainsFunc(resp.Notices, func(m Notice) bool { return reflect.DeepEqual(m, n) }) {
 				resp.Notices = append(resp.Notices, n)
 			}
@@ -152,6 +156,9 @@ func fetchWithContext(ctx context.Context, id cluster.ClusterID, req FetchReques
 		}
 	}
 
+	if len(named) > len(resp.named) {
+		resp.Page = withNamed(resp.Page, named)
+	}
 	resp.Records = slices.Concat(older.records, resp.Records, newer.records)
 	notices := []Notice{}
 	for _, c := range []*contextSide{older, newer} {
@@ -271,8 +278,8 @@ func (c *contextSide) place() string {
 // request is the first page that reads the side around ran, the range's page, within
 // maxBytes: from a nanosecond past the bound, on the server ran read, with its scope and its
 // caps, and with the exclusions of every page before it, so a container that failed is not
-// waited for again.
-func (c *contextSide) request(ran FetchResponse, excluded []Exclusion, maxBytes int) FetchRequest {
+// waited for again, and the previous logs they named unserved, so none is named again.
+func (c *contextSide) request(ran FetchResponse, excluded []Exclusion, named []InstanceKey, maxBytes int) FetchRequest {
 	req := ran.Request
 	req.Cursor, req.Seen, req.Excluded = nil, nil, nil
 	req.PageSize, req.MaxPageBytes = c.asked, maxBytes
@@ -286,6 +293,7 @@ func (c *contextSide) request(ran FetchResponse, excluded []Exclusion, maxBytes 
 	for _, e := range excluded {
 		req.Excluded = append(req.Excluded, e.Encode())
 	}
+	req.named = named
 	return req
 }
 

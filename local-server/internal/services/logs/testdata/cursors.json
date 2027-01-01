@@ -1527,5 +1527,57 @@
       ]
     },
     "cursor": "jJBBa-MwEIX_yzvLxHZgWXRb2EvvpYcWHxTPhA61JSHJdUvQfy9S2jQ0CRR8sDWe975PB8TxmWfzwCGKs9C9QhydZ-gDolvCyBH66QBrZo7ejAwNHxxB4UUsQYPYT-59Zpug6m_QWHkHhdHZZMRyKBEw3mPIQ1ZYxZJba4PYmti3_Z-ma5v2733X6rY8j1BYbJLpctx9jne8d6GQZgWzTxyOr4Gjm16Z_qUfq91XclYgCTymqgzLKwcoeBelHN009o6Ock1_rgdd5c5O7v5Df3-R3mwWoaYuNsb7poVCkvm6-ra4uUBizQTdKsRlht7mQYHfxmkhpiNgvEbWFY4TkdAtkO4EEtjEeg-BDTV7IxMTsrpV0P-yoL8sILZSsof8MQA"
+  },
+  {
+    "name": "with previous logs named unserved",
+    "json": {
+      "schemaVersion": 2,
+      "scope": {
+        "sources": [
+          {
+            "namespace": "prod",
+            "kind": "deployment",
+            "name": "web",
+            "containers": [
+              "app"
+            ]
+          }
+        ]
+      },
+      "window": {
+        "since": "2026-10-08T10:00:00Z",
+        "until": "2026-10-08T10:01:00Z",
+        "before": {},
+        "after": {},
+        "resolvedAt": "2026-10-08T11:00:00Z"
+      },
+      "direction": "newer",
+      "positions": [
+        {
+          "namespace": "prod",
+          "pod": "web-1",
+          "container": "app",
+          "containerID": "containerd://uid-web-1-app-0",
+          "time": "2026-10-08T10:00:05Z",
+          "ordinal": 0,
+          "sum": 5
+        }
+      ],
+      "named": [
+        {
+          "ns": "prod",
+          "pod": "web-1",
+          "c": "app",
+          "id": "containerd://uid-web-1-app-0"
+        },
+        {
+          "ns": "prod",
+          "pod": "web-2",
+          "c": "app",
+          "id": "containerd://uid-web-2-app-0"
+        }
+      ]
+    },
+    "cursor": "jJDBSsQwEIbf5T-nbFpYkdwEL97Fg9JDtpnFwTYTktQiS95d2rq6qEUhh2Qm8-X_ckLqnmmwDxQTi4dpFFIngWBOSDLGjhLM0wneDpSC7QgGIYqDwgt7BwNHoZe3gXyGWq7BYKIDFDrx2bKnOCNgQ0Bb2qIwsXcyLS-wX4iNbq6qWlf6-r7WRs_rEQqjz9z_bNcf7QMdJc5Ji4I9ZorrNlKS_pXcTf42Wp_JRcFxpC4vyvA0UYRCkMRzadM4iFvlqvpSD2aRu6jc3cJ8nZzZ7UZ21TJY2RAqDYXMw-_q-9lNomNvexitkMYBZl_a9Xvdmi5txvqMw-6vFEVtkZp_kpozqS3vAwA"
   }
 ]

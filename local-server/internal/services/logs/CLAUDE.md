@@ -122,7 +122,8 @@ owns the log store and is the cluster service's `CacheFileOwner`.
 - **A source reads each container's previous and current instances of the pods the mirror holds,
   and nothing else the file has**: an older instance or a deleted pod can have a hole nobody could
   see. A cursor's entries position streams and add none. **A previous log that cannot be read is always
-  named in a `stream-skipped` notice.** One the server answers it does not serve
+  named in a `stream-skipped` notice**, on one page of a traversal: both cursors carry it
+  (`pageCursor.named`). One the server answers it does not serve
   (`reader.unserved`, by status alone, often at the end of a 200's body, `reader.lateFailure`)
   is served from the file. A page is past a previous instance that finished before the stretch
   it reads (`pageQuery.past`): its failure is no news, and it counts toward no refusal. →

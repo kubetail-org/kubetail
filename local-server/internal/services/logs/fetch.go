@@ -99,9 +99,14 @@ func (s *Service) fetchPage(ctx context.Context, id cluster.ClusterID, req Fetch
 	// view (G31). A page names each hole no line carried that no cursor it hands on
 	// owes (G21).
 	handedOn := exclusionsIn(pq.cursor.excluded, current)
-	place := pq.cursor.nextCursors(pq.readerResults, records, cutAt, pq.req.Cursor == nil, viewMoved, handedOn, now)
+	// Both cursors carry each previous log a page named as unserved, so none names it again.
+	from := pq.cursor
+	from.named = instancesIn(mergeInstances(pq.cursor.named, pq.named), current)
+	place := from.nextCursors(pq.readerResults, records, cutAt, pq.req.Cursor == nil, viewMoved, handedOn, now)
 	notices = append(notices, pq.holesLeft(place)...)
-	return pq.answer(records, place, notices, handedOn), nil
+	resp = pq.answer(records, place, notices, handedOn)
+	resp.named = from.named
+	return resp, nil
 }
 
 // endedByClose is err, a page's error under ctx, or errServiceClosed where the
@@ -255,6 +260,7 @@ func pageSpecOf(req FetchRequest, now time.Time) (pageSpec, error) {
 		return pageSpec{}, err
 	}
 	c.excluded = mergeExclusions(c.excluded, excluded)
+	c.named = mergeInstances(c.named, req.named)
 	grep, err := logline.CompileGrep(c.scope.Grep)
 	if err != nil {
 		return pageSpec{}, err
@@ -300,6 +306,9 @@ type pageQuery struct {
 	// bytesCut is whether MaxPageBytes left out a line the page would otherwise show,
 	// once cutLines returns.
 	bytesCut bool
+	// named is each previous instance whose log the page names as one the cluster no
+	// longer serves, once cut returns.
+	named []InstanceKey
 }
 
 // pageStream is one instance a page reads: resolveScope's stream, its row in the file,
@@ -603,16 +612,19 @@ func (pq *pageQuery) cutLines() (records []logline.Record, at *mergePlace, notic
 // cluster no longer serves, its message the reader's cause, on the page that reaches
 // where the log broke off (G22, reachedBreak). records are the page's lines, and cut
 // where it was cut, nil with none. A page that stops short of the place names none: the
-// next page's reader meets it again.
+// next page's reader meets it again. A log the cursor says a page before named is named
+// no more: each later page's reader meets the failure again.
 func (pq *pageQuery) unserved(records []logline.Record, cut *mergePlace) []Notice {
 	shown := countByInstance(records)
 	var notices []Notice
 	for rank, rr := range pq.readerResults {
-		if rr.unserved == nil || rr.past {
+		key := keyOf(rr.st)
+		if rr.unserved == nil || rr.past || slices.Contains(pq.cursor.named, key) {
 			continue
 		}
-		if reachedBreak(rr, shown[keyOf(rr.st)], pq.cursor.dir, withinCut(pq.cursor.dir, rank, cut)) {
+		if reachedBreak(rr, shown[key], pq.cursor.dir, withinCut(pq.cursor.dir, rank, cut)) {
 			notices = append(notices, unservedNotice(rr.st, rr.unserved))
+			pq.named = append(pq.named, key)
 		}
 	}
 	return notices
