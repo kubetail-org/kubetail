@@ -139,7 +139,7 @@ func (t *tail) catchUpPage(ctx context.Context, out chan<- TailFrame, c pageCurs
 			continue
 		}
 		behind[i].r.unserved = rr.unserved
-		if err := t.nameUnserved(ctx, out, behind[i]); err != nil { // coverage:ignore only a cancel between a page's reads and its notice
+		if err := t.nameUnserved(ctx, out, behind[i], rr.unserved); err != nil { // coverage:ignore only a cancel between a page's reads and its notice
 			return pageCursor{}, nil, err
 		}
 	}

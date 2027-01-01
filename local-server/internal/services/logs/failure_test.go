@@ -94,3 +94,34 @@ func TestADemandsStaleFailureIsStale(t *testing.T) {
 	assert.Equal(t, failureExcludes, demandFailure(logsync.Outcome{Ending: logsync.Ended, Cause: ended}))
 	assert.Equal(t, failureRetryable, demandFailure(logsync.Outcome{Ending: logsync.Failed, Cause: errors.New("the connection broke"), Stale: true}))
 }
+
+// What a tail does about a failed read with no next try, and with one, for every kind of
+// failure.
+func TestAFailedReadAsksOneActionOfItsTail(t *testing.T) {
+	t.Parallel()
+	status := func(code int) error { return &kubelet.StatusError{Code: code} }
+	seen := map[kubelet.Failure]bool{}
+	for _, tc := range []struct {
+		name        string
+		err         error
+		last, again failureAction
+	}{
+		{"a 401", status(http.StatusUnauthorized), actionEndTail, actionEndTail},
+		{"a 403", status(http.StatusForbidden), actionExclude, actionExclude},
+		{"a 400", status(http.StatusBadRequest), actionExclude, actionExclude},
+		{"a status that is not the instance's", fmt.Errorf("%w: %w", logsync.ErrStale, status(http.StatusBadRequest)), actionAwaitView, actionAwaitView},
+		{"an unserved previous log", errSkipped, actionNameUnserved, actionNameUnserved},
+		{"a gone pod", &kubelet.StatusError{Code: http.StatusNotFound, PodGone: true}, actionAwaitView, actionAwaitView},
+		{"an instance the mirror shows no more", logsync.ErrMoved, actionAwaitView, actionAwaitView},
+		{"a 503", status(http.StatusServiceUnavailable), actionExclude, actionRetry},
+		{"a too-loud second", kubelet.LoudSecond{}, actionExclude, actionRetry},
+	} {
+		seen[kubelet.FailureKind(tc.err)] = true
+
+		assert.Equal(t, tc.last, actionOn(failureOf(tc.err), false), tc.name)
+		assert.Equal(t, tc.again, actionOn(failureOf(tc.err), true), "%s, with a next try", tc.name)
+	}
+	for kind := kubelet.FailFatal; kind <= kubelet.FailLimit; kind++ {
+		assert.True(t, seen[kind], "no case for failure kind %d", kind)
+	}
+}

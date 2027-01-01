@@ -755,7 +755,7 @@ func TestAReplacedDemandWaitsForTheView(t *testing.T) {
 			tl := liveTailOf(liveReader(file, row, web1Stream(), liveEnd, logstore.Oldest))
 			tr := tailReaderOf(t, tl, web1A)
 			d := logsync.Demand{At: logstore.Oldest}
-			tr.demand, tr.covered = &d, &d.At
+			tr.demand, tr.progress.at = &d, &d.At
 			if tc.pending {
 				tl.moved <- struct{}{}
 			}
@@ -765,7 +765,7 @@ func TestAReplacedDemandWaitsForTheView(t *testing.T) {
 			require.NoError(t, err)
 			assert.False(t, walk)
 			assert.True(t, tr.idle)
-			assert.Nil(t, tr.covered)
+			assert.Nil(t, tr.progress.at)
 			assert.Len(t, tl.moved, 1)
 		})
 	}
@@ -997,7 +997,7 @@ func TestALiveDemandWhosePodIsGoneWaitsForTheView(t *testing.T) {
 	tl := liveTailOf(liveReader(file, row, web1Stream(), liveEnd, logstore.Oldest))
 	tr := tailReaderOf(t, tl, web1A)
 	d := logsync.Demand{At: logstore.Oldest}
-	tr.demand, tr.covered = &d, &d.At
+	tr.demand, tr.progress.at = &d, &d.At
 	proved := []logsync.Proved{{From: posAt(0), To: posAt(time.Second)}}
 	gone := logsync.Outcome{Ending: logsync.Ended, Proved: proved, Cause: &kubelet.StatusError{Code: http.StatusNotFound, PodGone: true}}
 
@@ -1007,7 +1007,7 @@ func TestALiveDemandWhosePodIsGoneWaitsForTheView(t *testing.T) {
 	assert.False(t, walk)
 	assert.True(t, tr.replaced)
 	assert.True(t, tr.idle)
-	assert.Nil(t, tr.covered)
+	assert.Nil(t, tr.progress.at)
 	assert.Equal(t, proved, tr.r.proved)
 	assert.Len(t, tl.moved, 1)
 }

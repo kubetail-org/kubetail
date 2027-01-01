@@ -168,9 +168,8 @@ owns the log store and is the cluster service's `CacheFileOwner`.
 - **Live, no reader waits on another instance**: order holds within one. →
   [ADR](../../../docs/adr/2027-01-01-send-a-tails-instances-as-they-are-read.md).
 - **A done reader stays done.** `readerState`'s table says what each state owes.
-- A reader ended by an error sends one `stream-skipped` notice a generation, unless
-  waiting to start or gone. An unserved previous log is named when found
-  (`nameUnserved`); the file's lines are still sent.
+- An unserved previous log is named once, when found (`nameUnserved`); the file's lines are
+  still sent.
 - **A tail walks the file from a watermark per reader.** One tailer per stream is shared through
   the registry and outlives its last tail by `TailGrace`. Tailers hand lines to the file's writer
   (`logstore/writer.go`) in batches; a tailer the writer cannot take from within `WriteWait`
@@ -185,7 +184,8 @@ owns the log store and is the cluster service's `CacheFileOwner`.
   loop. A leaver gives back its follow and handle and keeps its place (`readerLeft`).
 - **An ending the user can read is an `Ended` frame, not an error** (any `Refusal`), sent
   once `tail.end` drains; `viewEnding` ends a spent view. Others set `Err`, a cancel none.
-- **A tail reads every failed read through `failureOf`**, and excludes a reader only through
+- **A tail reads every failed read through `failureOf`; `actionOn` says what a probe, a demand
+  or a follow's end does.** A catch-up page decides as a page. A tail excludes a reader only through
   `tailReader.exclude`, live through `tail.exclude`: no saved line follows its notice.
   `viewEnding` reads a reader by its `prospect`.
 

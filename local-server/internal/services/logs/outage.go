@@ -17,7 +17,6 @@ package logs
 import (
 	"time"
 
-	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/kubelet"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logsync"
 )
 
@@ -105,14 +104,12 @@ func (o *outage) overdue(now time.Time) bool {
 
 // observeFollow looks at the state of tr's follow at now: at each of its changes
 // (followChanged) and once tr's outage has run out (observeOverdue). A failure a try
-// may mend runs the outage, which a try that worked ends (ranOutBy). A status that
-// does not answer for the instance, as of a container that waits to start, and a pod
-// the cluster says is gone run none: the view's next resolve says what they are. Nor
-// does the failure a follow ends by, which is followEnded's. With no follow trying,
-// none or one that has ended, the reader's demands hold the clock (observeDemands),
-// and a demand held back for the follow's sake goes now (liftFollowWait). A reader
-// whose outage ran out and no longer has walks again: it asked for nothing meanwhile,
-// and a quiet follow may commit nothing to wake it.
+// may mend runs the outage, which a try that worked ends (ranOutBy). A gone pod runs
+// none, nor does a status the follow tries again, which does not answer for the
+// instance (awaitsView). The failure a follow ends by is followEnded's. With no follow
+// trying, the reader's demands hold the clock (observeDemands), and a demand held back
+// for the follow's sake goes now (liftFollowWait). A reader whose outage ran out and no
+// longer has walks again, since a quiet follow may commit nothing to wake it.
 func (t *tail) observeFollow(tr *tailReader, now time.Time) {
 	if tr.state != readerReading {
 		return
@@ -129,14 +126,15 @@ func (t *tail) observeFollow(tr *tailReader, now time.Time) {
 		return
 	}
 	state := tr.following.State()
-	kind := kubelet.FailureKind(state.Failure)
+	f := failureOf(state.Failure)
+	awaitsView := f == failureExcludes || f == failureMoved
 	switch {
 	case state.Ended:
 		if tr.liftFollowWait() {
 			t.wake(tr)
 		}
 		t.observeDemands(tr, now)
-	case state.EndedBy != nil, kind == kubelet.FailEnded, kind == kubelet.FailGone:
+	case state.EndedBy != nil, state.Failure != nil && awaitsView:
 		tr.outage.stop()
 	case tr.outage.observe(state, t.s.set.outageLimit, now):
 		t.ranOutBy(tr, state.Failure)

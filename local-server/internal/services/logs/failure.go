@@ -22,11 +22,9 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/refusal"
 )
 
-// readFailure is what a read of one instance that failed after its tries asks of its
-// reader. Every way a tail meets such a failure, a probe, a joiner's probe, a demand,
-// a page's demand too, or a follow's ending, reads it through failureOf, so each
-// answers it the same way. A follow's failure is its own to try again, but for one no
-// try mends, which ends it (logsync.FollowState.EndedBy).
+// readFailure is what a failed read of one instance says of it. Every way a tail meets
+// one, a probe, a joiner's probe, a demand, a page's demand too, a follow's try or its
+// ending, reads it through failureOf, and actionOn says what the tail does about most.
 type readFailure int
 
 const (
@@ -51,15 +49,53 @@ const (
 	// and the view's next resolve says how it is served.
 	failureStale
 	// failureRetryable is a failure a later try may mend, its tries spent
-	// (kubelet.FailTransient, kubelet.FailLimit). A live demand's runs the instance's
-	// outage; anywhere else it excludes the instance, as failureExcludes does.
+	// (kubelet.FailTransient, kubelet.FailLimit).
 	failureRetryable
 )
+
+// failureAction is what a tail does about a failed read of one of its instances.
+type failureAction int
+
+const (
+	// actionRetry leaves the read to its next try: a live demand's, or the follow a
+	// joining reader asks for. The instance's outage bounds the tries.
+	actionRetry failureAction = iota
+	// actionAwaitView leaves the reader at its place until the view's next resolve says
+	// what became of its instance.
+	actionAwaitView
+	// actionNameUnserved names the previous log (tail.nameUnserved) and reads it from
+	// the file alone.
+	actionNameUnserved
+	// actionExclude excludes the instance by the failure (readExclusion).
+	actionExclude
+	// actionEndTail ends the tail with the failure (kubelet.FatalError).
+	actionEndTail
+)
+
+// actionOn is what f, a failed probe or demand or the failure a follow ended by, asks a
+// tail to do. again is whether the read has a next try: a live demand's has, but not
+// the probe of a tail that opens, nor a follow that has ended. The caller says which
+// readers it acts on.
+func actionOn(f readFailure, again bool) failureAction {
+	switch {
+	case f == failureFatal:
+		return actionEndTail
+	case f == failureUnserved:
+		return actionNameUnserved
+	case f == failureMoved, f == failureStale:
+		return actionAwaitView
+	case f == failureRetryable && again:
+		return actionRetry
+	}
+	return actionExclude
+}
 
 // failureOf is what err, a failed read of one instance or the failure its follow ended
 // by, asks of its tail. Whether a status answers for the instance is the read's to say:
 // a probe by its error (failureStale) and a demand by logsync.Outcome.Stale, and a
-// follow tries a stale status again.
+// follow tries a stale status again. An unauthorized refusal already made of a 401
+// reads as retryable here and as fatal to fatalOf, so a caller that can hold one asks
+// fatalOf first.
 func failureOf(err error) readFailure {
 	rf, _ := refusal.As(err)
 	kind := kubelet.FailureKind(err)

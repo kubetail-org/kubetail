@@ -396,10 +396,10 @@ func (t *tail) readLive(ctx context.Context, tr *tailReader) error {
 		a := followAnswer{reader: tr, syncer: h}
 		if previous {
 			if _, _, err := h.ProbeEdge(joinCtx, t.claim.Get); err != nil {
-				switch failureOf(err) {
-				case failureFatal:
+				switch actionOn(failureOf(err), true) {
+				case actionEndTail:
 					a.err = kubelet.FatalError(err)
-				case failureUnserved:
+				case actionNameUnserved:
 					a.unserved = err
 				}
 			}
@@ -434,7 +434,7 @@ func (t *tail) takeFollow(ctx context.Context, out chan<- TailFrame, a followAns
 	if err := t.followed(ctx, out, a); err != nil {
 		return err
 	}
-	return t.nameUnserved(ctx, out, a.reader)
+	return t.nameUnserved(ctx, out, a.reader, a.reader.r.unserved)
 }
 
 // followed takes a, how a joiner's follow was taken. The reader holds the follow,
@@ -494,10 +494,10 @@ func (t *tail) excludeLeft(ctx context.Context, out chan<- TailFrame, tr *tailRe
 	if cause == nil {
 		return nil
 	}
-	switch failureOf(cause) {
-	case failureExcludes, failureRetryable:
+	if actionOn(failureOf(cause), false) == actionExclude {
 		return t.exclude(ctx, out, tr, readExclusion(tr.r.st, cause))
 	}
+	// A fatal one is the tail's as it gives the follow back (release).
 	return nil
 }
 

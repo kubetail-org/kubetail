@@ -453,7 +453,7 @@ func (t *tail) sortedReaders() []*tailReader {
 
 // probe finds tr's edge (logsync.Handle.ProbeEdge) over the tail's claim, and leaves
 // it nil for an empty log. A probe that failed after its tries is a failed read
-// (failureOf). A fatal failure, ctx's end or the registry's is the error. A previous
+// (actionOn). A fatal failure, ctx's end or the registry's is the error. A previous
 // log the cluster no longer serves is no failure (markUnserved). Neither is a pod the
 // cluster says is gone, or an instance the mirror shows no more: its reader reads on
 // with no edge, as an empty log's does, and the view's next resolve sends what the
@@ -477,12 +477,12 @@ func (t *tail) probe(ctx context.Context, tr *tailReader) error {
 		// not at fault, so it is not excluded.
 		return err
 	}
-	switch failureOf(err) {
-	case failureFatal:
+	switch actionOn(failureOf(err), false) {
+	case actionEndTail:
 		return kubelet.FatalError(err)
-	case failureUnserved:
+	case actionNameUnserved:
 		return t.markUnserved(ctx, tr, err)
-	case failureExcludes, failureRetryable:
+	case actionExclude:
 		st := tr.r.st
 		excluded := readExclusion(st, err)
 		t.excluded = mergeExclusions(t.excluded, []Exclusion{excluded})
@@ -527,22 +527,23 @@ func (t *tail) sendHole(ctx context.Context, out chan<- TailFrame, tr *tailReade
 func (t *tail) nameProbed(ctx context.Context, out chan<- TailFrame) error {
 	byStream := func(a, b *tailReader) int { return compareStreams(a.r.st, b.r.st) }
 	for _, tr := range slices.SortedFunc(t.readers(), byStream) {
-		if err := t.nameUnserved(ctx, out, tr); err != nil {
+		if err := t.nameUnserved(ctx, out, tr, tr.r.unserved); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// nameUnserved names tr's previous log, which the cluster no longer serves, in a
-// stream-skipped notice, once. The tail names it as soon as it finds out, so no way a
-// reader ends can leave it unnamed; what the file holds of the log is still sent (G22).
-func (t *tail) nameUnserved(ctx context.Context, out chan<- TailFrame, tr *tailReader) error {
-	if tr.r.unserved == nil || tr.named {
+// nameUnserved names u, tr's previous log that the cluster no longer serves, nil for
+// none, in a stream-skipped notice, once. The tail names it as soon as it finds out, so
+// no way a reader ends can leave it unnamed; what the file holds of the log is still
+// sent (G22).
+func (t *tail) nameUnserved(ctx context.Context, out chan<- TailFrame, tr *tailReader, u *unservedLog) error {
+	if u == nil || tr.named {
 		return nil
 	}
 	tr.named = true
-	notice := unservedNotice(tr.r.st, tr.r.unserved)
+	notice := unservedNotice(tr.r.st, u)
 	return sendTailFrame(ctx, out, TailFrame{Notice: &notice})
 }
 

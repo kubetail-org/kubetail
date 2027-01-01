@@ -178,11 +178,9 @@ type liveState struct {
 	// still (tailReader.asked), or found its container waiting to start again or its
 	// pod gone: it walks again at the view's next resolve (stay).
 	replaced bool
-	// covered is where the reader's last demand stood when it ended Covered or Cut,
-	// nil otherwise, and resent whether the demand after it stood there too: a third
-	// leaves the reader in the gap (errNoProgress).
-	covered *logstore.Pos
-	resent  bool
+	// progress is where the reader's last demand stood, the one in flight's too, zero
+	// once one ends other than Covered or Cut: the reader may then ask there afresh.
+	progress demandProgress
 	// outage is the clock of the instance's failing follow or, with no follow trying,
 	// of its failing demands: the zero outage while none runs.
 	outage outage
