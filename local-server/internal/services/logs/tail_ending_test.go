@@ -31,6 +31,7 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/kubelet"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstest"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstore"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logsync"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/refusal"
@@ -424,6 +425,63 @@ func TestAJoinerThatLeavesBeforeItsFollowIsTakenLosesNoFatalFailure(t *testing.T
 	assert.Equal(t, refusal.CodeUnauthorized, got.Code)
 }
 
+// web-1's demand is refused 403 under a Deployment, and its follow, which another tail
+// shares, then meets a 401. The follow is the tail's until the excluded reader's turn
+// gives it back: a 401 met before ends the tail, and one met after does not. The tail
+// then waits for the Deployment's next pod.
+func TestASharedFollowsFatalFailureIsTheTailsUntilItsReaderGivesItBack(t *testing.T) {
+	t.Parallel()
+	for name, givenBack := range map[string]bool{"before the turn": false, "after the turn": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			reply := make(chan struct{})
+			// The follow's GET waits for its answer until the test gives it.
+			tl, ctx := reconcilingTail(t, webMirror(t), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				select {
+				case <-reply:
+				case <-r.Context().Done():
+					return
+				}
+				w.WriteHeader(http.StatusUnauthorized)
+			}), TailRequest{Scope: zoneScope, Since: timeAt(0)})
+			require.NoError(t, tl.reconcile(ctx, nil))
+			takeFollows(t, ctx, tl, 1)
+			web1 := tailReaderOf(t, tl, "web-1")
+			other, err := tl.reg.Handle(web1.r.row, web1.r.st.syncerInstance(), logsync.Caller{Backend: tl.backend})
+			require.NoError(t, err)
+			defer other.Release()
+			shared, err := other.Follow(ctx, nil)
+			require.NoError(t, err)
+			defer shared.Release()
+			d := &logsync.Demand{}
+			web1.demand = d
+			denied := fmt.Errorf("%w: %w", refusal.New(refusal.CodeDenied, "the cluster refused to show this log"), &kubelet.StatusError{Code: http.StatusForbidden})
+			out := make(chan TailFrame, 8)
+			require.NoError(t, tl.takeAnswer(ctx, out, demandAnswer{reader: web1, demand: d, outcome: logsync.Outcome{Ending: logsync.Ended, Cause: denied}}))
+			tl.takeSettle(testutil.Recv(t, tl.settles, "web-1's settle"))
+			require.NoError(t, tl.end(ctx, out, nil))
+
+			if givenBack {
+				require.NoError(t, tl.takeTurn(ctx, out, web1))
+				require.Equal(t, readerExcluded, web1.state)
+			}
+			close(reply)
+			require.Eventually(t, func() bool { return shared.State().Ended }, testutil.Timeout, time.Millisecond)
+			require.Equal(t, kubelet.FailFatal, kubelet.FailureKind(shared.State().EndedBy))
+			err = tl.end(ctx, out, nil)
+
+			if givenBack {
+				assert.NoError(t, err)
+			} else {
+				assert.True(t, isUnauthorized(err), "got %v", err)
+			}
+			close(out)
+			_, notices := linesOf(framesIn(out))
+			assert.Equal(t, []refusal.Code{refusal.CodeStreamExcluded}, notices)
+		})
+	}
+}
+
 // The tail ends as finished while an excluded reader's demand is answered 401. The
 // tail still sends the reader's notice, and ends unauthorized.
 func TestATailThatEndsAsAnExcludedReadersDemandIsRefusedEndsUnauthorized(t *testing.T) {
@@ -699,6 +757,31 @@ func TestATailEndsOnceNothingMoreCanComeFromItsView(t *testing.T) {
 	}
 }
 
+// The cluster denies the one pod of a view live. The stream-excluded notice names the
+// instance, and the tail ends unauthorized, in words that name none: the cluster denied
+// the whole view (G42).
+func TestATailWhoseOnePodIsDeniedLiveEndsUnauthorized(t *testing.T) {
+	t.Parallel()
+	const key = "prod/web-1/app"
+	s := twoWebs()
+	svc, _ := followService(t, s)
+	svc.set.timing.Retry = time.Millisecond
+	resp, _ := tailOf(t, svc, TailRequest{Scope: web1Scope, Since: timeAt(0)})
+	takeRecords(t, resp.Frames, 2)
+
+	// The follow's connection closes, and its next try is refused.
+	s.SetRefusal(key, &logstest.Denial{Code: http.StatusForbidden, Message: "no"})
+	s.End(key)
+
+	n := takeFrame(t, resp.Frames).Notice
+	require.NotNil(t, n)
+	assert.Equal(t, refusal.CodeStreamExcluded, n.Code)
+	require.NotNil(t, n.Exclusion)
+	assert.Equal(t, exclusionOf(web1Stream()).Key(), n.Exclusion.Key())
+	assert.Equal(t, refusal.CodeDenied, n.Exclusion.Reason)
+	assert.Equal(t, new(refusal.New(refusal.CodeUnauthorized, "the cluster refused to show any log of this view")), endedFrame(t, resp.Frames))
+}
+
 // A pod named by itself whose one container is excluded and another not yet started
 // does not end the tail: the second's instance will be read (G42).
 func TestATailOfAPodWithAContainerStartingDoesNotEnd(t *testing.T) {
@@ -755,6 +838,28 @@ func TestAFinishedSourceDoesNotEndATailWhoseFiltersCouldNotBeApplied(t *testing.
 
 	assert.Equal(t, []outlook{outlookGone}, tl.outlooks)
 	assert.Equal(t, refusal.New(refusal.CodeFinished, "pods/web-1 in prod was deleted"), tl.viewEnding())
+}
+
+// The file holds web-1's last line, which the tail has not sent, when the mirror loses
+// its nodes and records web-1's deletion. The view's zone filter cannot be applied, and
+// the tail still sends the line, then ends finished (G42).
+func TestATailOfADeletedPodSendsItsLastLineThoughTheNodesAreMissing(t *testing.T) {
+	t.Parallel()
+	tl, f := heldWeb1(t, Scope{Sources: web1Scope.Sources, Filters: zoneScope.Filters}, 21)
+	for _, n := range webNodes() {
+		f.store.Delete(t, n)
+	}
+	f.store.Delete(t, webObjects()[2])
+	out := make(chan TailFrame, 8)
+
+	require.NoError(t, sendEnded(t.Context(), out, tl.end(t.Context(), out, tl.reconcile(t.Context(), out))))
+
+	close(out)
+	require.NotNil(t, tl.retry, "the resolve waits for the nodes")
+	frames := framesIn(out)
+	require.Len(t, frames, 2)
+	assert.Equal(t, []int{21}, secondsOf(frameRecords(t, frames[:1])))
+	assert.Equal(t, new(refusal.New(refusal.CodeFinished, "pods/web-1 in prod was deleted")), frames[1].Ended)
 }
 
 // A tail that met a 401 on one instance and another server on a second ends by the

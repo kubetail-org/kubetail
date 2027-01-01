@@ -3026,18 +3026,25 @@ func TestAnInstanceExcludedBehindAnEarlierOneSendsAtItsTurn(t *testing.T) {
 	assert.Nil(t, tl.containers[web1App].turn())
 }
 
-// An excluded instance that owes a hole to a line it never sends names the hole in a
+// A reader crosses the gap a rotation left, the grep rejects the line past it, and the
+// cluster refuses the instance. No line will carry the hole: the instance names it in a
 // notice before its stream-excluded one (G21).
 func TestAnExcludedInstanceNamesTheHoleItOwes(t *testing.T) {
 	t.Parallel()
 	file, a, b := restartedFile(t)
 	tl := restartedTail(file, a, b, liveEnd)
+	past := web1Fill(a, 4, 4)
+	past.AtBeginning = true
+	_, err := file.Write(t.Context(), []logstore.Fill{past}, false)
+	require.NoError(t, err)
 	tr := tl.containers[web1App].readers[0]
-	// Past the file's last line of the instance.
 	tr.r.at = posAt(2 * time.Second)
-	h := logline.Gap{After: at(-3 * time.Second), Before: at(-time.Second)}
-	tr.r.hole = new(h)
-	e := exclusionOf(tr.r.st)
+	tr.r.keep = rejecting(4)
+	_, _, err = tl.walkBatch(t.Context(), tr)
+	require.NoError(t, err)
+	hole := holeFrom(2, 4)
+	require.Equal(t, hole, tr.r.hole)
+	e := readExclusion(tr.r.st, &kubelet.StatusError{Code: http.StatusForbidden})
 	out := make(chan TailFrame, 4)
 
 	tl.exclude(t.Context(), tr, e)
@@ -3049,7 +3056,7 @@ func TestAnExcludedInstanceNamesTheHoleItOwes(t *testing.T) {
 		require.NotNil(t, f.Notice, "a frame that is not a notice: %+v", f)
 		notices = append(notices, *f.Notice)
 	}
-	assert.Equal(t, []Notice{holeNotice(tr.r.st.lineKey(), h), excludedNotice(e)}, notices)
+	assert.Equal(t, []Notice{holeNotice(tr.r.st.lineKey(), *hole), excludedNotice(e)}, notices)
 	assert.Nil(t, tr.r.hole)
 }
 

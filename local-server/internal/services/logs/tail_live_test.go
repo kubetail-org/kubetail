@@ -402,6 +402,41 @@ func TestAnInstanceReadToItsEndLetsGoOfItsRow(t *testing.T) {
 	}, testutil.Timeout, time.Millisecond, "A's syncer's end")
 }
 
+// web-1 restarted, and the tail reads A to its end while B waits for its turn. A's
+// reader gives back its follow and its handle, and B takes the turn.
+func TestAnInstanceReadToItsEndGivesBackItsFollow(t *testing.T) {
+	t.Parallel()
+	s := webServer()
+	svc, f := followService(t, s)
+	tl := followedTail(t, svc, f, s)
+	defer tl.running.Wait()
+	released := watchReleases(tl)
+	in := tl.containers[web1App]
+	ra := in.readers[0]
+	h := ra.syncer
+	sa, sb := web1Restarted()
+	// No request serves A, so the file's lines are all there is of it, and its follow,
+	// which the kubelet still holds open, ends only once it is given back.
+	sa.last = ""
+	ra.r.st = sa
+	rb := &tailReader{r: liveReader(ra.r.file, 0, sb, liveEnd, logstore.Oldest), held: true}
+	in.readers = append(in.readers, rb)
+	awaitSaved(t, ra.r, 5)
+	out := make(chan TailFrame, 8)
+
+	require.NoError(t, tl.takeTurn(t.Context(), out, ra))
+
+	close(out)
+	assert.Equal(t, []int{0, 5}, secondsOf(recordsOfFrames(framesIn(out))))
+	assert.Equal(t, readerEnded, ra.state)
+	assert.Nil(t, ra.following)
+	assert.Nil(t, ra.syncer)
+	require.Eventually(t, func() bool { return released(h) }, testutil.Timeout, time.Millisecond)
+	followClosed(t, s)
+	assert.Equal(t, readerReading, rb.state)
+	assert.Equal(t, []*tailReader{rb}, tl.ready)
+}
+
 // A reconcile finds A and B at once, and B's follow is taken first. B's lines wait
 // for A, whose follow is still asked for: A keeps the turn, and takes it once its
 // follow is taken (G16).
