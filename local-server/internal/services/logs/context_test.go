@@ -814,7 +814,7 @@ func TestServiceContextJoinsThePages(t *testing.T) {
 		for seed := range seeds(quota.seeds) {
 			t.Run(fmt.Sprintf("%s/%d", quota.name, seed), func(t *testing.T) {
 				t.Parallel()
-				g := newGen(uint64(seed), built)
+				g := newGen(uint64(seed), everything)
 				c := g.stableCase()
 				closeBounds(g, c.w, &c.req)
 				p := newServicePager(t, c.w, c.now)

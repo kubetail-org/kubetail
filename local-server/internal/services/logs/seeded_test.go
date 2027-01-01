@@ -80,20 +80,17 @@ type features struct {
 	several   bool // several containers merged by time, on nodes whose clocks disagree
 	backward  bool // pages from the end, and Prev
 	live      bool // windows whose end is open or past the clock, and Follow
-	span      bool // padding by span
-	count     bool // padding by count
+	span      bool // padding
 	seen      bool // Seen on a first page
 	excluded  bool // Excluded on a first page
 	restarts  bool // containers that restarted or wait to start again, Previous and deleted pods
 	rotations bool // a node rotating a log away, before a traversal and between its pages
 }
 
-var everything = features{several: true, backward: true, live: true, span: true, count: true, seen: true, excluded: true, restarts: true, rotations: true}
-
-// built is what the Service's page engine builds, which the seeded runs against it
-// generate. Its pages pad by span alone: countedPager (context_test.go) joins counted
-// context above them, as Fetch does.
-var built = features{several: true, backward: true, live: true, span: true, seen: true, excluded: true, restarts: true, rotations: true}
+// everything is what the Service's page engine builds, which every seeded run generates.
+// Its pages pad by span alone: countedPager (context_test.go) joins counted context above
+// them, as Fetch does.
+var everything = features{several: true, backward: true, live: true, span: true, seen: true, excluded: true, restarts: true, rotations: true}
 
 // seeds is how many worlds a seeded test generates: fewer under -short.
 func seeds(full int) int {
@@ -298,16 +295,15 @@ func (c changingCase) rotated() bool {
 	})
 }
 
-// changingCase is a random case from stableCase, its request with no counted padding,
-// Seen or Excluded: which lines a count or a placed instance owes is a property of a
-// stable world. Each line's message is its own, so no join by position alone takes one
-// line for another (G48).
+// changingCase is a random case from stableCase, its request with no Seen or Excluded:
+// which lines a placed instance owes is a property of a stable world. Each line's
+// message is its own, so no join by position alone takes one line for another (G48).
 func (g gen) changingCase() changingCase {
 	c := changingCase{stableCase: g.stableCase()}
 	if !g.built.rotations || c.name != "random" {
 		return c
 	}
-	c.req.Before.Lines, c.req.After.Lines, c.req.Seen, c.req.Excluded = 0, 0, nil, nil
+	c.req.Seen, c.req.Excluded = nil, nil
 	r := g.from(g.rotations)
 	for i := range c.w.instances {
 		in := &c.w.instances[i]
@@ -420,16 +416,10 @@ func (g gen) request(w world) FetchRequest {
 	// Never Before an open Since: its page says empty-padding (G4), and the checks take
 	// no notice but a byte cap's.
 	if g.built.span && req.Since != nil && g.pad.Float64() < 0.3 {
-		req.Before = g.padding(5)
+		req.Before = Padding{Span: g.paddingSpan()}
 	}
-	// A counted After that the lines past Until do not fill keeps the window live (G5):
-	// an excluded instance's lines fill none of it.
-	if g.built.span && (req.Until != nil || g.built.live) && g.pad.Float64() < 0.3 {
-		most := 5
-		if !g.built.live {
-			most = min(most, w.linesAfter(*req.Until, excluded))
-		}
-		req.After = g.padding(most)
+	if g.built.span && g.pad.Float64() < 0.3 {
+		req.After = Padding{Span: g.paddingSpan()}
 	}
 	if g.built.backward && g.chance(0.5) {
 		req.PageFrom = PageFromLast
@@ -492,32 +482,9 @@ func (g gen) seenLines(w world) []string {
 	return out
 }
 
-// padding is a count of up to most lines, where counts are built and most is one or
-// more, or else a span.
-func (g gen) padding(most int) Padding {
-	if g.built.count && most > 0 && g.pad.Float64() < 0.5 {
-		return Padding{Lines: 1 + g.pad.IntN(most)}
-	}
-	return Padding{Span: g.span()}
-}
-
-// linesAfter is how many lines of every instance the view reads, but those excluded,
-// are stamped after t.
-func (w world) linesAfter(t time.Time, excluded map[InstanceKey]bool) int {
-	n := 0
-	for _, in := range w.read(excluded) {
-		for _, l := range in.lines {
-			if l.readable() && l.ts.After(t) {
-				n++
-			}
-		}
-	}
-	return n
-}
-
-// span is a span of padding of up to five seconds: often across a line or two, now and
-// then to a line's very moment.
-func (g gen) span() time.Duration {
+// paddingSpan is a span of padding of up to five seconds: often across a line or two,
+// now and then to a line's very moment.
+func (g gen) paddingSpan() time.Duration {
 	if g.pad.Float64() < 0.2 {
 		return time.Duration(1+g.pad.IntN(5)) * time.Second
 	}
@@ -592,8 +559,7 @@ func windowsEqual(a, b Window) bool {
 // checkCaps checks one page against req's caps: no more lines than its size, and
 // messages that sum to no more than its byte cap but for a first line alone over it,
 // which a page-byte-limit-exceeded notice says (G9). No other notice is owed over
-// stable history but padding-short and a padding's loud second, which the traversal
-// checks (G3, G4).
+// stable history.
 func checkCaps(req FetchRequest, resp FetchResponse, found *problems) {
 	size, most := capOf(req.PageSize, DefaultPageSize, MaxPageSize), capOf(req.MaxPageBytes, MaxPageBytesCap, MaxPageBytesCap)
 	if len(resp.Records) > size {
@@ -608,9 +574,6 @@ func checkCaps(req FetchRequest, resp FetchResponse, found *problems) {
 	}
 	over, said := len(resp.Records) == 1 && bytes > most, 0
 	for _, n := range resp.Notices {
-		if n.Code == refusal.CodePaddingShort || paddingCutBy(n) {
-			continue
-		}
 		if n.Code != refusal.CodePageByteLimitExceeded {
 			found.add("a page says %s: %s", n.Code, n.Message)
 			continue

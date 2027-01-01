@@ -28,8 +28,8 @@ import (
 // forward reads the gap d stands in newer from d.At for h's caller: one GET from d.At's
 // second, oldest line first, written a batch at a time as it arrives. It stops at
 // d.Far, at the chunk past the gap where d's range reaches it, or once it has written
-// d.Want lines d.Keep keeps or the lines d.Pad has left. e is the saved lines at the
-// gap's edges, and limits the demand's.
+// d.Want lines d.Keep keeps. e is the saved lines at the gap's edges, and limits the
+// demand's.
 //
 //   - A chunk claims coverage only from the first line the read returned: sinceTime is
 //     whole seconds.
@@ -84,8 +84,8 @@ type forwardRead struct {
 	began atomic.Int64
 	join  joinState
 	end   forwardEnd
-	// kept and padded count the lines written that d.Keep keeps and that lie in d.Pad.
-	kept, padded int
+	// kept counts the lines written that d.Keep keeps.
+	kept int
 }
 
 // joinState is how a forward read stands to the line it went on from.
@@ -244,10 +244,7 @@ func (f *forwardRead) pump(ctx, wctx context.Context) (out Outcome, answered boo
 		if d.Keep(line.TS, line.Message) {
 			f.kept++
 		}
-		if d.Pad != nil && d.Pad.Beyond(line.TS) {
-			f.padded++
-		}
-		if f.kept >= d.Want || d.Pad != nil && f.padded >= d.Pad.Left {
+		if f.kept >= d.Want {
 			f.end = endFilled
 			break
 		}
@@ -363,7 +360,7 @@ func (f *forwardRead) finish(ctx, wctx context.Context) (Outcome, error) {
 	out := Outcome{Ending: Covered}
 	f.proveBelow(&out)
 	if f.end == endFailed {
-		return Outcome{}, &failedTry{error: r.Err, edge: b.last, from: passedAt(b.last), kept: f.kept, padded: f.padded, proved: out.Proved, log: f.log}
+		return Outcome{}, &failedTry{error: r.Err, edge: b.last, from: passedAt(b.last), kept: f.kept, proved: out.Proved, log: f.log}
 	}
 	// past is the first place past the last line the read served.
 	past := d.At.Next()

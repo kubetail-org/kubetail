@@ -186,8 +186,7 @@ func tailCursor(req TailRequest, now time.Time) (pageCursor, error) {
 		return pageCursor{}, errTailFromPrev
 	}
 	c.window.Until, c.window.Before, c.window.After = nil, Padding{}, Padding{}
-	c.passedBefore, c.passedAfter, c.padEdge = 0, 0, nil
-	c.start = c.window.edgeBehind(c.dir)
+	c.start = c.window.edge(c.dir.Back())
 	return c, nil
 }
 

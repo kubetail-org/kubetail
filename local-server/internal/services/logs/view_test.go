@@ -119,7 +119,7 @@ func web3Server() *logstest.Server {
 func TestAPodThatJoinsIsReadFromTheTailsStart(t *testing.T) {
 	t.Parallel()
 	openFollow := func(t *testing.T) TailRequest {
-		c := pageCursor{scope: webScope, window: resolvedWindow{resolvedAt: at(10 * time.Second)}, dir: logline.Newer, follow: true}
+		c := pageCursor{scope: webScope, window: resolvedWindow{resolvedAt: at(10 * time.Second)}, dir: logline.Newer}
 		c.start = c.window.start()
 		token := c.encode()
 		return TailRequest{Cursor: &token}

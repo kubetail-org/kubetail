@@ -216,26 +216,6 @@ func TestATryGoesOnFromTheLastLineWritten(t *testing.T) {
 	})
 }
 
-// A body that breaks after 10:00:11, then works, under a counted padding of three lines
-// from 10:00:10 on: the next try reads the one line the first left of it.
-func TestATryReadsWhatIsLeftOfTheDemandsPadding(t *testing.T) {
-	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		reg, row := testRegistry(t, noJanitor, servesWeb1)
-		b := web1Backend()
-		// The body opens with 10:00:09, which the demand does not read.
-		b.Script(logstest.Answer{Cut: true, After: 3})
-		pad := &PadCount{Beyond: func(int64) bool { return true }, Left: 3}
-
-		_, err := triedOn(t, reg, row, b, PageTries).Cover(t.Context(), Demand{At: fromHalfPast(9), Want: 10, Keep: keepAll, Pad: pad})
-		require.NoError(t, err)
-
-		_, lines := saved(t, reg, row)
-		assert.Equal(t, web1Lines(10, 12), lines)
-		assert.Equal(t, 3, pad.Left, "a try leaves the demand's padding as it was")
-	})
-}
-
 // A backward window that breaks, then works: the windows that completed are kept, the
 // broken one is read again whole, and the file holds each line once. The window read
 // again links up to the windows that completed.

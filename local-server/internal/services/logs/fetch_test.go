@@ -216,7 +216,7 @@ func TestARequestThatCannotBeServedIsRefused(t *testing.T) {
 		{name: "a source kind Kubetail does not know", req: pageOf(FetchRequest{Sources: []ScopeSource{{Namespace: "prod", Kind: "cronjobs", Name: "web"}}}), code: refusal.CodeBadScope},
 		{name: "a scope too large for a cursor", req: pageOf(FetchRequest{Scope: scopeOfSize(maxScopeBytes + 1)}), code: refusal.CodeBadScope},
 		{name: "a cursor no page wrote", req: FetchRequest{Cursor: new("token")}, code: refusal.CodeCursorInvalid},
-		{name: "a cursor of another version", req: FetchRequest{Cursor: new(deflated(t, `{"schemaVersion":2}`))}, code: refusal.CodeCursorInvalid},
+		{name: "a cursor of another version", req: FetchRequest{Cursor: new(deflated(t, `{"schemaVersion":1}`))}, code: refusal.CodeCursorInvalid},
 		{name: "a seen entry no page wrote", req: pageOf(FetchRequest{Scope: web1Scope, Seen: []string{"token"}}), code: refusal.CodeCursorInvalid},
 		{name: "an exclusion no page wrote", req: pageOf(FetchRequest{Scope: web1Scope, Excluded: []string{"token"}}), code: refusal.CodeCursorInvalid},
 		{name: "too many containers", req: pageOf(FetchRequest{Scope: webScope}), code: refusal.CodeTooMany, mirror: tooMany},
@@ -1465,12 +1465,11 @@ func TestAPageReadsUnderTheDefaultLimits(t *testing.T) {
 	assert.Equal(t, kubelet.DefaultQuota, svc.set.quota)
 }
 
-// Under the default limits, a page that reads one way sizes each instance's first
-// window, a quarter of its allowance, at least MinWindow, over the most instances a
-// view reads: MaxStreams containers, each with a previous instance too. Under it,
-// every page would read each instance's one-second window alone, and a long quiet
-// range would take a page a second (G19, G24). Only a first page reads both ways, on
-// a smaller share; it is one page, so it cannot do that.
+// Under the default limits, a page sizes each instance's first window, a quarter of its
+// allowance, at least MinWindow, over the most instances a view reads: MaxStreams
+// containers, each with a previous instance too. Under it, every page would read each
+// instance's one-second window alone, and a long quiet range would take a page a second
+// (G19, G24).
 func TestTheDefaultLimitsSizeEveryFirstWindowAtLeastTheLeast(t *testing.T) {
 	t.Parallel()
 	q := kubelet.DefaultQuota
@@ -2235,7 +2234,7 @@ func TestAnInstanceWithALineThePageLeftOutIsNotExcluded(t *testing.T) {
 			assert.Equal(t, []int{0, 1}, secondsOf(records))
 			assert.Empty(t, notices)
 			assert.Nil(t, pq.cursor.excluded)
-			next, ok, _ := pq.cursor.cursorAhead(pq.readerResults, records, at, false, false, closed)
+			next, ok, _ := pq.cursor.cursorAhead(pq.readerResults, records, at, false, closed)
 			require.True(t, ok)
 			assert.Equal(t, map[InstanceKey]position{keyOf(web2Stream): positionAt(web2Stream, 1)}, next.positions)
 		})
@@ -2437,7 +2436,7 @@ func TestAPageReadNewerIsCutAtALoudSecondsEndAndReadsOnPastIt(t *testing.T) {
 	pq.readerResults = []readerResult{web1, readerRead(web2Stream, stopFull, 15, 25, 40)}
 
 	records, cut, notices := pq.cut()
-	next, ok, _ := pq.cursor.cursorAhead(pq.readerResults, records, cut, false, false, closed)
+	next, ok, _ := pq.cursor.cursorAhead(pq.readerResults, records, cut, false, closed)
 
 	assert.Equal(t, []int{10, 15, 25, 30}, secondsOf(records))
 	assert.Equal(t, []Notice{tooLoudNotice(webStream, 30)}, notices)
@@ -2836,7 +2835,7 @@ func TestAPageWhoseViewGainedAnInstanceDuringItsReadsIsNotAnError(t *testing.T) 
 	require.NoError(t, err)
 	assert.Len(t, notices, 2)
 	assert.Len(t, pq.cursor.excluded, 2)
-	next, ok, _ := pq.cursor.cursorAhead(pq.readerResults, records, at, false, true, closed)
+	next, ok, _ := pq.cursor.cursorAhead(pq.readerResults, records, at, true, closed)
 	require.True(t, ok)
 	assert.False(t, next.excludes(restarted))
 }
@@ -2886,7 +2885,7 @@ func TestAPageWithLinesWhoseEveryInstanceIsExcludedIsAPage(t *testing.T) {
 			require.Len(t, pq.cursor.excluded, 2)
 			assert.Equal(t, []Notice{excludedNotice(pq.cursor.excluded[0]), excludedNotice(pq.cursor.excluded[1])}, notices)
 			assert.Equal(t, pq.cursor.excluded, pq.answer(records, Page{}, notices, pq.cursor.excluded).Excluded)
-			_, ok, _ := pq.cursor.cursorAhead(pq.readerResults, records, at, false, false, closed)
+			_, ok, _ := pq.cursor.cursorAhead(pq.readerResults, records, at, false, closed)
 			assert.False(t, ok)
 			back := pq.cursor.cursorBack(pq.readerResults)
 			assert.Empty(t, back.positions)
@@ -3648,266 +3647,6 @@ func TestAPageReadOlderShowsTheLineAtItsBoundAboveALoudSecond(t *testing.T) {
 	}
 	assert.Equal(t, []int{29, 31}, shown)
 	assert.Equal(t, 1, notices)
-}
-
-// beforePage is a first page going newer from Since 10:00:04 over web-1 and web-2 with
-// 2 lines of Before, whose reads went as ranged and pads, joined.
-func beforePage(ranged, pads []readerResult) *pageQuery {
-	since := timeAt(4 * time.Second)
-	pq := &pageQuery{
-		req: FetchRequest{PageSize: 10, MaxMessageBytes: MaxMessageBytesCap, MaxPageBytes: MaxPageBytesCap},
-		cursor: pageCursor{
-			dir:    logline.Newer,
-			window: resolvedWindow{Window: Window{Since: since, Until: timeAt(time.Minute), Before: Padding{Lines: 2}}, resolvedAt: closed},
-			start:  logline.Bound{At: logline.MomentAt(*since), Inclusive: true},
-		},
-		readerResults: ranged,
-		padResults:    pads,
-	}
-	pq.joinPadding()
-	return pq
-}
-
-// beforeEdge is the edge of a Before whose farthest line is st's at second s past
-// 10:00, and with no st the edge of one that holds no line.
-func beforeEdge(st *stream, s int) *paddingEdge {
-	if st == nil {
-		return &paddingEdge{}
-	}
-	return &paddingEdge{line: new(st.instanceCursor().At(passedAt(s).Pos))}
-}
-
-// beforeRange is the reads of beforePage's range: web-1's 10:00:05 and web-2's
-// 10:00:12.
-func beforeRange() []readerResult {
-	return []readerResult{readerRead(webStream, stopEnd, 5), readerRead(web2Stream, stopEnd, 12)}
-}
-
-// A first page's counted padding behind comes before its range, the count's lines
-// nearest Since across the instances. Its farthest line is the window's edge, where an
-// instance the page shows no line of stands (G3).
-func TestAFirstPagesPaddingBehindIsJoinedToItsRange(t *testing.T) {
-	t.Parallel()
-	pads := func() []readerResult {
-		return []readerResult{readerRead(webStream, stopEnd, 0), readerRead(web2Stream, stopFull, 3, 2, 1)}
-	}
-
-	pq := beforePage(beforeRange(), pads())
-	records, at, notices := pq.cut()
-	assert.Equal(t, []int{2, 3, 5, 12}, secondsOf(records))
-	assert.Nil(t, at)
-	assert.Empty(t, notices)
-	assert.Equal(t, beforeEdge(&web2Stream, 2), pq.cursor.padEdge)
-
-	// A page of one line. web-1 has no line of the padding, so it reads on from Since.
-	pq = beforePage(beforeRange(), pads())
-	pq.req.PageSize = 1
-	records, at, _ = pq.cut()
-	assert.Equal(t, []int{2}, secondsOf(records))
-	next, ok, _ := pq.cursor.cursorAhead(pq.readerResults, records, at, true, false, closed)
-	require.True(t, ok)
-	assert.NotContains(t, next.positions, keyOf(webStream))
-	assert.Equal(t, positionAt(web2Stream, 2), next.positions[keyOf(web2Stream)])
-	assert.Equal(t, beforeEdge(&web2Stream, 2), next.padEdge, "the cursor holds the edge")
-
-	// web-1's 10:00:03 is the padding's, which the page leaves out: web-1 stands at the
-	// padding's edge.
-	pq = beforePage(beforeRange(), []readerResult{readerRead(webStream, stopEnd, 3), readerRead(web2Stream, stopFull, 2, 1)})
-	pq.req.PageSize = 1
-	records, at, _ = pq.cut()
-	assert.Equal(t, []int{2}, secondsOf(records))
-	next, ok, _ = pq.cursor.cursorAhead(pq.readerResults, records, at, true, false, closed)
-	require.True(t, ok)
-	assert.Equal(t, logstore.Pos{TS: passedAt(2).Pos.TS, Ord: math.MaxInt}, next.positions[keyOf(webStream)].Pos())
-}
-
-// A first page's padding behind cut short of its count ends at the cut: the page shows
-// the padding's lines nearer than the cut beside its range, and says why the padding is
-// short, padding-short for a limit or a restart and the instance's name for a loud
-// second. The window starts at the padding's farthest line, or at Since where the cut
-// leaves no line: the next cursor holds that edge, and counts none of the padding (G3,
-// G20, G23, G24).
-func TestAPaddingCutShortOfItsCountEndsAtTheCutAndSaysSo(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		name    string
-		web2    readerResult
-		seconds []int
-		notice  Notice
-		edge    *paddingEdge
-	}{
-		{"at a limit", cutPast(readerRead(web2Stream, stopCut, 3), 2), []int{3, 5, 12}, limitCut, beforeEdge(&web2Stream, 3)},
-		{"at a restart", replacedAt(readerRead(web2Stream, stopReplaced, 3), 3), []int{3, 5, 12}, restartCut, beforeEdge(&web2Stream, 3)},
-		{"at a loud second", tooLoudAt(readerRead(web2Stream, stopCut, 3), 2), []int{3, 5, 12}, tooLoudNotice(web2Stream, 2), beforeEdge(&web2Stream, 3)},
-		{"before its first line", tooLoudAt(readerRead(web2Stream, stopCut), 3), []int{5, 12}, tooLoudNotice(web2Stream, 3), beforeEdge(nil, 0)},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			pads := func() []readerResult { return []readerResult{readerRead(webStream, stopEnd, 0), tc.web2} }
-
-			pq := beforePage(beforeRange(), pads())
-			records, at, notices := pq.cut()
-			assert.Equal(t, tc.seconds, secondsOf(records))
-			assert.Nil(t, at)
-			assert.Equal(t, []Notice{tc.notice}, notices)
-			assert.Equal(t, tc.edge, pq.cursor.padEdge)
-			assert.Equal(t, []Notice{tc.notice}, pq.padNotices)
-
-			// A page of one line shows the padding's one line, or with none the range's
-			// first: web-2 has left the padding, and reads on from Since.
-			pq = beforePage(beforeRange(), pads())
-			pq.req.PageSize = 1
-			records, at, _ = pq.cut()
-			require.Len(t, records, 1)
-			next, ok, _ := pq.cursor.cursorAhead(pq.readerResults, records, at, true, false, closed)
-			require.True(t, ok)
-			assert.Equal(t, pq.cursor.start, next.start)
-			assert.NotContains(t, next.positions, keyOf(web2Stream))
-			assert.Equal(t, tc.edge, next.padEdge)
-			back := next.cursorBack(pq.readerResults)
-			assert.Equal(t, tc.edge, back.padEdge)
-		})
-	}
-}
-
-// Two padding reads that stop short, web-1's failing at 10:00:02 and web-2's cut at a
-// limit past it: the padding ends at web-1's failure, the nearer to Since, and the page
-// names it alone (G3).
-func TestAPaddingTwoReadsStopShortOfEndsAtTheNearestAndNamesItAlone(t *testing.T) {
-	t.Parallel()
-	pads := []readerResult{failedAt(readerRead(webStream, stopFailed, 3), 2), cutPast(readerRead(web2Stream, stopCut, 1), 0)}
-	pq := beforePage(beforeRange(), pads)
-
-	records, _, notices := pq.cut()
-	assert.Equal(t, []int{3, 5, 12}, secondsOf(records))
-	require.Len(t, notices, 1)
-	assert.Equal(t, refusal.CodePaddingShort, notices[0].Code)
-	assert.Equal(t, refusal.CodeReadFailed, notices[0].Reason)
-	assert.Equal(t, webStream.lineKey(), *notices[0].Stream)
-}
-
-// limitCut is the notice of a counted padding a page's read limits cut short.
-var limitCut = paddingCut(readerResult{})
-
-// restartCut is the notice of a counted padding web-2's restart cut short.
-var restartCut = Notice{Code: refusal.CodePaddingShort, Message: "the padding ends where this container restarted", Stream: new(web2Stream.lineKey())}
-
-// replacedAt is rr stopped Replaced at second s.
-func replacedAt(rr readerResult, s int) readerResult {
-	rr.stop = stop{kind: stopReplaced, edge: new(passedAt(s).Pos)}
-	return rr
-}
-
-// A counted After behind a first page that comes up short with no cut owes the rest,
-// and has no edge yet. A padding read that fails with no line of its instance found
-// either way cuts nothing: it hands its stop to the range's read, so the page excludes
-// the instance (G3, G26).
-func TestAFirstPagesShortPaddingBehindEndsWhereItsReadsDo(t *testing.T) {
-	t.Parallel()
-	after := &pageQuery{
-		req:           FetchRequest{PageSize: 10, MaxMessageBytes: MaxMessageBytesCap, MaxPageBytes: MaxPageBytesCap},
-		cursor:        pageCursor{dir: logline.Older, window: resolvedWindow{Window: Window{Until: timeAt(4 * time.Second), After: Padding{Lines: 2}}, resolvedAt: closed}},
-		readerResults: []readerResult{readerRead(webStream, stopEnd, 0), readerRead(web2Stream, stopEnd, 3)},
-		padResults:    []readerResult{readerRead(webStream, stopEnd), readerRead(web2Stream, stopEnd, 12)},
-	}
-	after.joinPadding()
-	records, _, notices := after.cut()
-	assert.Equal(t, []int{12, 3, 0}, secondsOf(records), "newest first, as a page read older merges")
-	assert.Empty(t, notices)
-	assert.Nil(t, after.cursor.padEdge)
-	assert.Equal(t, 1, after.cursor.owedIn(logline.Newer))
-
-	pq := beforePage(
-		[]readerResult{{st: webStream, stop: stop{kind: stopEnd}}, readerRead(web2Stream, stopEnd, 12)},
-		[]readerResult{readerRead(webStream, stopFailed), readerRead(web2Stream, stopFull, 3, 2, 1)},
-	)
-	records, _, notices = pq.cut()
-	assert.Equal(t, []int{2, 3, 12}, secondsOf(records))
-	assert.Empty(t, notices)
-	assert.Equal(t, stopFailed, pq.readerResults[0].stop.kind)
-}
-
-// A padding read that fails, of an instance the page has a line of, ends the padding
-// where it failed, or at Since where it proved nothing: the page may leave out a line
-// of the instance and so not exclude it, and the next page reads away from the failure.
-// The page says padding-short with the failure's reason, and names the container (G3,
-// G26).
-func TestAFailedPaddingReadEndsThePaddingWhereItFailed(t *testing.T) {
-	t.Parallel()
-	failed := Notice{
-		Code: refusal.CodePaddingShort, Message: "the padding ends where this container's read failed: the node sent nothing",
-		Stream: new(webStream.lineKey()), Reason: refusal.CodeReadFailed,
-	}
-	for _, tc := range []struct {
-		name    string
-		web1    readerResult
-		seconds []int
-		edge    *paddingEdge
-	}{
-		{"with no line found", failedAt(readerRead(webStream, stopFailed), 0), []int{5, 12}, beforeEdge(nil, 0)},
-		{"past a line it found", failedAt(readerRead(webStream, stopFailed, 3), 2), []int{3, 5, 12}, beforeEdge(&webStream, 3)},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			if tc.edge.line == nil {
-				tc.web1.stop.edge = nil
-			}
-			pq := beforePage(beforeRange(), []readerResult{tc.web1, readerRead(web2Stream, stopFull, 1, 0)})
-
-			records, at, notices := pq.cut()
-			assert.Equal(t, tc.seconds, secondsOf(records))
-			assert.Nil(t, at)
-			assert.Equal(t, []Notice{failed}, notices)
-			assert.Equal(t, tc.edge, pq.cursor.padEdge)
-		})
-	}
-}
-
-// A range read that excludes its instance leaves the padding's read unread: with a line
-// of the instance on the page, the padding ends at Since, and the instance stops as its
-// range's read did, edge and all (G3, G26).
-func TestAFailedRangeReadWithALineEndsThePaddingAtSince(t *testing.T) {
-	t.Parallel()
-	ranged := []readerResult{failedAt(readerRead(webStream, stopFailed, 5), 6), readerRead(web2Stream, stopEnd, 12)}
-	pq := beforePage(ranged, []readerResult{{st: webStream, stop: stop{kind: stopFailed, cause: ranged[0].stop.cause}}, readerRead(web2Stream, stopFull, 3, 2)})
-
-	records, _, notices := pq.cut()
-	assert.Equal(t, []int{5, 12}, secondsOf(records))
-	require.Len(t, notices, 1)
-	assert.Equal(t, refusal.CodeReadFailed, notices[0].Reason)
-	assert.Equal(t, beforeEdge(nil, 0), pq.cursor.padEdge)
-	assert.Equal(t, passedAt(6).Pos, *pq.readerResults[0].stop.edge)
-}
-
-// A padding read that found web-1's line at 10:00:03, then failed, keeps it: the
-// padding is 10:00:03 and web-2's 10:00:02, not web-2's two lines, and the page
-// excludes web-1 (G3, G26).
-func TestAFailedPaddingReadKeepsTheLinesItFound(t *testing.T) {
-	t.Parallel()
-	pq := beforePage(
-		[]readerResult{{st: webStream, stop: stop{kind: stopEnd}}, readerRead(web2Stream, stopEnd, 12)},
-		[]readerResult{failedAt(readerRead(webStream, stopFailed, 3), 1), readerRead(web2Stream, stopFull, 2, 1)},
-	)
-
-	records, _, _ := pq.cut()
-	assert.Equal(t, []int{2, 3, 12}, secondsOf(records))
-	notices, err := pq.excludeStopped(records, []stream{webStream, web2Stream})
-	require.NoError(t, err)
-	require.Len(t, notices, 1)
-	assert.Equal(t, refusal.CodeStreamExcluded, notices[0].Code)
-	assert.Equal(t, webStream.lineKey(), *notices[0].Stream)
-}
-
-// A loud second past the last line of a counted padding skips none of it: the page
-// names no instance (G3, G23).
-func TestALoudSecondPastACountedPaddingsLastLineIsNotNamed(t *testing.T) {
-	t.Parallel()
-	pq := beforePage(beforeRange(), []readerResult{readerRead(webStream, stopFull, 3, 2), tooLoudAt(readerRead(web2Stream, stopCut), 1)})
-
-	records, _, notices := pq.cut()
-	assert.Equal(t, []int{2, 3, 5, 12}, secondsOf(records))
-	assert.Empty(t, notices)
-	assert.Equal(t, beforeEdge(&webStream, 2), pq.cursor.padEdge)
 }
 
 // A first page with Seen starts each instance it names from the caller's line, and

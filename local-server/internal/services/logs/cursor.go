@@ -41,30 +41,14 @@ type pageCursor struct {
 	scope  Scope
 	window resolvedWindow
 	dir    logline.Direction
-	// fromLast is whether the first page went older (PageFromLast). It says which
-	// counted padding that page read behind it (readBothWays), and so which padding's
-	// edge the cursor holds (edgeFits).
-	fromLast bool
 	// start is where the first page started from: an instance with no position starts
 	// there. It is a moment, and its own field: a tail clears the window's end.
 	start logline.Bound
 	// positions is the last line each instance passed, which it goes on from.
 	positions map[InstanceKey]position
-	// passedBefore and passedAfter are how many lines of each counted padding with no
-	// edge lie between the range's bound and the cursor's place, 0 for a place outside
-	// the padding. Toward the padding the pages owe its count less these (owedIn, G3).
-	passedBefore, passedAfter int
-	// padEdge is where the counted padding the first page read behind it ends, nil
-	// where it read none, or a counted After that still owes lines. No page reads past
-	// it, and no later page finds it again.
-	padEdge *paddingEdge
 	// moves counts the pages in a row that passed no line, so each hands on a cursor
 	// of its own.
 	moves int
-	// follow is whether the pages have reached a live window's end: a Follow, or a
-	// cursor handed on from one. Its reads of a counted After go past the first
-	// page's clock, where the count fills by polls (farIn).
-	follow bool
 	// excluded is the view's exclusions, in the order of instances
 	// (mergeExclusions), nil for none.
 	excluded []Exclusion
@@ -90,14 +74,14 @@ func firstCursor(req FetchRequest, now time.Time) (pageCursor, error) {
 		dir:    logline.Newer,
 	}
 	if req.PageFrom == PageFromLast {
-		c.dir, c.fromLast = logline.Older, true
+		c.dir = logline.Older
 	}
-	c.start = c.window.edgeBehind(c.dir)
+	c.start = c.window.edge(c.dir.Back())
 	return c, nil
 }
 
 // pageCursorVersion is the schemaVersion a page cursor's JSON carries.
-const pageCursorVersion = 1
+const pageCursorVersion = 2
 
 // maxCursorBytes bounds a page cursor's string and its JSON, above any cursor a page
 // writes (maxScopeBytes).
@@ -154,14 +138,9 @@ type cursorJSON struct {
 	Scope         scopeJSON         `json:"scope"`
 	Window        windowJSON        `json:"window"`
 	Direction     logline.Direction `json:"direction"`
-	FromLast      bool              `json:"fromLast,omitempty"`
-	Start         *startJSON        `json:"start,omitempty"`
+	Start         *time.Time        `json:"start,omitempty"`
 	Positions     []positionJSON    `json:"positions,omitempty"`
-	PassedBefore  int               `json:"passedBefore,omitempty"`
-	PassedAfter   int               `json:"passedAfter,omitempty"`
-	PaddingEdge   *edgeJSON         `json:"paddingEdge,omitempty"`
 	Moves         int               `json:"moves,omitempty"`
-	Follow        bool              `json:"follow,omitempty"`
 	Excluded      cursorExclusions  `json:"excluded,omitempty"`
 }
 
@@ -231,13 +210,6 @@ type paddingJSON struct {
 	Span  time.Duration `json:"span,omitempty"`
 }
 
-// startJSON is a cursor's start as JSON: a moment, which is all a first page starts
-// from.
-type startJSON struct {
-	At        time.Time `json:"at"`
-	Inclusive bool      `json:"inclusive,omitempty"`
-}
-
 // positionJSON is a position as JSON: its line, or with AtCut a place that is no line
 // (position.atCut), the line's sum and the hole owed. The ordinal is a pointer so a
 // cursor that leaves it out is refused, not read as 0.
@@ -251,12 +223,6 @@ type positionJSON struct {
 	Sum         *uint32   `json:"sum,omitempty"`
 	AtCut       bool      `json:"atCut,omitempty"`
 	Hole        *holeJSON `json:"hole,omitempty"`
-}
-
-// edgeJSON is a paddingEdge as JSON: its side, and its line where it has one.
-type edgeJSON struct {
-	After bool          `json:"after,omitempty"`
-	Line  *positionJSON `json:"line,omitempty"`
 }
 
 // holeJSON is a position's hole as JSON.
@@ -317,7 +283,7 @@ func (j cursorJSON) cursor() (pageCursor, error) {
 	}
 	var start logline.Bound
 	if j.Start != nil {
-		start = logline.Bound{At: logline.MomentAt(j.Start.At.UTC()), Inclusive: j.Start.Inclusive}
+		start = momentBound(j.Start.UTC())
 	}
 	// Every time is checked in bounds: a time past year 9999 in UTC would not marshal
 	// again, and the file holds none outside them. The start and the positions lie
@@ -329,14 +295,10 @@ func (j cursorJSON) cursor() (pageCursor, error) {
 		!inBounds(w.Since), !inBounds(w.Until),
 		checkWindow(w) != nil,
 		sincePastClock(w, rw.resolvedAt),
-		j.Start != nil && !inBounds(&j.Start.At),
+		!inBounds(j.Start),
 		!startFits(start, rw, j.Direction),
 		j.Moves < 0 || j.Moves >= maxMoves:
 		return pageCursor{}, errBadCursor
-	}
-	edge, err := j.PaddingEdge.edge(rw)
-	if err != nil {
-		return pageCursor{}, err
 	}
 	// A scope only firstCursor checked could still grow past maxScopeBytes as JSON
 	// marshals it again, escaping what the cursor spelled plainly.
@@ -345,25 +307,17 @@ func (j cursorJSON) cursor() (pageCursor, error) {
 		return pageCursor{}, errBadCursor
 	}
 	c := pageCursor{
-		scope:        scope,
-		window:       rw,
-		dir:          j.Direction,
-		fromLast:     j.FromLast,
-		passedBefore: j.PassedBefore,
-		passedAfter:  j.PassedAfter,
-		padEdge:      edge,
-		moves:        j.Moves,
-		follow:       j.Follow,
-		start:        start,
-	}
-	if !c.edgeFits() || c.passedBefore < 0 || c.passedBefore > rw.counted(logline.Older) || c.passedAfter < 0 || c.passedAfter > rw.counted(logline.Newer) {
-		return pageCursor{}, errBadCursor
+		scope:  scope,
+		window: rw,
+		dir:    j.Direction,
+		moves:  j.Moves,
+		start:  start,
 	}
 	if len(j.Positions) > 0 {
 		c.positions = make(map[InstanceKey]position, len(j.Positions))
 	}
 	for _, pj := range j.Positions {
-		if pj.Ordinal == nil || !inBounds(&pj.Time) || !rw.reaches(pj.Time) || pj.Hole != nil && !validHole(*pj.Hole) {
+		if pj.Ordinal == nil || !inBounds(&pj.Time) || !rw.holds(pj.Time) || pj.Hole != nil && !validHole(*pj.Hole) {
 			return pageCursor{}, errBadCursor
 		}
 		p := position{
@@ -404,54 +358,6 @@ func (j cursorJSON) cursor() (pageCursor, error) {
 	return c, nil
 }
 
-// edge is the paddingEdge j spells in w, nil for none, checked: its line is a line of
-// its side that the first page's read could reach. That read takes a counted After no
-// farther than countedAfterEnd, so an edge past it would let a page show padding past
-// the count (G3).
-func (j *edgeJSON) edge(w resolvedWindow) (*paddingEdge, error) {
-	if j == nil {
-		return nil, nil
-	}
-	e := &paddingEdge{after: j.After}
-	dir := logline.Older
-	if e.after {
-		dir = logline.Newer
-	}
-	if j.Line == nil {
-		return e, nil
-	}
-	l := j.Line
-	if l.Ordinal == nil || l.Sum != nil || l.AtCut || l.Hole != nil || !inBounds(&l.Time) {
-		return nil, errBadCursor
-	}
-	e.line = &logline.Cursor{
-		Namespace: l.Namespace, PodName: l.Pod, ContainerName: l.Container,
-		ContainerID: l.ContainerID, Timestamp: l.Time.UTC(), Ordinal: *l.Ordinal,
-	}
-	if !e.line.IsLine() || w.sideOf(e.line.Timestamp.UnixNano()) != sideIn(dir) || e.after && e.line.Timestamp.After(w.countedAfterEnd()) {
-		return nil, errBadCursor
-	}
-	return e, nil
-}
-
-// edgeFits is whether c holds the padding edge the first page hands on (fromLast):
-// that of the counted padding it read behind it, and none where it read none. A
-// Before always finds its edge; an After still filling on a live window has none yet
-// (G5). Held, the edge bounds its padding in place of the count (countedIn).
-func (c pageCursor) edgeFits() bool {
-	behind := logline.Older
-	if c.fromLast {
-		behind = logline.Newer
-	}
-	switch {
-	case c.window.counted(behind) == 0:
-		return c.padEdge == nil
-	case c.padEdge == nil:
-		return behind == logline.Newer
-	}
-	return c.edgeToward(behind) != nil
-}
-
 // encode is c on the wire: its JSON, deflated, base64url with no padding. One window
 // named in two time zones encodes to one string.
 func (c pageCursor) encode() string {
@@ -469,25 +375,16 @@ func (c pageCursor) encode() string {
 func (c pageCursor) json() []byte {
 	w := c.window
 	j := cursorJSON{
-		SchemaVersion: pageCursorVersion, Scope: scopeJSONOf(c.scope), Direction: c.dir, FromLast: c.fromLast,
+		SchemaVersion: pageCursorVersion, Scope: scopeJSONOf(c.scope), Direction: c.dir,
 		Window: windowJSON{
 			Since: inUTC(w.Since), Until: inUTC(w.Until),
 			Before: paddingJSON(w.Before), After: paddingJSON(w.After),
 			ResolvedAt: w.resolvedAt.UTC(),
 		},
-		PassedBefore: c.passedBefore, PassedAfter: c.passedAfter, Moves: c.moves, Follow: c.follow,
+		Moves: c.moves,
 	}
 	if !c.start.At.IsZero() {
-		j.Start = &startJSON{At: c.start.At.Timestamp.UTC(), Inclusive: c.start.Inclusive}
-	}
-	if e := c.padEdge; e != nil {
-		j.PaddingEdge = &edgeJSON{After: e.after}
-		if l := e.line; l != nil {
-			j.PaddingEdge.Line = &positionJSON{
-				Namespace: l.Namespace, Pod: l.PodName, Container: l.ContainerName,
-				ContainerID: l.ContainerID, Time: l.Timestamp.UTC(), Ordinal: new(l.Ordinal),
-			}
-		}
+		j.Start = new(c.start.At.Timestamp.UTC())
 	}
 	keys := slices.SortedFunc(maps.Keys(c.positions), compareInstances)
 	for _, key := range keys {
@@ -572,25 +469,7 @@ func isCutPlace(c logline.Cursor) bool {
 	return c.IsLine()
 }
 
-// startFits is whether start is the one every page gives w going dir, the edge behind
-// it (edgeBehind).
+// startFits is whether start is the one every page gives w going dir: the edge behind it.
 func startFits(start logline.Bound, w resolvedWindow, dir logline.Direction) bool {
-	want := w.edgeBehind(dir)
-	return start.Inclusive == want.Inclusive && start.At.Timestamp.Equal(want.At.Timestamp)
-}
-
-// live is whether lines may still arrive inside the window at now: its end is open or
-// in the future, or its counted After still owes lines (owedIn), which the window
-// alone cannot tell (G5).
-func (c pageCursor) live(now time.Time) bool {
-	w := c.window
-	if w.After.Lines == 0 {
-		if end := w.end(); !end.At.IsZero() && !end.At.Timestamp.After(now) {
-			return false
-		}
-	} else if c.owedIn(logline.Newer) == 0 && (w.Until == nil || !w.Until.After(now)) {
-		// With an open Until the range ends before resolvedAt, which is never after now.
-		return false
-	}
-	return true
+	return start.At.Timestamp.Equal(w.edge(dir.Back()).At.Timestamp)
 }

@@ -140,7 +140,7 @@ func TestTheFileKeepsItsInvariantUnderSmallLimits(t *testing.T) {
 // (countedPager), checks the file after every page, rotates the logs the case rotates
 // and evicts chunks from the file between pages.
 func checkTheFileKeepsItsInvariant(t *testing.T, seed uint64, quota func(streams int) kubelet.Quota) {
-	g := newGen(seed, built)
+	g := newGen(seed, everything)
 	c := g.changingCase()
 	p := newServicePager(t, c.w, c.now)
 	p.svc.set.quota = quota(len(c.w.instances))

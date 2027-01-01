@@ -241,7 +241,7 @@ func (pq *pageQuery) holesLeft(place Page) []Notice {
 	if pq.cursor.dir == logline.Older {
 		ahead = place.Prev
 	}
-	start := pq.cursor.window.edgeBehind(logline.Newer).At
+	start := pq.cursor.window.start().At
 	left := func(h *logline.Gap) bool {
 		return h != nil && (start.IsZero() || !h.Before.Before(start.Timestamp))
 	}

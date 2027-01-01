@@ -141,3 +141,9 @@ func TestAPageReadOlderIsCutAtTheNearestStop(t *testing.T) {
 		assert.Equal(t, &mergePlace{rank: 1, pos: passedAt(6).Pos}, at)
 	})
 }
+
+// replacedAt is rr stopped Replaced at second s.
+func replacedAt(rr readerResult, s int) readerResult {
+	rr.stop = stop{kind: stopReplaced, edge: new(passedAt(s).Pos)}
+	return rr
+}
