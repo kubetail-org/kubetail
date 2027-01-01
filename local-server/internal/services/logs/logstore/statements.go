@@ -60,11 +60,11 @@ const (
 	stmtEvictChunk
 	stmtSelectChunkBounds
 	stmtSelectChunkEndingAt
+	stmtSelectChunk
 	stmtCloseOpenChunks
 	stmtCloseChunk
 	stmtStampChunks
 	stmtStreamExists
-	stmtChunkExists
 	stmtStreamBytes
 	stmtCandidates
 	stmtEmptyStreams
@@ -258,10 +258,10 @@ var statements = []sqlstmt.Statement{
 	stmtSelectChunkEndingAt: sqlstmt.OnBoth(`
 		SELECT ` + chunkColumns + ` FROM chunks
 		WHERE stream_id = ? AND pattern = '' AND to_ns = ? AND to_ord = ? AND is_open = 0`),
+	stmtSelectChunk:     sqlstmt.OnWriter(`SELECT ` + chunkColumns + ` FROM chunks WHERE id = ?`),
 	stmtCloseOpenChunks: sqlstmt.OnWriter(`UPDATE chunks SET is_open = 0 WHERE is_open = 1`),
 	stmtCloseChunk:      sqlstmt.OnWriter(`UPDATE chunks SET is_open = 0 WHERE id = ?`),
 	stmtStreamExists:    sqlstmt.OnWriter(`SELECT 1 FROM streams WHERE id = ?`),
-	stmtChunkExists:     sqlstmt.OnWriter(`SELECT 1 FROM chunks WHERE id = ?`),
 	stmtStreamBytes:     sqlstmt.OnReader(`SELECT stream_id, sum(byte_count) FROM chunks GROUP BY stream_id`),
 	// A never-read chunk goes before a read one: the oldest line first among the
 	// never-read, the oldest stamp first among the read.

@@ -16,7 +16,6 @@ package logstore
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -223,12 +222,9 @@ func writeBatches(ctx context.Context, st stmts, ret Retention, tails map[*Tail]
 			b.lines = nil
 		}
 		if s.chunk != nil {
-			gone, err := chunkGone(ctx, st, s.chunk.ID)
-			if err != nil {
+			var err error
+			if s, err = reloadChunk(ctx, st, s); err != nil {
 				return nil, err
-			}
-			if gone {
-				s = tailState{}
 			}
 		}
 		if len(b.lines) > 0 {
@@ -279,16 +275,28 @@ func writeBatches(ctx context.Context, st stmts, ret Retention, tails map[*Tail]
 	return streams, nil
 }
 
-// chunkGone is whether the chunk id has left the file. dropUnproven deletes a tail's open
-// chunk with its lines, so the tail goes on in a chunk of its own: extending the deleted
-// one would claim the lines it lost.
-func chunkGone(ctx context.Context, st stmts, id int64) (bool, error) {
-	var one int
-	err := st.QueryRow(ctx, stmtChunkExists, id).Scan(&one)
-	if errors.Is(err, sql.ErrNoRows) {
-		return true, nil
+// reloadChunk is s with its chunk as the file now holds it. Between the tail's writes,
+// a fill that replaces a timestamp can move the chunk's start past it or delete the
+// chunk (clearTimestamp), and dropUnproven can delete it with its lines: extending the
+// copy s holds would write into whatever now starts where it did, leave a moved chunk
+// open, or claim the lines a deleted one lost. A tail whose chunk is gone goes on in a
+// chunk of its own. So does one whose chunk's end a replacement pulled back
+// (stmtEndChunksBefore): a link from the next chunk to the new end would claim the
+// replaced lines between them, which no eviction of the replacement would then reveal.
+func reloadChunk(ctx context.Context, st stmts, s tailState) (tailState, error) {
+	chunks, err := queryChunks(ctx, st, stmtSelectChunk, s.chunk.ID)
+	if err != nil {
+		return s, err
 	}
-	return false, err
+	if len(chunks) == 0 {
+		return tailState{}, nil
+	}
+	if chunks[0].To.Compare(s.chunk.To) < 0 {
+		_, err := st.Exec(ctx, stmtCloseChunk, s.chunk.ID)
+		return tailState{}, err
+	}
+	s.chunk = &chunks[0]
+	return s, nil
 }
 
 // linesThrough is lines, oldest first, up to the last at or before ts.

@@ -363,6 +363,90 @@ func TestATailKeepsAFillsLaterEndOnItsRow(t *testing.T) {
 	assert.Equal(t, []Chunk{chunk(at(1, 0), at(4, 0))}, chunksOfStream(t, s, id))
 }
 
+// A fill that replaces a timestamp moves a tail's open chunk past it, deletes a chunk
+// that holds nothing else, or pulls a chunk's end back before it: the tail goes on from
+// the chunk as the file holds it, or in a chunk of its own linked to nothing, and its
+// close closes what it wrote.
+func TestATailGoesOnPastATimestampAFillReplaced(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		written, closing []Line
+		want             []Chunk
+	}{
+		"moved": {
+			written: lines(at(2, 0), at(3, 0)), closing: lines(at(4, 0)),
+			want: []Chunk{replaced(chunk(at(2, 0), at(2, 0))), chunk(at(3, 0), at(4, 0))},
+		},
+		"deleted": {
+			written: lines(at(2, 0)), closing: lines(at(3, 0)),
+			want: []Chunk{replaced(chunk(at(2, 0), at(2, 0))), chunk(at(3, 0), at(3, 0))},
+		},
+		"shortened": {
+			written: lines(at(1, 0), at(2, 0)), closing: lines(at(3, 0)),
+			want: []Chunk{atBeginning(chunk(at(1, 0), at(1, 0))), replaced(chunk(at(2, 0), at(2, 0))), chunk(at(3, 0), at(3, 0))},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s, tick := newWriterStore(t, testRetention)
+			id := streamOf(t, s)
+			pings := subscribe(t, s, id)
+			tail := openTail(t, s, id, nil, true)
+			require.NoError(t, tail.Write(t.Context(), tc.written))
+			fire(t, tick)
+			testutil.Recv(t, pings, "the batch's ping")
+
+			write(t, s, Fill{Stream: id, Lines: lines(at(2, 0)), Replace: true})
+			require.NoError(t, tail.Close(t.Context(), tc.closing))
+
+			assert.Equal(t, tc.want, chunksOfStream(t, s, id))
+		})
+	}
+}
+
+// A tail whose chunk's end a replacement pulled back fails when the file refuses that
+// chunk's close.
+func TestATailFailsWhenTheFileRefusesItsShortenedChunksClose(t *testing.T) {
+	t.Parallel()
+	s, tick := newWriterStore(t, testRetention)
+	id := streamOf(t, s)
+	pings := subscribe(t, s, id)
+	tail := openTail(t, s, id, nil, false)
+	require.NoError(t, tail.Write(t.Context(), lines(at(1, 0), at(2, 0))))
+	fire(t, tick)
+	testutil.Recv(t, pings, "the batch's ping")
+	write(t, s, Fill{Stream: id, Lines: lines(at(2, 0)), Replace: true})
+	refuseClose(t, s)
+
+	require.NoError(t, tail.Write(t.Context(), lines(at(3, 0))))
+	fire(t, tick)
+	testutil.Wait(t, tail.Failed(), "the tail's failure")
+
+	assert.ErrorContains(t, tail.Err(), "refused")
+}
+
+// A fill can bring a tail's open row to ChunkBytes through lines the tail has yet to hand
+// over: the tail's copies of them open no chunk, and its next line opens one linked to
+// the row's end.
+func TestATailOpensNoChunkAtALineItsRowHolds(t *testing.T) {
+	t.Parallel()
+	ret := testRetention
+	ret.ChunkBytes = 2
+	s, tick := newWriterStore(t, ret)
+	id := streamOf(t, s)
+	pings := subscribe(t, s, id)
+	tail := openTail(t, s, id, nil, false)
+	require.NoError(t, tail.Write(t.Context(), lines(at(1, 0))))
+	fire(t, tick)
+	testutil.Recv(t, pings, "the batch's ping")
+	write(t, s, Fill{Stream: id, Lines: lines(at(1, 0), at(2, 0))})
+	testutil.Recv(t, pings, "the fill's ping")
+
+	require.NoError(t, tail.Close(t.Context(), lines(at(2, 0), at(3, 0))))
+
+	assert.Equal(t, []Chunk{chunk(at(1, 0), at(2, 0)), linked(chunk(at(3, 0), at(3, 0)), at(2, 0))}, chunksOfStream(t, s, id))
+}
+
 // A tail answers the last line that has landed, from before the commit's ping and
 // past its close.
 func TestATailAnswersWhatItCommitted(t *testing.T) {
