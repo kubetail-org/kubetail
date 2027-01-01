@@ -35,15 +35,17 @@ func trimFinished(ctx context.Context, st stmts, id int64) (cut int64, trimmed b
 // restart is one restart of a container, by the ids of its instances before and after.
 type restart struct{ namespace, podName, containerName, lastID, currentID string }
 
-// dropUnproven drops, from the last instance of r when it finished in the second the
-// current one started in, what the current one may have written there. Both wrote in that
-// second, so a line's moment cannot tell them apart. A chunk is one instance's: one that
-// starts before the second is the last instance's own, and one that starts inside it goes,
-// for a read of the previous log to bring back what was. at_end goes too, since the end a
-// read reached may be the current instance's.
+// dropUnproven drops, from the last instance of r when the current one started in or
+// before the second the last one finished in, what the current one may have written
+// from the second it started in. Both wrote there, so a line's moment cannot tell them
+// apart: in one second, or from an earlier one when the node's clock was set back between
+// them. A chunk is one instance's: one that starts before the second is the last
+// instance's own, and one that starts in or past it goes, for a read of the previous log
+// to bring back what was. at_end goes too, since the end a read reached may be the current
+// instance's.
 func dropUnproven(ctx context.Context, st stmts, r restart) error {
-	var id, finishedAt int64
-	err := st.QueryRow(ctx, stmtSelectRestart, r.namespace, r.podName, r.containerName, r.lastID, r.currentID).Scan(&id, &finishedAt)
+	var id, startedAt int64
+	err := st.QueryRow(ctx, stmtSelectRestart, r.namespace, r.podName, r.containerName, r.lastID, r.currentID).Scan(&id, &startedAt)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return nil
@@ -51,7 +53,7 @@ func dropUnproven(ctx context.Context, st stmts, r restart) error {
 		return err
 	}
 	for _, stmt := range []stmtID{stmtDropUnprovenLines, stmtDropUnprovenChunks} {
-		if _, err := st.Exec(ctx, stmt, id, startOfSecond(finishedAt)); err != nil {
+		if _, err := st.Exec(ctx, stmt, id, startOfSecond(startedAt)); err != nil {
 			return err
 		}
 	}
@@ -85,7 +87,7 @@ func FinishedBy(finishedAt int64) int64 { return startOfSecond(finishedAt) + int
 // whether it removed anything. The cut is FinishedBy: the lines past it, which the next instance wrote under a lagging mirror's id, go, and the
 // chunks are cut to the last line left. A trim that removed anything clears at_end,
 // since the end that read reached was the next instance's. What the next instance wrote
-// inside that second is dropUnproven's.
+// inside that second, or from an earlier one on a clock set back, is dropUnproven's.
 func trim(ctx context.Context, st stmts, id, finishedAt int64) (bool, error) {
 	cut := FinishedBy(finishedAt) - 1
 	removed := int64(0)

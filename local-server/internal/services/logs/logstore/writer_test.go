@@ -591,6 +591,28 @@ func TestATailPastARestartInsideTheFinishSecondKeepsWhatAFillRead(t *testing.T) 
 	assert.Equal(t, []Chunk{ended(chunk(at(5, 0), at(5, 0)))}, chunksOfStream(t, s, id))
 }
 
+// A tail whose open chunk a restart on a clock set back dropped goes on in a chunk of its
+// own: the dropped one's start, beginning and lines stay gone, so a page reads them again.
+func TestATailGoesOnPastItsDroppedChunkInAChunkOfItsOwn(t *testing.T) {
+	t.Parallel()
+	s, tick := newWriterStore(t, testRetention)
+	rows := restarted(3)
+	ids, err := s.PutStreams(t.Context(), rows[:1])
+	require.NoError(t, err)
+	pings := subscribe(t, s, ids[0])
+	tail := openTail(t, s, ids[0], nil, true)
+	require.NoError(t, tail.Write(t.Context(), lines(halfPast(3, 0), at(4, 0))))
+	fire(t, tick)
+	testutil.Recv(t, pings, "the first batch's ping")
+	_, err = s.PutStreams(t.Context(), rows)
+	require.NoError(t, err)
+
+	require.NoError(t, tail.Close(t.Context(), lines(halfPast(4, 0))))
+
+	assert.Equal(t, []Pos{halfPast(4, 0)}, positions(t, s, ids[0]))
+	assert.Equal(t, []Chunk{chunk(halfPast(4, 0), halfPast(4, 0))}, chunksOfStream(t, s, ids[0]))
+}
+
 // A refused batch counts for nothing beside one that lands: no ping, and no bytes toward
 // the janitor's next sweep.
 func TestARefusedBatchIsNotCountedAsWritten(t *testing.T) {
@@ -668,6 +690,25 @@ func TestATailsWriteTheFileRefusesFailsTheTail(t *testing.T) {
 			assert.Empty(t, positions(t, s, ids[0]))
 		})
 	}
+}
+
+// A tail whose file cannot look up the chunk it holds fails.
+func TestATailFailsWhenTheFileCannotLookUpItsChunk(t *testing.T) {
+	t.Parallel()
+	s, tick := newWriterStore(t, testRetention)
+	id := streamOf(t, s)
+	pings := subscribe(t, s, id)
+	tail := openTail(t, s, id, nil, false)
+	require.NoError(t, tail.Write(t.Context(), lines(at(1, 0))))
+	fire(t, tick)
+	testutil.Recv(t, pings, "the first batch's ping")
+	alter(t, s, `DROP TABLE chunks`)
+
+	require.NoError(t, tail.Write(t.Context(), lines(at(2, 0))))
+	fire(t, tick)
+	testutil.Wait(t, tail.Failed(), "the tail's failure")
+
+	assert.ErrorContains(t, tail.Err(), "no such table")
 }
 
 // A close whose write the file never answers, since the file closed first, answers

@@ -16,6 +16,7 @@ package logstore
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -221,6 +222,15 @@ func writeBatches(ctx context.Context, st stmts, ret Retention, tails map[*Tail]
 			// its chunk.
 			b.lines = nil
 		}
+		if s.chunk != nil {
+			gone, err := chunkGone(ctx, st, s.chunk.ID)
+			if err != nil {
+				return nil, err
+			}
+			if gone {
+				s = tailState{}
+			}
+		}
 		if len(b.lines) > 0 {
 			from := b.lines[0].Pos
 			if s.chunk != nil {
@@ -267,6 +277,18 @@ func writeBatches(ctx context.Context, st stmts, ret Retention, tails map[*Tail]
 		}
 	}
 	return streams, nil
+}
+
+// chunkGone is whether the chunk id has left the file. dropUnproven deletes a tail's open
+// chunk with its lines, so the tail goes on in a chunk of its own: extending the deleted
+// one would claim the lines it lost.
+func chunkGone(ctx context.Context, st stmts, id int64) (bool, error) {
+	var one int
+	err := st.QueryRow(ctx, stmtChunkExists, id).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return true, nil
+	}
+	return false, err
 }
 
 // linesThrough is lines, oldest first, up to the last at or before ts.

@@ -64,6 +64,7 @@ const (
 	stmtCloseChunk
 	stmtStampChunks
 	stmtStreamExists
+	stmtChunkExists
 	stmtStreamBytes
 	stmtCandidates
 	stmtEmptyStreams
@@ -194,11 +195,13 @@ var statements = []sqlstmt.Statement{
 		)
 		WHERE stream_id = ?1 AND to_ns > ?2`),
 	stmtClearAtEnd: sqlstmt.OnWriter(`UPDATE chunks SET at_end = 0 WHERE stream_id = ?`),
-	// The container's last instance, when it finished in the second its current one started in.
+	// The container's last instance, and when its current one started, when that was in or
+	// before the second the last one finished in: in an earlier second, the node's clock
+	// was set back.
 	stmtSelectRestart: sqlstmt.OnWriter(`
-		SELECT l.id, l.finished_at FROM streams l JOIN streams c
+		SELECT l.id, c.started_at FROM streams l JOIN streams c
 			ON c.namespace = l.namespace AND c.pod_name = l.pod_name AND c.container_name = l.container_name
-				AND c.started_at / 1000000000 = l.finished_at / 1000000000
+				AND c.started_at / 1000000000 <= l.finished_at / 1000000000
 		WHERE l.namespace = ?1 AND l.pod_name = ?2 AND l.container_name = ?3 AND l.container_id = ?4 AND c.container_id = ?5`),
 	// Whether a later instance started in the second p finished in. Two that started in one
 	// second go by id, since the file holds the earlier first, and so does a p whose start is
@@ -258,6 +261,7 @@ var statements = []sqlstmt.Statement{
 	stmtCloseOpenChunks: sqlstmt.OnWriter(`UPDATE chunks SET is_open = 0 WHERE is_open = 1`),
 	stmtCloseChunk:      sqlstmt.OnWriter(`UPDATE chunks SET is_open = 0 WHERE id = ?`),
 	stmtStreamExists:    sqlstmt.OnWriter(`SELECT 1 FROM streams WHERE id = ?`),
+	stmtChunkExists:     sqlstmt.OnWriter(`SELECT 1 FROM chunks WHERE id = ?`),
 	stmtStreamBytes:     sqlstmt.OnReader(`SELECT stream_id, sum(byte_count) FROM chunks GROUP BY stream_id`),
 	// A never-read chunk goes before a read one: the oldest line first among the
 	// never-read, the oldest stamp first among the read.
