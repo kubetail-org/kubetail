@@ -258,16 +258,20 @@ func (h *Handle) atFollow(ctx context.Context, d Demand) (Outcome, bool, error) 
 	// read is the follow's read the demand last looked at.
 	var read *followRead
 	for {
-		// A demand whose ctx has ended gets no answer, whatever the follow would give.
-		if ctx.Err() != nil {
-			return Outcome{}, true, h.s.reg.callerEnded(ctx)
-		}
 		// The registry's cause is there as its close begins, or its file's: the syncer
 		// ends some time after, and the bus's receivers learn of a closed file later
 		// still.
 		v.ended = h.s.reg.Cause()
 		l := f.look()
 		v.connected, v.since, v.held, v.failure = l.connected, l.since, l.held, l.failure
+		// The demand relies on the follow's read, so another server the follow met is
+		// one its caller met. Noted before the caller's end is read: a cancel that
+		// comes as the follow publishes it does not hide it.
+		h.caller.Move.Note(l.failure)
+		// A demand whose ctx has ended gets no answer, whatever the follow would give.
+		if ctx.Err() != nil {
+			return Outcome{}, true, h.s.reg.callerEnded(ctx)
+		}
 		// Checked after the look: a follow takes itself from its syncer before it
 		// publishes its last view, so no answer is of an ended follow.
 		if h.s.follow.Load() != f {

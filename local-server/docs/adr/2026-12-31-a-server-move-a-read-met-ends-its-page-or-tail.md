@@ -23,6 +23,10 @@ The read's own error did not reliably carry the move. Examples:
 - A tail gets a 401 on one pod and the move on another. It kept only the first fatal failure, so
   it ended as unauthorized.
 - A quiet follow never locates again, so it stayed open on the new server.
+- A tail's follow meets the move, and the tail's watch ends before its loop looks at the follow.
+  The tail ended by the watch.
+- A page waits on a tail's follow for its lines. The follow meets the move, and the page's wait
+  runs out. The page named the stream as one it could not read, and answered.
 
 Each was a separate place where another ending won, and each new exit of a read could add one.
 
@@ -41,8 +45,12 @@ ends. The read's error does not have to carry it.
   has one (`Claim.Move`), and a page or a tail has one claim.
 - A move is noted at its two sources. `Claim.Get` notes a connection that `ConnFor` refuses. A
   resolve pinned to the server notes the other: the syncer's locate for a caller's demand or probe
-  (`syncer.locate`, through `logsync.Caller.Move`) and a tail's own resolve. A tail also notes a
-  follow's fatal failure where it reads one.
+  (`syncer.locate`, through `logsync.Caller.Move`) and a tail's own resolve.
+- A follow reads over a claim of its own, so its move is not on its callers' records. The follow
+  reads its claim's record after each try and ends by it (`FollowState.EndedBy`), whatever the try
+  answered: a wait that ran out, or a writer that failed, can end the try first. Its callers note
+  the move from the follow's state: a demand that waits on the follow (`atFollow`), a tail as it
+  ends (`endingAtClose`), and a tail that lets go of a follow its loop never took (`releaseNow`).
 - A page reads the record as `Fetch` returns, and fails with it in place of any answer or error.
 - A tail reads it in its live loop (`ServerMove.Done`) and in `tail.end`, which sends what the
   tail holds and ends as revoked. `endingAtClose` ranks it above the close's cause and
@@ -59,8 +67,9 @@ Two endings rank above a move, because no caller reads the answer:
 - **A tail's own cancel, and the service's close under a tail.** A cancelled tail sends no frame.
 - **A follow that stops.** A follow reads over its own claim, for whoever holds it. It stops when
   its last holder has gone or its registry closes, and nobody reads a failure it meets then. A
-  move it meets while it runs ends it (`FollowState.EndedBy`), and its tails end by that. A quiet
-  follow checks the mirror every `Timing.Steady`, and a move found there ends it too.
+  move it meets while it runs ends it (`FollowState.EndedBy`), and its tails and the pages that
+  waited on it end by that. A quiet follow checks the mirror every `Timing.Steady`, and a move
+  found there ends it too.
 
 ## Alternatives considered
 
@@ -84,5 +93,7 @@ Two endings rank above a move, because no caller reads the answer:
   the read's error carries it.
 - A page that would have answered is now refused when one of its reads met a move and went on, as
   in the stale-status example above.
-- A follow's move reaches a tail only through the follow's state. A tail whose file closes in the
-  same moment as its follow meets a move ends by the close. Its caller's next open meets the move.
+- A follow's move reaches its callers only through the follow's state, so each caller must look. A
+  new way for a tail to let a follow go, or for a read to rely on one, notes `EndedBy`.
+- A page that waited on a follow is refused when that follow met a move, though no read of the
+  page's own did.

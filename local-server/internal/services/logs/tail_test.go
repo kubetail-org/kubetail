@@ -458,13 +458,16 @@ func TestATailWhoseCacheIsClearedWhileProbingExcludesNoInstance(t *testing.T) {
 	assert.Empty(t, tl.excluded)
 }
 
-// A tail whose probe meets another server is refused its open with that.
+// A tail whose probe meets another server is refused its open with that, though its
+// context ended in the same moment and the probe answered the cancel.
 func TestATailWhoseProbeMeetsAnotherServerIsRefusedItsOpen(t *testing.T) {
 	t.Parallel()
 	svc, f := serviceOver(t, sharedMirror(t), twoWebs())
-	f.lease.serverUID = "uid-2"
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	f.lease.serverUID, f.lease.asked = "uid-2", cancel
 
-	_, err := svc.TailFromCursor(t.Context(), "7", TailRequest{Scope: webScope, Since: timeAt(0)})
+	_, err := svc.TailFromCursor(ctx, "7", TailRequest{Scope: webScope, Since: timeAt(0)})
 
 	assert.ErrorIs(t, err, cluster.ErrIdentityMismatch)
 }

@@ -162,12 +162,12 @@ func (s *Service) registry(id cluster.ClusterID, cacheID cluster.ClusterCacheID,
 // openBackend is how a registry's follows claim cluster id, pinned to serverUID: a claim
 // that watches the cluster's record and is revoked when Kubetail stops connecting.
 func (s *Service) openBackend(id cluster.ClusterID, serverUID string) logsync.OpenBackend {
-	return func(ctx context.Context) (kubelet.Backend, func(), error) {
+	return func(ctx context.Context) (logsync.FollowClaim, error) {
 		claim, err := kubelet.Open(ctx, s.clusters, id, serverUID, s.set.retry)
 		if err != nil {
-			return nil, nil, err
+			return logsync.FollowClaim{}, err
 		}
-		return kubelet.New(claim.Get), claim.Close, nil
+		return logsync.FollowClaim{Backend: kubelet.New(claim.Get), Move: &claim.Move, Release: claim.Close}, nil
 	}
 }
 

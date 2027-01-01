@@ -222,7 +222,7 @@ func (h *Handle) Follow(ctx context.Context, from *Edge) (*Following, error) {
 			return nil, reg.callerEnded(ctx)
 		}
 	}
-	b, release, err := reg.open(ctx)
+	claim, err := reg.open(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("logsync: claiming the cluster for a follow: %w", err)
 	}
@@ -230,21 +230,21 @@ func (h *Handle) Follow(ctx context.Context, from *Edge) (*Following, error) {
 	// serving sampled since with no follow, and has no bound at a follow's start: one
 	// published beside it could commit lines the fill then reads again.
 	var f *follow
-	if ended := s.turn(ctx, func() { f, err = s.startFollow(ctx, from, b, release) }); ended != nil {
+	if ended := s.turn(ctx, func() { f, err = s.startFollow(ctx, from, claim) }); ended != nil {
 		err = ended
 	}
 	if err != nil {
-		release()
+		claim.Release()
 		return nil, err
 	}
 	h.holdFollow(f, 1)
 	return &Following{f: f, h: h}, nil
 }
 
-// startFollow starts a follow of the syncer's instance over b and publishes it, with
-// one holder. The follow's run gives the claim back through release; a start that
-// fails leaves it to the caller.
-func (s *syncer) startFollow(ctx context.Context, from *Edge, b kubelet.Backend, release func()) (*follow, error) {
+// startFollow starts a follow of the syncer's instance over claim and publishes it,
+// with one holder. The follow's run gives the claim back; a start that fails leaves it
+// to the caller.
+func (s *syncer) startFollow(ctx context.Context, from *Edge, claim FollowClaim) (*follow, error) {
 	reg := s.reg
 	p, prev, err := s.followStart(ctx, from)
 	if err != nil {
@@ -286,8 +286,8 @@ func (s *syncer) startFollow(ctx context.Context, from *Edge, b kubelet.Backend,
 		// release returns with neither held.
 		defer close(f.done)
 		defer s.letGo()
-		defer release()
-		f.run(runCtx, s, b)
+		defer claim.Release()
+		f.run(runCtx, s, claim)
 	})
 	return f, nil
 }
@@ -393,19 +393,24 @@ const (
 // errFollowEnded is a follow's GET that ended clean while its instance runs on.
 var errFollowEnded = errors.New("logsync: the cluster ended the follow of a running container")
 
-// run is the follow's read over b and its tries, until its grace runs out, its writer
+// run is the follow's read over claim and its tries, until its grace runs out, its writer
 // falls behind in the grace, its instance finishes or moves, or a failure is one no try
-// mends. An ended follow is the syncer's no longer: its stretch is a demand's, and the
-// next caller starts another.
-func (f *follow) run(ctx context.Context, s *syncer, b kubelet.Backend) {
+// mends. Another server the claim met is one, whatever the try made of its GET:
+// a wait that ran out or a failed writer can end the try first. An ended follow is the
+// syncer's no longer: its stretch is a demand's, and the next caller starts another.
+func (f *follow) run(ctx context.Context, s *syncer, claim FollowClaim) {
 	defer f.leave(s)
 	defer f.closeTail(s)
 	defer f.setConnected(false)
 	defer f.markEnding(s)
 	for {
-		end, err := f.try(ctx, s, b)
+		end, err := f.try(ctx, s, claim.Backend)
 		var wait time.Duration
-		switch {
+		switch moved := claim.Move.Err(); {
+		case moved != nil:
+			f.markEnding(s)
+			f.failed(moved, moved)
+			return
 		case end == tryEnded:
 			return
 		case end == tryRefused:

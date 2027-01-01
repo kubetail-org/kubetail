@@ -17,6 +17,7 @@ package logsync
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -25,6 +26,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/testutil"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/kubelet"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstest"
@@ -543,6 +545,25 @@ func TestADemandAtADisconnectedFollowFailsAfterItsTries(t *testing.T) {
 	assert.Empty(t, b.Requests())
 }
 
+// A demand that waits on a follow another server failed notes it for its caller: the
+// demand's own failure names only a read that failed.
+func TestADemandAtAFollowThatMetAnotherServerNotesItForItsCaller(t *testing.T) {
+	t.Parallel()
+	started, fire := make(chan time.Duration, 1), make(chan time.Time, 1)
+	reg, row, h := followed(t, web1Backend(), Tries{}, timers(started, fire))
+	var move kubelet.ServerMove
+	h.caller.Move = &move
+	f := webOneFollowedFrom30(t, reg, row, h)
+	setState(f, FollowState{Failure: fmt.Errorf("reading: %w", cluster.ErrIdentityMismatch)})
+	fire <- time.Now()
+
+	o, err := h.Cover(t.Context(), newerFrom(40))
+	require.NoError(t, err)
+
+	assert.Equal(t, Failed, o.Ending)
+	assert.ErrorIs(t, move.Err(), cluster.ErrIdentityMismatch)
+}
+
 // A demand with no tries at a follow not yet connected fails with no wait.
 func TestADemandWithNoTriesAtAnUnconnectedFollowFailsAtOnce(t *testing.T) {
 	t.Parallel()
@@ -631,6 +652,27 @@ func TestADemandWaitingOnADisconnectedFollowEndsWithItsContext(t *testing.T) {
 	cancel()
 
 	assert.ErrorIs(t, testutil.Recv(t, done, "the demand's end").err, context.Canceled)
+}
+
+// A demand cancelled as its follow meets another server still notes it for its caller,
+// whose page or tail ends by it ahead of the cancel.
+func TestADemandCancelledAtAFollowThatMetAnotherServerNotesItForItsCaller(t *testing.T) {
+	t.Parallel()
+	started := make(chan time.Duration)
+	reg, row, h := followed(t, web1Backend(), PageTries, timers(started, nil))
+	var move kubelet.ServerMove
+	h.caller.Move = &move
+	f := webOneFollowedFrom30(t, reg, row, h)
+	setState(f, FollowState{})
+	ctx, cancel := context.WithCancel(t.Context())
+
+	done := covering(ctx, h, newerFrom(40))
+	testutil.Recv(t, started, "the demand's wait")
+	setState(f, FollowState{Failure: fmt.Errorf("reading: %w", cluster.ErrIdentityMismatch)})
+	cancel()
+
+	assert.ErrorIs(t, testutil.Recv(t, done, "the demand's end").err, context.Canceled)
+	assert.ErrorIs(t, move.Err(), cluster.ErrIdentityMismatch)
 }
 
 // A demand waiting on a disconnected follow fails when the registry closes.

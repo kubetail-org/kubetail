@@ -273,7 +273,9 @@ func (c outageCluster) locate(_ context.Context, inst logsync.Instance) (kubelet
 func outageRegistry(t *testing.T, file *logstore.Store, c outageCluster, timing logsync.Timing) *logsync.Registry {
 	t.Helper()
 	backend := kubelet.New(c.get)
-	open := func(context.Context) (kubelet.Backend, func(), error) { return backend, func() {}, nil }
+	open := func(context.Context) (logsync.FollowClaim, error) {
+		return logsync.FollowClaim{Backend: backend, Release: func() {}}, nil
+	}
 	reg := logsync.NewRegistry(file, c.locate, open, timing)
 	t.Cleanup(func() { _ = reg.Close() })
 	return reg
