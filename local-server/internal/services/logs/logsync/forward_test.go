@@ -28,6 +28,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/kubelet"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstest"
@@ -802,13 +803,13 @@ func TestALogThatMovedNoLongerServesAsRead(t *testing.T) {
 			locate := func(context.Context, Instance) (kubelet.Log, bool, error) { return previous, located, nil }
 			reg, row := testRegistry(t, noJanitor, locate)
 
-			err := newSyncer(reg, row, web1).servesAsRead(t.Context(), web1Log)
+			err := newSyncer(reg, row, web1).servesAsRead(t.Context(), nil, web1Log)
 
 			assert.ErrorIs(t, err, ErrMoved)
 		})
 	}
 	reg, row := testRegistry(t, noJanitor, servesWeb1)
-	assert.NoError(t, newSyncer(reg, row, web1).servesAsRead(t.Context(), web1Log))
+	assert.NoError(t, newSyncer(reg, row, web1).servesAsRead(t.Context(), nil, web1Log))
 }
 
 // A demand from 10:00:00 over 200 lines whose query's bytes run out part way ends Cut
@@ -1225,4 +1226,25 @@ func TestADemandPastAFinishedInstancesEndSendsNoRequest(t *testing.T) {
 
 	assert.Equal(t, Outcome{Ending: Covered}, o)
 	assert.Len(t, b.Requests(), 1)
+}
+
+// A locate that answers another server is kept for the demand's caller, though the
+// read that asked drops it: a status is then taken as not answering for the instance.
+// A follow's locate, which has no caller, is kept for none.
+func TestALocateThatAnswersAnotherServerIsKeptForItsCaller(t *testing.T) {
+	t.Parallel()
+	moved := fmt.Errorf("resolving: %w", cluster.ErrIdentityMismatch)
+	reg, row := testRegistry(t, noJanitor, func(context.Context, Instance) (kubelet.Log, bool, error) {
+		return kubelet.Log{}, false, moved
+	})
+	var move kubelet.ServerMove
+	h, err := reg.Handle(row, web1, Caller{Move: &move})
+	require.NoError(t, err)
+	t.Cleanup(h.Release)
+
+	assert.False(t, h.s.answersInstance(t.Context(), nil, web1Log))
+	require.NoError(t, move.Err())
+	assert.False(t, h.s.answersInstance(t.Context(), h, web1Log))
+
+	assert.Equal(t, moved, move.Err())
 }

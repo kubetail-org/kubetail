@@ -61,6 +61,9 @@ type Caller struct {
 	DemandLimits func() *kubelet.Limits
 	// Tries is how a failed read is tried again.
 	Tries Tries
+	// Move is where a locate for the caller's demand or probe notes that the cluster
+	// is on another server (syncer.locate), nil to note nowhere.
+	Move *kubelet.ServerMove
 }
 
 // demandLimits is the limits one demand of c reads under.
@@ -81,18 +84,18 @@ type syncer struct {
 	reg  *Registry
 	row  int64
 	inst Instance
-	// handles counts the handles not yet released, and the follow until it ends, under
+	// holds counts the handles not yet released, and the follow until it ends, under
 	// reg.mu. A syncer with none removes itself from the registry under reg.mu, so no
 	// caller takes it as it ends, and one that a caller took meanwhile goes on.
-	handles int
-	queue   chan request
+	holds int
+	queue chan request
 	// turns are run on the loop, each between two requests.
 	turns chan func()
-	// idle is told when the last handle is released: run then ends unless a caller
-	// has taken another.
+	// idle is told when the last hold is let go: run then ends unless a caller has
+	// taken another.
 	idle chan struct{}
 	// follow is the instance's live read, nil with none. It is stored under reg.mu,
-	// beside handles, and read with no lock. followTurn, held while it holds a value,
+	// beside holds, and read with no lock. followTurn, held while it holds a value,
 	// makes its starts and its end for want of a holder one at a time: a caller that
 	// comes during a start joins it, and one that comes as it ends starts another once
 	// its chunk has closed. A start waits for it under its ctx, then for a follow
@@ -190,7 +193,7 @@ func (s *syncer) serve(ctx context.Context, req request) (a answer) {
 	defer cancel()
 	defer context.AfterFunc(ctx, cancel)()
 	a.o, a.err = s.tried(readCtx, req.h, req.d)
-	if a.err != nil && s.reg.cause() != nil {
+	if a.err != nil && s.reg.Cause() != nil {
 		// The registry's close or the file's cut the read, whatever its caller did.
 		a.err = s.reg.endedBy(a.err)
 	}
@@ -458,8 +461,8 @@ func (h *Handle) Release() {
 func (s *syncer) letGo() {
 	s.reg.mu.Lock()
 	defer s.reg.mu.Unlock()
-	s.handles--
-	if s.handles == 0 {
+	s.holds--
+	if s.holds == 0 {
 		select {
 		case s.idle <- struct{}{}:
 		default:

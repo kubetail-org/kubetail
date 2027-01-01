@@ -26,6 +26,7 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/testutil"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/kubelet"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstore"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/refusal"
 )
 
@@ -41,6 +42,7 @@ func TestARegistrysContextEndsWithItsClose(t *testing.T) {
 	}{
 		{"with a cause", func(r *Registry) error { return r.CloseWith(boom) }, boom},
 		{"with none", (*Registry).Close, errClosing},
+		{"with a bare cancel", func(r *Registry) error { return r.CloseWith(context.Canceled) }, context.Canceled},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -51,21 +53,35 @@ func TestARegistrysContextEndsWithItsClose(t *testing.T) {
 			require.NoError(t, tc.close(reg))
 
 			testutil.WaitClosed(t, reg.Context().Done(), "the registry's context")
-			assert.Equal(t, tc.want, context.Cause(reg.Context()))
+			assert.Equal(t, tc.want, reg.Cause())
 		})
 	}
 }
 
-// fileClosedRegistry is a registry whose file has closed and whose own context has not
-// learned of it yet: the watch runs some time after the close.
-func fileClosedRegistry() *Registry {
-	closed, cancel := context.WithCancel(context.Background())
-	cancel()
-	return &Registry{ctx: context.Background(), fileCtx: closed}
+// A registry's context ends with its file's, in the same step, so a closed file leaves
+// no registry that still starts a syncer. Nor does a registry made over a closed file.
+func TestARegistrysContextEndsWithItsFile(t *testing.T) {
+	t.Parallel()
+	file, _ := testFile(t, noJanitor)
+	reg := NewRegistry(file, nil, nil, Timing{})
+	t.Cleanup(func() { _ = reg.Close() })
+	require.NoError(t, reg.Context().Err())
+
+	require.NoError(t, file.Close())
+
+	assert.Error(t, reg.Context().Err())
+	assert.Equal(t, errFileClosed, reg.Cause())
+	assert.Equal(t, errFileClosed, NewRegistry(file, nil, nil, Timing{}).Cause())
 }
 
-// A closed file refuses a handle at once, before the registry's context has ended.
-func TestAClosedFileRefusesAHandleBeforeTheRegistryLearnsOfIt(t *testing.T) {
+// fileClosedRegistry is a registry whose file has closed under it: its context ended
+// as the file's did, with no cause.
+func fileClosedRegistry() *Registry {
+	return &Registry{ctx: closedContext(logstore.ErrClosed)}
+}
+
+// A closed file refuses a handle.
+func TestAClosedFileRefusesAHandle(t *testing.T) {
 	t.Parallel()
 
 	_, err := fileClosedRegistry().Handle(1, web1, Caller{})
@@ -105,7 +121,7 @@ func TestADemandCutByTheRegistrysEndGetsItsCause(t *testing.T) {
 		{"a read the cluster refused", closed, unauthorized, unauthorized},
 		{"a read whose claim was revoked", closed, kubelet.ErrRevoked, kubelet.ErrRevoked},
 		{"a file closed under the registry", fileClosedRegistry(), nil, errFileClosed},
-		{"a syncer that ended with its registry running", &Registry{ctx: context.Background(), fileCtx: context.Background()}, nil, errSyncerEnded},
+		{"a syncer that ended with its registry running", &Registry{ctx: context.Background()}, nil, errSyncerEnded},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

@@ -472,40 +472,20 @@ func TestAReaderThatFailsFailsThePage(t *testing.T) {
 	assert.ErrorIs(t, err, broken)
 }
 
-// A reader that found another server fails the page with that, though a reader a
-// cache's clear cut failed first: the caller hears the server moved, not "open it
-// again".
-func TestAReaderThatFoundAnotherServerOutranksTheFirstToFail(t *testing.T) {
+// A page whose read met another server fails with that, though its own context ended
+// in the same moment: the caller hears the server moved, not its cancel.
+func TestAPageThatMetAnotherServerSaysSoThoughItsContextEnded(t *testing.T) {
 	t.Parallel()
-	pq := &pageQuery{req: FetchRequest{PageSize: 3}}
-	moved := fmt.Errorf("reading: %w", cluster.ErrIdentityMismatch)
-	cleared := scriptedReader(func(context.Context, int) (readerResult, error) { return readerResult{}, errCacheCleared })
-	// It answers only once the first failure has cancelled it.
-	finishing := scriptedReader(func(ctx context.Context, _ int) (readerResult, error) {
-		<-ctx.Done()
-		return readerResult{}, moved
-	})
-
-	_, err := pq.readAll(t.Context(), []lineReader{cleared, finishing})
-
-	assert.Equal(t, moved, err)
-}
-
-// Nor does the caller's own deadline hide it: a read that found another server just as
-// its page timed out still says so.
-func TestAReaderThatFoundAnotherServerOutranksTheCallersCancel(t *testing.T) {
-	t.Parallel()
-	pq := &pageQuery{req: FetchRequest{PageSize: 3}}
-	moved := fmt.Errorf("reading: %w", cluster.ErrIdentityMismatch)
+	svc, f := serviceOver(t, sharedMirror(t), twoWebs())
 	ctx, cancel := context.WithCancel(t.Context())
-	finishing := scriptedReader(func(context.Context, int) (readerResult, error) {
-		cancel()
-		return readerResult{}, moved
-	})
+	defer cancel()
+	// The connection reaches another server than the mirror's, and the page's context
+	// ends before the read hears so.
+	f.lease.serverUID, f.lease.asked = "uid-2", cancel
 
-	_, err := pq.readAll(ctx, []lineReader{finishing})
+	_, err := svc.Fetch(ctx, "7", FetchRequest{Scope: webScope, PageFrom: PageFromFirst})
 
-	assert.Equal(t, moved, err)
+	assert.ErrorIs(t, err, cluster.ErrIdentityMismatch)
 }
 
 // A reader's panic goes on though another reader failed first and its error is the
@@ -5359,4 +5339,55 @@ func TestAPageWhoseInstanceRestartsBeforeItsFirstWriteHandsOnBoth(t *testing.T) 
 	}
 	assert.Equal(t, []string{"a1", "a2", "b1"}, messages)
 	assert.True(t, second.Records[0].Stream.Previous)
+}
+
+// A page the service's close cut fails with the close, whichever error its read ended
+// with. A fatal failure the page met first stays its answer, and a page of an open
+// service keeps its own error.
+func TestAPageCutByTheServicesCloseFailsWithTheClose(t *testing.T) {
+	t.Parallel()
+	closed, cancel := context.WithCancelCause(t.Context())
+	cancel(errServiceClosed)
+	open := t.Context()
+	unauthorized := refusal.New(refusal.CodeUnauthorized, "the cluster refused to show this log")
+	for _, tc := range []struct {
+		name string
+		ctx  context.Context
+		err  error
+		want error
+	}{
+		{"a page that answered", closed, nil, nil},
+		{"a read the close cancelled", closed, context.Canceled, errServiceClosed},
+		{"a read that failed", closed, errors.New("boom"), errServiceClosed},
+		{"a read the cluster refused", closed, unauthorized, unauthorized},
+		{"a read whose claim was revoked", closed, kubelet.ErrRevoked, kubelet.ErrRevoked},
+		{"a page of an open service", open, context.Canceled, context.Canceled},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, endedByClose(tc.ctx, tc.err))
+		})
+	}
+}
+
+// A fatal failure a reader met first stays the page's error though the page's context
+// ends while its other readers stop, as the service's close ends it.
+func TestAReadersFatalFailureOutlivesThePagesCancel(t *testing.T) {
+	t.Parallel()
+	pq := &pageQuery{req: FetchRequest{PageSize: 3}}
+	ctx, cancel := context.WithCancelCause(t.Context())
+	defer cancel(nil)
+	unauthorized := refusal.New(refusal.CodeUnauthorized, "the cluster refused to show this log")
+	failing := scriptedReader(func(context.Context, int) (readerResult, error) { return readerResult{}, unauthorized })
+	// It stops for the failure, and the close cuts the page before it has.
+	stopping := scriptedReader(func(readCtx context.Context, _ int) (readerResult, error) {
+		<-readCtx.Done()
+		cancel(errServiceClosed)
+		return readerResult{}, readCtx.Err()
+	})
+
+	_, err := pq.readAll(ctx, []lineReader{stopping, failing})
+
+	assert.Equal(t, unauthorized, err)
+	assert.Equal(t, unauthorized, endedByClose(ctx, err))
 }

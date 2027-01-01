@@ -966,7 +966,7 @@ Example: a request with a cursor and a `Since` is `conflicting-parameters`.
 | A 401 | `unauthorized` |
 | Kubetail no longer connects to the cluster | `revoked` |
 | The connection was replaced while the page was read | `replaced`. Send the same request again |
-| The cluster reaches another server than `ServerUID` names | The cluster service's identity error |
+| The resolve or any read of the page finds the cluster on another server than `ServerUID` names | The cluster service's identity error. It wins over every other row: a page cancelled in the same moment still answers it |
 | The log file fails | The file's error |
 | The caller's context ends | The context's error |
 

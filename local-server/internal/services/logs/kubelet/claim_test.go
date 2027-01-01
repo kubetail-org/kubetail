@@ -51,7 +51,8 @@ func endless(lines <-chan string) http.Handler {
 	})
 }
 
-// A claim reaches the API server the mirror's pods came from and no other.
+// A claim reaches the API server the mirror's pods came from and no other, and keeps
+// the refusal for whoever holds it.
 func TestAClaimIsRefusedAnotherServer(t *testing.T) {
 	t.Parallel()
 	svc := serving(t, endless(nil))
@@ -62,6 +63,7 @@ func TestAClaimIsRefusedAnotherServer(t *testing.T) {
 	_, err = c.Get(t.Context(), "/api/v1/namespaces/prod/pods/web/log", nil)
 
 	assert.ErrorIs(t, err, cluster.ErrIdentityMismatch)
+	assert.Equal(t, err, c.Move.Err())
 }
 
 // A cluster Kubetail cannot connect to is refused before anything is read, and any

@@ -246,7 +246,9 @@ func (m *Manager) fileClosed(cacheID int64, f *file, err error) (stale bool) {
 }
 
 // detachLocked takes cacheID's file out of its entry and drops the entry, so every claim
-// answers ErrClosed from here on. It answers nil when nothing is open.
+// answers ErrClosed from here on. It ends the file's context in the same step, so no
+// holder finds a file that refuses every operation with its context still open. It
+// answers nil when nothing is open.
 func (m *Manager) detachLocked(cacheID int64) *file {
 	e, ok := m.entries[cacheID]
 	if !ok {
@@ -255,6 +257,7 @@ func (m *Manager) detachLocked(cacheID int64) *file {
 	f := e.file
 	e.file = nil
 	delete(m.entries, cacheID)
+	f.cancel(ErrClosed)
 	return f
 }
 

@@ -151,6 +151,25 @@ func TestClearWaitsForAnOperationOnTheFile(t *testing.T) {
 	assert.NoFileExists(t, filepath.Join(dir, "1.db"))
 }
 
+// A file taken out of its entry has its context ended in the same step: a holder that
+// finds every operation refused finds the file closed too, with no moment between.
+func TestAFileIsDetachedWithItsContextEnded(t *testing.T) {
+	t.Parallel()
+	m, _ := newTestManager(t)
+	held := open(t, m, 1)
+	t.Cleanup(func() { assert.NoError(t, held.Close()) })
+	ctx, err := held.Context()
+	require.NoError(t, err)
+
+	m.mu.Lock()
+	f := m.detachLocked(1)
+	m.mu.Unlock()
+	t.Cleanup(func() { assert.NoError(t, f.close()) })
+
+	assertClosed(t, held)
+	assert.Error(t, ctx.Err())
+}
+
 // A clear is the user throwing the cache's lines away. A claim from before it answers
 // ErrClosed, so a follow on the old file ends and a page in flight fails, rather than
 // reading an empty file as though every line were gone; the next open starts fresh.

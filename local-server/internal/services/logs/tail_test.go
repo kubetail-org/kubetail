@@ -438,6 +438,37 @@ func TestATailCancelledWhileProbingExcludesNoInstance(t *testing.T) {
 	assert.Empty(t, tl.excluded)
 }
 
+// A cache cleared under a tail's probe fails the open with the clear, and excludes no
+// instance: the probe's GET says nothing of its log.
+func TestATailWhoseCacheIsClearedWhileProbingExcludesNoInstance(t *testing.T) {
+	t.Parallel()
+	var svc *Service
+	var f *fakeService
+	var clear sync.Once
+	svc, f = serviceOver(t, sharedMirror(t), http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		clear.Do(func() {
+			assert.NoError(t, svc.retire(int64(f.active.Cache.ID), func(int64) error { return nil }))
+		})
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+
+	tl, err := openTail(t.Context(), t, svc, TailRequest{Scope: webScope, Since: timeAt(0)})
+
+	assert.Equal(t, errCacheCleared, err)
+	assert.Empty(t, tl.excluded)
+}
+
+// A tail whose probe meets another server is refused its open with that.
+func TestATailWhoseProbeMeetsAnotherServerIsRefusedItsOpen(t *testing.T) {
+	t.Parallel()
+	svc, f := serviceOver(t, sharedMirror(t), twoWebs())
+	f.lease.serverUID = "uid-2"
+
+	_, err := svc.TailFromCursor(t.Context(), "7", TailRequest{Scope: webScope, Since: timeAt(0)})
+
+	assert.ErrorIs(t, err, cluster.ErrIdentityMismatch)
+}
+
 // tailOf opens a tail of req over svc, and drop, which cancels it and waits for its
 // frames to end. The tail is dropped when the test ends.
 func tailOf(t *testing.T, svc *Service, req TailRequest) (resp TailResponse, drop func()) {
@@ -1732,7 +1763,7 @@ func TestATailEndingNamesAHoleItsCursorOwesAnInstanceItNeverRead(t *testing.T) {
 	hole := holeOver(posAt(9*time.Second).TS, posAt(40*time.Second).TS)
 	start := pageCursor{scope: web1Scope, positions: map[InstanceKey]position{key: {hole: hole}}}
 	gone := func() *tail {
-		tl := newTail(nil, "7", nil, nil, start, nil, TailRequest{})
+		tl := newTail(nil, "7", &kubelet.Claim{}, nil, start, nil, TailRequest{})
 		markGone(tl, web1Scope, true)
 		return tl
 	}
@@ -2748,7 +2779,7 @@ func TestASkippedReaderKeepsItsCursorsHole(t *testing.T) {
 	hole := logline.Gap{After: at(0), Before: at(time.Second)}
 	p := position{Cursor: st.instanceCursor().At(posAt(3 * time.Second)), hole: &hole}
 	c := pageCursor{scope: web1Scope, dir: logline.Newer, positions: map[InstanceKey]position{keyOf(st): p}}
-	tl := newTail(svc, "7", nil, reg, c, nil, TailRequest{Since: timeAt(0)})
+	tl := newTail(svc, "7", &kubelet.Claim{}, reg, c, nil, TailRequest{Since: timeAt(0)})
 	tl.outlooks[0] = outlookFinished
 	tr := tl.newReader(st, 1)
 	out := make(chan TailFrame, 10)

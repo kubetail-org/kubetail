@@ -37,19 +37,25 @@ import (
 // reader per container instance from the instance's own place, merges their lines by
 // time and cuts the page to its size and byte caps. Every page of one window reports
 // the first page's ResolvedAt. A page the service's Close cuts fails with
-// errServiceClosed.
-func (s *Service) Fetch(ctx context.Context, id cluster.ClusterID, req FetchRequest) (_ FetchResponse, err error) {
+// errServiceClosed. A page fails with cluster.ErrIdentityMismatch once any read of it
+// met another server than its own (kubelet.ServerMove), though the page was cancelled
+// in the same moment or went on to an answer.
+func (s *Service) Fetch(ctx context.Context, id cluster.ClusterID, req FetchRequest) (resp FetchResponse, err error) {
 	ctx, leave, err := s.admit(ctx)
 	if err != nil {
 		return FetchResponse{}, err
 	}
 	defer leave()
-	// A read the close cut may end with its cancel or with its registry's cause,
-	// whichever it saw first.
+	// move is the claim's, nil until the page has one.
+	var move *kubelet.ServerMove
 	defer func() {
-		if err != nil && errors.Is(context.Cause(ctx), errServiceClosed) {
-			err = errServiceClosed
+		if moved := move.Err(); moved != nil {
+			// The read that met the move may have answered a cancel instead, or been
+			// taken as a stale status and read past.
+			resp, err = FetchResponse{}, moved
+			return
 		}
+		err = endedByClose(ctx, err)
 	}()
 
 	req, err = normalizeRequest(req)
@@ -66,6 +72,7 @@ func (s *Service) Fetch(ctx context.Context, id cluster.ClusterID, req FetchRequ
 		return FetchResponse{}, err
 	}
 	defer done()
+	move = pq.move
 	// One reader per stream, side by side, each from its own place in the cursor.
 	if err := pq.collectLines(ctx); err != nil {
 		return FetchResponse{}, err
@@ -92,6 +99,17 @@ func (s *Service) Fetch(ctx context.Context, id cluster.ClusterID, req FetchRequ
 	place := pq.nextCursors(records, cutAt, viewMoved, handedOn, now)
 	notices = append(notices, pq.holesLeft(place)...)
 	return pq.answer(records, place, notices, handedOn), nil
+}
+
+// endedByClose is err, a page's error under ctx, or errServiceClosed where the
+// service's close cut the page: its read may end with its cancel or with its
+// registry's cause, whichever it saw first. A fatal failure the page met first stays
+// its answer.
+func endedByClose(ctx context.Context, err error) error {
+	if err == nil || fatalOf(err) != nil || !errors.Is(context.Cause(ctx), errServiceClosed) {
+		return err
+	}
+	return errServiceClosed
 }
 
 // acquirePageQuery resolves spec's scope, claims the cluster and takes each stream's
@@ -139,7 +157,7 @@ func (s *Service) acquirePageQuery(ctx context.Context, id cluster.ClusterID, sp
 	bothWays := spec.req.Cursor == nil && spec.cursor.readsBothWays()
 	// The streams order a Seen line at a padding edge's moment.
 	spec.cursor = spec.cursor.withSeen(spec.seen, resolved.streams)
-	pq = &pageQuery{pageSpec: spec, resolved: resolved, reg: reg, keep: spec.keepLine, budget: budget, lookBytes: s.set.lookBytes, bothWays: bothWays, covering: s.covering}
+	pq = &pageQuery{pageSpec: spec, resolved: resolved, reg: reg, move: &claim.Move, keep: spec.keepLine, budget: budget, lookBytes: s.set.lookBytes, bothWays: bothWays, covering: s.covering}
 	if bothWays {
 		pq.padBudget = &walkBudget{}
 		pq.padBudget.left.Store(s.set.walkBudget)
@@ -281,6 +299,8 @@ type pageQuery struct {
 	// reg is the log file's registry: the readers' file, and what stamps the chunks
 	// the page read.
 	reg *logsync.Registry
+	// move is the claim's: it records a read of the page that met another server.
+	move *kubelet.ServerMove
 	// streams is one per stream of resolved, in G11's order of instances
 	// (compareStreams), once takeSyncers returns. The readers, the merge and the cursor
 	// read that one order.
@@ -390,7 +410,7 @@ func (pq *pageQuery) takeSyncers(ctx context.Context, backend kubelet.Backend, t
 			continue
 		}
 		l := limits[len(pq.streams)]
-		h, err := pq.reg.Handle(ids[i], st.syncerInstance(), logsync.Caller{Backend: backend, Limits: l, Tries: tries})
+		h, err := pq.reg.Handle(ids[i], st.syncerInstance(), logsync.Caller{Backend: backend, Limits: l, Tries: tries, Move: pq.move})
 		if err != nil {
 			return err
 		}
@@ -401,7 +421,7 @@ func (pq *pageQuery) takeSyncers(ctx context.Context, backend kubelet.Backend, t
 		}
 		ps := &pq.streams[len(pq.streams)-1]
 		ps.padLimits = padLimits[len(pq.streams)-1]
-		if ps.padSyncer, err = pq.reg.Handle(ids[i], st.syncerInstance(), logsync.Caller{Backend: backend, Limits: ps.padLimits, Tries: tries}); err != nil { // coverage:ignore the registry closes between a stream's two handles only in a race
+		if ps.padSyncer, err = pq.reg.Handle(ids[i], st.syncerInstance(), logsync.Caller{Backend: backend, Limits: ps.padLimits, Tries: tries, Move: pq.move}); err != nil { // coverage:ignore the registry closes between a stream's two handles only in a race
 			return err
 		}
 	}
@@ -623,15 +643,13 @@ func (r endedReader) next(context.Context, int) (readerResult, error) {
 // readAll runs readers side by side, each until it has the page's lines plus one, and
 // answers how each went, in the readers' order. A reader's error or panic fails the
 // page and cancels the readers still going, as ctx's end does; a reader that has its
-// lines cancels none. The page's error is the first reader's to fail, but for a reader
-// that found another server (cluster.ErrIdentityMismatch), whose error it is whichever
-// failed first and though ctx has ended. It takes its readers so a test scripts them.
+// lines cancels none. The page's error is the first reader's to fail where that is
+// fatal (fatalOf), else ctx's where ctx has ended, else the first reader's to fail. It takes its readers so a test scripts them.
 func (pq *pageQuery) readAll(ctx context.Context, readers []lineReader) ([]readerResult, error) {
 	readCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	results := make([]readerResult, len(readers))
 	panics := make([]any, len(readers))
-	errs := make([]error, len(readers))
 	var (
 		firstErr error
 		failed   sync.Once
@@ -651,7 +669,6 @@ func (pq *pageQuery) readAll(ctx context.Context, readers []lineReader) ([]reade
 			if err != nil {
 				// The first error is the page's: the readers it cancelled answer readCtx's.
 				failed.Do(func() { firstErr = err })
-				errs[i] = err
 				cancel()
 				return
 			}
@@ -664,12 +681,10 @@ func (pq *pageQuery) readAll(ctx context.Context, readers []lineReader) ([]reade
 			panic(p)
 		}
 	}
-	// A server move ends the caller's run, so neither the caller's own cancel nor
-	// another reader's failure hides it.
-	for _, err := range errs {
-		if errors.Is(err, cluster.ErrIdentityMismatch) {
-			return nil, err
-		}
+	// A fatal failure a reader met first is the page's error though ctx has ended
+	// since, as it is a demand's.
+	if fatalOf(firstErr) != nil {
+		return nil, firstErr
 	}
 	// The caller's context ending is the page's error, whatever else a reader answered
 	// as it stopped.

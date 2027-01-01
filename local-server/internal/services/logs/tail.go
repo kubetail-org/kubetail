@@ -15,6 +15,7 @@
 package logs
 
 import (
+	"cmp"
 	"context"
 	"iter"
 	"regexp"
@@ -81,7 +82,9 @@ func (s *Service) TailFromCursor(ctx context.Context, id cluster.ClusterID, req 
 	}
 	tl = newTail(s, id, claim, reg, c, grep, req)
 	if err := tl.open(ctx, resolved); err != nil {
-		return TailResponse{}, err
+		// A probe that met another server refuses the open, even when the open
+		// itself failed with something else, such as a cancel.
+		return TailResponse{}, cmp.Or(claim.Move.Err(), err)
 	}
 	frames := cluster.NewStream(caller, func(_ context.Context, out chan<- TailFrame) error {
 		err := sendEnded(ctx, out, tl.runWhileOpen(ctx, out))
@@ -309,7 +312,9 @@ func newTail(s *Service, id cluster.ClusterID, claim *kubelet.Claim, reg *logsyn
 		releaseHandle: (*logsync.Handle).Release,
 	}
 	t.resolve = func(ctx context.Context) (resolvedScope, error) {
-		return resolveWith(ctx, t.s.clusters, t.id, t.serverUID, t.start.scope, true, t.podsHeld())
+		resolved, err := resolveWith(ctx, t.s.clusters, t.id, t.serverUID, t.start.scope, true, t.podsHeld())
+		t.claim.Move.Note(err)
+		return resolved, err
 	}
 	return t
 }
@@ -396,7 +401,7 @@ func (t *tail) newReader(st stream, row int64) *tailReader {
 // take takes tr's handle on its instance's syncer, whose demands read under the
 // tail's limits (demandLimits).
 func (t *tail) take(tr *tailReader) error {
-	h, err := t.reg.Handle(tr.r.row, tr.r.st.syncerInstance(), logsync.Caller{Backend: t.backend, DemandLimits: func() *kubelet.Limits { return t.demandLimits(tr) }, Tries: t.s.set.pageTries})
+	h, err := t.reg.Handle(tr.r.row, tr.r.st.syncerInstance(), logsync.Caller{Backend: t.backend, DemandLimits: func() *kubelet.Limits { return t.demandLimits(tr) }, Tries: t.s.set.pageTries, Move: &t.claim.Move})
 	if err != nil { // coverage:ignore the registry closes between the rows and the handles only in a race
 		return err
 	}
@@ -488,10 +493,11 @@ func (t *tail) readers() iter.Seq[*tailReader] {
 
 // probe finds tr's edge (logsync.Handle.ProbeEdge) over the tail's claim, and leaves
 // it nil for an empty log. A probe that failed after its tries is a failed read
-// (failureOf). A fatal failure, or ctx's end, is the error. A previous log the cluster
-// no longer serves is no failure (markUnserved). Neither is a pod the cluster says is
-// gone, or an instance the mirror shows no more: its reader reads on with no edge, as
-// an empty log's does, and the view's next resolve sends what the file holds of it.
+// (failureOf). A fatal failure, ctx's end or the registry's is the error. A previous
+// log the cluster no longer serves is no failure (markUnserved). Neither is a pod the
+// cluster says is gone, or an instance the mirror shows no more: its reader reads on
+// with no edge, as an empty log's does, and the view's next resolve sends what the
+// file holds of it.
 // Nor is a status that does not answer for the instance, as the node's that a
 // container waits to start: its reader has no edge either, so the live part reads it
 // from the tail's start. Any other failure excludes the instance.
@@ -505,6 +511,11 @@ func (t *tail) probe(ctx context.Context, tr *tailReader) error {
 	}
 	if ctx.Err() != nil {
 		return ctx.Err()
+	}
+	if t.reg.Cause() != nil {
+		// A cleared cache or a closing service cut the probe: the instance's log is
+		// not at fault, so it is not excluded.
+		return err
 	}
 	switch failureOf(err) {
 	case failureFatal:

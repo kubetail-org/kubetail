@@ -127,36 +127,36 @@ const (
 	endCut
 	// endLoud is a loud second cutting the read.
 	endLoud
+	// endRetired is the connection's retirement cutting the read once it has written
+	// a line: the read is cut there, not failed.
+	endRetired
 )
 
 // endOf is how a read whose lines stopped at loop ended, r once drained: a failure, a
-// limit or a loud second stands in for a body that ended short of what the demand
-// asks.
+// limit, a loud second or a retirement stands in for a body that ended short of what
+// the demand asks. wrote is whether the read wrote a line.
 func endOf(loop forwardEnd, r *kubelet.Read, wrote bool) forwardEnd {
 	loud := kubelet.FailureKind(r.Err) == kubelet.FailLimit
+	retired := wrote && errors.Is(r.Err, kubelet.ErrRetired)
 	switch {
 	case loop == endFilled:
 		return endFilled
-	case r.Err != nil && !loud && !retiredAfterALine(r, wrote):
+	case r.Err != nil && !loud && !retired:
 		return endFailed
 	case loop != endReached && r.Short && loud:
 		return endLoud
+	case loop != endReached && r.Short && retired:
+		return endRetired
 	case loop != endReached && r.Short:
 		return endCut
 	}
 	return loop
 }
 
-// retiredAfterALine is whether the connection's retirement cut r once it had written
-// a line: the read is cut there, not failed.
-func retiredAfterALine(r *kubelet.Read, wrote bool) bool {
-	return wrote && errors.Is(r.Err, kubelet.ErrRetired)
-}
-
 // open locates the instance, starts the GET and readies the batcher. It answers
 // ErrMoved where no request serves the instance.
 func (f *forwardRead) open(ctx context.Context, limits *kubelet.Limits) error {
-	log, err := f.s.locateServed(ctx)
+	log, err := f.s.locateServed(ctx, f.h)
 	if err != nil {
 		return err
 	}
@@ -269,8 +269,7 @@ func (f *forwardRead) finish(ctx, wctx context.Context) (Outcome, error) {
 	if err := kubelet.FatalError(r.Err); err != nil {
 		return Outcome{}, err
 	}
-	wrote := b.first != nil || len(b.fill.Lines) > 0
-	f.end = endOf(f.end, r, wrote)
+	f.end = endOf(f.end, r, b.first != nil || len(b.fill.Lines) > 0)
 	if f.unjoinedAtEnd() {
 		switch began := f.began.Load(); {
 		case began != 0 && began <= e.from.Pos.TS:
@@ -324,11 +323,11 @@ func (f *forwardRead) finish(ctx, wctx context.Context) (Outcome, error) {
 		proved := out.Proved
 		out = cutAt(edge, r.Err)
 		out.Proved = proved
-	case f.end == endCut:
+	case f.end == endCut, f.end == endRetired:
 		// The read is never cut before its first line past the one it joined, so it
 		// wrote a line.
 		cause := errSpent
-		if retiredAfterALine(r, wrote) {
+		if f.end == endRetired {
 			cause = r.Err
 		}
 		proved := out.Proved
@@ -586,11 +585,23 @@ func outlive(ctx context.Context, grace time.Duration) (out context.Context, sto
 	}
 }
 
+// locate is the registry's Locate of the syncer's instance, for h's caller, nil for a
+// follow. It notes an answer that the cluster is on another server for the caller
+// (Caller.Move), since the read that asked may not pass it on: answersInstance turns
+// any failed locate into false.
+func (s *syncer) locate(ctx context.Context, h *Handle) (kubelet.Log, bool, error) {
+	log, ok, err := s.reg.locate(ctx, s.inst)
+	if h != nil {
+		h.caller.Move.Note(err)
+	}
+	return log, ok, err
+}
+
 // locateServed is how the kubelet serves the syncer's instance now, ErrMoved when no
 // request serves it: it restarted twice, or its pod is gone or created again under its
 // name. The read then sends no GET, and its demand ends Replaced with no edge.
-func (s *syncer) locateServed(ctx context.Context) (kubelet.Log, error) {
-	log, ok, err := s.reg.locate(ctx, s.inst)
+func (s *syncer) locateServed(ctx context.Context, h *Handle) (kubelet.Log, error) {
+	log, ok, err := s.locate(ctx, h)
 	switch {
 	case err != nil:
 		return kubelet.Log{}, err
@@ -606,9 +617,15 @@ func (s *syncer) locateServed(ctx context.Context) (kubelet.Log, error) {
 // container is waiting, and a restart under the GET moves the instance to its previous
 // log: neither says anything of the instance's log. Nor does an answer the mirror
 // cannot bear out.
-func (s *syncer) answersInstance(ctx context.Context, log kubelet.Log) bool {
-	now, ok, err := s.reg.locate(ctx, s.inst)
-	return err == nil && ok && now.Key == log.Key && now.Previous == log.Previous && !log.Waiting && !now.Waiting
+func (s *syncer) answersInstance(ctx context.Context, h *Handle, log kubelet.Log) bool {
+	now, ok, err := s.locate(ctx, h)
+	return err == nil && ok && answersFor(log, now)
+}
+
+// answersFor is whether a status that failed a plain GET of log answers for its
+// instance, which the mirror shows served as now after it (answersInstance).
+func answersFor(log, now kubelet.Log) bool {
+	return now.Key == log.Key && now.Previous == log.Previous && !log.Waiting && !now.Waiting
 }
 
 // ErrMoved is a read whose instance the mirror no longer shows where the read asked
@@ -623,8 +640,8 @@ func logMoved(err error) bool {
 
 // servesAsRead is nil while the mirror shows the syncer's instance where read asked
 // for it, ErrMoved once it does not.
-func (s *syncer) servesAsRead(ctx context.Context, read kubelet.Log) error {
-	log, ok, err := s.reg.locate(ctx, s.inst)
+func (s *syncer) servesAsRead(ctx context.Context, h *Handle, read kubelet.Log) error {
+	log, ok, err := s.locate(ctx, h)
 	switch {
 	case err != nil:
 		return err
@@ -644,7 +661,7 @@ func (s *syncer) write(ctx context.Context, h *Handle, read kubelet.Log, f logst
 			err = cause
 		}
 	}()
-	if err := s.servesAsRead(ctx, read); err != nil {
+	if err := s.servesAsRead(ctx, h, read); err != nil {
 		return err
 	}
 	f.Current = !read.Previous

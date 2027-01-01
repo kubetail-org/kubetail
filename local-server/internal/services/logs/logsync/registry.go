@@ -32,7 +32,7 @@ import (
 type Timing struct {
 	// Grace is how long a follow outlives its last holder, so a viewer that closes a
 	// tail and opens it again finds it running. A follow the file's writer falls behind
-	// in its grace ends, where a held one reads again from now. Zero ends a follow in
+	// in its grace ends, where a held one reads again from now. Zero or less ends a follow in
 	// its last holder's release.
 	Grace time.Duration
 	// Retry is a failed follow's first wait before it tries again, doubled for each
@@ -84,25 +84,21 @@ type Registry struct {
 	locate Locate
 	open   OpenBackend
 	timing Timing
-	// ctx ends every syncer's read when the registry closes, with the close's cause, or
-	// when the file under it closes, with errFileClosed. unwatch stops the file's close
-	// ending it.
-	ctx     context.Context
-	cancel  context.CancelCauseFunc
-	unwatch func() bool
-	// fileCtx is the file's own context. It ends as the file's close begins, and ctx
-	// some time after: the watch runs on a goroutine of its own.
-	fileCtx context.Context
-	// mu guards syncers, each syncer's handles and closed.
+	// ctx ends every syncer's read when the registry closes, or when the file under it
+	// closes: it is a child of the file's own context. Cause says which.
+	ctx    context.Context
+	cancel context.CancelCauseFunc
+	// mu guards syncers and each syncer's holds.
 	mu      sync.Mutex
 	syncers map[int64]*syncer
-	// closed is Close having begun.
-	closed bool
 	// running counts the syncers' goroutines, which Close waits for.
 	running sync.WaitGroup
 	// beforeHold runs between a covered demand's read of the file and its hold, nil
 	// outside tests.
 	beforeHold func()
+	// afterFatal runs once a follow has published the fatal failure it ends by, nil
+	// outside tests.
+	afterFatal func()
 	// after starts each wait of a demand at the follow's stretch (Timing.After).
 	after func(time.Duration) <-chan time.Time
 }
@@ -110,25 +106,28 @@ type Registry struct {
 // NewRegistry is the registry of file's syncers. It takes over file, the caller's
 // claim on the log file, and closes it in Close. It owes a Close.
 func NewRegistry(file *logstore.Store, locate Locate, open OpenBackend, timing Timing) *Registry {
-	ctx, cancel := context.WithCancelCause(context.Background())
-	unwatch := func() bool { return false }
+	// The file closing under the registry, as a cache's clear closes it, ends every
+	// syncer, and so every demand waiting on one.
 	fileCtx, err := file.Context()
 	if err != nil {
-		cancel(errFileClosed)
-		fileCtx = ctx
-	} else {
-		// The file closing under the registry, as a cache's clear closes it, ends every
-		// syncer, and so every demand waiting on one.
-		unwatch = context.AfterFunc(fileCtx, func() { cancel(errFileClosed) })
+		fileCtx = closedContext(errFileClosed)
 	}
+	ctx, cancel := context.WithCancelCause(fileCtx)
 	after := timing.After
 	if after == nil {
 		after = time.After
 	}
 	return &Registry{
-		file: file, locate: locate, open: open, timing: timing, ctx: ctx, cancel: cancel, unwatch: unwatch, fileCtx: fileCtx,
+		file: file, locate: locate, open: open, timing: timing, ctx: ctx, cancel: cancel,
 		syncers: map[int64]*syncer{}, after: after,
 	}
+}
+
+// closedContext is a context that has ended with cause.
+func closedContext(cause error) context.Context {
+	ctx, cancel := context.WithCancelCause(context.Background())
+	cancel(cause)
+	return ctx
 }
 
 // File is the file for reading.
@@ -148,12 +147,12 @@ func (r *Registry) PutStreams(ctx context.Context, rows []logstore.Stream) ([]in
 // if none runs. A syncer ends when it has no request, no follow and no handle: once
 // its last handle is released it removes itself from the registry under mu, so the
 // next caller starts another. Once Close has begun, or the file has closed, it starts
-// nothing and refuses with the close's cause (refuses_UNSAFE), so no goroutine starts
-// behind Close's wait.
+// nothing and refuses with the registry's cause, so no goroutine starts behind Close's
+// wait.
 func (r *Registry) Handle(row int64, inst Instance, caller Caller) (*Handle, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if err := r.refuses_UNSAFE(); err != nil {
+	if err := r.Cause(); err != nil {
 		return nil, err
 	}
 	s, ok := r.syncers[row]
@@ -162,15 +161,15 @@ func (r *Registry) Handle(row int64, inst Instance, caller Caller) (*Handle, err
 		r.syncers[row] = s
 		r.running.Go(func() { s.run(r.ctx) })
 	}
-	s.handles++
+	s.holds++
 	return &Handle{s: s, caller: caller}, nil
 }
 
-// removeIdle removes s once it has no handle, and is whether it did.
+// removeIdle removes s once nothing holds it, and is whether it did.
 func (r *Registry) removeIdle(s *syncer) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if s.handles > 0 {
+	if s.holds > 0 {
 		return false
 	}
 	delete(r.syncers, s.row)
@@ -182,43 +181,28 @@ func (r *Registry) Stamp(ctx context.Context, chunks []logstore.Chunk) error {
 	return r.file.Stamp(ctx, chunks)
 }
 
-// Context ends once the registry's close has begun, with the close's cause, or once the
-// file has closed under it, with errFileClosed: the file is closing or closed under its
-// callers.
+// Context ends once the registry's close has begun, or once the file has closed under
+// it: the file is closing or closed under its callers. Cause says which.
 func (r *Registry) Context() context.Context {
 	return r.ctx
 }
 
-// cause is why the registry has ended, nil while it runs: its close's cause, or
-// errFileClosed once the file has closed under it. It reads the file's own context,
-// which ends before ctx does.
-func (r *Registry) cause() error {
-	if err := context.Cause(r.ctx); err != nil {
-		return err
-	}
-	if r.fileCtx.Err() != nil {
+// Cause is why the registry has ended, nil while it runs: its close's cause, or
+// errFileClosed once the file has closed under it. Once it is set the registry starts
+// no syncer and no follow, and lets none be joined.
+func (r *Registry) Cause() error {
+	cause := context.Cause(r.ctx)
+	if cause == logstore.ErrClosed {
+		// The file's context ended ctx.
 		return errFileClosed
 	}
-	return nil
-}
-
-// refuses_UNSAFE is why the registry starts no syncer and no follow, and lets none be
-// joined, nil while it does: its close's cause once the close has begun, errFileClosed
-// once the file has closed under it.
-func (r *Registry) refuses_UNSAFE() error {
-	if err := r.cause(); err != nil {
-		return err
-	}
-	if r.closed {
-		return errClosing
-	}
-	return nil
+	return cause
 }
 
 // callerEnded is the error of a demand whose ctx has ended: the registry's cause where
 // it has ended too, since a tail's ctx ends with its registry, else ctx's own.
 func (r *Registry) callerEnded(ctx context.Context) error {
-	return cmp.Or(r.cause(), ctx.Err())
+	return cmp.Or(r.Cause(), ctx.Err())
 }
 
 // endedBy is the error of a demand the registry's end cut, whose read ended with err,
@@ -229,7 +213,7 @@ func (r *Registry) endedBy(err error) error {
 	if _, refused := refusal.As(err); refused || kubelet.FatalError(err) != nil {
 		return err
 	}
-	return cmp.Or(r.cause(), errSyncerEnded)
+	return cmp.Or(r.Cause(), errSyncerEnded)
 }
 
 // Close cancels every syncer's read, waits for every goroutine of the registry, then
@@ -245,12 +229,10 @@ func (r *Registry) CloseWith(cause error) error {
 	if cause == nil {
 		cause = errClosing
 	}
+	// Under mu, so no caller starts a syncer or a follow once it has returned.
 	r.mu.Lock()
-	r.closed = true
-	// Under mu, so a caller refused for the close finds its cause.
 	r.cancel(cause)
 	r.mu.Unlock()
-	r.unwatch()
 	r.running.Wait()
 	return r.file.Close()
 }

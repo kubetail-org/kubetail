@@ -68,6 +68,9 @@ var ErrRetired = errors.New("logs: the connection was replaced under the read")
 type Claim struct {
 	lease     cluster.Lease
 	serverUID string
+	// Move records that the cluster is on another server than serverUID. Get notes a
+	// connection that says so, and the claim's holder notes a resolve that does.
+	Move ServerMove
 	// revoked is nil for a claim nothing watches, which is never revoked.
 	Revoked <-chan struct{}
 	// Stop ends the record's watch and returns once its goroutine has.
@@ -169,13 +172,15 @@ func connectable(c *cluster.Cluster) bool {
 // connection's own client, so the user's credentials authenticate it. The body is
 // read as a stream: it ends when ctx does, when the claim is revoked (ErrRevoked),
 // or when the connection is retired (ErrRetired). A status other than 200 is a
-// *StatusError.
+// *StatusError. A connection that reaches another server is refused, and the refusal
+// is noted on the claim (Move).
 func (c *Claim) Get(ctx context.Context, path string, query url.Values) (io.ReadCloser, error) {
 	if c.IsRevoked() {
 		return nil, ErrRevoked
 	}
 	conn, err := c.lease.ConnFor(ctx, c.serverUID)
 	if err != nil {
+		c.Move.Note(err)
 		return nil, err
 	}
 	ctx, cancel := context.WithCancelCause(ctx)

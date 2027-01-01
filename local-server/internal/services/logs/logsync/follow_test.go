@@ -319,6 +319,96 @@ func TestAFollowWhoseConnectionBreaksGoesOnFromTheLastLineSaved(t *testing.T) {
 	})
 }
 
+// retiredBody is a body the connection's retirement cuts once it has sent lines lines,
+// as kubelet.Claim cuts one.
+type retiredBody struct {
+	io.ReadCloser
+	lines int
+}
+
+func (b *retiredBody) Read(p []byte) (int, error) {
+	if b.lines == 0 {
+		return 0, kubelet.ErrRetired
+	}
+	// A byte a read, so the cut falls at a line's end.
+	n, err := b.ReadCloser.Read(p[:1])
+	if n == 1 && p[0] == '\n' {
+		b.lines--
+	}
+	return n, err
+}
+
+// retiredRegistry is a registry over file whose follows read b, the first GET's body
+// cut by the connection's retirement once it has sent lines lines, or with lines
+// negative, the first GET refused by it before any answer. It is closed when the test
+// ends.
+func retiredRegistry(t *testing.T, file *logstore.Store, b *logstest.Backend, lines int) *Registry {
+	t.Helper()
+	var retired atomic.Bool
+	get := func(ctx context.Context, path string, q url.Values) (io.ReadCloser, error) {
+		first := retired.CompareAndSwap(false, true)
+		if first && lines < 0 {
+			return nil, kubelet.ErrRetired
+		}
+		body, err := b.Get(ctx, path, q)
+		if err != nil || !first {
+			return body, err
+		}
+		return &retiredBody{ReadCloser: body, lines: lines}, nil
+	}
+	open := func(context.Context) (kubelet.Backend, func(), error) { return kubelet.New(get), func() {}, nil }
+	reg := NewRegistry(file, servesWeb1, open, noGrace)
+	t.Cleanup(func() { _ = reg.Close() })
+	return reg
+}
+
+// A follow whose connection is retired under its open GET reads on at once from the
+// last line it handed over: the retirement is no failure, and waits for no backoff.
+func TestAFollowWhoseConnectionIsRetiredReadsOnAtOnce(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		b := backendUpTo(31)
+		file, row := testFile(t, noJanitor)
+		// The GET sends 10:00:30, which it joins, and 10:00:31, then is retired.
+		reg := retiredRegistry(t, file, b, 2)
+		saveUpTo(t, reg, row, 30)
+		hf := followOn(t, handleOn(t, reg, row, b), nil)
+		synctest.Wait()
+
+		// No time has passed in the bubble.
+		require.Len(t, b.Requests(), 2)
+		assert.Equal(t, "2026-10-18T10:00:31Z", b.Requests()[1].Get("sinceTime"))
+		assert.Equal(t, FollowState{Connected: true}, hf.State())
+		b.Add(web1Text(32))
+		tick()
+		chunks, lines := saved(t, reg, row)
+		assert.Equal(t, web1Lines(0, 32), lines)
+		assert.Len(t, chunks, 1)
+	})
+}
+
+// A follow whose connection is retired before its GET answers has failed a try, and
+// waits its backoff: a pool that keeps replacing its connection is not asked in a loop.
+func TestAFollowRetiredBeforeItsGETAnswersBacksOff(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		b := backendUpTo(30)
+		file, row := testFile(t, noJanitor)
+		reg := retiredRegistry(t, file, b, -1)
+		saveUpTo(t, reg, row, 30)
+		hf := followOn(t, handleOn(t, reg, row, b), nil)
+		synctest.Wait()
+
+		assert.ErrorIs(t, hf.State().Failure, kubelet.ErrRetired)
+		assert.Empty(t, b.Requests())
+
+		time.Sleep(noGrace.Retry)
+		synctest.Wait()
+		assert.Len(t, b.Requests(), 1)
+		assert.True(t, hf.State().Connected)
+	})
+}
+
 // A follow answered that its container waits to start, then that the node is
 // unreachable, reports the second failure as begun when it came: the wait is no part
 // of the run of failures a holder's outage counts.
@@ -1035,7 +1125,7 @@ func TestTheRegistrysCloseEndsAFollow(t *testing.T) {
 	})
 }
 
-// The registry's close, or its file's, ends a follow in its grace at once, its keep
+// The registry's close, or its file's, ends a follow in its grace at once, its timer
 // with it: the registry's close does not wait for the grace to run out.
 func TestTheRegistrysCloseEndsAFollowInItsGrace(t *testing.T) {
 	t.Parallel()
@@ -1070,6 +1160,117 @@ func TestTheRegistrysCloseEndsAFollowInItsGrace(t *testing.T) {
 	}
 }
 
+// A grace that runs out as the registry closes is the close's to wait for: its end
+// waits for the follow's turn, and returns once the close has ended the follow.
+func TestTheRegistrysCloseOverlapsAGraceThatRanOut(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		b := backendUpTo(30)
+		file, row := testFile(t, noJanitor)
+		reg, c := followRegistry(t, file, b, servesWeb1, DefaultTiming)
+		h := handleOn(t, reg, row, b)
+		hf, err := h.Follow(t.Context(), nil)
+		require.NoError(t, err)
+		synctest.Wait()
+		// The grace's end finds the follow's turn taken.
+		h.s.followTurn <- struct{}{}
+		hf.Release()
+		time.Sleep(DefaultTiming.Grace)
+		synctest.Wait()
+		require.False(t, ended(hf), "its end waits for the turn")
+
+		require.NoError(t, reg.Close())
+
+		assert.True(t, ended(hf))
+		assert.Equal(t, int32(0), c.out.Load())
+		<-h.s.followTurn
+	})
+}
+
+// The registry's close waits for a grace's end that is still running, though the
+// follow it stopped is done.
+func TestTheRegistrysCloseWaitsForAGracesEnd(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		b := backendUpTo(30)
+		file, row := testFile(t, noJanitor)
+		reg, _ := followRegistry(t, file, b, servesWeb1, DefaultTiming)
+		hf, err := handleOn(t, reg, row, b).Follow(t.Context(), nil)
+		require.NoError(t, err)
+		synctest.Wait()
+		// The grace's end stalls once it has stopped the follow.
+		stalled := make(chan struct{})
+		letEnd := sync.OnceFunc(func() { close(stalled) })
+		t.Cleanup(letEnd)
+		stop := hf.f.stop
+		hf.f.stop = func() {
+			stop()
+			<-stalled
+		}
+		hf.Release()
+		time.Sleep(DefaultTiming.Grace)
+		synctest.Wait()
+		require.True(t, ended(hf))
+
+		closed := make(chan error, 1)
+		go func() { closed <- reg.Close() }()
+		synctest.Wait()
+
+		require.Empty(t, closed, "the close waits for the grace's end")
+		letEnd()
+		require.NoError(t, <-closed)
+	})
+}
+
+// A grace below zero ends the follow in its last release, as zero does.
+func TestAGraceBelowZeroEndsTheFollowInItsLastRelease(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		timing := DefaultTiming
+		timing.Grace = -time.Second
+		b := backendUpTo(30)
+		file, row := testFile(t, noJanitor)
+		reg, c := followRegistry(t, file, b, servesWeb1, timing)
+		hf, err := handleOn(t, reg, row, b).Follow(t.Context(), nil)
+		require.NoError(t, err)
+		synctest.Wait()
+
+		hf.Release()
+
+		assert.True(t, ended(hf))
+		assert.Equal(t, int32(0), c.out.Load())
+	})
+}
+
+// A follow whose GET a status under 500 failed, and whose mirror then answers as
+// another server, ends by the server: the status is not tried again.
+func TestAFollowEndsByAServerMoveMetWhileItJudgesAStatus(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		var located atomic.Int32
+		b := backendUpTo(30)
+		b.Script(logstest.Answer{Deny: &logstest.Denial{Code: http.StatusBadRequest, Message: "no"}})
+		file, row := testFile(t, noJanitor)
+		// The second locate is the one that judges the status.
+		reg, c := followRegistry(t, file, b, func(context.Context, Instance) (kubelet.Log, bool, error) {
+			if located.Add(1) == 2 {
+				return kubelet.Log{}, false, cluster.ErrIdentityMismatch
+			}
+			return web1Log, true, nil
+		}, noGrace)
+		saveUpTo(t, reg, row, 30)
+		hf := followOn(t, handleOn(t, reg, row, b), nil)
+		synctest.Wait()
+
+		require.True(t, ended(hf))
+		assert.ErrorIs(t, hf.State().EndedBy, cluster.ErrIdentityMismatch)
+		assert.Equal(t, int32(0), c.out.Load())
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		assert.Len(t, b.Requests(), 1)
+	})
+}
+
 // A follow does not start on a closed registry, nor once its close has begun while
 // the start took its claim, which it gives back.
 func TestAClosedRegistryStartsNoFollow(t *testing.T) {
@@ -1095,7 +1296,7 @@ func TestAClosedRegistryStartsNoFollow(t *testing.T) {
 			out.Add(1)
 			// Close's first step, which refuses every start from then on.
 			reg.mu.Lock()
-			reg.closed = true
+			reg.cancel(errClosing)
 			reg.mu.Unlock()
 			return kubelet.New(b.Get), func() { out.Add(-1) }, nil
 		}
@@ -1268,17 +1469,19 @@ func TestAFollowWhoseWriteFailsReadsFromNow(t *testing.T) {
 }
 
 // A locate that answers another server is a failure no try mends, wherever the follow
-// locates: before its GET, before a write and once its GET has ended. The follow
-// reports it, ends and gives its claim back.
+// locates: before its GET, before a write, once its GET has ended, and at the check a
+// quiet GET makes, which would otherwise stay open. The follow reports it, ends and
+// gives its claim back.
 func TestAFollowWhoseLocateFailsFatallyEnds(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
 		failing int32
 		then    func(b *logstest.Backend)
 	}{
-		"before its GET":     {1, func(*logstest.Backend) {}},
-		"before a write":     {2, func(b *logstest.Backend) { b.Add(web1Text(31)) }},
-		"once its GET ended": {2, func(b *logstest.Backend) { b.End() }},
+		"before its GET":         {1, func(*logstest.Backend) {}},
+		"before a write":         {2, func(b *logstest.Backend) { b.Add(web1Text(31)) }},
+		"once its GET ended":     {2, func(b *logstest.Backend) { b.End() }},
+		"while its GET is quiet": {2, func(*logstest.Backend) { time.Sleep(noGrace.Steady) }},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -1313,6 +1516,39 @@ func TestAFollowWhoseLocateFailsFatallyEnds(t *testing.T) {
 	}
 }
 
+// A follow whose first locate fails fatally is ending by the time its state says so:
+// a caller that reads the failure joins no follow that is about to leave.
+func TestAFollowWhoseFirstLocateFailsFatallyIsNotJoinedAsItEnds(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		locate := func(context.Context, Instance) (kubelet.Log, bool, error) {
+			return kubelet.Log{}, false, cluster.ErrIdentityMismatch
+		}
+		b := backendUpTo(30)
+		file, row := testFile(t, noJanitor)
+		reg, _ := followRegistry(t, file, b, locate, noGrace)
+		held := make(chan struct{})
+		letEnd := sync.OnceFunc(func() { close(held) })
+		// Before the cleanups: the follow's release waits for the follow's end.
+		defer letEnd()
+		reg.afterFatal = func() { <-held }
+		h := handleOn(t, reg, row, b)
+		hf := followOn(t, h, nil)
+		synctest.Wait()
+		require.ErrorIs(t, hf.State().EndedBy, cluster.ErrIdentityMismatch)
+		require.False(t, ended(hf), "the follow has yet to leave")
+
+		f, stopping, err := h.s.joinFollow(t.Context())
+
+		require.NoError(t, err)
+		assert.Nil(t, f)
+		assert.Equal(t, (<-chan struct{})(hf.f.done), stopping)
+		letEnd()
+		synctest.Wait()
+		assert.True(t, ended(hf))
+	})
+}
+
 // Once the registry's close has begun, a caller joins no follow: the one that runs is
 // ending.
 func TestAClosingRegistryJoinsNoFollow(t *testing.T) {
@@ -1326,7 +1562,7 @@ func TestAClosingRegistryJoinsNoFollow(t *testing.T) {
 		synctest.Wait()
 		// Close's first step, which refuses every start and every join from then on.
 		reg.mu.Lock()
-		reg.closed = true
+		reg.cancel(errClosing)
 		reg.mu.Unlock()
 
 		_, err := h.Follow(t.Context(), nil)
@@ -2258,4 +2494,41 @@ func TestAFollowWhoseHandOverFailsFatallyIsNotJoinedAsItsGETCloses(t *testing.T)
 		require.True(t, ended(old))
 		assert.ErrorIs(t, old.State().Failure, cluster.ErrIdentityMismatch)
 	})
+}
+
+// A caller whose context ends with the registry while it waits its turn to follow, as
+// a tail's does, gets the registry's cause and not its cancel.
+func TestACallerWaitingToFollowGetsTheCauseOfTheRegistrysEnd(t *testing.T) {
+	t.Parallel()
+	boom := errors.New("boom")
+	b := backendUpTo(30)
+	file, row := testFile(t, noJanitor)
+	reg, _ := followRegistry(t, file, b, servesWeb1, noGrace)
+	h := handleOn(t, reg, row, b)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	defer context.AfterFunc(reg.Context(), cancel)()
+	h.s.followTurn <- struct{}{}
+	res := followAsync(ctx, h)
+
+	require.NoError(t, reg.CloseWith(boom))
+
+	assert.Equal(t, boom, awaitFollow(t, res).err)
+	<-h.s.followTurn
+}
+
+// A follow whose start reads a file the registry's end has closed gets the registry's
+// cause, not the closed file's error.
+func TestAFollowWhoseStartReadsAClosedFileGetsTheRegistrysCause(t *testing.T) {
+	t.Parallel()
+	boom := errors.New("boom")
+	b := backendUpTo(30)
+	file, row := testFile(t, noJanitor)
+	reg, _ := followRegistry(t, file, b, servesWeb1, noGrace)
+	h := handleOn(t, reg, row, b)
+	require.NoError(t, reg.CloseWith(boom))
+
+	_, err := h.s.startFollow(t.Context(), nil, kubelet.New(b.Get), func() {})
+
+	assert.Equal(t, boom, err)
 }

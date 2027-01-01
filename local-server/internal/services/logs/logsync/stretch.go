@@ -171,7 +171,7 @@ type demandLook struct {
 	// unsaved is the commit wait's timer having fired, and disconnected the timer of
 	// the wait for a follow that is not connected.
 	unsaved, disconnected bool
-	// ended is why the registry has ended (Registry.cause), nil before.
+	// ended is why the registry has ended (Registry.Cause), nil before.
 	ended error
 }
 
@@ -271,7 +271,7 @@ func (h *Handle) atFollow(ctx context.Context, d Demand) (Outcome, bool, error) 
 		// The registry's cause is there as its close begins, or its file's: the syncer
 		// ends some time after, and the bus's receivers learn of a closed file later
 		// still.
-		v.ended = h.s.reg.cause()
+		v.ended = h.s.reg.Cause()
 		l := f.look()
 		v.connected, v.since, v.held, v.failure = l.connected, l.since, l.held, l.failure
 		// Checked after the look: a follow takes itself from its syncer before it

@@ -174,6 +174,9 @@ func TestClearAndRemoveReachTheCachesFile(t *testing.T) {
 	require.NoError(t, svc.Remove(4))
 	_, err = svc.files.OpenOrCreate(4)
 	assert.ErrorIs(t, err, logstore.ErrRemoved)
+	svc.mu.Lock()
+	defer svc.mu.Unlock()
+	assert.NotContains(t, svc.caches, int64(4), "a removed cache keeps no entry")
 }
 
 // Every page of one file shares its registry, and a closed service makes none.
