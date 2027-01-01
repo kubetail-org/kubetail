@@ -27,7 +27,7 @@ import (
 // the caller looked. A chunk linked to it starts a span from then on, since the lines
 // before it are gone. A chunk a tailer holds open is left as it is: the tail writes
 // it back from what it holds of it. So is one stamped at or past cutoff, in unix
-// milliseconds: a page may have read it since the caller picked it.
+// nanoseconds: a page may have read it since the caller picked it.
 func (s *Store) Evict(ctx context.Context, id, cutoff int64) error {
 	err := s.operate(ctx, func(ctx context.Context, f *file) error {
 		_, err := f.evict(ctx, id, cutoff)

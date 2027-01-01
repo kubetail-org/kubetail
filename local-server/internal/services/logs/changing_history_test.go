@@ -71,7 +71,7 @@ func (c changingCase) rotate(p *servicePager, page int) {
 // id at l's timestamp with l's message.
 func (p *servicePager) fileHolds(t *testing.T, file *logstore.Store) func(id string, l worldLine) bool {
 	return func(id string, l worldLine) bool {
-		row, ok := p.rows(t, file)[id]
+		row, ok := p.rows(t)[id]
 		if !ok {
 			return false
 		}

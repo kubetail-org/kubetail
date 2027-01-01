@@ -23,129 +23,51 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// app is the instance containerd://1 of web/api-7f9c's app container, on node-a.
+// app is the instance containerd://1 of web/api-7f9c's app container.
 func app() Stream {
 	return Stream{
 		Namespace: "web", PodName: "api-7f9c", ContainerName: "app", ContainerID: "containerd://1",
-		StartedAt: second(1), NodeName: "node-a", OS: "linux", Arch: "amd64",
-		Labels: `{"app":"api"}`, PodUID: "uid-api", Default: true,
+		StartedAt: second(1), PodUID: "uid-api",
 	}
 }
 
-// An instance is one row however often it is filed, and filing it again updates
-// its place, its labels and when it finished, never what names it.
-func TestPutStreamsInsertsOnceAndUpdatesTheSnapshot(t *testing.T) {
+// An instance is one row however often it is filed, and filing it again sets a time the
+// file did not know, never what names it.
+func TestPutStreamsInsertsOnceAndLearnsTheTimes(t *testing.T) {
 	t.Parallel()
 	s := newTestStore(t)
 	sidecar := app()
-	sidecar.ContainerName, sidecar.ContainerID, sidecar.Default = "istio-proxy", "containerd://2", false
+	sidecar.ContainerName, sidecar.ContainerID = "istio-proxy", "containerd://2"
 
 	ids, err := s.PutStreams(t.Context(), []Stream{app(), sidecar})
 	require.NoError(t, err)
 	require.Len(t, ids, 2)
 	assert.NotEqual(t, ids[0], ids[1])
 
-	moved := app()
-	moved.NodeName, moved.Zone, moved.Labels, moved.FinishedAt = "node-b", "eu-1b", `{"app":"api","v":"2"}`, second(9)
-	again, err := s.PutStreams(t.Context(), []Stream{moved})
+	done := app()
+	done.FinishedAt = second(9)
+	again, err := s.PutStreams(t.Context(), []Stream{done})
 	require.NoError(t, err)
 	assert.Equal(t, ids[:1], again)
 
-	rows, err := s.PodStreams(t.Context(), "web", "api-7f9c", "")
-	require.NoError(t, err)
-	moved.ID = ids[0]
-	sidecar.ID = ids[1]
-	assert.ElementsMatch(t, []Stream{moved, sidecar}, rows)
+	assert.Equal(t, 2, streamsIn(t, s))
+	started, finished := timesOf(t, s, ids[0])
+	assert.Equal(t, second(1), started)
+	assert.Equal(t, second(9), finished)
+}
+
+// timesOf is the stream id's started_at and finished_at, zero when unknown.
+func timesOf(t *testing.T, s *Store, id int64) (started, finished int64) {
+	t.Helper()
+	using(t, s, func(f *file) {
+		require.NoError(t, f.readDB.QueryRow(`SELECT coalesce(started_at, 0), coalesce(finished_at, 0) FROM streams WHERE id = ?`, id).Scan(&started, &finished))
+	})
+	return started, finished
 }
 
 // second is s seconds past 10:00 on 2026-10-08, in unix nanoseconds.
 func second(s int64) int64 {
 	return 1_791_453_600_000_000_000 + s*1_000_000_000
-}
-
-// A pod's streams are its UID's, and a pod the mirror no longer holds is asked for
-// by name, any UID: the instances of a gone pod and of the one before it.
-func TestPodStreamsFindsAPodByUIDOrAGonePodByName(t *testing.T) {
-	t.Parallel()
-	s := newTestStore(t)
-	later := app()
-	later.ContainerID, later.PodUID, later.StartedAt = "containerd://9", "uid-api-2", second(5)
-	other := app()
-	other.PodName, other.ContainerID = "api-8c1d", "containerd://3"
-	ids, err := s.PutStreams(t.Context(), []Stream{app(), later, other})
-	require.NoError(t, err)
-
-	idsOf := func(rows []Stream) []int64 {
-		var out []int64
-		for _, r := range rows {
-			out = append(out, r.ID)
-		}
-		return out
-	}
-	rows, err := s.PodStreams(t.Context(), "web", "api-7f9c", "uid-api-2")
-	require.NoError(t, err)
-	assert.Equal(t, []int64{ids[1]}, idsOf(rows))
-	rows, err = s.PodStreams(t.Context(), "web", "api-7f9c", "")
-	require.NoError(t, err)
-	assert.Equal(t, []int64{ids[1], ids[0]}, idsOf(rows), "newest first")
-}
-
-// A pod has one default container: filing another as the default, after its
-// annotation moved, moves the mark onto every instance of it and off every instance
-// of the one before, and a row filed as not the default loses it.
-func TestADefaultMovesWithThePod(t *testing.T) {
-	t.Parallel()
-	s := newTestStore(t)
-	earlier := app()
-	earlier.ContainerID = "containerd://0"
-	sidecar := app()
-	sidecar.ContainerName, sidecar.ContainerID, sidecar.Default = "istio-proxy", "containerd://2", false
-	olderSidecar := sidecar
-	olderSidecar.ContainerID = "containerd://3"
-	_, err := s.PutStreams(t.Context(), []Stream{earlier, app(), sidecar, olderSidecar})
-	require.NoError(t, err)
-
-	sidecar.Default = true
-	_, err = s.PutStreams(t.Context(), []Stream{sidecar})
-	require.NoError(t, err)
-
-	defaults := func() map[string]bool {
-		rows, err := s.PodStreams(t.Context(), "web", "api-7f9c", "")
-		require.NoError(t, err)
-		out := map[string]bool{}
-		for _, r := range rows {
-			out[r.ContainerID] = r.Default
-		}
-		return out
-	}
-	assert.Equal(t, map[string]bool{"containerd://0": false, "containerd://1": false, "containerd://2": true, "containerd://3": true}, defaults())
-
-	sidecar.Default = false
-	_, err = s.PutStreams(t.Context(), []Stream{sidecar})
-	require.NoError(t, err)
-	assert.False(t, defaults()["containerd://2"])
-}
-
-// A default filed again as it is still moves the mark when an instance of its pod
-// is marked otherwise: the filing is not skipped as unchanged.
-func TestARefiledDefaultSettlesItsPod(t *testing.T) {
-	t.Parallel()
-	s := newTestStore(t)
-	earlier := app()
-	earlier.ContainerID, earlier.Default = "containerd://0", false
-	_, err := s.PutStreams(t.Context(), []Stream{app()})
-	require.NoError(t, err)
-	_, err = s.PutStreams(t.Context(), []Stream{earlier})
-	require.NoError(t, err)
-
-	_, err = s.PutStreams(t.Context(), []Stream{app()})
-	require.NoError(t, err)
-
-	rows, err := s.PodStreams(t.Context(), "web", "api-7f9c", "")
-	require.NoError(t, err)
-	for _, r := range rows {
-		assert.True(t, r.Default, r.ContainerID)
-	}
 }
 
 // Filing rows the file already holds as they are, or finishing rows it holds finished,
@@ -159,7 +81,7 @@ func TestUnchangedStreamsTakeNoWrite(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, s.Close()) })
 	sidecar := app()
-	sidecar.ContainerName, sidecar.ContainerID, sidecar.Default = "istio-proxy", "containerd://2", false
+	sidecar.ContainerName, sidecar.ContainerID = "istio-proxy", "containerd://2"
 	finished := app()
 	finished.ContainerID, finished.FinishedAt = "containerd://0", second(0)
 	ids, err := s.PutStreams(t.Context(), []Stream{finished, app(), sidecar})
@@ -181,36 +103,33 @@ func TestUnchangedStreamsTakeNoWrite(t *testing.T) {
 	require.NoError(t, err)
 }
 
-// A filing whose write the file refuses fails whole: the insert, the default's move
-// off another container, and the trim of a stream it finishes.
+// A filing whose write the file refuses fails whole: the insert, the update of a time it
+// learns, and the trim of a stream it finishes.
 func TestAFilingTheFileRefusesFails(t *testing.T) {
 	t.Parallel()
-	sidecar := app()
-	sidecar.ContainerName, sidecar.ContainerID = "istio-proxy", "containerd://2"
-	done := app()
+	unstarted, done := app(), app()
+	unstarted.StartedAt = 0
 	done.FinishedAt = second(5)
 	for name, c := range map[string]struct {
 		op, table string
+		held      []Stream
 		put       Stream
 	}{
-		"the insert":         {"INSERT", "streams", app()},
-		"the default's move": {"UPDATE", "streams", app()},
-		"the trim":           {"DELETE", "lines", done},
+		"the insert": {"INSERT", "streams", nil, app()},
+		"the update": {"UPDATE", "streams", []Stream{unstarted}, app()},
+		"the trim":   {"DELETE", "lines", []Stream{app()}, done},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			s := newTestStore(t)
-			switch c.table {
-			case "lines":
-				id := streamOf(t, s)
+			ids, err := s.PutStreams(t.Context(), c.held)
+			require.NoError(t, err)
+			for _, id := range ids {
 				write(t, s, Fill{Stream: id, Lines: lines(at(6, 0))})
-			case "streams":
-				_, err := s.PutStreams(t.Context(), []Stream{sidecar})
-				require.NoError(t, err)
 			}
 			refuse(t, s, c.op, c.table)
 
-			_, err := s.PutStreams(t.Context(), []Stream{c.put})
+			_, err = s.PutStreams(t.Context(), []Stream{c.put})
 			assert.ErrorContains(t, err, "put streams: ")
 			assert.ErrorContains(t, err, "refused")
 		})

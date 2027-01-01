@@ -109,8 +109,8 @@ func TestASweepRemovesTheStreamsOfGonePods(t *testing.T) {
 
 	sweepFile(t, svc, f)
 
-	assert.Empty(t, rowsOf(t, svc, f, "web-9"))
-	assert.Len(t, rowsOf(t, svc, f, "web-1"), 1)
+	assert.Empty(t, rowsOf(t, f, "prod", "web-9"))
+	assert.Len(t, rowsOf(t, f, "prod", "web-1"), 1)
 }
 
 // Close ends a page and a tail that are open, and returns once the page has answered

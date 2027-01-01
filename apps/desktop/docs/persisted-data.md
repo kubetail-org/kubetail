@@ -38,7 +38,8 @@ reads either name, and a write stamps `schemaVersion`.
   store's `migrations/`, plus its SHA-256 line in the store's `shippedMigrations`. Every name
   in it follows [`schema-naming.md`](schema-naming.md). A shipped
   migration is never edited or removed: `TestAShippedMigrationIsNeverEdited` fails on a changed,
-  added or missing file. The migration ships with a test that builds the previous schema from
+  added or missing file. `logs/*.db` is the exception until a release reads
+  `<cache>/server/logs/`: its `0001_init.sql` is edited in place. The migration ships with a test that builds the previous schema from
   the frozen files, seeds it, migrates and reads the seed back. `kubestore`'s triggers name
   their tables, so rebuilding one drops the triggers first and recreates them after. A migration
   runs on the file in place, with no copy; the first `app.db` migration past `0001` waits for the

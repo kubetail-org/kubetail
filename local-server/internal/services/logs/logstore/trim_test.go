@@ -97,10 +97,8 @@ func TestAFilingThatFinishesAStreamTrimsWhatTheFileHolds(t *testing.T) {
 
 		require.NoError(t, err)
 		assert.Equal(t, []Pos{at(1, 0)}, positions(t, s, id))
-		rows, err := s.PodStreams(t.Context(), "web", "api-7f9c", "")
-		require.NoError(t, err)
-		require.Len(t, rows, 1)
-		assert.Equal(t, second(5), rows[0].FinishedAt)
+		_, finishedAt := timesOf(t, s, id)
+		assert.Equal(t, second(5), finishedAt)
 	}
 }
 
@@ -121,6 +119,14 @@ func inOrder(last, current Stream) []Stream {
 		rows[i].LastID, rows[i].CurrentID = last.ContainerID, current.ContainerID
 	}
 	return rows
+}
+
+// unfiled is an instance of another container, which the file lacks: filed beside rows
+// it holds, it has the whole filing take the write path.
+func unfiled() Stream {
+	proxy := app()
+	proxy.ContainerName, proxy.ContainerID = "proxy", "containerd://9"
+	return proxy
 }
 
 // Filing the instance after one, started in the second that one finished in, drops
@@ -263,8 +269,7 @@ func TestARestartIsSettledOnceItsTimesAreKnown(t *testing.T) {
 			assert.Empty(t, positions(t, s, ids[0]))
 
 			write(t, s, fill)
-			rows[0].NodeName, rows[1].NodeName = "node-b", "node-b"
-			_, err = s.PutStreams(t.Context(), rows)
+			_, err = s.PutStreams(t.Context(), append(rows, unfiled()))
 			require.NoError(t, err)
 			assert.Equal(t, []Pos{halfPast(5, 0)}, positions(t, s, ids[0]))
 		})
@@ -348,9 +353,7 @@ func TestALineReadOnceTheRestartIsKnownStays(t *testing.T) {
 	require.NoError(t, err)
 
 	write(t, s, Fill{Stream: ids[0], Lines: lines(halfPast(5, 0)), AtEnd: true})
-	moved := restarted(5)
-	moved[0].NodeName, moved[1].NodeName = "node-b", "node-b"
-	_, err = s.PutStreams(t.Context(), moved)
+	_, err = s.PutStreams(t.Context(), append(restarted(5), unfiled()))
 	require.NoError(t, err)
 
 	assert.Equal(t, []Chunk{ended(chunk(halfPast(5, 0), halfPast(5, 0)))}, chunksOfStream(t, s, ids[0]))

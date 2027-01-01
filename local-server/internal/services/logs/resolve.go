@@ -99,17 +99,14 @@ func (resolved resolvedScope) instances() []InstanceKey {
 }
 
 // stream is one instance of a container a view reads: the log it names, the index of
-// each source that leads to it, in the order asked, where its pod runs, and the generation of that log; and the snapshot its file row keeps, since the
-// lines outlive the pod: the pod's labels as a JSON object, whether the container is
-// the pod's default, when the instance read started and finished and when the
-// instance before it finished, in unix nanoseconds, zero when unknown or while it runs.
+// each source that leads to it, in the order asked, where its pod runs, the generation of
+// that log, and when the instance read started and finished and the instance before it
+// finished, in unix nanoseconds, zero when unknown or while it runs.
 type stream struct {
 	key        logline.StreamKey
 	sources    []int
 	place      logline.Place
 	gen        generation
-	labels     string
-	isDefault  bool
 	startedAt  int64
 	finishedAt int64
 	// lastFinishedAt is the current instance's alone: the mirror keeps no time for the
@@ -232,10 +229,8 @@ func (st stream) log() kubelet.Log {
 func (st stream) fileRow() logstore.Stream {
 	return logstore.Stream{
 		Namespace: st.key.Namespace, PodName: st.key.PodName, PodUID: st.gen.uid, ContainerName: st.key.ContainerName,
-		Default: st.isDefault, ContainerID: st.gen.instance, LastID: st.last, CurrentID: st.current,
+		ContainerID: st.gen.instance, LastID: st.last, CurrentID: st.current,
 		StartedAt: st.startedAt, FinishedAt: st.finishedAt,
-		NodeName: st.place.NodeName, Region: st.place.Region, Zone: st.place.Zone, OS: st.place.OS, Arch: st.place.Arch,
-		Labels: st.labels,
 	}
 }
 
@@ -517,19 +512,17 @@ func (r reading) streams(i int, src ScopeSource, filters []ScopeFilter) ([]strea
 	}
 	streams := make([]stream, 0, len(rows))
 	for _, row := range rows {
-		started, finished := instanceTimes(cluster.CellText(row[9]), false)
-		lastStarted, lastFinished := instanceTimes(cluster.CellText(row[9]), true)
+		started, finished := instanceTimes(cluster.CellText(row[7]), false)
+		lastStarted, lastFinished := instanceTimes(cluster.CellText(row[7]), true)
 		current := stream{
 			key:            logline.StreamKey{Namespace: src.Namespace, PodName: cluster.CellText(row[0]), ContainerName: cluster.CellText(row[1])},
 			sources:        []int{i},
 			place:          logline.Place{NodeName: cluster.CellText(row[2])},
 			gen:            generation{uid: cluster.CellText(row[3]), instance: cluster.CellText(row[4]), state: cluster.CellText(row[6])},
-			labels:         cluster.CellText(row[7]),
-			isDefault:      cluster.CellInteger(row[8]) == 1,
 			startedAt:      started,
 			finishedAt:     finished,
 			lastFinishedAt: lastFinished,
-			podCreated:     time.UnixMilli(cluster.CellInteger(row[10])),
+			podCreated:     time.UnixMilli(cluster.CellInteger(row[8])),
 			current:        cluster.CellText(row[4]),
 			last:           cluster.CellText(row[5]),
 			fromCurrent:    !src.Previous,
@@ -604,16 +597,13 @@ FROM objects n WHERE n.api_version = 'v1' AND n.kind = 'Node' AND n.name IN (`+c
 
 // podsStatement is the statement of src's pods' containers, each row the pod's
 // name, the container's name, the pod's node, the pod's UID, the container's
-// runtime id and its last one, its state, the pod's labels, whether it is the pod's
-// default container, its status off the pod's body, and when the pod was created in
-// unix milliseconds, init containers first, as they run and as kubectl lists them. The
-// containers src names, having a log the kubelet serves — a previous instance when src
-// asks for one, else any instance — and the filters narrow it, so the row cap counts
-// only what the view reads, and nothing else applies them.
+// runtime id and its last one, its state, its status off the pod's body, and when the
+// pod was created in unix milliseconds, init containers first, as they run and as
+// kubectl lists them. The containers src names, having a log the kubelet serves — a
+// previous instance when src asks for one, else any instance — and the filters narrow
+// it, so the row cap counts only what the view reads, and nothing else applies them.
 func podsStatement(src ScopeSource, kind mirrorKind, filters []ScopeFilter) (string, []any) {
 	sql, args := containersSelect(`p.name, c.name, p.node_name, p.uid, c.container_id, c.last_container_id, c.state,
-coalesce(p.body -> '$.metadata.labels', '{}'),
-c.name = `+defaultContainer+`,
 (SELECT s.value FROM json_each(p.body,
 	CASE c.is_init WHEN 1 THEN '$.status.initContainerStatuses' ELSE '$.status.containerStatuses' END) s
 WHERE s.value ->> '$.name' = c.name),

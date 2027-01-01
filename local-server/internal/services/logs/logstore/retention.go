@@ -32,7 +32,7 @@ type Retention struct {
 	Bytes int64
 	// StreamShare is one stream's share of Bytes, so a firehose cannot take the file.
 	StreamShare int64
-	// ReadTTL keeps a chunk read or written this recently out of eviction.
+	// ReadTTL keeps a chunk a page read this recently out of eviction.
 	ReadTTL time.Duration
 	// ChunkBytes and ChunkSpan close a chunk, whichever it reaches first; the next line
 	// opens the next one. A chunk is the unit of eviction.

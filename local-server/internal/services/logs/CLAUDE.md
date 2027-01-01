@@ -28,7 +28,7 @@ cache](../../../docs/adr/2026-10-17-the-log-cache.md).
   connection deletes the WAL by path, which would be a fresh file's.
 - Every knob is in `Retention`. Ids never come back (`AUTOINCREMENT`).
 - **Only the page engine stamps a chunk's `read_at`**; tailers and a tail's walks stamp
-  nothing. `Store.WriteHeld` holds a tail's gap fill from commit until its walk returns.
+  nothing. `Store.WriteHeld` holds a demand's fill from commit until its walk returns.
 - **The janitor** keeps open and recently read chunks, evicts held ones last, over-share streams
   first, never-read before read, then drops chunkless streams whose pod is gone by `PodsGone` (at
   most `sweepPods` pods a sweep, round robin). Lines no view reads go by eviction alone. → [ADR:
@@ -129,7 +129,7 @@ owns the log store and is the cluster service's `CacheFileOwner`.
   [ADR: show the previous and current runs of living
   pods](../../../docs/adr/2026-12-22-show-the-previous-and-current-runs-of-living-pods.md).
 - **A read is written a batch at a time as it arrives**, each batch checked against the mirror
-  first and stamped.
+  first and held.
   - A forward read is one window: its first batch links down, its last links up only when it read
     its range whole, and is cancelled once the stream holds the page.
   - A backward read's windows arrive newest first. A window links up, and counts toward the page,

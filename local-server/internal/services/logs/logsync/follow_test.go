@@ -2316,20 +2316,21 @@ func TestAFollowInItsGraceHoldsItsRow(t *testing.T) {
 		synctest.Wait()
 		h.Release()
 		hf.Release()
-		rows := func() int {
+		// gone is whether a sweep leaves no row: the file skips a fill for it.
+		gone := func() bool {
 			synctest.Wait()
 			require.NoError(t, file.Sweep(t.Context()))
-			streams, err := file.PodStreams(t.Context(), web1.Namespace, web1.PodName, web1.PodUID)
+			w, err := file.Write(t.Context(), []logstore.Fill{{Stream: row}}, false)
 			require.NoError(t, err)
-			return len(streams)
+			return len(w.Skipped) > 0
 		}
 
 		time.Sleep(DefaultTiming.Grace - time.Second)
-		assert.Equal(t, 1, rows(), "inside the grace")
+		assert.False(t, gone(), "inside the grace")
 		time.Sleep(time.Second)
 		synctest.Wait()
 		testutil.Wait(t, h.s.done, "the syncer's end")
-		assert.Equal(t, 0, rows(), "once the syncer has ended")
+		assert.True(t, gone(), "once the syncer has ended")
 	})
 }
 

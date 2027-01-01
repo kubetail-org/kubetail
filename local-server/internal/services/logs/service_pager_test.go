@@ -18,6 +18,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"slices"
 	"sync/atomic"
@@ -179,7 +180,7 @@ func fileSaved(t testing.TB, svc *Service, f *fakeService, in instance) {
 func worldRow(in instance) logstore.Stream {
 	return logstore.Stream{
 		Namespace: in.Namespace, PodName: in.PodName, PodUID: worldPodUID(in.Namespace, in.PodName, in.podGone),
-		ContainerName: in.ContainerName, ContainerID: in.id, NodeName: "node-a", Labels: "{}",
+		ContainerName: in.ContainerName, ContainerID: in.id,
 	}
 }
 
@@ -312,16 +313,12 @@ func (p *servicePager) Fetch(ctx context.Context, _ cluster.ClusterID, req Fetch
 	return resp, nil
 }
 
-// rows is each instance's row in file, by its id, for those the file holds.
-func (p *servicePager) rows(t *testing.T, file *logstore.Store) map[string]int64 {
+// rows is each instance's row in the log file, by its id, for those the file holds.
+func (p *servicePager) rows(t *testing.T) map[string]int64 {
 	t.Helper()
 	out := map[string]int64{}
 	for _, src := range p.sources {
-		streams, err := file.PodStreams(t.Context(), src.Namespace, src.Name, "")
-		require.NoError(t, err)
-		for _, s := range streams {
-			out[s.ContainerID] = s.ID
-		}
+		maps.Copy(out, rowsOf(t, p.f, src.Namespace, src.Name))
 	}
 	return out
 }
@@ -360,7 +357,7 @@ func TestTheServicePagerReadsItsWorld(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"0s a", "3s c", "5s b"}, stamps(resp.Records))
 	assert.Equal(t, at(time.Hour), resp.ResolvedAt)
-	rows := p.rows(t, fileOf(t, p.svc, p.f))
+	rows := p.rows(t)
 	for _, in := range w.instances {
 		assert.Contains(t, rows, in.id)
 	}
@@ -393,6 +390,6 @@ func TestTheServicePagerServesTheInstancesAViewReads(t *testing.T) {
 	sameRecords(resp.Records, want, &found)
 	assert.Empty(t, found)
 
-	assert.Contains(t, p.rows(t, fileOf(t, p.svc, p.f)), w.instances[0].id, "the file holds the older instance")
-	assert.Len(t, rowsOf(t, p.svc, p.f, "web-3"), 1, "the file holds the deleted pod")
+	assert.Contains(t, p.rows(t), w.instances[0].id, "the file holds the older instance")
+	assert.Len(t, rowsOf(t, p.f, "prod", "web-3"), 1, "the file holds the deleted pod")
 }

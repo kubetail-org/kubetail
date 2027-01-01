@@ -429,15 +429,6 @@ func TestAnOpenWaitsOutAnotherAndJoinsIt(t *testing.T) {
 	assert.Equal(t, 1, streamsIn(t, b), "the second open joined the first's file")
 }
 
-// The manager starts nothing, so its stop has nothing to end.
-func TestStartStartsNothing(t *testing.T) {
-	t.Parallel()
-	m, _ := newTestManager(t)
-	stop, err := m.Start(t.Context())
-	require.NoError(t, err)
-	assert.NoError(t, stop(t.Context()))
-}
-
 // Close finds no entry for a file still opening, so the open closes what it opened.
 func TestAnOpenThatCloseOvertakesClosesItsFile(t *testing.T) {
 	t.Parallel()

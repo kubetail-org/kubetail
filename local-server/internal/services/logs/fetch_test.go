@@ -1617,13 +1617,9 @@ func TestAPageFilesTheRowOfAnExcludedInstanceButTakesNoSyncerForIt(t *testing.T)
 	require.Len(t, pq.streams, 1)
 	assert.Equal(t, webStream, pq.streams[0].stream)
 
-	file, err := svc.files.OpenOrCreate(int64(f.active.Cache.ID))
-	require.NoError(t, err)
-	defer func() { assert.NoError(t, file.Close()) }()
-	rows, err := file.PodStreams(t.Context(), "prod", "web-2", "uid-web-2")
-	require.NoError(t, err)
-	require.Len(t, rows, 1)
-	assert.Equal(t, web2Stream.gen.instance, rows[0].ContainerID)
+	rows := rowsOf(t, f, "prod", "web-2")
+	assert.Len(t, rows, 1)
+	assert.Contains(t, rows, web2Stream.gen.instance)
 }
 
 // A page's instances share one query's limits: each it reads takes an allowance of
@@ -1981,9 +1977,9 @@ func TestAFirstPagesTwoReadsLeaveOneSpanAcrossSince(t *testing.T) {
 
 	file := fileOf(t, svc, f)
 	for pod, lines := range map[string][2]time.Duration{"web-1": {0, 5 * time.Second}, "web-2": {3 * time.Second, 12 * time.Second}} {
-		rows := rowsOf(t, svc, f, pod)
+		rows := rowsOf(t, f, "prod", pod)
 		require.Len(t, rows, 1, pod)
-		cov := logstore.CoverageOf(chunksOf(t, file, rows[0].ID), true, nil)
+		cov := logstore.CoverageOf(chunksOf(t, file, rows[containerID("uid-"+pod, "app", 0)]), true, nil)
 		require.Len(t, cov.Spans, 1, pod)
 		assert.Equal(t, at(lines[0]).UnixNano(), cov.Spans[0].From.TS, pod)
 		assert.Equal(t, at(lines[1]).UnixNano(), cov.Spans[0].To.TS, pod)

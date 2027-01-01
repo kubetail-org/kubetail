@@ -83,7 +83,7 @@ func (p Pos) IsLine() bool {
 // AtEnd To being a finished instance's last line, and Open a tailer still writing
 // into it. Replaced is a read that could not join having written it in place of the
 // lines the file held at From's timestamp (Fill.Replace). ReadAt is when a page last
-// read it or a fill wrote it, in unix nanoseconds, 0 when neither has.
+// read it, in unix nanoseconds, 0 when none has.
 type Chunk struct {
 	ID          int64
 	From        Pos

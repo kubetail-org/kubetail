@@ -28,7 +28,7 @@ type Line struct {
 	Message string
 }
 
-// Fill is one kubelet read of one gap of a stream, buffered for Write: the lines it
+// Fill is one kubelet read of one gap of a stream, buffered for one write: the lines it
 // returned, oldest first, all inside the gap, and what the read proved about the range
 // around them.
 type Fill struct {
@@ -78,16 +78,15 @@ type Written struct {
 // A stream that has finished is trimmed after its fills. A fill whose stream row is
 // gone is skipped, not failed: the janitor can remove a row between a lookup and its
 // hold, and that must not take every other stream's fill down with it. With stamp,
-// a page's write, every chunk written or extended is stamped read now in the same
-// transaction, since a sweep before the page's walk would otherwise take what it
-// fetched. Each stream a fill wrote lines to is pinged once the transaction commits.
+// every chunk written or extended is stamped read now in the same transaction. Each
+// stream a fill wrote lines to is pinged once the transaction commits.
 // A fill a restart leaves unproven fails the write with ErrRestarted (Fill.Current).
 func (s *Store) Write(ctx context.Context, fills []Fill, stamp bool) (Written, error) {
 	w, _, err := s.write(ctx, fills, stamp, false)
 	return w, err
 }
 
-// WriteHeld is an unstamped Write, a follow's, whose chunks are held from their commit
+// WriteHeld is an unstamped Write, a demand's, whose chunks are held from their commit
 // until release, which the caller owes once it has read them; on an error nothing is
 // held.
 func (s *Store) WriteHeld(ctx context.Context, fills []Fill) (Written, func(), error) {
@@ -325,7 +324,7 @@ func chunkEndingAt(ctx context.Context, st stmts, stream int64, at Pos) (Chunk, 
 
 // putChunk writes c and answers its row as it now stands: a new row, or the row of
 // that already starts at its first line, which the write merges into. It
-// never touches read_at: a stamp is a page's, and Write sets it apart.
+// never touches read_at, which a stamp sets apart.
 func putChunk(ctx context.Context, st stmts, stream int64, c Chunk) (Chunk, error) {
 	var prevNS, prevOrd any
 	if c.Prev != nil {

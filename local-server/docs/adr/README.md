@@ -185,3 +185,4 @@ What differs here:
 | 2027-01-01 | [Drop from the next run's start when the clock was set back](2027-01-01-drop-from-the-next-runs-start-when-the-clock-was-set-back.md) | local-server | Accepted |
 | 2027-01-01 | [Read logs through the kubelet alone](2027-01-01-read-logs-through-the-kubelet-alone.md) | local-server | Accepted |
 | 2027-01-01 | [Size a backward read's windows by a fixed rule](2027-01-01-size-a-backward-reads-windows-by-a-fixed-rule.md) | local-server | Accepted |
+| 2027-01-01 | [Keep no place or labels on a saved stream](2027-01-01-keep-no-place-or-labels-on-a-saved-stream.md) | local-server | Accepted |

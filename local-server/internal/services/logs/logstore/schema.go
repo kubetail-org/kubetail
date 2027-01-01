@@ -16,8 +16,9 @@ package logstore
 
 import "embed"
 
-// The log file's schema. A change to a table's form is the next numbered migration; a
-// shipped one is never edited or removed
+// The log file's schema. No desktop release reads <cache>/server/logs/, so a change to
+// a table's form edits 0001_init.sql in place. Once one does, a change is the next
+// numbered migration, and a shipped one is never edited or removed
 // (docs/adr/2026-11-08-a-shipped-schema-changes-only-by-a-new-migration.md).
 //
 //go:embed migrations/*.sql

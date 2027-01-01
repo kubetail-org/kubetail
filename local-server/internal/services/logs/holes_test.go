@@ -1071,8 +1071,8 @@ func messagesOf(records []logline.Record) []string {
 func evictWeb1(t *testing.T, svc *Service, f *fakeService) {
 	t.Helper()
 	file := fileOf(t, svc, f)
-	for _, row := range rowsOf(t, svc, f, "web-1") {
-		for _, chunk := range chunksOf(t, file, row.ID) {
+	for _, row := range rowsOf(t, f, "prod", "web-1") {
+		for _, chunk := range chunksOf(t, file, row) {
 			evictChunk(t, file, chunk)
 		}
 	}

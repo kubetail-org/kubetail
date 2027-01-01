@@ -27,10 +27,6 @@ const (
 	stmtInsertStream stmtID = iota
 	stmtUpdateStream
 	stmtSelectStreamState
-	stmtSelectStream
-	stmtDefaultUnsettled
-	stmtMoveDefault
-	stmtSelectPodStreams
 	stmtSelectChunks
 	stmtInsertLine
 	stmtInsertChunk
@@ -78,43 +74,19 @@ const (
 var statements = []sqlstmt.Statement{
 	stmtInsertStream: sqlstmt.OnWriter(`
 		INSERT INTO streams (
-			namespace, pod_name, pod_uid, container_name, is_default, container_id,
-			started_at, finished_at, node_name, region, zone, os, arch, labels_json
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`),
-	// The place, the labels and whether the container is the pod's default follow the
-	// mirror while the pod is there; a time once known is kept, since an instance
-	// starts and stops once. A row already so writes nothing, so a page over streams
-	// that did not change commits no write.
+			namespace, pod_name, pod_uid, container_name, container_id, started_at, finished_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id`),
+	// A time once known is kept, since an instance starts and stops once. A row that
+	// learns no time is not written.
 	stmtUpdateStream: sqlstmt.OnWriter(`
 		UPDATE streams SET
-			node_name = ?5, region = ?6, zone = ?7, os = ?8, arch = ?9, labels_json = ?10, is_default = ?13,
-			started_at = coalesce(started_at, ?11),
-			finished_at = coalesce(finished_at, ?12)
+			started_at = coalesce(started_at, ?5),
+			finished_at = coalesce(finished_at, ?6)
 		WHERE namespace = ?1 AND pod_name = ?2 AND container_name = ?3 AND container_id = ?4
-			AND ((node_name, region, zone, os, arch, labels_json, is_default) IS NOT (?5, ?6, ?7, ?8, ?9, ?10, ?13)
-				OR started_at IS NULL AND ?11 IS NOT NULL
-				OR finished_at IS NULL AND ?12 IS NOT NULL)`),
-	// A pod has one default container, so filing one moves the mark onto every
-	// instance of it and off every other container's.
-	stmtMoveDefault: sqlstmt.OnWriter(`
-		UPDATE streams SET is_default = (container_name = ?4)
-		WHERE namespace = ?1 AND pod_name = ?2 AND pod_uid = ?3 AND is_default <> (container_name = ?4)`),
+			AND (started_at IS NULL AND ?5 IS NOT NULL OR finished_at IS NULL AND ?6 IS NOT NULL)`),
 	stmtSelectStreamState: sqlstmt.OnBoth(`
 		SELECT id, started_at, finished_at FROM streams
 		WHERE namespace = ? AND pod_name = ? AND container_name = ? AND container_id = ?`),
-	stmtSelectStream: sqlstmt.OnReader(`
-		SELECT ` + streamColumns + ` FROM streams
-		WHERE namespace = ? AND pod_name = ? AND container_name = ? AND container_id = ?`),
-	// Whether stmtMoveDefault would move the mark.
-	stmtDefaultUnsettled: sqlstmt.OnReader(`
-		SELECT EXISTS (
-			SELECT 1 FROM streams
-			WHERE namespace = ?1 AND pod_name = ?2 AND pod_uid = ?3 AND is_default <> (container_name = ?4)
-		)`),
-	stmtSelectPodStreams: sqlstmt.OnReader(`
-		SELECT ` + streamColumns + ` FROM streams
-		WHERE namespace = ?1 AND pod_name = ?2 AND (?3 = '' OR pod_uid = ?3)
-		ORDER BY container_name, started_at DESC, id DESC`),
 	// Every chunk's pattern is '', which the chunk statements name so the unique
 	// index on (stream_id, pattern, from_ns, from_ord) serves them.
 	stmtSelectChunks: sqlstmt.OnBoth(`
@@ -127,7 +99,7 @@ var statements = []sqlstmt.Statement{
 	// read it, and so can a fill and a tail, and a tail extends its own chunk through
 	// the same insert: the row keeps the later end, with its at_end, either's beginning
 	// mark and link, since every claim each made holds, and stays open while a tail
-	// writes it. Neither touches read_at, which Write and a page stamp apart.
+	// writes it. Neither touches read_at, which a stamp sets apart.
 	stmtInsertChunk: sqlstmt.OnWriter(`
 		INSERT INTO chunks (
 			stream_id, pattern, from_ns, from_ord, to_ns, to_ord, prev_ns, prev_ord,
@@ -299,8 +271,3 @@ func idList(ids []int64) string {
 const chunkColumns = `
 	id, from_ns, from_ord, to_ns, to_ord, prev_ns, prev_ord, at_beginning, at_end, is_open, byte_count,
 	coalesce(read_at, 0), is_replaced`
-
-// streamColumns is a stream row as scanStream reads it.
-const streamColumns = `
-	id, namespace, pod_name, pod_uid, container_name, is_default, container_id,
-	started_at, finished_at, node_name, region, zone, os, arch, labels_json`
