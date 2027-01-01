@@ -66,7 +66,7 @@ func (s *Service) TailFromCursor(ctx context.Context, id cluster.ClusterID, req 
 	if err != nil {
 		return TailResponse{}, err
 	}
-	resolved, err := resolveScope(ctx, s.clusters, id, "", c.scope, true)
+	resolved, err := resolveWith(ctx, s.clusters, id, "", c.scope, true, nil)
 	if err != nil {
 		return TailResponse{}, err
 	}
@@ -186,7 +186,6 @@ func tailCursor(req TailRequest, now time.Time) (pageCursor, error) {
 		return pageCursor{}, errTailFromPrev
 	}
 	c.window.Until, c.window.Before, c.window.After = nil, Padding{}, Padding{}
-	c.start = c.window.edge(c.dir.Back())
 	return c, nil
 }
 

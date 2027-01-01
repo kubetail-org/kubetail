@@ -120,7 +120,6 @@ func TestAPodThatJoinsIsReadFromTheTailsStart(t *testing.T) {
 	t.Parallel()
 	openFollow := func(t *testing.T) TailRequest {
 		c := pageCursor{scope: webScope, window: resolvedWindow{resolvedAt: at(10 * time.Second)}, dir: logline.Newer}
-		c.start = c.window.start()
 		token := c.encode()
 		return TailRequest{Cursor: &token}
 	}
@@ -513,10 +512,12 @@ func awaitSaved(t *testing.T, r *reader, second int) {
 	t.Helper()
 	from, to := posAt(time.Duration(second)*time.Second).Prev(), posAt(time.Duration(second+1)*time.Second).Prev()
 	require.Eventually(t, func() bool {
-		var saved bool
-		err := r.file.Read(t.Context(), func(rd logstore.Reader) (err error) {
-			saved, err = rd.HasLine(r.row, from, to)
-			return err
+		saved := false
+		err := r.file.Read(t.Context(), func(rd logstore.Reader) error {
+			return rd.Lines(r.row, from, to, func(logstore.Line) bool {
+				saved = true
+				return false
+			})
 		})
 		return err == nil && saved
 	}, testutil.Timeout, time.Millisecond)
@@ -963,7 +964,7 @@ func TestAJoinersReaderTakesTheHoleTheCursorOwesIt(t *testing.T) {
 	t.Parallel()
 	f := webMirror(t)
 	tl, ctx := reconcilingTail(t, f, web3Server(), TailRequest{Scope: webScope, Since: timeAt(0)})
-	resolved, err := resolveScope(ctx, f, "7", "", webScope, true)
+	resolved, err := resolveWith(ctx, f, "7", "", webScope, true, nil)
 	require.NoError(t, err)
 	for _, st := range resolved.streams {
 		tl.unread[keyOf(st)] = *holeOver(posAt(time.Second).TS, posAt(2*time.Second).TS)

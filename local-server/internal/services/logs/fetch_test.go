@@ -1848,7 +1848,8 @@ func slicePage(t *testing.T, c pageCursor, size int, streams ...sliceStream) Fet
 	require.NoError(t, err)
 	pq.readerResults = results
 	records, cut, notices := pq.cut()
-	return pq.answer(records, pq.nextCursors(records, cut, false, pq.cursor.excluded, closed), notices, pq.cursor.excluded)
+	place := pq.cursor.nextCursors(results, records, cut, true, false, pq.cursor.excluded, closed)
+	return pq.answer(records, place, notices, pq.cursor.excluded)
 }
 
 // cursorOf is the page cursor token encodes.
@@ -2334,7 +2335,7 @@ func TestAPageCutBeforeAnInstancesFirstLineIsShort(t *testing.T) {
 	records, cut, capped := pq.cut()
 	excluded, err := pq.excludeStopped(records, pq.resolved.streams)
 	require.NoError(t, err)
-	page := pq.nextCursors(records, cut, false, nil, closed)
+	page := pq.cursor.nextCursors(pq.readerResults, records, cut, true, false, nil, closed)
 
 	assert.Equal(t, []int{50, 40}, secondsOf(records))
 	assert.Empty(t, capped)
@@ -2367,7 +2368,7 @@ func TestAViewWhoseOnlyInstanceIsCutBeforeItsFirstLineAnswersAPage(t *testing.T)
 	records, cut, _ := pq.cut()
 	excluded, err := pq.excludeStopped(records, pq.resolved.streams)
 	require.NoError(t, err)
-	resp := pq.answer(records, pq.nextCursors(records, cut, false, nil, closed), excluded, nil)
+	resp := pq.answer(records, pq.cursor.nextCursors(pq.readerResults, records, cut, true, false, nil, closed), excluded, nil)
 
 	assert.Empty(t, resp.Records)
 	assert.Empty(t, resp.Notices)
@@ -2410,7 +2411,7 @@ func TestAPageCutAtALoudSecondNamesItsInstance(t *testing.T) {
 	records, cut, notices := pq.cut()
 	excluded, err := pq.excludeStopped(records, pq.resolved.streams)
 	require.NoError(t, err)
-	page := pq.nextCursors(records, cut, false, nil, closed)
+	page := pq.cursor.nextCursors(pq.readerResults, records, cut, true, false, nil, closed)
 
 	assert.Equal(t, []int{50, 45, 40, 35}, secondsOf(records))
 	assert.Equal(t, []Notice{tooLoudNotice(webStream, 30)}, notices)
@@ -2480,7 +2481,7 @@ func web1Page(t *testing.T, c pageCursor, pageSize int, file *logstore.Store, ro
 	require.NoError(t, err)
 	pq.readerResults = results
 	records, cut, notices := pq.cut()
-	place := pq.nextCursors(records, cut, false, nil, closed)
+	place := pq.cursor.nextCursors(pq.readerResults, records, cut, true, false, nil, closed)
 	return pq.answer(records, place, append(notices, pq.holesLeft(place)...), nil)
 }
 
@@ -2714,7 +2715,7 @@ func TestAViewOfOneTooLoudStreamAnswersThePage(t *testing.T) {
 	records, cut, notices := pq.cut()
 	excluded, err := pq.excludeStopped(records, pq.resolved.streams)
 	require.NoError(t, err)
-	resp := pq.answer(records, pq.nextCursors(records, cut, false, nil, closed), append(excluded, notices...), nil)
+	resp := pq.answer(records, pq.cursor.nextCursors(pq.readerResults, records, cut, true, false, nil, closed), append(excluded, notices...), nil)
 
 	assert.Empty(t, resp.Records)
 	assert.Equal(t, []Notice{tooLoudNotice(webStream, 59)}, resp.Notices)
@@ -2933,6 +2934,40 @@ func TestAPageThatExcludesItsOnlyInstanceKeepsTheLinesItRead(t *testing.T) {
 	assert.Len(t, s.RequestsOf(web1), 3)
 }
 
+// web-1 sends 10:00:00, its body breaks, and every later try is a 503, under a walk
+// budget that line spends. The page gives the line and a Next, and excludes nothing: its
+// own stop stands over the failure. The next page meets the failure with no line, so the
+// view's only instance has nothing to show and the page is read-failed (G26, G35).
+func TestAPageThatSpendsItsBudgetOnAFailedReadsLastLineLeavesTheFailureToTheNext(t *testing.T) {
+	t.Parallel()
+	const web1 = "prod/web-1/app"
+	s := webServer()
+	s.BreakNext(1)
+	s.OnRequest = func(n int) {
+		if n > 0 {
+			s.SetRefusal(web1, &logstest.Denial{Code: http.StatusServiceUnavailable, Message: "no"})
+		}
+	}
+	svc, _ := serviceOver(t, sharedMirror(t), s)
+	svc.set.pageTries.Waits = []time.Duration{time.Millisecond, time.Millisecond}
+	svc.set.walkBudget = 1
+
+	resp, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: web1Scope, PageFrom: PageFromFirst, Until: timeAt(time.Minute)})
+	require.NoError(t, err)
+
+	assert.Equal(t, []int{0}, secondsOf(resp.Records))
+	assert.Empty(t, resp.Notices)
+	assert.Empty(t, resp.Excluded)
+	require.NotNil(t, resp.Page.Next)
+
+	_, err = svc.Fetch(t.Context(), "7", FetchRequest{Cursor: resp.Page.Next})
+
+	r, ok := refusal.As(err)
+	require.True(t, ok, "%v", err)
+	assert.Equal(t, refusal.CodeReadFailed, r.Code)
+	assert.Equal(t, []refusal.Stream{webStream.key}, streamsOf(err))
+}
+
 // A page whose every instance the cluster will not serve is an error, through the
 // syncers' tries: unauthorized where each answers 403, read-failed naming each where
 // each answers 503 on every try. (G35)
@@ -3084,6 +3119,34 @@ func pagesFrom(t *testing.T, svc *Service, first FetchRequest) []FetchResponse {
 		resp, err = svc.Fetch(t.Context(), "7", FetchRequest{Cursor: next, PageSize: first.PageSize})
 		require.NoError(t, err)
 		pages = append(pages, resp)
+	}
+}
+
+// Ten lines under a walk budget of five come as two pages of five, either way, and a
+// third with no line, which finds that none is left and hands on no cursor: each line
+// comes once (G19).
+func TestPagesThatSpendTheirBudgetEndOnAnEmptyPage(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		from  PageFrom
+		pages [][]int
+	}{
+		{PageFromFirst, [][]int{{0, 1, 2, 3, 4}, {5, 6, 7, 8, 9}, {}}},
+		{PageFromLast, [][]int{{5, 6, 7, 8, 9}, {0, 1, 2, 3, 4}, {}}},
+	} {
+		t.Run(string(tc.from), func(t *testing.T) {
+			t.Parallel()
+			svc := rotatedService(t, func(row int64) []logstore.Fill {
+				f := web1Fill(row, 0, 9)
+				f.AtBeginning = true
+				return []logstore.Fill{f}
+			})
+			svc.set.walkBudget = 5 * web1LineCost
+
+			pages := pagesFrom(t, svc, FetchRequest{Scope: web1Scope, PageFrom: tc.from, Until: timeAt(9 * time.Second)})
+
+			assert.Equal(t, tc.pages, secondsOfPages(pages))
+		})
 	}
 }
 
@@ -3859,7 +3922,6 @@ func TestSeenBesideANextWithNoPositionPlacesItsInstance(t *testing.T) {
 func TestSeenBesideAPrevIsRefused(t *testing.T) {
 	t.Parallel()
 	prev := pageCursor{scope: web1Scope, window: resolvedWindow{Window: Window{Since: timeAt(0), Until: timeAt(time.Minute)}, resolvedAt: at(time.Hour)}, dir: logline.Older}
-	prev.start = prev.window.end()
 	token := prev.encode()
 	_, err := decodeCursor(token)
 	require.NoError(t, err, "a cursor a page writes")
@@ -3991,6 +4053,230 @@ func TestAPreviousLogTheClusterNoLongerServesIsNamedOnThePageThatReachesWhereItB
 			}
 		})
 	}
+}
+
+// A page that spends its budget on the last line of a previous log the cluster no longer
+// serves names the log, though its grep keeps no line: it read past where the log broke
+// off, and the cursor it hands on lies past that place. The page after it has no line
+// and names the log no more. A gap between the log's lines is named as a hole beside it
+// (G19, G21, G22).
+func TestAPageThatSpendsItsBudgetOnAnUnservedPreviousLogsLastLineNamesIt(t *testing.T) {
+	t.Parallel()
+	atBeginning := func(f logstore.Fill) logstore.Fill { f.AtBeginning = true; return f }
+	atEnd := func(f logstore.Fill) logstore.Fill { f.AtEnd = true; return f }
+	for _, tc := range []struct {
+		name   string
+		from   PageFrom
+		fills  []logstore.Fill
+		budget int64
+		hole   *logline.Gap
+	}{
+		{"older", PageFromLast, []logstore.Fill{atBeginning(web1Fill(0, 0, 9))}, 10 * web1LineCost, nil},
+		{"newer", PageFromFirst, []logstore.Fill{atEnd(web1Fill(0, 0, 9))}, 10 * web1LineCost, nil},
+		// A message of two digits is a byte longer.
+		{"older, across a gap", PageFromLast, []logstore.Fill{atBeginning(web1Fill(0, 0, 4)), web1Fill(0, 40, 44)}, 10*web1LineCost + 5, holeFrom(4, 40)},
+		{"newer, across a gap", PageFromFirst, []logstore.Fill{web1Fill(0, 0, 4), atEnd(web1Fill(0, 40, 44))}, 10*web1LineCost + 5, holeFrom(4, 40)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s := newLogServer()
+			// With no restart, the server has no previous log, and answers a 400.
+			s.Add("prod/web-1/app", stampedLines(50)...)
+			f := webMirror(t)
+			f.store.Apply(t, web1At(1))
+			svc, _ := serviceOver(t, f, s)
+			svc.set.walkBudget = tc.budget
+			seed(t, svc, f, rowOf("web-1", "app"), tc.fills...)
+
+			pages := pagesFrom(t, svc, FetchRequest{Sources: podSource("web-1", true, "app").Sources, Grep: "nothing", PageFrom: tc.from, Until: timeAt(time.Minute)})
+
+			require.Len(t, pages, 2)
+			assert.Empty(t, slices.Concat(secondsOfPages(pages)...))
+			assert.True(t, saysWebPreviousIsUnserved(pages[0].Notices), "%v", pages[0].Notices)
+			want := []Notice{}
+			if tc.hole != nil {
+				want = append(want, holeNotice(webPreviousStream, *tc.hole))
+			}
+			assert.Equal(t, want, pages[1].Notices)
+		})
+	}
+}
+
+// Going older, web-2's line cuts the page among the lines of web-1's previous log, which
+// the cluster no longer serves and whose lines above the cut the grep rejects. The next
+// page goes on from the cut, past where the log broke off, so this one names the log. A
+// page cut above the log's next line names none: the next page meets the break (G22).
+func TestAPageAnotherInstanceCutsNamesAnUnservedPreviousLogItReadPast(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		web2  []int
+		until time.Duration
+		pages [][]int
+		named []bool
+	}{
+		{"cut among its lines", []int{5, 12}, time.Minute, [][]int{{5, 12}, {0}}, []bool{true, false}},
+		{"cut above the lines past the break", []int{5, 20, 30}, 43*time.Second + 500*time.Millisecond, [][]int{{20, 30}, {0, 5}}, []bool{false, true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s := newLogServer()
+			// With no restart, the server has no previous log, and answers a 400.
+			s.Add("prod/web-1/app", stampedLines(50)...)
+			s.Add("prod/web-2/app", stampedLines(tc.web2...)...)
+			f := webMirror(t)
+			f.store.Apply(t, web1At(1))
+			svc, _ := serviceOver(t, f, s)
+			oldest := grepped(0, 0, 9, 0)
+			oldest.AtBeginning = true
+			seed(t, svc, f, rowOf("web-1", "app"), oldest, grepped(0, 40, 44))
+			sources := slices.Concat(podSource("web-1", true, "app").Sources, podSource("web-2", false, "app").Sources)
+
+			pages := pagesFrom(t, svc, FetchRequest{Sources: sources, Grep: "^[^I]", PageFrom: PageFromLast, Until: timeAt(tc.until), PageSize: 2})
+
+			require.Equal(t, tc.pages, secondsOfPages(pages))
+			for i, page := range pages {
+				assert.Equal(t, tc.named[i], saysWebPreviousIsUnserved(page.Notices), "page %d: %v", i, page.Notices)
+			}
+		})
+	}
+}
+
+// Going newer, web-2's line cuts the page before the last line of web-1's previous log,
+// whose body breaks off after that line. The page's read met the break, but the page
+// stops short of it and names nothing: the next page meets the break and names the log
+// (G22).
+func TestAPageAnotherInstanceCutsShortOfAnUnservedPreviousLogsBreakNamesNone(t *testing.T) {
+	t.Parallel()
+	const key = "prod/web-1/app"
+	s := newLogServer()
+	s.Add(key, stampedLines(3, 4, 5)...)
+	s.Restart(key, stampedLines(8)...)
+	s.SetRefusal(key+"/previous", &logstest.Denial{Code: http.StatusOK, Message: previousFailure, Late: true})
+	s.Add("prod/web-2/app", stampedLines(1)...)
+	f := webMirror(t)
+	f.store.Apply(t, web1At(1))
+	svc, _ := serviceOver(t, f, s)
+	sources := slices.Concat(podSource("web-1", true, "app").Sources, podSource("web-2", false, "app").Sources)
+
+	pages := pagesFrom(t, svc, FetchRequest{Sources: sources, PageFrom: PageFromFirst, Until: timeAt(time.Minute), PageSize: 3})
+
+	require.Equal(t, [][]int{{1, 3, 4}, {5}}, secondsOfPages(pages))
+	assert.False(t, namesWebPrevious(pages[0].Notices), "%v", pages[0].Notices)
+	assert.True(t, namesWebPrevious(pages[1].Notices), "%v", pages[1].Notices)
+}
+
+// Going newer, web-1's previous log breaks off after its last line, 5, and the budget
+// cuts the first page. A page cut on 5 goes on from where the log broke off, so it names
+// the log. A page cut on 4 stops short of that place and names none: the next page
+// reads 5 and names it (G19, G22).
+func TestAPageCutByItsBudgetNamesAnUnservedPreviousLogOnceItReachesTheBreak(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		lines int64
+		first []int
+		named bool
+	}{
+		{"cut on the log's last line", 3, []int{3, 4, 5}, true},
+		{"cut short of the log's last line", 2, []int{3, 4}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			const key = "prod/web-1/app"
+			s := newLogServer()
+			s.Add(key, stampedLines(3, 4, 5)...)
+			s.Restart(key, stampedLines(8)...)
+			s.SetRefusal(key+"/previous", &logstest.Denial{Code: http.StatusOK, Message: previousFailure, Late: true})
+			f := webMirror(t)
+			f.store.Apply(t, web1At(1))
+			svc, _ := serviceOver(t, f, s)
+			// Each message is one byte. The window ends before the current instance's
+			// line, so only the previous log's lines spend the budget.
+			svc.set.walkBudget = tc.lines * (lineCost + 1)
+
+			pages := pagesFrom(t, svc, FetchRequest{Sources: podSource("web-1", true, "app").Sources, PageFrom: PageFromFirst, Until: timeAt(6 * time.Second)})
+
+			// The budget, not the log's end, stops the first page.
+			require.Greater(t, len(pages), 1)
+			assert.Equal(t, tc.first, secondsOf(pages[0].Records))
+			assert.Equal(t, tc.named, namesWebPrevious(pages[0].Notices), "%v", pages[0].Notices)
+			assert.True(t, slices.ContainsFunc(pages, func(p FetchResponse) bool { return namesWebPrevious(p.Notices) }))
+			assert.Equal(t, []int{3, 4, 5}, slices.Concat(secondsOfPages(pages)...))
+		})
+	}
+}
+
+// web-2's line cuts the first page before where web-1's previous log, which the cluster
+// no longer serves, broke off, and the grep rejects every line of that log. The log's
+// reader reads to its end on both pages, but only the second, which reaches the break,
+// names the log (G22).
+func TestAPageCutShortOfAnUnservedPreviousLogsBreakNamesNoneThoughItsGrepRejectsEveryLine(t *testing.T) {
+	t.Parallel()
+	const key = "prod/web-1/app"
+	sources := slices.Concat(podSource("web-1", true, "app").Sources, podSource("web-2", false, "app").Sources)
+	for _, tc := range []struct {
+		name  string
+		serve func(t *testing.T) *Service
+		req   FetchRequest
+		pages [][]int
+	}{
+		{
+			name: "newer, a late failure",
+			serve: func(t *testing.T) *Service {
+				s := newLogServer()
+				s.Add(key, stampedLines(3, 4, 5)...)
+				s.Restart(key, stampedLines(8)...)
+				s.SetRefusal(key+"/previous", &logstest.Denial{Code: http.StatusOK, Message: previousFailure, Late: true})
+				s.Add("prod/web-2/app", stampedLines(1, 2)...)
+				f := webMirror(t)
+				f.store.Apply(t, web1At(1))
+				svc, _ := serviceOver(t, f, s)
+				return svc
+			},
+			req:   FetchRequest{Sources: sources, Grep: "^[12]$", PageFrom: PageFromFirst, Until: timeAt(time.Minute), PageSize: 1},
+			pages: [][]int{{1}, {2}},
+		},
+		{
+			name: "older, a refusal",
+			serve: func(t *testing.T) *Service {
+				s := newLogServer()
+				// With no restart, the server has no previous log, and answers a 400.
+				s.Add(key, stampedLines(50)...)
+				s.Add("prod/web-2/app", stampedLines(20, 30)...)
+				f := webMirror(t)
+				f.store.Apply(t, web1At(1))
+				svc, _ := serviceOver(t, f, s)
+				oldest := grepped(0, 0, 9)
+				oldest.AtBeginning = true
+				seed(t, svc, f, rowOf("web-1", "app"), oldest)
+				return svc
+			},
+			req:   FetchRequest{Sources: sources, Grep: "^[^I]", PageFrom: PageFromLast, Until: timeAt(35 * time.Second), PageSize: 1},
+			pages: [][]int{{30}, {20}},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			svc := tc.serve(t)
+
+			pages := pagesFrom(t, svc, tc.req)
+
+			require.Equal(t, tc.pages, secondsOfPages(pages))
+			for i, page := range pages {
+				last := i == len(pages)-1
+				assert.Equal(t, last, namesWebPrevious(page.Notices), "page %d: %v", i, page.Notices)
+			}
+		})
+	}
+}
+
+// saysWebPreviousIsUnserved is whether notices say the cluster no longer serves web-1's
+// previous log, which a notice of a hole in it does not.
+func saysWebPreviousIsUnserved(notices []Notice) bool {
+	return slices.ContainsFunc(notices, func(n Notice) bool {
+		return namesWebPrevious([]Notice{n}) && strings.Contains(n.Message, "no longer serves")
+	})
 }
 
 // namesWebPrevious is whether notices name web-1's previous log as stream-skipped.

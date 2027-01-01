@@ -284,7 +284,7 @@ func (t *tail) drainTo(ctx context.Context, out chan<- TailFrame, tr *tailReader
 		if err := t.sendRecords(ctx, out, res.records); err != nil {
 			return err
 		}
-		// A walk that spent its bytes stops Cut with saved lines ahead.
+		// A walk that spent its bytes stops Cut, and may have saved lines ahead.
 		if res.stop.kind == stopFull || res.stop.kind == stopCut {
 			continue
 		}

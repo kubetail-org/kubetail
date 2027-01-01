@@ -343,7 +343,7 @@ func TestAReaderTheTailDoesNotReadSaysWhy(t *testing.T) {
 	previous := st
 	previous.gen.instance, previous.last = containerID("uid-web-1", "app", 9), containerID("uid-web-1", "app", 9)
 	previous.finishedAt = at(time.Second).UnixNano()
-	tl := newTail(nil, "7", &kubelet.Claim{}, nil, pageCursor{dir: logline.Newer, start: logline.Bound{At: logline.Cursor{Timestamp: at(time.Minute)}}, excluded: []Exclusion{excluded}}, nil, TailRequest{Since: timeAt(time.Minute)})
+	tl := newTail(nil, "7", &kubelet.Claim{}, nil, pageCursor{dir: logline.Newer, window: resolvedWindow{Window: Window{Since: timeAt(time.Minute)}}, excluded: []Exclusion{excluded}}, nil, TailRequest{Since: timeAt(time.Minute)})
 	current, old := &tailReader{r: &reader{st: st}}, &tailReader{r: &reader{st: previous}}
 
 	tl.add(current, []stream{previous, st})

@@ -75,7 +75,7 @@ func TestAFirstPageReadToTheEndOfItsWindowHandsOutNoCursor(t *testing.T) {
 func liveFrom(dir logline.Direction, positions map[InstanceKey]position) pageCursor {
 	c := newerFrom(positions)
 	c.window.Until, c.window.resolvedAt = nil, at(time.Minute)
-	c.dir, c.start = dir, c.window.edge(dir.Back())
+	c.dir = dir
 	return c
 }
 
@@ -147,7 +147,7 @@ func TestALiveWindowsPageWithMoreSetsNext(t *testing.T) {
 func TestALiveWindowsNewestPageReadOlderSetsFollow(t *testing.T) {
 	t.Parallel()
 	seen := positionAt(web2Stream, 12)
-	seen.sum, seen.hasSum = 0, false
+	seen.sum = nil
 	c := liveFrom(logline.Older, map[InstanceKey]position{keyOf(web2Stream): seen})
 	webRead := readerRead(webStream, stopFull, 5, 0)
 	webRead.first = &webRead.passed[0]
@@ -206,7 +206,7 @@ func thenRejected(rr readerResult, s int) readerResult {
 
 // positionAt is st's position at its line at second s, with sum s.
 func positionAt(st stream, s int) position {
-	return position{Cursor: st.instanceCursor().At(passedAt(s).Pos), sum: uint32(s), hasSum: true}
+	return position{Cursor: st.instanceCursor().At(passedAt(s).Pos), sum: new(uint32(s))}
 }
 
 // newerFrom is a newer cursor over a closed window, with positions.
@@ -215,18 +215,18 @@ func newerFrom(positions map[InstanceKey]position) pageCursor {
 }
 
 // A reader with a position starts at its line and goes on from it, owing its hole.
-// One with none starts where the first page started.
+// One with none starts at the window's edge the pages go from.
 func TestAPositionedReaderGoesOnFromItsLine(t *testing.T) {
 	t.Parallel()
 	hole := &logline.Gap{}
 	p := positionAt(webStream, 5)
 	p.hole = hole
 	c := newerFrom(map[InstanceKey]position{keyOf(webStream): p})
-	c.start = logline.Bound{At: logline.MomentAt(at(2 * time.Second)), Inclusive: true}
+	c.window.Since = timeAt(2 * time.Second)
 
 	line5 := passedAt(5)
 	assert.Equal(t, readerStart{at: line5.Pos, from: &line5, hole: hole}, c.startOf(webStream))
-	assert.Equal(t, readerStart{at: logline.StreamPos(c.start, web2Stream.instanceCursor(), logline.Newer)}, c.startOf(web2Stream))
+	assert.Equal(t, readerStart{at: logline.StreamPos(c.window.start(), web2Stream.instanceCursor(), logline.Newer)}, c.startOf(web2Stream))
 }
 
 // A reader going newer looks back from where it starts, the line it goes on from
@@ -436,7 +436,6 @@ func TestAContinuationHandsOutAPrev(t *testing.T) {
 	prev, err := decodeCursor(*page.Prev)
 	require.NoError(t, err)
 	assert.Equal(t, logline.Older, prev.dir)
-	assert.Equal(t, c.window.end(), prev.start)
 	assert.Equal(t, map[InstanceKey]position{keyOf(webStream): positionAt(webStream, 4)}, prev.positions)
 }
 
@@ -527,7 +526,7 @@ func TestAReaderCutByTheBudgetGoesOnFromItsEdge(t *testing.T) {
 // olderFrom is an older cursor over a closed window, with positions.
 func olderFrom(positions map[InstanceKey]position) pageCursor {
 	c := newerFrom(positions)
-	c.dir, c.start = logline.Older, c.window.end()
+	c.dir = logline.Older
 	return c
 }
 
@@ -699,7 +698,6 @@ func TestAContinuationReadOlderHandsOutANext(t *testing.T) {
 	next, err := decodeCursor(*page.Next)
 	require.NoError(t, err)
 	assert.Equal(t, logline.Newer, next.dir)
-	assert.Equal(t, c.window.start(), next.start)
 	assert.Equal(t, map[InstanceKey]position{keyOf(webStream): positionAt(webStream, 6)}, next.positions)
 }
 
@@ -754,7 +752,6 @@ func TestAPlaceBeforeTheFirstMomentDoesNotWrap(t *testing.T) {
 
 	c := newerFrom(map[InstanceKey]position{keyOf(webStream): {Cursor: webStream.instanceCursor().At(before), atCut: true}})
 	c.window.resolvedAt = closed
-	c.start = c.window.start()
 	again, err := decodeCursor(c.encode())
 	require.NoError(t, err)
 	assert.Equal(t, c.positions, again.positions)
@@ -765,7 +762,7 @@ func TestAPlaceBeforeTheFirstMomentDoesNotWrap(t *testing.T) {
 // gives, which carries no sum.
 func seenAt(st stream, s int) (logline.Cursor, position) {
 	p := positionAt(st, s)
-	p.sum, p.hasSum = 0, false
+	p.sum = nil
 	return p.Cursor, p
 }
 

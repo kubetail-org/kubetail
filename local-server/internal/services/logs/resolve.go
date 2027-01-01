@@ -67,20 +67,19 @@ const (
 	labelArch   = "kubernetes.io/arch"
 )
 
-// resolvedScope is what a view reads on one cluster: the server the mirror's pods
-// came from, one stream per instance, in the order the sources were asked, and each
-// source's state and its object's UID, by the source's index, the UID empty for one
-// the mirror lacks. noNodes is a label filter the read could not apply for want of
-// nodes, which refuses a page and a tail's open. For a tail, by the source's index,
-// starting is whether a container of the source has no log yet (reading.starting),
-// finished whether the source can give no new line (reading.finished), and deleted
-// whether the mirror records the deletion of the source's bound UID under its name.
-// deletedPods is each pod a running tail asked about whose deletion the mirror records.
+// resolvedScope is what a view reads on one cluster: the server the mirror's pods came
+// from, one stream per instance, in the order the sources were asked, and each source's
+// object's UID, by the source's index, empty for one the mirror lacks. noNodes is a
+// label filter the read could not apply for want of nodes, which refuses a page and a
+// tail's open. For a tail, by the source's index, starting is whether a container of
+// the source has no log yet (reading.starting), finished whether the source can give no
+// new line (reading.finished), and deleted whether the mirror records the deletion of
+// the source's bound UID under its name. deletedPods is each pod a running tail asked
+// about whose deletion the mirror records.
 type resolvedScope struct {
 	cacheID     cluster.ClusterCacheID
 	serverUID   string
 	streams     []stream
-	states      []SourceState
 	sourceUIDs  []string
 	starting    []bool
 	finished    []bool
@@ -112,17 +111,11 @@ type stream struct {
 	// lastFinishedAt is the current instance's alone: the mirror keeps no time for the
 	// one before the last.
 	lastFinishedAt int64
-	// podCreated is when the pod was created, in whole seconds, the epoch when unknown.
-	podCreated time.Time
 	// current and last are the container's two instances as the mirror holds them,
 	// whichever the stream reads: the one running or terminated now, empty while the
 	// container waits, and the one before the last restart.
 	current string
 	last    string
-	// fromCurrent is whether a source without previous leads to the instance, so a
-	// waiting container has a log to come, and fromPrevious whether one with it does.
-	fromCurrent  bool
-	fromPrevious bool
 }
 
 // podContainer names one container of one pod. A pod recreated under its name is
@@ -256,23 +249,24 @@ func (st stream) instanceCursor() logline.Cursor {
 	return logline.Cursor{Namespace: st.key.Namespace, PodName: st.key.PodName, ContainerName: st.key.ContainerName, ContainerID: st.gen.instance}
 }
 
-// resolveScope reads scope over one reading of cluster id's active cache, and for a
-// tail which of its sources have a container starting and which are finished. A
-// cache missing or withholding its rows is refused as the LogsView tool refuses it,
-// and so is a kind the cache does not mirror and a view of more than MaxStreams
-// containers. A resolve pinned to serverUID ("" for any) reads no cache of another
-// server: ErrIdentityMismatch.
-func resolveScope(ctx context.Context, svc cluster.Service, id cluster.ClusterID, serverUID string, scope Scope, forTail bool) (resolvedScope, error) {
-	return resolveWith(ctx, svc, id, serverUID, scope, forTail, nil)
+// resolveScope reads scope over one reading of cluster id's active cache. A cache
+// missing or withholding its rows is refused as the LogsView tool refuses it, and so is
+// a kind the cache does not mirror and a view of more than MaxStreams containers. A
+// resolve pinned to serverUID ("" for any) reads no cache of another server:
+// ErrIdentityMismatch.
+func resolveScope(ctx context.Context, svc cluster.Service, id cluster.ClusterID, serverUID string, scope Scope) (resolvedScope, error) {
+	return resolveWith(ctx, svc, id, serverUID, scope, false, nil)
 }
 
-// resolveWith is resolveScope, which also answers the deletion of which of pods, the
-// UIDs of the pods a running tail reads, the mirror records, over the same reading.
+// resolveWith is resolveScope, which for a tail also answers, over the same reading,
+// which of the sources have a container starting, which are finished and which are
+// deleted; and the deletion of which of pods, the UIDs of the pods a running tail
+// reads, the mirror records.
 func resolveWith(ctx context.Context, svc cluster.Service, id cluster.ClusterID, serverUID string, scope Scope, forTail bool, pods []string) (resolvedScope, error) {
 	var resolved resolvedScope
 	err := svc.CachedData().ReadActive(ctx, id, serverUID, maxRows, maxBytes, func(q cluster.CacheReading, active cluster.ActiveCluster) error {
 		r := reading{q}
-		streams, states, uids, err := r.streamsOf(scope)
+		streams, _, uids, err := r.streamsOf(scope)
 		var deferred error
 		if _, ok := errors.AsType[refusal.NoNodes](err); ok {
 			// A running tail still judges which sources are gone.
@@ -301,7 +295,7 @@ func resolveWith(ctx context.Context, svc cluster.Service, id cluster.ClusterID,
 			return err
 		}
 		// Set whole, never appended to: ReadActive may run this twice.
-		resolved = resolvedScope{cacheID: active.Cache.ID, serverUID: active.Cache.Spec.ServerUID, streams: streams, states: states, sourceUIDs: uids, starting: starting, finished: finished, deleted: deleted, deletedPods: deletedPods, noNodes: deferred}
+		resolved = resolvedScope{cacheID: active.Cache.ID, serverUID: active.Cache.Spec.ServerUID, streams: streams, sourceUIDs: uids, starting: starting, finished: finished, deleted: deleted, deletedPods: deletedPods, noNodes: deferred}
 		return nil
 	})
 	if err != nil {
@@ -375,8 +369,6 @@ func (r reading) streamsOf(scope Scope) ([]stream, []SourceState, []string, erro
 		for _, s := range found {
 			if at, ok := seen[s.instanceCursor()]; ok {
 				streams[at].sources = append(streams[at].sources, i)
-				streams[at].fromCurrent = streams[at].fromCurrent || s.fromCurrent
-				streams[at].fromPrevious = streams[at].fromPrevious || s.fromPrevious
 				continue
 			}
 			seen[s.instanceCursor()] = len(streams)
@@ -388,10 +380,10 @@ func (r reading) streamsOf(scope Scope) ([]stream, []SourceState, []string, erro
 		}
 	}
 	if len(streams) == 0 {
-		// The states and UIDs go with NoNodes: a running tail judges by them which
-		// sources are gone.
+		// The UIDs go with NoNodes: a running tail judges by them which sources are
+		// gone.
 		if err := r.nodesListed(scope.Filters); err != nil {
-			return nil, states, uids, err
+			return nil, nil, uids, err
 		}
 	}
 	return streams, states, uids, nil
@@ -522,11 +514,8 @@ func (r reading) streams(i int, src ScopeSource, filters []ScopeFilter) ([]strea
 			startedAt:      started,
 			finishedAt:     finished,
 			lastFinishedAt: lastFinished,
-			podCreated:     time.UnixMilli(cluster.CellInteger(row[8])),
 			current:        cluster.CellText(row[4]),
 			last:           cluster.CellText(row[5]),
-			fromCurrent:    !src.Previous,
-			fromPrevious:   src.Previous,
 		}
 		last := current
 		last.gen.instance, last.startedAt, last.finishedAt, last.lastFinishedAt = last.last, lastStarted, lastFinished, 0
@@ -597,17 +586,16 @@ FROM objects n WHERE n.api_version = 'v1' AND n.kind = 'Node' AND n.name IN (`+c
 
 // podsStatement is the statement of src's pods' containers, each row the pod's
 // name, the container's name, the pod's node, the pod's UID, the container's
-// runtime id and its last one, its state, its status off the pod's body, and when the
-// pod was created in unix milliseconds, init containers first, as they run and as
-// kubectl lists them. The containers src names, having a log the kubelet serves — a
-// previous instance when src asks for one, else any instance — and the filters narrow
-// it, so the row cap counts only what the view reads, and nothing else applies them.
+// runtime id and its last one, its state and its status off the pod's body, init
+// containers first, as they run and as kubectl lists them. The containers src names,
+// having a log the kubelet serves — a previous instance when src asks for one, else any
+// instance — and the filters narrow it, so the row cap counts only what the view reads,
+// and nothing else applies them.
 func podsStatement(src ScopeSource, kind mirrorKind, filters []ScopeFilter) (string, []any) {
 	sql, args := containersSelect(`p.name, c.name, p.node_name, p.uid, c.container_id, c.last_container_id, c.state,
 (SELECT s.value FROM json_each(p.body,
 	CASE c.is_init WHEN 1 THEN '$.status.initContainerStatuses' ELSE '$.status.containerStatuses' END) s
-WHERE s.value ->> '$.name' = c.name),
-p.created_at`, src, kind, filters)
+WHERE s.value ->> '$.name' = c.name)`, src, kind, filters)
 	hasLog := "c.container_id <> '' OR c.last_container_id <> ''"
 	if src.Previous {
 		hasLog = "c.last_container_id <> ''"
@@ -641,7 +629,7 @@ FROM pods p JOIN containers c ON c.pod_uid = p.uid` + containers, append(args, c
 // p.body off objects decompresses it at every mention: for each container row, and
 // again inside each defaultContainer.
 func withPods(cond string) string {
-	return `WITH pods AS MATERIALIZED (SELECT p.uid, p.namespace, p.name, p.node_name, p.created_at, p.body FROM objects p
+	return `WITH pods AS MATERIALIZED (SELECT p.uid, p.namespace, p.name, p.node_name, p.body FROM objects p
 WHERE p.api_version = 'v1' AND p.kind = 'Pod' AND ` + cond + `)
 `
 }
@@ -965,7 +953,7 @@ func (s *Service) locate(id cluster.ClusterID, serverUID string) logsync.Locate 
 			Namespace: inst.Namespace, Kind: SourcePod, Name: inst.PodName, UID: inst.PodUID,
 			Containers: []string{inst.ContainerName},
 		}}}
-		resolved, err := resolveScope(ctx, s.clusters, id, serverUID, scope, false)
+		resolved, err := resolveScope(ctx, s.clusters, id, serverUID, scope)
 		if err != nil {
 			return kubelet.Log{}, false, err
 		}

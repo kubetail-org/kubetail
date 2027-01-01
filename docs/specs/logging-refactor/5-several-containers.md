@@ -133,11 +133,11 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
    - A decoded cursor is checked as a first page builds one: its direction, its clock, its
      window, its counts and each position's line and hole. Fields it does not know refuse it,
      and so does a string or a JSON over 1 MiB.
-   - The start and the positions are checked against the window only when it has no padding:
-     a padded window's edges are `resolvedWindow.start` and `end`, which step 10 builds.
+   - The positions are checked against the window only when it has no padding: a padded
+     window's edges are `resolvedWindow.start` and `end`, which step 10 builds.
    - Fuzz tests check that every cursor the decoder takes encodes again and decodes to
      itself.
-   - The scope, the start and each position have the cursor's own JSON shape.
+   - The scope and each position have the cursor's own JSON shape.
    - `testdata/cursors.json` pins each fixture's JSON and a string that decodes to it.
    - Encoding a cursor with an exclusion panics (step 8).
    - A first page cut by its size hands on a `Next`. A continuation still panics until task 3.

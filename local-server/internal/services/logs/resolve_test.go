@@ -37,7 +37,20 @@ import (
 // resolveOf is what view resolves to over f.
 func resolveOf(t *testing.T, f *fakeService, view Scope) (resolvedScope, error) {
 	t.Helper()
-	return resolveScope(t.Context(), f, "7", "", view, false)
+	return resolveScope(t.Context(), f, "7", "", view)
+}
+
+// statesOf is the state of each of view's sources over f, as the LogsView tool checks
+// them.
+func statesOf(t *testing.T, f *fakeService, view Scope) []SourceState {
+	t.Helper()
+	var states []SourceState
+	err := f.CachedData().ReadActive(t.Context(), "7", "", maxRows, maxBytes, func(q cluster.CacheReading, _ cluster.ActiveCluster) (err error) {
+		states, err = Check(q, view)
+		return err
+	})
+	require.NoError(t, err)
+	return states
 }
 
 // A deployment's pods come off the mirror through its replica set, one stream per
@@ -91,7 +104,7 @@ func TestAResolvedScopeCarriesEachSourcesUID(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"dep-web", "dep-idle", "", "uid-web-1"}, got.sourceUIDs)
-	assert.Equal(t, []SourceState{Reading, Idle, Missing, Reading}, got.states)
+	assert.Equal(t, []SourceState{Reading, Idle, Missing, Reading}, statesOf(t, f, scope))
 }
 
 // A source bound to a UID reads its object alone: under another UID, a pod or a
@@ -115,7 +128,7 @@ func TestASourceBoundToAUIDReadsItsObjectAlone(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"dep-web", "", "uid-web-1", ""}, got.sourceUIDs)
-	assert.Equal(t, []SourceState{Reading, Missing, Reading, Missing}, got.states)
+	assert.Equal(t, []SourceState{Reading, Missing, Reading, Missing}, statesOf(t, f, scope))
 	assert.Equal(t, []logline.StreamKey{
 		{Namespace: "prod", PodName: "web-1", ContainerName: "app"},
 		{Namespace: "prod", PodName: "web-2", ContainerName: "app"},
@@ -295,7 +308,7 @@ func TestALabelFilterWithNoNodesIsRefused(t *testing.T) {
 	const refused = "Kubetail cannot read this cluster's nodes, so it cannot filter by zone or arch"
 
 	for _, follow := range []bool{false, true} {
-		got, err := resolveScope(t.Context(), f, "7", "", view, follow)
+		got, err := resolveWith(t.Context(), f, "7", "", view, follow, nil)
 		require.NoError(t, err, "the caller refuses")
 		assert.EqualError(t, got.noNodes, refused)
 		assert.Equal(t, []string{"dep-web"}, got.sourceUIDs, "a running tail judges by it whether the workload is gone")
@@ -307,14 +320,15 @@ func TestALabelFilterWithNoNodesIsRefused(t *testing.T) {
 func TestAPodOnAnUnknownNodeIsLeftOut(t *testing.T) {
 	t.Parallel()
 	f := sharedMirror(t)
-	got, err := resolveOf(t, f, Scope{
+	view := Scope{
 		Sources: []ScopeSource{{Namespace: "prod", Kind: SourcePod, Name: "job-1"}},
 		Filters: []ScopeFilter{{Field: FilterOS, Values: []string{"linux"}}},
-	})
+	}
+	got, err := resolveOf(t, f, view)
 
 	require.NoError(t, err)
 	assert.Empty(t, keysOf(got))
-	assert.Equal(t, []SourceState{Idle}, got.states)
+	assert.Equal(t, []SourceState{Idle}, statesOf(t, f, view))
 	for _, s := range f.statements {
 		assert.NotContains(t, s, "n.name IN")
 	}
@@ -406,14 +420,12 @@ func TestAStreamCarriesItsInstancesID(t *testing.T) {
 	assert.Equal(t, containerID("uid-odd", "app", 0), got.streams[0].gen.instance)
 }
 
-// Each stream carries the pod's UID, when the pod was created, and when the instance read
-// started and finished. The current instance's log also carries when the one before it
-// finished.
+// Each stream carries the pod's UID, and when the instance read started and finished.
+// The current instance's log also carries when the one before it finished.
 func TestResolveCarriesEachStreamsTimes(t *testing.T) {
 	t.Parallel()
 	f := webMirror(t)
 	body := pod("api", "uid-api", "node-a", nil, container{name: "app", restarted: true}, container{name: "sidecar"})
-	body["metadata"].(map[string]any)["creationTimestamp"] = "2026-10-08T09:59:00Z"
 	app := appStatus(body)
 	app["state"] = map[string]any{"running": map[string]any{"startedAt": "2026-10-08T10:05:00Z"}}
 	app["lastState"].(map[string]any)["terminated"].(map[string]any)["startedAt"] = "2026-10-08T10:00:00Z"
@@ -429,7 +441,6 @@ func TestResolveCarriesEachStreamsTimes(t *testing.T) {
 	require.Len(t, got.streams, 3)
 	last, current := got.streams[0], got.streams[1]
 	assert.Equal(t, "uid-api", current.gen.uid)
-	assert.Equal(t, at(-time.Minute).UnixNano(), current.podCreated.UnixNano())
 	assert.Equal(t, at(5*time.Minute).UnixNano(), current.startedAt)
 	assert.Zero(t, current.finishedAt)
 	assert.Equal(t, containerID("uid-api", "app", 1), current.gen.instance)
@@ -449,13 +460,14 @@ func TestAContainerWaitingToStartIsNotRead(t *testing.T) {
 	f.store.Apply(t, waiting(pod("creating", "uid-creating", "node-a", nil, container{name: "app"})))
 	f.store.Apply(t, waiting(pod("crashing", "uid-crashing", "node-a", nil, container{name: "app", restarted: true})))
 
-	got, err := resolveOf(t, f, Scope{Sources: []ScopeSource{
+	view := Scope{Sources: []ScopeSource{
 		{Namespace: "prod", Kind: SourcePod, Name: "creating"},
 		{Namespace: "prod", Kind: SourcePod, Name: "crashing"},
-	}})
+	}}
+	got, err := resolveOf(t, f, view)
 
 	require.NoError(t, err)
-	assert.Equal(t, []SourceState{Idle, Reading}, got.states)
+	assert.Equal(t, []SourceState{Idle, Reading}, statesOf(t, f, view))
 	assert.Equal(t, []logline.StreamKey{{Namespace: "prod", PodName: "crashing", ContainerName: "app"}}, keysOf(got))
 }
 
@@ -510,7 +522,7 @@ func TestEachSourceSaysWhatItHoldsNow(t *testing.T) {
 	got, err := resolveOf(t, f, view)
 
 	require.NoError(t, err)
-	assert.Equal(t, want, got.states)
+	assert.Equal(t, want, statesOf(t, f, view))
 	assert.Equal(t, []logline.StreamKey{{Namespace: "prod", PodName: "web-1", ContainerName: "app"}}, keysOf(got))
 }
 
@@ -524,9 +536,10 @@ func TestABoundSourceNamingAnotherDeletedObjectIsMissing(t *testing.T) {
 	f.store.Delete(t, webObjects()[0])
 	web1 := []logline.StreamKey{{Namespace: "prod", PodName: "web-1", ContainerName: "app"}, {Namespace: "prod", PodName: "web-2", ContainerName: "app"}}
 
-	other, err := resolveOf(t, f, Scope{Sources: []ScopeSource{{Namespace: "prod", Kind: SourceDeployment, Name: "idle", UID: "dep-web"}}})
+	view := Scope{Sources: []ScopeSource{{Namespace: "prod", Kind: SourceDeployment, Name: "idle", UID: "dep-web"}}}
+	other, err := resolveOf(t, f, view)
 	require.NoError(t, err)
-	assert.Equal(t, []SourceState{Missing}, other.states)
+	assert.Equal(t, []SourceState{Missing}, statesOf(t, f, view))
 	assert.Empty(t, other.streams)
 
 	own, err := resolveOf(t, f, Scope{Sources: []ScopeSource{{Namespace: "prod", Kind: SourceDeployment, Name: "web", UID: "dep-web"}}})
@@ -552,11 +565,12 @@ func TestAContainerWithAnUnreadableIDIsLeftOut(t *testing.T) {
 	odd["status"].(map[string]any)["containerStatuses"].([]any)[0].(map[string]any)["containerID"] = "containerd://odd\x01"
 	f.store.Apply(t, odd)
 
-	got, err := resolveOf(t, f, Scope{Sources: []ScopeSource{{Namespace: "prod", Kind: SourcePod, Name: "odd"}}})
+	view := Scope{Sources: []ScopeSource{{Namespace: "prod", Kind: SourcePod, Name: "odd"}}}
+	got, err := resolveOf(t, f, view)
 
 	require.NoError(t, err)
 	assert.Empty(t, keysOf(got))
-	assert.Equal(t, []SourceState{Idle}, got.states)
+	assert.Equal(t, []SourceState{Idle}, statesOf(t, f, view))
 }
 
 // A kind the cache does not mirror is refused, since no object of it could ever
@@ -759,7 +773,7 @@ func TestAResolveReadsEachPodsBodyOnceAStatement(t *testing.T) {
 
 	for _, view := range []Scope{podSource("big", false), all} {
 		before := f.store.BodyCalls()
-		got, err := resolveScope(t.Context(), f, "7", "", view, true)
+		got, err := resolveWith(t.Context(), f, "7", "", view, true, nil)
 		require.NoError(t, err)
 		require.NotEmpty(t, got.streams)
 		assert.LessOrEqual(t, f.store.BodyCalls()-before, int64(3))
@@ -791,7 +805,7 @@ func TestAResolveFailsWithEachOfItsReads(t *testing.T) {
 			f := sharedMirror(t)
 			f.queryErr, f.queryErrOn = errors.New("db closed"), on
 			view := Scope{Sources: []ScopeSource{webScope.Sources[0], {Namespace: "prod", Kind: SourcePod, Name: "nope"}}}
-			_, err := resolveScope(t.Context(), f, "7", "", view, true)
+			_, err := resolveWith(t.Context(), f, "7", "", view, true, nil)
 			assert.EqualError(t, err, "db closed")
 		})
 	}
@@ -837,7 +851,7 @@ func TestEveryRefusalCarriesItsCode(t *testing.T) {
 func BenchmarkResolve(b *testing.B) {
 	f := sharedMirror(b)
 	for b.Loop() {
-		if _, err := resolveScope(b.Context(), f, "7", "", webScope, false); err != nil {
+		if _, err := resolveScope(b.Context(), f, "7", "", webScope); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -886,8 +900,7 @@ func TestAStreamCarriesItsContainersIDs(t *testing.T) {
 }
 
 // A waiting container's current and previous logs are one instance, handed out once
-// and served by a plain request: each source keeps its state, and the stream says a
-// current source leads to it, whichever comes first.
+// and served by a plain request: each source keeps its state, whichever comes first.
 func TestAnInstanceTwoSourcesLeadToIsHandedOutOnce(t *testing.T) {
 	t.Parallel()
 	f := newMirror(t, waiting(pod("crash", "uid-crash", "node-a", nil, container{name: "app", restarted: true})))
@@ -897,12 +910,8 @@ func TestAnInstanceTwoSourcesLeadToIsHandedOutOnce(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, got.streams, 1)
 		assert.False(t, got.streams[0].lineKey().Previous)
-		assert.True(t, got.streams[0].fromCurrent)
-		assert.Equal(t, []SourceState{Reading, Reading}, got.states)
+		assert.Equal(t, []SourceState{Reading, Reading}, statesOf(t, f, bothSources("crash", previousFirst)))
 	}
-	got, err := resolveOf(t, f, Scope{Sources: bothSources("crash", true).Sources[:1]})
-	require.NoError(t, err)
-	assert.False(t, got.streams[0].fromCurrent)
 }
 
 // A container two sources lead to through one instance counts once toward MaxStreams.
@@ -1052,7 +1061,7 @@ func TestATailsResolveSaysWhichSourcesAreFinished(t *testing.T) {
 			t.Parallel()
 			f := newMirror(t, tc.objects...)
 
-			resolved, err := resolveScope(t.Context(), f, "7", "", tc.scope, true)
+			resolved, err := resolveWith(t.Context(), f, "7", "", tc.scope, true, nil)
 
 			require.NoError(t, err)
 			assert.Equal(t, []bool{tc.want}, resolved.finished)
@@ -1079,7 +1088,7 @@ func TestATailsResolveSaysWhichSourcesHaveAContainerStarting(t *testing.T) {
 	previous.Previous = true
 	scope := Scope{Sources: []ScopeSource{web1Scope.Sources[0], creating, previous}}
 
-	resolved, err := resolveScope(t.Context(), f, "7", "", scope, true)
+	resolved, err := resolveWith(t.Context(), f, "7", "", scope, true, nil)
 
 	require.NoError(t, err)
 	assert.Equal(t, []bool{false, true, false}, resolved.starting)

@@ -99,7 +99,7 @@ func (s *Service) fetchPage(ctx context.Context, id cluster.ClusterID, req Fetch
 	// view (G31). A page names each hole no line carried that no cursor it hands on
 	// owes (G21).
 	handedOn := exclusionsIn(pq.cursor.excluded, current)
-	place := pq.nextCursors(records, cutAt, viewMoved, handedOn, now)
+	place := pq.cursor.nextCursors(pq.readerResults, records, cutAt, pq.req.Cursor == nil, viewMoved, handedOn, now)
 	notices = append(notices, pq.holesLeft(place)...)
 	return pq.answer(records, place, notices, handedOn), nil
 }
@@ -120,7 +120,7 @@ func endedByClose(ctx context.Context, err error) error {
 // panic gives it back too.
 func (s *Service) acquirePageQuery(ctx context.Context, id cluster.ClusterID, spec pageSpec) (*pageQuery, func(), error) {
 	// The scope resolves inside one reading of the mirror.
-	resolved, err := resolveScope(ctx, s.clusters, id, spec.req.ServerUID, spec.cursor.scope, false)
+	resolved, err := resolveScope(ctx, s.clusters, id, spec.req.ServerUID, spec.cursor.scope)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -172,7 +172,7 @@ func (s *Service) acquirePageQuery(ctx context.Context, id cluster.ClusterID, sp
 // word, while the instance that took its place has no reader. The page then hands on
 // a cursor, and the next page reads it.
 func (s *Service) viewMoved(ctx context.Context, id cluster.ClusterID, spec pageSpec, resolved resolvedScope) ([]stream, bool, error) {
-	again, err := resolveScope(ctx, s.clusters, id, resolved.serverUID, spec.cursor.scope, false)
+	again, err := resolveScope(ctx, s.clusters, id, resolved.serverUID, spec.cursor.scope)
 	if err != nil {
 		return nil, false, err
 	}
@@ -304,7 +304,8 @@ type pageQuery struct {
 
 // pageStream is one instance a page reads: resolveScope's stream, its row in the file,
 // the page's handle on its syncer, its share of the query's limits, which the handle's
-// demands spend, and its far bound, nil for none.
+// demands spend, and its far bound, nil for none: the cursor's on a page of Fetch, the
+// instance's own edge on a tail's catch-up page.
 type pageStream struct {
 	stream
 	row    int64
@@ -475,7 +476,7 @@ func (c pageCursor) pastNewer(st stream, at logstore.Pos, streams []stream) bool
 	}
 	return slices.ContainsFunc(streams, func(later stream) bool {
 		p, ok := c.positions[keyOf(later)]
-		passed := ok && !c.held[keyOf(later)] && (p.hasSum || p.atCut)
+		passed := ok && !c.held[keyOf(later)] && (p.sum != nil || p.atCut)
 		return passed && keyOf(later).ContainerKey == keyOf(st).ContainerKey && later.age() > st.age() && p.Pos().TS >= end
 	})
 }
@@ -571,7 +572,7 @@ func (pq *pageQuery) readAll(ctx context.Context, readers []lineReader) ([]reade
 // the instances the page excludes, and holesLeft a hole no line carried.
 func (pq *pageQuery) cut() (records []logline.Record, at *mergePlace, notices []Notice) {
 	records, at, notices, capped := pq.cutLines()
-	return records, at, slices.Concat(notices, pq.unserved(records), capped)
+	return records, at, slices.Concat(notices, pq.unserved(records, at), capped)
 }
 
 // cutLines is cut with the notices that name a previous log (unserved) left out: a
@@ -600,25 +601,45 @@ func (pq *pageQuery) cutLines() (records []logline.Record, at *mergePlace, notic
 
 // unserved is the stream-skipped notice of each previous log a reader found the
 // cluster no longer serves, its message the reader's cause, on the page that reaches
-// where the log broke off (G22): records, the page's lines, hold a line the reader read
-// past that place, or every line it read where it read to the log's end or its far
-// bound. A page that stops short of the place names none: the next page's reader meets
-// it again.
-func (pq *pageQuery) unserved(records []logline.Record) []Notice {
+// where the log broke off (G22, reachedBreak). records are the page's lines, and cut
+// where it was cut, nil with none. A page that stops short of the place names none: the
+// next page's reader meets it again.
+func (pq *pageQuery) unserved(records []logline.Record, cut *mergePlace) []Notice {
 	shown := countByInstance(records)
 	var notices []Notice
-	for _, rr := range pq.readerResults {
+	for rank, rr := range pq.readerResults {
 		if rr.unserved == nil || rr.past {
 			continue
 		}
-		n := shown[keyOf(rr.st)]
-		crossed := n > 0 && comparePosIn(pq.cursor.dir, rr.passed[n-1].Pos, rr.unserved.at) > 0
-		ended := n == len(rr.records) && (rr.stop.kind == stopEnd || rr.stop.kind == stopFar)
-		if crossed || ended {
+		if reachedBreak(rr, shown[keyOf(rr.st)], pq.cursor.dir, withinCut(pq.cursor.dir, rank, cut)) {
 			notices = append(notices, unservedNotice(rr.st, rr.unserved))
 		}
 	}
 	return notices
+}
+
+// reachedBreak is whether the cursor of a page that shows the first shown of rr's
+// records goes on from where rr's unserved log broke off or past it, as positionsAhead
+// places it: going newer from the last line the page passed, and going older from that
+// line or from a cut another reader made below it. Kept or not, a line counts. A reader
+// that read no line from the break on reaches it only by reading to its end, and the
+// page then reaches it by passing the last line the reader read, if any.
+func reachedBreak(rr readerResult, shown int, dir logline.Direction, within func(logstore.Pos) bool) bool {
+	at := rr.atBreak
+	if at == nil {
+		if !rr.stop.atEnd() {
+			return false
+		}
+		if rr.last == nil {
+			return true
+		}
+		at = &rr.last.Pos
+	}
+	if dir == logline.Older {
+		return within(*at)
+	}
+	passed := lastPassed(rr, shown, within)
+	return passed != nil && passed.Pos.Compare(*at) >= 0
 }
 
 // unservedNotice is the stream-skipped notice of u, st's previous log, which the
@@ -729,12 +750,6 @@ func (pq *pageQuery) viewExcluded(streams []stream) error {
 		Refusal: refusal.New(refusal.CodeReadFailed, "no container of this view could be read"),
 		Streams: names,
 	}
-}
-
-// nextCursors is the page's place after its readers' results and records, the lines
-// the page shows, its cursors carrying handedOn (pageCursor.nextCursors).
-func (pq *pageQuery) nextCursors(records []logline.Record, cut *mergePlace, viewMoved bool, handedOn []Exclusion, now time.Time) Page {
-	return pq.cursor.nextCursors(pq.readerResults, records, cut, pq.req.Cursor == nil, viewMoved, handedOn, now)
 }
 
 // answer is the response: the request as it ran, the first page's clock, the page's

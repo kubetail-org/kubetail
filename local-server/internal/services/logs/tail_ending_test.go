@@ -654,7 +654,7 @@ func TestAnExcludedInstanceTheTailIsPastIsSkipped(t *testing.T) {
 	previous.finishedAt = at(time.Second).UnixNano()
 	failed, denied := exclusionOf(previous), exclusionOf(st)
 	failed.Reason, denied.Reason = refusal.CodeReadFailed, refusal.CodeDenied
-	start := pageCursor{scope: web1Scope, dir: logline.Newer, start: logline.Bound{At: logline.Cursor{Timestamp: at(time.Minute)}}, excluded: []Exclusion{failed, denied}}
+	start := pageCursor{scope: web1Scope, dir: logline.Newer, window: resolvedWindow{Window: Window{Since: timeAt(time.Minute)}}, excluded: []Exclusion{failed, denied}}
 	tl := newTail(nil, "7", &kubelet.Claim{}, nil, start, nil, TailRequest{Scope: web1Scope, Since: timeAt(time.Minute)})
 	tl.outlooks = outlooksOf(web1Scope, nil, []bool{true})
 	current, old := &tailReader{r: &reader{st: st}}, &tailReader{r: &reader{st: previous}}

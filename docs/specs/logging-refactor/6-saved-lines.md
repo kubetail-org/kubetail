@@ -63,8 +63,8 @@ Example: the file holds 10:00:00 to 10:00:09 and 10:00:30 to 10:00:39. A demand 
 - **A reader reports the first and the last row it read**, kept by the grep or not, so the cursor
   goes on from them.
 - **A walk has a byte budget** (`settings.walkBudget`). One that spends it stops Cut at its last
-  line, and the page ends there with more to read. One that spends it on the last line before
-  its far bound stops Far.
+  line, and the page ends there with a cursor to go on from, which may lead to a page with no
+  lines (G19).
 - **A chunk evicted between two walks is a gap on the second**, and is demanded again.
 
 ## Tasks
@@ -75,16 +75,12 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
    ([#2870](https://github.com/kubetail-org/kubetail/pull/2870)).
 
    - A walk counts the message of each line it reads against the page's budget, which
-     its readers share. Once a line spends it, the walk reads no more lines, and stops
-     Cut at that line where a saved line or an unproved gap lies before its far bound.
-     It crosses a range the last demand proved empty to find out, and looks for a saved
-     line by position alone (`logstore.Reader.HasLine`). With none, it stops Far. A walk
-     reads one line before it checks, so a page whose budget another reader spent still
-     moves.
+     its readers share. Once a line spends it, the walk stops Cut at that line, and the
+     next page finds whether a line lies past it. A walk reads one line before it checks,
+     so a page whose budget another reader spent still moves.
    - A lost gap with no span past it, after a finished instance's last line or on an
-     instance no request serves, ends the reader with no demand, whether or not its walk
-     spent the budget. No later line exists to carry its hole. A lost gap between two
-     spans still panics (step 11).
+     instance no request serves, ends the reader with no demand. No later line exists to
+     carry its hole. A lost gap between two spans still panics (step 11).
    - `cutAtStops` cuts the page at the nearest edge of a reader stopped Cut. The page's
      cut is a `mergePlace`: a reader's rank and a place in its stream. The merge's order
      of two places is stated once (`compareMergePlaces`), and `positionsAfter` reads it.

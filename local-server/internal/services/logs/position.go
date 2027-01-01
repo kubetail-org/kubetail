@@ -40,8 +40,8 @@ func keyOf(st stream) InstanceKey {
 	}
 }
 
-// position is where one instance stands in a cursor: the last line it passed; with
-// hasSum that line's sum (logsync.PassedLine), which a Seen entry does not carry; and
+// position is where one instance stands in a cursor: the last line it passed; that
+// line's sum (logsync.PassedLine), nil for a Seen entry, which does not carry it; and
 // a hole the instance's reader still owes. With atCut it is no line of the instance
 // and carries no sum: a page's cut going older, as the merge orders the instance
 // against it (rankedCutPlace), or a Cut stop's edge that is no line, as the start of an empty
@@ -49,10 +49,18 @@ func keyOf(st stream) InstanceKey {
 // past every line of its timestamp (isCutPlace).
 type position struct {
 	logline.Cursor
-	sum    uint32
-	hasSum bool
-	atCut  bool
-	hole   *logline.Gap
+	sum   *uint32
+	atCut bool
+	hole  *logline.Gap
+}
+
+// passedPosition is the position of st's instance at l, a line it passed, owing hole.
+func passedPosition(st stream, l logsync.PassedLine, hole *logline.Gap) position {
+	p := position{Cursor: st.instanceCursor().At(l.Pos), hole: hole}
+	if l.HasSum {
+		p.sum = new(l.Sum)
+	}
+	return p
 }
 
 // keyOfRecord is the instance rec is a line of.
@@ -97,11 +105,12 @@ func (s readerStart) lookFrom() *logstore.Pos {
 }
 
 // startOf is where st's reader starts: strictly past its position going newer,
-// strictly before it going older, and from the first page's start with none.
+// strictly before it going older, and with none from the window's edge the pages go
+// from.
 func (c pageCursor) startOf(st stream) readerStart {
 	p, ok := c.positions[keyOf(st)]
 	if !ok {
-		return readerStart{at: logline.StreamPos(c.start, st.instanceCursor(), c.dir)}
+		return readerStart{at: logline.StreamPos(c.window.edge(c.dir.Back()), st.instanceCursor(), c.dir)}
 	}
 	// A reader stands at the line it passed and reads on from past it, the way c goes.
 	// At a cut it stands at no line.
@@ -109,7 +118,11 @@ func (c pageCursor) startOf(st stream) readerStart {
 	if p.atCut {
 		return readerStart{at: at, hole: p.hole}
 	}
-	return readerStart{at: at, from: &logsync.PassedLine{Pos: at, Sum: p.sum, HasSum: p.hasSum}, hole: p.hole}
+	from := &logsync.PassedLine{Pos: at}
+	if p.sum != nil {
+		from.Sum, from.HasSum = *p.sum, true
+	}
+	return readerStart{at: at, from: from, hole: p.hole}
 }
 
 // far is every reader's far bound: the window's edge the pages go toward, nil when it
@@ -233,7 +246,6 @@ func (c pageCursor) pollBack(readerResults []readerResult) pageCursor {
 func (c pageCursor) cursorBack(readerResults []readerResult) pageCursor {
 	out := c
 	out.dir, out.moves = c.dir.Back(), 0
-	out.start = c.window.edge(c.dir)
 	out.positions = map[InstanceKey]position{}
 	for _, rr := range readerResults {
 		if c.excludes(rr.st) {
@@ -247,7 +259,7 @@ func (c pageCursor) cursorBack(readerResults []readerResult) pageCursor {
 			}
 			continue
 		}
-		out.positions[keyOf(rr.st)] = position{Cursor: rr.st.instanceCursor().At(rr.first.Pos), sum: rr.first.Sum, hasSum: rr.first.HasSum}
+		out.positions[keyOf(rr.st)] = passedPosition(rr.st, *rr.first, nil)
 	}
 	return out
 }
@@ -280,7 +292,7 @@ func (c pageCursor) cursorAhead(readerResults []readerResult, records []logline.
 // has reached it.
 func (c pageCursor) reachesEnd(readerResults []readerResult, cut *mergePlace, viewMoved bool) bool {
 	readToEnd := !slices.ContainsFunc(readerResults, func(rr readerResult) bool {
-		return rr.stop.kind != stopFar && rr.stop.kind != stopEnd && rr.stop.kind != stopLive && !c.excludes(rr.st)
+		return !rr.stop.atEnd() && rr.stop.kind != stopLive && !c.excludes(rr.st)
 	})
 	return readToEnd && cut == nil && !viewMoved
 }
@@ -296,12 +308,7 @@ func (c pageCursor) positionsAhead(readerResults []readerResult, records []logli
 			continue
 		}
 		key := keyOf(rr.st)
-		var withinCut func(logstore.Pos) bool
-		if cut != nil {
-			withinCut = func(p logstore.Pos) bool {
-				return compareMergePlacesIn(c.dir, mergePlace{rank: rank, pos: p}, *cut) <= 0
-			}
-		}
+		within := withinCut(c.dir, rank, cut)
 		// reach is the farthest place the reader proved: its last line, or a Cut stop's
 		// edge past it, where its demand proved the stretch between empty. A Cut stop's
 		// edge is otherwise its last line, which the reader goes on from as from any
@@ -314,7 +321,7 @@ func (c pageCursor) positionsAhead(readerResults []readerResult, records []logli
 		if edgePast {
 			reach = rr.stop.edge
 		}
-		if c.dir == logline.Older && cut != nil && rank != cut.rank && reach != nil && !withinCut(*reach) {
+		if c.dir == logline.Older && cut != nil && rank != cut.rank && reach != nil && !within(*reach) {
 			at := position{Cursor: rr.st.instanceCursor().At(rankedCutPlace(rank, *cut)), atCut: true, hole: owedOlder(rr, shown[key])}
 			if came, ok := c.positions[key]; ok && !rr.replaced && came.Pos().Compare(at.Pos()) <= 0 {
 				out[key] = came
@@ -328,19 +335,19 @@ func (c pageCursor) positionsAhead(readerResults []readerResult, records []logli
 		// edge: the next page starts past the stretch it proved empty, not inside it
 		// (G19, G30). A Cut stop cuts the page (cutAtStops), and every line the reader
 		// kept lies before its edge, so on the page.
-		if edgePast && withinCut(*rr.stop.edge) {
+		if edgePast && within(*rr.stop.edge) {
 			out[key] = position{Cursor: rr.st.instanceCursor().At(*rr.stop.edge), atCut: true, hole: rr.hole}
 			moved = true
 			continue
 		}
-		passed := lastPassed(rr, shown[key], withinCut)
+		passed := lastPassed(rr, shown[key], within)
 		if passed == nil {
 			if p, ok := c.positions[key]; ok {
 				out[key] = p
 			}
 			continue
 		}
-		out[key] = position{Cursor: rr.st.instanceCursor().At(passed.Pos), sum: passed.Sum, hasSum: passed.HasSum, hole: holeAt(c.dir, rr, shown[key], *passed)}
+		out[key] = passedPosition(rr.st, *passed, holeAt(c.dir, rr, shown[key], *passed))
 		moved = true
 	}
 	return out, moved
@@ -391,10 +398,18 @@ func owedOlder(rr readerResult, shown int) *logline.Gap {
 	return nil
 }
 
+// withinCut is whether a place of the reader ranked rank lies at or before cut, the
+// page's cut, going dir. With no cut, every place does.
+func withinCut(dir logline.Direction, rank int, cut *mergePlace) func(logstore.Pos) bool {
+	return func(p logstore.Pos) bool {
+		return cut == nil || compareMergePlacesIn(dir, mergePlace{rank: rank, pos: p}, *cut) <= 0
+	}
+}
+
 // lastPassed is the last line of rr a page passed, the way it reads, nil with none:
-// the page shows the first shown of rr's records, and withinCut is whether a line of rr
-// lies at or before the page's cut that way, nil when nothing cut it.
-func lastPassed(rr readerResult, shown int, withinCut func(logstore.Pos) bool) *logsync.PassedLine {
+// the page shows the first shown of rr's records, and within is whether a line of rr
+// lies at or before the page's cut that way (withinCut).
+func lastPassed(rr readerResult, shown int, within func(logstore.Pos) bool) *logsync.PassedLine {
 	var kept *logsync.PassedLine
 	if shown > 0 {
 		kept = &rr.passed[shown-1]
@@ -405,7 +420,7 @@ func lastPassed(rr readerResult, shown int, withinCut func(logstore.Pos) bool) *
 	}
 	// Every kept line is on the page: a line read past the last is one the test
 	// rejected.
-	if withinCut == nil || withinCut(rr.last.Pos) {
+	if within(rr.last.Pos) {
 		return rr.last
 	}
 	return kept

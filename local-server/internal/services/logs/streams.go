@@ -61,7 +61,7 @@ func (f StreamCollectionWatchFrame) ID() *string {
 // refusal. The stream ends cleanly when the cache goes, as the mirror's watches do.
 func (s *Service) WatchStreamCollection(ctx context.Context, id cluster.ClusterID, scope Scope) (*cluster.Stream[StreamCollectionWatchFrame], error) {
 	scope = Scope{Sources: scope.Sources}
-	t, err := resolveScope(ctx, s.clusters, id, "", scope, false)
+	t, err := resolveScope(ctx, s.clusters, id, "", scope)
 	if err != nil {
 		return nil, err
 	}
@@ -74,7 +74,7 @@ func (s *Service) WatchStreamCollection(ctx context.Context, id cluster.ClusterI
 		return nil, err
 	}
 	// Read again now the watches listen, so no change falls between the two.
-	if t, err = resolveScope(ctx, s.clusters, id, "", scope, false); err != nil {
+	if t, err = resolveScope(ctx, s.clusters, id, "", scope); err != nil {
 		stop()
 		return nil, err
 	}
@@ -95,7 +95,7 @@ func (s *Service) WatchStreamCollection(ctx context.Context, id cluster.ClusterI
 				if !anyRelevant(change, moved, held) {
 					continue
 				}
-				t, err := resolveScope(ctx, s.clusters, id, "", scope, false)
+				t, err := resolveScope(ctx, s.clusters, id, "", scope)
 				if err != nil {
 					return err
 				}
