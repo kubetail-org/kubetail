@@ -54,9 +54,10 @@ type contextSide struct {
 // it reads toward, or each poll of a quiet range would give the lines before it again. The
 // sides share what the range left of MaxPageBytes evenly, and the second has what the first
 // left too. A side's failed read is its padding-short notice; a server move, a close or a
-// cancel fails the whole page. The answer's cursors and its Excluded are the range's: an
-// instance a side alone left out is read again from them, and only the side's notices name
-// it.
+// cancel fails the whole page. Each side is read without every instance a side before it
+// left out, and one notice names each. The answer's cursors and its Excluded are the
+// range's: an instance a side alone left out is read again from them, and only the side's
+// notices name it.
 func fetchWithContext(ctx context.Context, id cluster.ClusterID, req FetchRequest, fetch pageFetcher) (FetchResponse, error) {
 	if err := checkCounts(req); err != nil {
 		return FetchResponse{}, err
@@ -126,7 +127,13 @@ func fetchWithContext(ctx context.Context, id cluster.ClusterID, req FetchReques
 		left -= messageBytes(c.records)
 		for _, n := range page.Notices {
 			if n.Code == refusal.CodeStreamExcluded && n.Exclusion != nil {
-				leftOut = append(leftOut, sideExclusion{i, *n.Exclusion})
+				// A page's Excluded drops an instance that left its view, though its notice
+				// stands: the later sides must not read it either.
+				e := *n.Exclusion
+				if !slices.ContainsFunc(leftOut, func(x sideExclusion) bool { return x.e.Key() == e.Key() }) {
+					leftOut = append(leftOut, sideExclusion{i, e})
+				}
+				excluded = mergeExclusions(excluded, []Exclusion{e})
 				continue
 			}
 			// The cap a side's page names is its share, which fill words. Two pages of one
@@ -135,11 +142,7 @@ func fetchWithContext(ctx context.Context, id cluster.ClusterID, req FetchReques
 				resp.Notices = append(resp.Notices, n)
 			}
 		}
-		for _, e := range page.Excluded {
-			if !slices.ContainsFunc(excluded, func(x Exclusion) bool { return x.Key() == e.Key() }) {
-				excluded = append(excluded, e)
-			}
-		}
+		excluded = mergeExclusions(excluded, page.Excluded)
 	}
 
 	for _, x := range leftOut {
