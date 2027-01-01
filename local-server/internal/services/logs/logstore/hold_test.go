@@ -25,8 +25,7 @@ import (
 // called twice lets go once.
 func TestAHoldIsCounted(t *testing.T) {
 	t.Parallel()
-	c := newClock(100_000)
-	s := newClockedStore(t, sweepRetention(), c)
+	s := newStoreUnder(t, sweepRetention())
 	s.m.SetPodsGone(goneAre("uid-gone"))
 	gone := podStream(t, s, "gone", "uid-gone")
 	first, second := s.Hold(gone), s.Hold(gone)

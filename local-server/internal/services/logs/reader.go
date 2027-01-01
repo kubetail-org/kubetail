@@ -200,9 +200,6 @@ type readerResult struct {
 	// replaced is the call giving a replaced timestamp again. Its lines then stand in
 	// place of the position the reader came with, which names a line that is gone.
 	replaced bool
-	// chunks are the chunks its records came from, oldest first, which a page stamps
-	// up to its cut.
-	chunks []logstore.Chunk
 }
 
 // next is up to n lines the caller's test keeps, and why the walk stopped. It walks the
@@ -293,7 +290,7 @@ func (r *reader) walkOn(ctx context.Context, n int) (readerResult, *logsync.Dema
 		return readerResult{}, nil, err
 	}
 	res := readerResult{st: r.st}
-	_, d, err := r.walkFile(ctx, n, &res)
+	d, err := r.walkFile(ctx, n, &res)
 	res.hole = r.hole
 	if len(res.records) > 0 {
 		// A hole below the start belongs before the first line, which is handed out.
@@ -360,13 +357,12 @@ func (r *reader) walkToStop(ctx context.Context, n int) (readerResult, error) {
 	var asked *logstore.Pos
 	covered, resent := false, false
 	for {
-		chunks, d, err := r.walkFile(ctx, n, &res)
+		d, err := r.walkFile(ctx, n, &res)
 		if err != nil {
 			return readerResult{}, err
 		}
 		if d == nil {
 			res.unserved = r.unserved
-			res.chunks = chunksHolding(chunks, res.passed)
 			return res, nil
 		}
 		repeat := asked != nil && *asked == d.At
@@ -396,14 +392,13 @@ func (r *reader) walkToStop(ctx context.Context, n int) (readerResult, error) {
 		// A walk that stops at a gap sets no stop, so the demand's ending stands.
 		res.stop = ended
 		if o.Edge != nil {
-			walked, again, err := r.settleAtEdge(ctx, n, &res, o, ended, *asked)
+			again, err := r.settleAtEdge(ctx, n, &res, o, ended, *asked)
 			if err != nil {
 				return readerResult{}, err
 			}
 			if again {
 				continue
 			}
-			chunks = walked
 		}
 		if res.stop.kind == stopReplaced && res.stop.edge == nil {
 			// The read wrote nothing, or the file dropped what it wrote.
@@ -412,7 +407,6 @@ func (r *reader) walkToStop(ctx context.Context, n int) (readerResult, error) {
 				res.stop.edge = new(res.last.Pos)
 			}
 		}
-		res.chunks = chunksHolding(chunks, res.passed)
 		return res, nil
 	}
 }
@@ -424,10 +418,10 @@ func (r *reader) walkToStop(ctx context.Context, n int) (readerResult, error) {
 // lines the read saved that the file has since dropped: again is a Cut whose gap the
 // reader demands once more, and a Failed or Replaced ending stands at the last line
 // the reader reached (G27).
-func (r *reader) settleAtEdge(ctx context.Context, n int, res *readerResult, o logsync.Outcome, ended stop, asked logstore.Pos) (chunks []logstore.Chunk, again bool, err error) {
-	chunks, d, err := r.walkToEdge(ctx, n, res, o)
+func (r *reader) settleAtEdge(ctx context.Context, n int, res *readerResult, o logsync.Outcome, ended stop, asked logstore.Pos) (again bool, err error) {
+	d, err := r.walkToEdge(ctx, n, res, o)
 	if err != nil {
-		return nil, false, err
+		return false, err
 	}
 	// A gap before the edge is lines the read saved that the file has since
 	// dropped: a restart's trim of unproved lines, or a finished instance's.
@@ -435,7 +429,7 @@ func (r *reader) settleAtEdge(ctx context.Context, n int, res *readerResult, o l
 		if d.At != asked || res.last == nil {
 			// The next page reads on from a cut's edge, so it would skip them.
 			res.stop = stop{}
-			return nil, true, nil
+			return true, nil
 		}
 		// The file dropped every line the read saved. The reader keeps what it
 		// handed out, cut at the last line it reached, and the next page asks again.
@@ -451,7 +445,7 @@ func (r *reader) settleAtEdge(ctx context.Context, n int, res *readerResult, o l
 	if res.stop.kind != stopFull && res.stop.kind != stopCut && !r.pad.filled() {
 		res.stop = ended
 	}
-	return chunks, false, nil
+	return false, nil
 }
 
 // stopOf is the stop of a demand that ended o, which is neither Covered nor an
@@ -501,14 +495,13 @@ func (r *reader) cutEdge(edge logstore.Pos) *logstore.Pos {
 	return new(logstore.EndOf(r.far.TS))
 }
 
-// walkFile is one walk of the file into res (walk), the chunks it read, and the
-// demand to send, nil with none. It tells the syncer it has walked.
-func (r *reader) walkFile(ctx context.Context, n int, res *readerResult) ([]logstore.Chunk, *logsync.Demand, error) {
-	var chunks []logstore.Chunk
+// walkFile is one walk of the file into res (walk), and the demand to send, nil with
+// none. It tells the syncer it has walked.
+func (r *reader) walkFile(ctx context.Context, n int, res *readerResult) (*logsync.Demand, error) {
 	var d *logsync.Demand
 	err := r.file.Read(ctx, func(rd logstore.Reader) error {
-		var err error
-		if chunks, err = rd.Chunks(r.row); err != nil {
+		chunks, err := rd.Chunks(r.row)
+		if err != nil {
 			return err
 		}
 		if err := r.findFrom(rd, chunks, res); err != nil {
@@ -521,7 +514,7 @@ func (r *reader) walkFile(ctx context.Context, n int, res *readerResult) ([]logs
 		return err
 	})
 	r.syncer.Walked()
-	return chunks, d, err
+	return d, err
 }
 
 // findFrom looks for the line the reader goes on from in rd, chunks the instance's.
@@ -603,15 +596,15 @@ func (r *reader) reachReplaced(ts int64) {
 }
 
 // walkToEdge is one walk of the file into res up to the edge of o, an Ended, a Failed,
-// a Cut or a Replaced demand's, the chunks it read, and the gap it stopped at before
-// the edge, nil with none. It crosses what o proved.
+// a Cut or a Replaced demand's, and the gap it stopped at before the edge, nil with
+// none. It crosses what o proved.
 //
 // Going older, a walk to a loud second's edge, its start, stops above the second. The
 // file can hold lines of the second below the stretch the read left, from a read going
 // newer. A page that filled among them would go on from below that stretch, and no
 // page would name the second (G23). A reader that already took lines of the second
 // stands inside it, so this walk reads no line, and the page keeps those lines.
-func (r *reader) walkToEdge(ctx context.Context, n int, res *readerResult, o logsync.Outcome) ([]logstore.Chunk, *logsync.Demand, error) {
+func (r *reader) walkToEdge(ctx context.Context, n int, res *readerResult, o logsync.Outcome) (*logsync.Demand, error) {
 	far := r.far
 	defer func() { r.far = far }()
 	edge := *o.Edge
@@ -831,19 +824,6 @@ func (r *reader) readTo(rd logstore.Reader, to logstore.Pos, n int, res *readerR
 		r.at = to
 	}
 	return spent, nil
-}
-
-// chunksHolding is the chunks that hold one of lines, in their order.
-func chunksHolding(chunks []logstore.Chunk, lines []logsync.PassedLine) []logstore.Chunk {
-	var out []logstore.Chunk
-	for _, c := range chunks {
-		if slices.ContainsFunc(lines, func(l logsync.PassedLine) bool {
-			return c.From.Compare(l.Pos) <= 0 && l.Pos.Compare(c.To) <= 0
-		}) {
-			out = append(out, c)
-		}
-	}
-	return out
 }
 
 // provedAt is the range of proved that holds p, false with none.

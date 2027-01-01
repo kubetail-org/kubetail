@@ -27,13 +27,13 @@ cache](../../../docs/adr/2026-10-17-the-log-cache.md).
   or creates its path until a retry has waited its pools out: SQLite's close of a file's last
   connection deletes the WAL by path, which would be a fresh file's.
 - Every knob is in `Retention`. Ids never come back (`AUTOINCREMENT`).
-- **Only the page engine stamps a chunk's `read_at`**; tailers and a tail's walks stamp
-  nothing. `Store.WriteHeld` holds a demand's fill from commit until its walk returns.
-- **The janitor** keeps open and recently read chunks, evicts held ones last, over-share streams
-  first, never-read before read, then drops chunkless streams whose pod is gone by `PodsGone` (at
-  most `sweepPods` pods a sweep, round robin). Lines no view reads go by eviction alone. → [ADR:
-  saved logs leave the file only through the byte
-  budget](../../../docs/adr/2026-12-22-saved-logs-leave-the-file-only-through-the-byte-budget.md).
+- **The hold alone protects lines about to be read**: `Store.WriteHeld` holds a demand's fill from
+  commit until its walk returns. No chunk records when it was read.
+- **The janitor** keeps open chunks and evicts by position, over-share streams first, held chunks
+  last, then drops chunkless streams whose pod is gone by `PodsGone` (at most `sweepPods` pods a
+  sweep, round robin). Lines no view reads go by eviction alone. →
+  [ADR](../../../docs/adr/2027-01-01-hold-unread-lines-and-evict-by-position.md),
+  [ADR](../../../docs/adr/2026-12-22-saved-logs-leave-the-file-only-through-the-byte-budget.md).
 - **Coverage is a pure function** (`CoverageOf`). **A `Fill` is one read of one gap.** **The trim**
   cuts a finished stream at the end of `finished_at`'s second (container times are whole seconds).
   A next instance started in or before it, once known, drops the chunks from its start second

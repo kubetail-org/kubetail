@@ -19,7 +19,7 @@ Every example uses `web-1`, with a line every second from 10:00:00 to 10:00:59.
 
 | Layer | File | What |
 | --- | --- | --- |
-| Reader | `reader.go` | A walk over several spans and gaps. `Proved`. The byte budget. The stamp, up to the cut |
+| Reader | `reader.go` | A walk over several spans and gaps. `Proved`. The byte budget |
 | Fetch | `merge.go` | The cut at a reader's stop (`cutAtStops`) |
 | Syncer | `syncer.go` | The queue. Looking at the file again before a read |
 | Syncer | `forward.go` | A demand's cancel. The links down and up to the chunks around a gap |
@@ -68,20 +68,11 @@ Example: the file holds 10:00:00 to 10:00:09 and 10:00:30 to 10:00:39. A demand 
   count bounds it (step 10).
 - **A chunk evicted between two walks is a gap on the second**, and is demanded again.
 
-### 4. The stamp
-
-- **A page's walk stamps the chunks it read a line from**, and none past where the page was cut.
-  The stamp keeps the janitor from evicting what a user is looking at. Step 4 built the stamp;
-  this step adds the cut.
-- **A stamp the file refuses does not fail the page.**
-- The stamp is the one write a reader causes. It goes through the registry, so the reader's
-  handle still cannot write.
-
 ## Tasks
 
 Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 
-1. **The walk over gaps, and the stamp.** Tested over files a test writes. Status: Done
+1. **The walk over gaps.** Tested over files a test writes. Status: Done
    ([#2870](https://github.com/kubetail-org/kubetail/pull/2870)).
 
    - A walk counts the message of each line it reads against the page's budget, which
@@ -99,7 +90,6 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
      cut is a `mergePlace`: a reader's rank and a place in its stream. The merge's order
      of two places is stated once (`compareMergePlaces`), and `positionsAfter` reads it.
      The cut instance goes on from its edge.
-   - The stamp follows the cut through the lines the page shows.
    - An edge that is no line still panics (step 9), as do a reader stopped Replaced
      (step 11) and a cut going older (step 7).
    - A page over saved lines through the service needs task 3: a demand beside saved
@@ -193,7 +183,8 @@ step 11's panic there (`TestLinesAtOneMomentArePagedOneAtATime`).
 
 1. A second page over the range the first read asks the kubelet for nothing. (G18)
 2. A page over a range the file holds answers while the kubelet is down. (G18)
-3. A page stamps the chunks it read from, and none past its cut.
+3. Withdrawn: a page records nothing of what it read
+   ([ADR](../../../local-server/docs/adr/2027-01-01-hold-unread-lines-and-evict-by-position.md)).
 4. A sweep over budget between a page's read and its walk leaves what the page fetched.
 5. `TestTheFileKeepsItsInvariant` passes over random forward pages and evictions.
 

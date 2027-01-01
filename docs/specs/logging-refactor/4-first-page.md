@@ -27,7 +27,7 @@ Every example uses one container, `web-1`, with a line every second from 10:00:0
 | Reader | `reader.go` | A walk going newer over one span, and the demand at a gap |
 | Syncer | `syncer.go`, `demand.go` | The loop, for one demand at a time |
 | Syncer | `forward.go` | One forward read, written a batch at a time |
-| Syncer | `registry.go` | A syncer per row, alive while a page holds it. The stamp. The registry's close |
+| Syncer | `registry.go` | A syncer per row, alive while a page holds it. The registry's close |
 
 ## Design
 
@@ -44,7 +44,6 @@ Every example uses one container, `web-1`, with a line every second from 10:00:0
 - **The response echoes the request as it ran**, defaults filled, and `ResolvedAt`, the page's
   clock.
 - **Records come out oldest first**, each with its line cursor.
-- **A page stamps the chunks its lines came from** (`pageQuery.stamp`), through the registry.
 - **A page resolves again after its reads** (`Service.viewMoved`), and hands on a cursor when the
   instances changed. In this step they never do.
 
@@ -95,7 +94,7 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
      cursor to hand on, so it waits for the encoding (step 5).
    - `readAll` runs each reader on a goroutine of its own and raises a reader's panic again on
      the caller's, which `recoverUnbuilt` guards.
-   - The registry's `PutStreams`, `Stamp` and `Close` are built here: `Service.registry` makes
+   - The registry's `PutStreams` and `Close` are built here: `Service.registry` makes
      a registry, and a service's `Close` closes it. `Registry.Handle` still panics, so a page
      stops there until task 3.
    - `Service.locate` resolves the instance's pod by its UID, as a page resolves its scope.

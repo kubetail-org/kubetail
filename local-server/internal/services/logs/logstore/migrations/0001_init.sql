@@ -52,9 +52,7 @@ CREATE TABLE streams (
 -- filled it, by name. at_beginning is 1 when that backend holds nothing older than
 -- from_ns; at_end is 1 when to_ns is the last line of a finished instance's log;
 -- is_open is 1 while a tailer is still writing into it. byte_count is the size of its
--- lines' messages. read_at is when a page last read from it, NULL when none has: the
--- app's clock, not a line's moment. A tailer's write leaves it alone, so a tailed stream
--- nobody pages is evictable from the moment it is written.
+-- lines' messages.
 --
 -- is_replaced is 1 for a chunk a read wrote in place of the lines the file held at the
 -- chunk's first timestamp: the read could not join a saved line there, since a rotation
@@ -75,7 +73,6 @@ CREATE TABLE chunks (
   at_end          INTEGER NOT NULL CHECK (at_end IN (0, 1)),
   is_open         INTEGER NOT NULL CHECK (is_open IN (0, 1)),
   byte_count      INTEGER NOT NULL,
-  read_at         INTEGER,
   is_replaced     INTEGER NOT NULL DEFAULT 0 CHECK (is_replaced IN (0, 1)),
   UNIQUE (stream_id, pattern, from_ns, from_ord)
 ) STRICT;

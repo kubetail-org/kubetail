@@ -369,7 +369,7 @@ func savedRegistry(t *testing.T, ret logstore.Retention, locate Locate, fills ..
 	reg, row := testRegistry(t, ret, locate)
 	for _, f := range fills {
 		f.Stream = row
-		_, err := reg.file.Write(t.Context(), []logstore.Fill{f}, false)
+		_, err := reg.file.Write(t.Context(), []logstore.Fill{f})
 		require.NoError(t, err)
 	}
 	return reg, row
@@ -1655,7 +1655,7 @@ func TestAReplacementThatCannotReadOrWriteFails(t *testing.T) {
 	t.Run("the file fails", func(t *testing.T) {
 		t.Parallel()
 		file, row := testFile(t, noJanitor)
-		_, err := file.Write(t.Context(), []logstore.Fill{{Stream: row, Lines: []logstore.Line{x, y}}}, false)
+		_, err := file.Write(t.Context(), []logstore.Fill{{Stream: row, Lines: []logstore.Line{x, y}}})
 		require.NoError(t, err)
 		calls := 0
 		locate := func(ctx context.Context, inst Instance) (kubelet.Log, bool, error) {

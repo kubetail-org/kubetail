@@ -59,7 +59,6 @@ const (
 	stmtSelectChunk
 	stmtCloseOpenChunks
 	stmtCloseChunk
-	stmtStampChunks
 	stmtStreamExists
 	stmtReplacedIn
 	stmtStreamBytes
@@ -99,7 +98,7 @@ var statements = []sqlstmt.Statement{
 	// read it, and so can a fill and a tail, and a tail extends its own chunk through
 	// the same insert: the row keeps the later end, with its at_end, either's beginning
 	// mark and link, since every claim each made holds, and stays open while a tail
-	// writes it. Neither touches read_at, which a stamp sets apart.
+	// writes it.
 	stmtInsertChunk: sqlstmt.OnWriter(`
 		INSERT INTO chunks (
 			stream_id, pattern, from_ns, from_ord, to_ns, to_ord, prev_ns, prev_ord,
@@ -222,11 +221,10 @@ var statements = []sqlstmt.Statement{
 		ORDER BY from_ns, from_ord`),
 	stmtEvictChunk: sqlstmt.OnWriter(`DELETE FROM chunks WHERE id = ?`),
 	// An open chunk is never evicted: its tail writes it back from what it holds of it,
-	// and one evicted under the tail would come back claiming the evicted lines. Nor is
-	// one read since the cutoff.
+	// and one evicted under the tail would come back claiming the evicted lines.
 	stmtSelectChunkBounds: sqlstmt.OnBoth(`
 		SELECT stream_id, from_ns, from_ord, to_ns, to_ord FROM chunks
-		WHERE id = ?1 AND is_open = 0 AND (read_at IS NULL OR read_at < ?2)`),
+		WHERE id = ? AND is_open = 0`),
 	// An open chunk is its tailer's alone to extend.
 	stmtSelectChunkEndingAt: sqlstmt.OnBoth(`
 		SELECT ` + chunkColumns + ` FROM chunks
@@ -240,12 +238,10 @@ var statements = []sqlstmt.Statement{
 		SELECT DISTINCT from_ns FROM chunks
 		WHERE stream_id = ?1 AND pattern = '' AND from_ns BETWEEN ?2 AND ?3 AND is_replaced = 1`),
 	stmtStreamBytes: sqlstmt.OnReader(`SELECT stream_id, sum(byte_count) FROM chunks GROUP BY stream_id`),
-	// A never-read chunk goes before a read one: the oldest line first among the
-	// never-read, the oldest stamp first among the read.
 	stmtCandidates: sqlstmt.OnReader(`
 		SELECT id, stream_id, byte_count FROM chunks
-		WHERE is_open = 0 AND (read_at IS NULL OR read_at < ?1)
-		ORDER BY read_at IS NOT NULL, read_at, from_ns, from_ord, id`),
+		WHERE is_open = 0
+		ORDER BY from_ns, from_ord, id`),
 	// A stream with no pod uid is never asked about, so never removed.
 	stmtEmptyStreams: sqlstmt.OnReader(`
 		SELECT id, pod_uid FROM streams s
@@ -254,11 +250,6 @@ var statements = []sqlstmt.Statement{
 	stmtRemoveStreams: sqlstmt.OnWriter(`
 		DELETE FROM streams
 		WHERE id IN (SELECT value FROM json_each(?)) AND NOT EXISTS (SELECT 1 FROM chunks c WHERE c.stream_id = streams.id)`),
-	// A chunk stamped within the interval keeps its stamp, so a page re-reading it
-	// writes nothing.
-	stmtStampChunks: sqlstmt.OnWriter(`
-		UPDATE chunks SET read_at = ?1
-		WHERE id IN (SELECT value FROM json_each(?2)) AND (read_at IS NULL OR read_at <= ?1 - ?3)`),
 }
 
 // idList is ids as the one JSON argument a statement reads through json_each.
@@ -269,5 +260,4 @@ func idList(ids []int64) string {
 
 // chunkColumns is a chunk row as chunksOf reads it.
 const chunkColumns = `
-	id, from_ns, from_ord, to_ns, to_ord, prev_ns, prev_ord, at_beginning, at_end, is_open, byte_count,
-	coalesce(read_at, 0), is_replaced`
+	id, from_ns, from_ord, to_ns, to_ord, prev_ns, prev_ord, at_beginning, at_end, is_open, byte_count, is_replaced`

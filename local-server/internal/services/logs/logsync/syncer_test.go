@@ -157,7 +157,7 @@ func TestADemandBeforeTheLogsBeginningSendsNoRequest(t *testing.T) {
 	file, row := testFile(t, ret)
 	reg := NewRegistry(file, servesWeb1, nil, DefaultTiming)
 	t.Cleanup(func() { _ = reg.Close() })
-	_, err := file.Write(t.Context(), []logstore.Fill{{Stream: row, Lines: web1Lines(10, 12), AtBeginning: true}}, false)
+	_, err := file.Write(t.Context(), []logstore.Fill{{Stream: row, Lines: web1Lines(10, 12), AtBeginning: true}})
 	require.NoError(t, err)
 	saveUnheld(t, file, row, 20, 22)
 	b := web1Backend()
@@ -449,9 +449,9 @@ func TestADemandBetweenTwoLinkedChunksHoldsBoth(t *testing.T) {
 	file, row := testFile(t, ret)
 	reg := NewRegistry(file, servesWeb1, nil, DefaultTiming)
 	t.Cleanup(func() { _ = reg.Close() })
-	_, err := file.Write(t.Context(), []logstore.Fill{{Stream: row, Lines: web1Lines(10, 12)}}, false)
+	_, err := file.Write(t.Context(), []logstore.Fill{{Stream: row, Lines: web1Lines(10, 12)}})
 	require.NoError(t, err)
-	_, err = file.Write(t.Context(), []logstore.Fill{{Stream: row, Prev: new(posAt(12)), Lines: web1Lines(14, 16)}}, false)
+	_, err = file.Write(t.Context(), []logstore.Fill{{Stream: row, Prev: new(posAt(12)), Lines: web1Lines(14, 16)}})
 	require.NoError(t, err)
 	h := handleOn(t, reg, row, web1Backend())
 
@@ -803,10 +803,9 @@ func TestALineOfTheNextInstanceFiledUnderTheLastIsReadOnceUnderItsOwn(t *testing
 	assert.Equal(t, []logstore.Line{{TS: at(10*time.Second + 500*time.Millisecond).UnixNano(), Message: "next"}}, lines)
 }
 
-// A tail's demand leaves its chunks unstamped, and held until its caller walks: until
-// then a sweep, over a budget of what the demand wrote, takes an unheld chunk in their
-// place.
-func TestATailsDemandLeavesItsChunksUnstampedAndHeldUntilItsCallerWalks(t *testing.T) {
+// A tail's demand holds its chunks until its caller walks: until then a sweep, over a
+// budget of what the demand wrote, takes an unheld chunk in their place.
+func TestATailsDemandHoldsItsChunksUntilItsCallerWalks(t *testing.T) {
 	t.Parallel()
 	ret := noJanitor
 	ret.Bytes = bytesOf(web1Lines(10, 19))
@@ -819,9 +818,6 @@ func TestATailsDemandLeavesItsChunksUnstampedAndHeldUntilItsCallerWalks(t *testi
 	chunks, lines := saved(t, reg, row)
 	assert.Equal(t, web1Lines(10, 19), lines)
 	require.NotEmpty(t, chunks)
-	for _, c := range chunks {
-		assert.Zero(t, c.ReadAt, "chunk %d is stamped", c.ID)
-	}
 	saveUnheld(t, reg.file, row, 30, 32)
 	require.NoError(t, reg.file.Sweep(t.Context()))
 	held, _ := saved(t, reg, row)

@@ -77,24 +77,22 @@ type Written struct {
 // chunks claiming them together or not at all. A line two fills found is stored once.
 // A stream that has finished is trimmed after its fills. A fill whose stream row is
 // gone is skipped, not failed: the janitor can remove a row between a lookup and its
-// hold, and that must not take every other stream's fill down with it. With stamp,
-// every chunk written or extended is stamped read now in the same transaction. Each
-// stream a fill wrote lines to is pinged once the transaction commits.
-// A fill a restart leaves unproven fails the write with ErrRestarted (Fill.Current).
-func (s *Store) Write(ctx context.Context, fills []Fill, stamp bool) (Written, error) {
-	w, _, err := s.write(ctx, fills, stamp, false)
+// hold, and that must not take every other stream's fill down with it. Each stream
+// a fill wrote lines to is pinged once the transaction commits. A fill a restart leaves
+// unproven fails the write with ErrRestarted (Fill.Current).
+func (s *Store) Write(ctx context.Context, fills []Fill) (Written, error) {
+	w, _, err := s.write(ctx, fills, false)
 	return w, err
 }
 
-// WriteHeld is an unstamped Write, a demand's, whose chunks are held from their commit
-// until release, which the caller owes once it has read them; on an error nothing is
-// held.
+// WriteHeld is Write for a demand: the chunks it wrote are held from their commit until
+// release, which the caller owes once it has read them. On an error nothing is held.
 func (s *Store) WriteHeld(ctx context.Context, fills []Fill) (Written, func(), error) {
-	return s.write(ctx, fills, false, true)
+	return s.write(ctx, fills, true)
 }
 
 // write is Write, holding what it wrote when hold is set.
-func (s *Store) write(ctx context.Context, fills []Fill, stamp, hold bool) (Written, func(), error) {
+func (s *Store) write(ctx context.Context, fills []Fill, hold bool) (Written, func(), error) {
 	var w Written
 	var kept []Fill
 	var release func() // nil unless hold, which sets it on success
@@ -110,13 +108,7 @@ func (s *Store) write(ctx context.Context, fills []Fill, stamp, hold bool) (Writ
 			if kept, w.Skipped, err = fillsWithRows(ctx, st, fills); err != nil {
 				return err
 			}
-			if w.Chunks, err = writeFills(ctx, st, s.m.ret, kept); err != nil {
-				return err
-			}
-			if !stamp || len(w.Chunks) == 0 {
-				return nil
-			}
-			_, err = st.Exec(ctx, stmtStampChunks, s.m.now().UnixNano(), idList(w.Chunks), 0)
+			w.Chunks, err = writeFills(ctx, st, s.m.ret, kept)
 			return err
 		})
 		if err != nil {
@@ -323,8 +315,7 @@ func chunkEndingAt(ctx context.Context, st stmts, stream int64, at Pos) (Chunk, 
 }
 
 // putChunk writes c and answers its row as it now stands: a new row, or the row of
-// that already starts at its first line, which the write merges into. It
-// never touches read_at, which a stamp sets apart.
+// that already starts at its first line, which the write merges into.
 func putChunk(ctx context.Context, st stmts, stream int64, c Chunk) (Chunk, error) {
 	var prevNS, prevOrd any
 	if c.Prev != nil {

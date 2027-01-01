@@ -51,7 +51,7 @@ func rotated(row int64, spans ...[2]int) []logstore.Fill {
 func rotatedFile(t *testing.T, spans ...[2]int) (*logstore.Store, int64) {
 	t.Helper()
 	file, row := readerFile(t)
-	_, err := file.Write(t.Context(), rotated(row, spans...), false)
+	_, err := file.Write(t.Context(), rotated(row, spans...))
 	require.NoError(t, err)
 	return file, row
 }
@@ -206,7 +206,7 @@ func TestAReadersFirstLineCarriesAReplacedTimestampsHoleBehindIt(t *testing.T) {
 	info := logstore.Line{Pos: posAt(2 * time.Second), Message: "INFO"}
 	grown := logstore.Fill{Stream: row, Lines: []logstore.Line{info, {Pos: posAt(3 * time.Second), Message: "INFO"}, {Pos: posAt(4 * time.Second), Message: "ERROR"}}}
 	for _, f := range []logstore.Fill{{Stream: row, Lines: []logstore.Line{info}, Replace: true}, grown} {
-		_, err := file.Write(t.Context(), []logstore.Fill{f}, false)
+		_, err := file.Write(t.Context(), []logstore.Fill{f})
 		require.NoError(t, err)
 	}
 	start := posAt(3 * time.Second).Prev()
@@ -319,7 +319,7 @@ func TestALookBackStopsWithWhatItFound(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			file, row := readerFile(t)
-			_, err := file.Write(t.Context(), tc.fills(row), false)
+			_, err := file.Write(t.Context(), tc.fills(row))
 			require.NoError(t, err)
 			r := web1Reader(file, row, &scriptedSyncer{cover: noDemand(t)}, fromStart)
 			r.keep, r.lookBytes = keepingBelow(10), tc.lookBytes
@@ -454,7 +454,7 @@ func TestALookBackFailsWhenItCannotReadTheFile(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
 			file, row := readerFileIn(t, dir)
-			_, err := file.Write(t.Context(), rotated(row, [2]int{0, 9}, [2]int{40, 49}), false)
+			_, err := file.Write(t.Context(), rotated(row, [2]int{0, 9}, [2]int{40, 49}))
 			require.NoError(t, err)
 			dropTable(t, dir, table)
 			r := web1Reader(file, row, &scriptedSyncer{cover: noDemand(t)}, fromStart)
@@ -646,7 +646,7 @@ func TestAHoleFoundBelowADeliveredLineIsNamed(t *testing.T) {
 	t.Parallel()
 	// Unmarked, the gap below 10:00:40 is live, until a read finds the rotation.
 	file, row := readerFile(t)
-	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 9), web1Fill(row, 40, 49)}, false)
+	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 9), web1Fill(row, 40, 49)})
 	require.NoError(t, err)
 	cutAtForty := &scriptedSyncer{cover: func(logsync.Demand) (logsync.Outcome, error) {
 		return logsync.Outcome{Ending: logsync.Cut, Edge: new(posAt(40 * time.Second))}, nil
@@ -661,7 +661,7 @@ func TestAHoleFoundBelowADeliveredLineIsNamed(t *testing.T) {
 
 	found := web1Fill(row, 40, 40)
 	found.AtBeginning = true
-	_, err = file.Write(t.Context(), []logstore.Fill{found}, false)
+	_, err = file.Write(t.Context(), []logstore.Fill{found})
 	require.NoError(t, err)
 	next := web1Page(t, cursorOf(t, *first.Page.Prev), 10, file, row, &scriptedSyncer{cover: noDemand(t)})
 	assert.Equal(t, []int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9}, secondsOf(next.Records))
@@ -952,7 +952,7 @@ func TestALookBackBeforeTheLogTurnsOutUnservedLooksAgain(t *testing.T) {
 func TestALookBackCrossesAnUnservedLogsGaps(t *testing.T) {
 	t.Parallel()
 	file, row := readerFile(t)
-	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 9), web1Fill(row, 40, 49)}, false)
+	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 9), web1Fill(row, 40, 49)})
 	require.NoError(t, err)
 	unserved := &scriptedSyncer{cover: func(logsync.Demand) (logsync.Outcome, error) {
 		return logsync.Outcome{Ending: logsync.Ended, Cause: refusal.New(refusal.CodeStreamSkipped, "400")}, nil
@@ -986,7 +986,7 @@ func TestAReaderLooksBackAgainOnceItsLogTurnsOutUnserved(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			file, row := readerFile(t)
-			_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 9), web1Fill(row, 40, 49)}, false)
+			_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 9), web1Fill(row, 40, 49)})
 			require.NoError(t, err)
 			unserved := &scriptedSyncer{cover: func(logsync.Demand) (logsync.Outcome, error) {
 				return logsync.Outcome{Ending: logsync.Ended, Cause: refusal.New(refusal.CodeStreamSkipped, "400")}, nil
@@ -1005,7 +1005,7 @@ func TestAReaderLooksBackAgainOnceItsLogTurnsOutUnserved(t *testing.T) {
 	t.Run("failing", func(t *testing.T) {
 		t.Parallel()
 		file, row := readerFile(t)
-		_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 9), web1Fill(row, 40, 49)}, false)
+		_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 9), web1Fill(row, 40, 49)})
 		require.NoError(t, err)
 		unserved := &scriptedSyncer{cover: func(logsync.Demand) (logsync.Outcome, error) {
 			return logsync.Outcome{Ending: logsync.Ended, Cause: refusal.New(refusal.CodeStreamSkipped, "400")}, nil

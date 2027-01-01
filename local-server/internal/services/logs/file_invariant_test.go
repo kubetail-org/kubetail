@@ -17,7 +17,6 @@ package logs
 import (
 	"context"
 	"fmt"
-	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -233,10 +232,10 @@ func chunksOf(t *testing.T, file *logstore.Store, row int64) []logstore.Chunk {
 	return chunks
 }
 
-// evictChunk evicts chunk whatever its stamp: no read is at or past the cutoff.
+// evictChunk evicts chunk, as a sweep does.
 func evictChunk(t *testing.T, file *logstore.Store, chunk logstore.Chunk) {
 	t.Helper()
-	require.NoError(t, file.Evict(t.Context(), chunk.ID, math.MaxInt64))
+	require.NoError(t, file.Evict(t.Context(), chunk.ID))
 }
 
 // The file check passes a file that holds what the kubelet served, and fails one
@@ -275,7 +274,7 @@ func TestTheFileCheckFindsABrokenFile(t *testing.T) {
 			require.NoError(t, err)
 			for _, fill := range tc.fills {
 				fill.Stream = rows[0]
-				_, err := file.Write(t.Context(), []logstore.Fill{fill}, false)
+				_, err := file.Write(t.Context(), []logstore.Fill{fill})
 				require.NoError(t, err)
 			}
 

@@ -18,7 +18,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"regexp"
 	"slices"
 	"sync"
@@ -90,8 +89,6 @@ func (s *Service) Fetch(ctx context.Context, id cluster.ClusterID, req FetchRequ
 		return FetchResponse{}, err
 	}
 	notices = append(excluded, notices...)
-	// Stamp the chunks the page's lines came from, so the janitor leaves them.
-	pq.stamp(ctx, records)
 	// The cursors and the answer carry only the exclusions of instances still in the
 	// view (G31). A page names each hole no line carried that no cursor it hands on
 	// owes (G21).
@@ -296,8 +293,7 @@ func (spec pageSpec) emptyPadding() []Notice {
 type pageQuery struct {
 	pageSpec
 	resolved resolvedScope
-	// reg is the log file's registry: the readers' file, and what stamps the chunks
-	// the page read.
+	// reg is the log file's registry, which hands out the readers' file and syncers.
 	reg *logsync.Registry
 	// move is the claim's: it records a read of the page that met another server.
 	move *kubelet.ServerMove
@@ -853,7 +849,7 @@ func (pq *pageQuery) joinPadding() {
 		if pr.unserved != nil && !pr.past {
 			pq.padNotices = append(pq.padNotices, unservedNotice(pr.st, pr.unserved))
 		}
-		pq.readerResults[i] = joinedResult(pr, pq.readerResults[i], taken[keyOf(pr.st)], back)
+		pq.readerResults[i] = joinedResult(pr, pq.readerResults[i], taken[keyOf(pr.st)])
 	}
 }
 
@@ -897,10 +893,10 @@ func paddingCut(pr readerResult) Notice {
 }
 
 // joinedResult is rr, a first page's read of one stream's range, with the take lines
-// nearest the bound of pr, its read of the padding behind going back, in front: as if
+// nearest the bound of pr, its read of the padding behind, in front: as if
 // one reader had read the stream from the padding's edge. An instance pr's read alone
 // excludes stops as pr did. The page is past the instance only where both reads are.
-func joinedResult(pr, rr readerResult, take int, back logline.Direction) readerResult {
+func joinedResult(pr, rr readerResult, take int) readerResult {
 	out := rr
 	out.past = rr.past && pr.past
 	_, rangeExcluded := rr.exclusion()
@@ -918,12 +914,6 @@ func joinedResult(pr, rr readerResult, take int, back logline.Direction) readerR
 	if out.last == nil {
 		out.last = &pr.passed[0]
 	}
-	// Oldest first: the padding lies older than the range when its read went older.
-	older, newer := pr.chunks, rr.chunks
-	if back == logline.Newer {
-		older, newer = newer, older
-	}
-	out.chunks = slices.Concat(older, newer)
 	return out
 }
 
@@ -1024,30 +1014,6 @@ func (pq *pageQuery) viewExcluded(streams []stream) error {
 	return refusal.ReadFailed{
 		Refusal: refusal.New(refusal.CodeReadFailed, "no container of this view could be read"),
 		Streams: names,
-	}
-}
-
-// stamp stamps, through the registry, the chunks records came from, and none a reader
-// read past the page's cut: what one read beyond it is the next page's. A stamp the
-// file refuses is logged and does not fail the page.
-func (pq *pageQuery) stamp(ctx context.Context, records []logline.Record) {
-	shown := countByInstance(records)
-	var chunks []logstore.Chunk
-	for _, rr := range pq.readerResults {
-		passed := rr.passed[:shown[keyOf(rr.st)]]
-		for _, c := range rr.chunks {
-			if slices.ContainsFunc(passed, func(l logsync.PassedLine) bool {
-				return c.From.Compare(l.Pos) <= 0 && l.Pos.Compare(c.To) <= 0
-			}) {
-				chunks = append(chunks, c)
-			}
-		}
-	}
-	if len(chunks) == 0 {
-		return
-	}
-	if err := pq.reg.Stamp(ctx, chunks); err != nil {
-		slog.Warn("logs: a page's chunks could not be stamped", "cacheID", pq.resolved.cacheID, "err", err)
 	}
 }
 

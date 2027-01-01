@@ -101,7 +101,7 @@ func bytesOf(lines []logstore.Line) int64 {
 // holds: a sweep over budget takes it before a held one.
 func saveUnheld(t *testing.T, file *logstore.Store, row int64, first, last int) {
 	t.Helper()
-	_, err := file.Write(t.Context(), []logstore.Fill{{Stream: row, Lines: web1Lines(first, last)}}, false)
+	_, err := file.Write(t.Context(), []logstore.Fill{{Stream: row, Lines: web1Lines(first, last)}})
 	require.NoError(t, err)
 }
 

@@ -186,11 +186,6 @@ func (r *Registry) removeIdle(s *syncer) bool {
 	return true
 }
 
-// Stamp stamps chunks read now, so the janitor leaves what a user is looking at.
-func (r *Registry) Stamp(ctx context.Context, chunks []logstore.Chunk) error {
-	return r.file.Stamp(ctx, chunks)
-}
-
 // Context ends once the registry's close has begun, or once the file has closed under
 // it: the file is closing or closed under its callers. Cause says which.
 func (r *Registry) Context() context.Context {

@@ -89,7 +89,7 @@ func (s *Store) Sweep(ctx context.Context) error {
 	return nil
 }
 
-// sweep closes the chunks whose close failed, evicts f's unprotected chunks, held ones
+// sweep closes the chunks whose close failed, evicts f's closed chunks, held ones
 // last, until every stream is under its share and the file under its budget, removes
 // the empty streams of gone pods, and vacuums. Each eviction is its own transaction,
 // so the tailers' batches land between them.
@@ -107,10 +107,9 @@ func (m *Manager) sweep(ctx context.Context, cacheID int64, f *file) (sweepRepor
 		r.Before += n
 	}
 	r.After = r.Before
-	cutoff := m.now().Add(-m.ret.ReadTTL).UnixNano()
 	var cands []candidate
 	if m.over(sizes, r.After) {
-		if cands, err = candidates(ctx, f, cutoff); err != nil { // coverage:ignore streamBytes just read chunks; only the file failing between reaches it
+		if cands, err = candidates(ctx, f); err != nil { // coverage:ignore streamBytes just read chunks; only the file failing between reaches it
 			return r, err
 		}
 	}
@@ -122,7 +121,7 @@ func (m *Manager) sweep(ctx context.Context, cacheID int64, f *file) (sweepRepor
 	// evict takes candidate i, under the holds' lock.
 	evict := func(i int) (err error) {
 		c := cands[i]
-		if evicted[i], err = f.evict(ctx, c.id, cutoff); evicted[i] {
+		if evicted[i], err = f.evict(ctx, c.id); evicted[i] {
 			r.After -= c.bytes
 			sizes[c.stream] -= c.bytes
 			r.Evicted++
@@ -306,10 +305,10 @@ func streamBytes(ctx context.Context, f *file) (map[int64]int64, error) {
 	return out, rows.Err()
 }
 
-// candidates is every chunk neither open nor read since cutoff, in the order a sweep
-// evicts them: never-read before read, oldest first within each.
-func candidates(ctx context.Context, f *file, cutoff int64) ([]candidate, error) {
-	rows, err := f.set.Stmts().Query(ctx, stmtCandidates, cutoff)
+// candidates is every closed chunk, in the order a sweep evicts them: by the position
+// of its first line, the oldest first.
+func candidates(ctx context.Context, f *file) ([]candidate, error) {
+	rows, err := f.set.Stmts().Query(ctx, stmtCandidates)
 	if err != nil { // coverage:ignore streamBytes just read chunks; only the file failing between reaches it
 		return nil, err
 	}

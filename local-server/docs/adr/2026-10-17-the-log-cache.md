@@ -7,6 +7,7 @@ amended_by:
   - [Show the previous and current runs of living pods](2026-12-22-show-the-previous-and-current-runs-of-living-pods.md)
   - [Read logs through the kubelet alone](2027-01-01-read-logs-through-the-kubelet-alone.md)
   - [Keep no place or labels on a saved stream](2027-01-01-keep-no-place-or-labels-on-a-saved-stream.md)
+  - [Hold unread lines, and evict by position](2027-01-01-hold-unread-lines-and-evict-by-position.md)
 ---
 
 # Keep a cluster cache's log lines in a file of its own, evicted by read

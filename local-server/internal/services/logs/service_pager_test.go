@@ -172,7 +172,7 @@ func fileSaved(t testing.TB, svc *Service, f *fakeService, in instance) {
 	for i := range fills {
 		fills[i].Stream = rows[0]
 	}
-	_, err = file.Write(t.Context(), fills, true)
+	_, err = file.Write(t.Context(), fills)
 	require.NoError(t, err)
 }
 
@@ -261,7 +261,7 @@ func fileUnread(t testing.TB, svc *Service, f *fakeService, w world) {
 		}
 		rows, err := file.PutStreams(t.Context(), []logstore.Stream{worldRow(in)})
 		require.NoError(t, err)
-		_, err = file.Write(t.Context(), []logstore.Fill{{Stream: rows[0], Lines: servedLines(in)}}, true)
+		_, err = file.Write(t.Context(), []logstore.Fill{{Stream: rows[0], Lines: servedLines(in)}})
 		require.NoError(t, err)
 	}
 }

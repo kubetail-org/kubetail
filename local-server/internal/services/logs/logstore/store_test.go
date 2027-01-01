@@ -20,7 +20,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -44,60 +43,18 @@ func openTestFile(t *testing.T) *file {
 // newTestStore is a claim on a fresh file, under a manager closed when the test ends.
 func newTestStore(t *testing.T) *Store {
 	t.Helper()
-	m := NewManager(t.TempDir(), testRetention)
-	t.Cleanup(func() { assert.NoError(t, m.Close()) })
-	s, err := m.OpenOrCreate(1)
-	require.NoError(t, err)
-	t.Cleanup(func() { assert.NoError(t, s.Close()) })
-	return s
+	return newStoreUnder(t, testRetention)
 }
 
-// clock is a time a test moves by hand, in unix milliseconds, safe to read from the
-// writer's goroutine.
-type clock struct{ ms atomic.Int64 }
-
-func newClock(ms int64) *clock {
-	c := &clock{}
-	c.ms.Store(ms)
-	return c
-}
-
-func (c *clock) now() time.Time { return time.UnixMilli(c.ms.Load()) }
-func (c *clock) set(ms int64)   { c.ms.Store(ms) }
-
-// newClockedStore is a claim on a fresh file under a manager kept to ret on c.
-func newClockedStore(t *testing.T, ret Retention, c *clock) *Store {
+// newStoreUnder is newTestStore with its manager kept to ret.
+func newStoreUnder(t *testing.T, ret Retention) *Store {
 	t.Helper()
 	m := NewManager(t.TempDir(), ret)
-	m.now = c.now
 	t.Cleanup(func() { assert.NoError(t, m.Close()) })
 	s, err := m.OpenOrCreate(1)
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, s.Close()) })
 	return s
-}
-
-// stamps is each chunk of the stream id's read_at in unix milliseconds, the clock's
-// unit, oldest chunk first, nil for one no page has read.
-func stamps(t *testing.T, s *Store, id int64) []*int64 {
-	t.Helper()
-	var out []*int64
-	using(t, s, func(f *file) {
-		rows, err := f.readDB.Query(`SELECT read_at FROM chunks WHERE stream_id = ? ORDER BY from_ns, from_ord`, id)
-		require.NoError(t, err)
-		defer rows.Close()
-		for rows.Next() {
-			var ns sql.NullInt64
-			require.NoError(t, rows.Scan(&ns))
-			if ns.Valid {
-				out = append(out, new(time.Unix(0, ns.Int64).UnixMilli()))
-			} else {
-				out = append(out, nil)
-			}
-		}
-		require.NoError(t, rows.Err())
-	})
-	return out
 }
 
 // insertStream adds one stream and answers its id.
@@ -181,8 +138,8 @@ func TestAFileThatCannotOpenIsRefused(t *testing.T) {
 			f, err := openFile(path, sqlitepool.CloseBudget)
 			require.NoError(t, err)
 			id := insertStream(t, f)
-			_, err = f.db.Exec(`INSERT INTO chunks (stream_id, pattern, from_ns, from_ord, to_ns, to_ord, backend, at_beginning, at_end, is_open, byte_count, read_at)
-				VALUES (?, '', 1, 0, 1, 0, 'kubelet', 0, 0, 1, 0, 0)`, id)
+			_, err = f.db.Exec(`INSERT INTO chunks (stream_id, pattern, from_ns, from_ord, to_ns, to_ord, backend, at_beginning, at_end, is_open, byte_count)
+				VALUES (?, '', 1, 0, 1, 0, 'kubelet', 0, 0, 1, 0)`, id)
 			require.NoError(t, err)
 			_, err = f.db.Exec(stmt)
 			require.NoError(t, err)
@@ -230,8 +187,8 @@ func TestAMomentMustBeAnInteger(t *testing.T) {
 	f := openTestFile(t)
 	stream := insertStream(t, f)
 
-	_, err := f.db.Exec(`INSERT INTO chunks (stream_id, pattern, from_ns, from_ord, to_ns, to_ord, backend, at_beginning, at_end, is_open, byte_count, read_at)
-		VALUES (?, '', 'yesterday', 0, 2, 0, 'kubelet', 0, 0, 0, 0, 0)`, stream)
+	_, err := f.db.Exec(`INSERT INTO chunks (stream_id, pattern, from_ns, from_ord, to_ns, to_ord, backend, at_beginning, at_end, is_open, byte_count)
+		VALUES (?, '', 'yesterday', 0, 2, 0, 'kubelet', 0, 0, 0, 0)`, stream)
 
 	assert.ErrorContains(t, err, "cannot store TEXT value in INTEGER column")
 }
@@ -262,8 +219,8 @@ func TestAFlagIsZeroOrOne(t *testing.T) {
 	for _, flag := range []string{"at_beginning", "at_end", "is_open", "is_replaced"} {
 		values := map[string]int{"at_beginning": 0, "at_end": 0, "is_open": 0, "is_replaced": 0}
 		values[flag] = 2
-		_, err := f.db.Exec(`INSERT INTO chunks (stream_id, pattern, from_ns, from_ord, to_ns, to_ord, backend, at_beginning, at_end, is_open, byte_count, read_at, is_replaced)
-			VALUES (?, '', 1, 0, 1, 0, 'kubelet', ?, ?, ?, 0, 0, ?)`, id, values["at_beginning"], values["at_end"], values["is_open"], values["is_replaced"])
+		_, err := f.db.Exec(`INSERT INTO chunks (stream_id, pattern, from_ns, from_ord, to_ns, to_ord, backend, at_beginning, at_end, is_open, byte_count, is_replaced)
+			VALUES (?, '', 1, 0, 1, 0, 'kubelet', ?, ?, ?, 0, ?)`, id, values["at_beginning"], values["at_end"], values["is_open"], values["is_replaced"])
 		assert.ErrorContains(t, err, "CHECK constraint failed", flag)
 	}
 }
@@ -280,8 +237,8 @@ func TestADeletedIDIsNeverReused(t *testing.T) {
 	assert.NotEqual(t, stream, again, "a stream's")
 
 	insertChunkRow := func() int64 {
-		res, err := f.db.Exec(`INSERT INTO chunks (stream_id, pattern, from_ns, from_ord, to_ns, to_ord, backend, at_beginning, at_end, is_open, byte_count, read_at)
-			VALUES (?, '', 1, 0, 1, 0, 'kubelet', 0, 0, 0, 0, 0)`, again)
+		res, err := f.db.Exec(`INSERT INTO chunks (stream_id, pattern, from_ns, from_ord, to_ns, to_ord, backend, at_beginning, at_end, is_open, byte_count)
+			VALUES (?, '', 1, 0, 1, 0, 'kubelet', 0, 0, 0, 0)`, again)
 		require.NoError(t, err)
 		id, err := res.LastInsertId()
 		require.NoError(t, err)
@@ -313,12 +270,11 @@ func TestEveryOperationOnAClosedClaimIsRefused(t *testing.T) {
 			return err
 		},
 		"write": func() error {
-			_, err := s.Write(ctx, nil, true)
+			_, err := s.Write(ctx, nil)
 			return err
 		},
 		"read":  func() error { return s.Read(ctx, func(Reader) error { return nil }) },
-		"evict": func() error { return s.Evict(ctx, 1, anyStamp) },
-		"stamp": func() error { return s.Stamp(ctx, []Chunk{{ID: 1}}) },
+		"evict": func() error { return s.Evict(ctx, 1) },
 		"subscribe": func() error {
 			_, err := s.ListenForStreamChanges(1)
 			return err

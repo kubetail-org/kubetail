@@ -43,18 +43,18 @@ import (
 func TestALiveTailSendsNoLineAPageWritesBelowIt(t *testing.T) {
 	t.Parallel()
 	file, row := readerFile(t)
-	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 10, 12)}, false)
+	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 10, 12)})
 	require.NoError(t, err)
 	r := liveReader(file, row, web1Stream(), liveEnd, posAt(12*time.Second))
 	r.from = new(logsync.PassedLineOf(web1Line(12)))
 	frames := runLive(t, liveTailOf(r))
 	noFrame(t, frames)
 
-	_, err = file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 9)}, true)
+	_, err = file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 9)})
 	require.NoError(t, err)
 	next := web1Fill(row, 13, 13)
 	next.Prev = new(posAt(12 * time.Second))
-	_, err = file.Write(t.Context(), []logstore.Fill{next}, false)
+	_, err = file.Write(t.Context(), []logstore.Fill{next})
 	require.NoError(t, err)
 
 	assert.Equal(t, web1Records(13, 13), takeRecords(t, frames, 1))
@@ -63,14 +63,13 @@ func TestALiveTailSendsNoLineAPageWritesBelowIt(t *testing.T) {
 
 // Over web-1's 10:00:00 to 10:00:05 and 10:00:20 to 10:00:25 saved apart, a live tail
 // sends the first span's lines, demands the gap, and sends its lines before the second
-// span's. Neither its walks nor its demand's write stamp a chunk (step 13, cases 23 and
-// 25).
+// span's (step 13, case 23).
 func TestALiveTailSendsAGapsLinesBeforeTheLinesPastIt(t *testing.T) {
 	t.Parallel()
 	file, row := readerFile(t)
 	head := web1Fill(row, 0, 5)
 	head.AtBeginning = true
-	_, err := file.Write(t.Context(), []logstore.Fill{head, web1Fill(row, 20, 25)}, false)
+	_, err := file.Write(t.Context(), []logstore.Fill{head, web1Fill(row, 20, 25)})
 	require.NoError(t, err)
 	var gaps atomic.Int32
 	c := liveCoverer{cover: func(ctx context.Context, d logsync.Demand) (logsync.Outcome, error) {
@@ -80,7 +79,7 @@ func TestALiveTailSendsAGapsLinesBeforeTheLinesPastIt(t *testing.T) {
 		gaps.Add(1)
 		gap := web1Fill(row, 6, 20)
 		gap.Prev = &d.From.Pos
-		_, err := file.Write(ctx, []logstore.Fill{gap}, false)
+		_, err := file.Write(ctx, []logstore.Fill{gap})
 		return logsync.Outcome{Ending: logsync.Covered}, err
 	}}
 	frames := runLive(t, liveTailOf(liveReader(file, row, web1Stream(), c, logstore.Oldest)))
@@ -88,13 +87,6 @@ func TestALiveTailSendsAGapsLinesBeforeTheLinesPastIt(t *testing.T) {
 	assert.Equal(t, web1Records(0, 25), takeRecords(t, frames, 26))
 	noFrame(t, frames)
 	assert.Equal(t, int32(1), gaps.Load())
-	require.NoError(t, file.Read(t.Context(), func(rd logstore.Reader) error {
-		chunks, err := rd.Chunks(row)
-		for _, c := range chunks {
-			assert.Zero(t, c.ReadAt, "chunk %d is stamped", c.ID)
-		}
-		return err
-	}))
 }
 
 // While a demand for web-1's gap is held open, web-2's lines go on, those saved and
@@ -103,7 +95,7 @@ func TestALiveTailSendsAGapsLinesBeforeTheLinesPastIt(t *testing.T) {
 func TestALiveTailGoesOnPastAnotherStreamsHeldDemand(t *testing.T) {
 	t.Parallel()
 	file, web1, web2 := liveFile(t, t.TempDir())
-	_, err := file.Write(t.Context(), []logstore.Fill{web2Fill(web2, 3, 4)}, false)
+	_, err := file.Write(t.Context(), []logstore.Fill{web2Fill(web2, 3, 4)})
 	require.NoError(t, err)
 	asked, release := testutil.NewSignal(), make(chan struct{})
 	held := liveCoverer{cover: func(ctx context.Context, d logsync.Demand) (logsync.Outcome, error) {
@@ -118,7 +110,7 @@ func TestALiveTailGoesOnPastAnotherStreamsHeldDemand(t *testing.T) {
 		}
 		f := web1Fill(web1, 0, 1)
 		f.AtBeginning = true
-		_, err := file.Write(ctx, []logstore.Fill{f}, false)
+		_, err := file.Write(ctx, []logstore.Fill{f})
 		return logsync.Outcome{Ending: logsync.Covered}, err
 	}}
 	r2 := liveReader(file, web2, web2Running(), liveEnd, posAt(3*time.Second).Prev())
@@ -130,7 +122,7 @@ func TestALiveTailGoesOnPastAnotherStreamsHeldDemand(t *testing.T) {
 	asked.Wait(t, "web-1's demand")
 	next := web2Fill(web2, 5, 5)
 	next.Prev = new(posAt(4 * time.Second))
-	_, err = file.Write(t.Context(), []logstore.Fill{next}, false)
+	_, err = file.Write(t.Context(), []logstore.Fill{next})
 	require.NoError(t, err)
 	assert.Equal(t, []int{5}, secondsOf(takeRecords(t, frames, 1)))
 
@@ -150,7 +142,7 @@ func TestALiveTailSendsALineSavedWhileItsDemandRan(t *testing.T) {
 		}
 		f := web1Fill(row, 0, 0)
 		f.AtBeginning = true
-		_, err := file.Write(ctx, []logstore.Fill{f}, false)
+		_, err := file.Write(ctx, []logstore.Fill{f})
 		// Latency injected to make the race determinate: the commit's ping reaches the
 		// loop before the answer. The line is sent in either order.
 		select {
@@ -168,7 +160,7 @@ func TestALiveTailSendsALineSavedWhileItsDemandRan(t *testing.T) {
 func TestALiveTailReadsNoDoneReader(t *testing.T) {
 	t.Parallel()
 	file, web1, web2 := liveFile(t, t.TempDir())
-	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(web1, 0, 5), web2Fill(web2, 3, 3)}, false)
+	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(web1, 0, 5), web2Fill(web2, 3, 3)})
 	require.NoError(t, err)
 	tl := liveTailOf(
 		liveReader(file, web1, web1Stream(), liveEnd, fromStart),
@@ -213,7 +205,7 @@ func TestALaterInstanceIsSentWhileAnEarlierOnesReadRuns(t *testing.T) {
 		}
 		f := web1Fill(a, 3, 3)
 		f.Prev, f.AtEnd = &d.At, true
-		_, err := file.Write(ctx, []logstore.Fill{f}, false)
+		_, err := file.Write(ctx, []logstore.Fill{f})
 		return logsync.Outcome{Ending: logsync.Covered}, err
 	}}
 	tl := restartedTail(file, a, b, slow)
@@ -252,7 +244,7 @@ func TestALiveTailSendsALaterInstanceWhileAnEarlierOneFails(t *testing.T) {
 			}
 			f := web1Fill(a, 3, 3)
 			f.Prev, f.AtEnd = &d.At, true
-			_, err := file.Write(ctx, []logstore.Fill{f}, false)
+			_, err := file.Write(ctx, []logstore.Fill{f})
 			return logsync.Outcome{Ending: logsync.Covered}, err
 		}}
 		tl := restartedTail(file, a, b, flaky)
@@ -264,7 +256,7 @@ func TestALiveTailSendsALaterInstanceWhileAnEarlierOneFails(t *testing.T) {
 
 		next := web1Fill(b, 12, 12)
 		next.Prev = new(posAt(11 * time.Second))
-		_, err := file.Write(t.Context(), []logstore.Fill{next}, false)
+		_, err := file.Write(t.Context(), []logstore.Fill{next})
 		require.NoError(t, err)
 		// The bubble's clock: A's read is tried again each second, and fails.
 		time.Sleep(10 * time.Second)
@@ -356,7 +348,7 @@ func TestAnInstanceReadToItsEndLetsGoOfItsRow(t *testing.T) {
 	rest := web1Fill(a, 3, 5)
 	prev := posAt(2 * time.Second)
 	rest.Prev, rest.AtEnd = &prev, true
-	_, err := file.Write(t.Context(), []logstore.Fill{rest}, false)
+	_, err := file.Write(t.Context(), []logstore.Fill{rest})
 	require.NoError(t, err)
 	reg := logsync.NewRegistry(file, nil, nil, logsync.DefaultTiming)
 	t.Cleanup(func() { _ = reg.Close() })
@@ -433,7 +425,7 @@ func TestAJoiningInstanceThatLeavesCancelsItsAsk(t *testing.T) {
 func TestALiveTailSendsABacklogInTurns(t *testing.T) {
 	t.Parallel()
 	file, web1, web2 := liveFile(t, t.TempDir())
-	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(web1, 0, 5), web2Fill(web2, 3, 3)}, false)
+	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(web1, 0, 5), web2Fill(web2, 3, 3)})
 	require.NoError(t, err)
 	tl := liveTailOf(
 		liveReader(file, web1, web1Stream(), liveEnd, fromStart),
@@ -452,7 +444,7 @@ func TestALiveTailSendsABacklogInTurns(t *testing.T) {
 func TestALiveTailBoundsATurnByTheBytesItReads(t *testing.T) {
 	t.Parallel()
 	file, web1, web2 := liveFile(t, t.TempDir())
-	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(web1, 0, 5), web2Fill(web2, 3, 3)}, false)
+	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(web1, 0, 5), web2Fill(web2, 3, 3)})
 	require.NoError(t, err)
 	r := liveReader(file, web1, web1Stream(), liveEnd, fromStart)
 	r.keep = func(ts int64, _ string) bool { return ts == posAt(5*time.Second).TS }
@@ -470,7 +462,7 @@ func TestALiveTailBoundsATurnByTheBytesItReads(t *testing.T) {
 func TestALiveTailCutsEachMessage(t *testing.T) {
 	t.Parallel()
 	file, row := readerFile(t)
-	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 0)}, false)
+	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 0)})
 	require.NoError(t, err)
 	tl := liveTailOf(liveReader(file, row, web1Stream(), liveEnd, fromStart))
 	tl.req.MaxMessageBytes = 4
@@ -493,7 +485,7 @@ func TestACancelledTailEndsClean(t *testing.T) {
 	}{
 		{"a send its caller does not take", func(t *testing.T, file *logstore.Store, row int64) (*tail, func(*cluster.Stream[TailFrame])) {
 			// More lines than the caller takes and the stream holds for it.
-			_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 5)}, false)
+			_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 5)})
 			require.NoError(t, err)
 			tl := liveTailOf(liveReader(file, row, web1Stream(), liveEnd, fromStart))
 			return tl, func(frames *cluster.Stream[TailFrame]) { takeRecords(t, frames, 1) }
@@ -548,7 +540,7 @@ func TestALiveTailMarksTheHoleOnTheFirstLinePastALoss(t *testing.T) {
 		}
 		f := web1Fill(row, 9, 10)
 		f.AtBeginning = true
-		_, err := file.Write(ctx, []logstore.Fill{f}, false)
+		_, err := file.Write(ctx, []logstore.Fill{f})
 		return logsync.Outcome{Ending: logsync.Covered}, err
 	}}
 	r := liveReader(file, row, web1Stream(), c, posAt(5*time.Second))
@@ -574,7 +566,7 @@ func TestALiveTailNamesAHoleNoLineCarries(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			file, row := readerFile(t)
-			_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 5)}, false)
+			_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 5)})
 			require.NoError(t, err)
 			// No request serves the instance, so its saved lines are all there is.
 			st := web1Stream()
@@ -609,7 +601,7 @@ func TestALiveTailWalksOnPastACut(t *testing.T) {
 		default:
 			return logsync.Outcome{Ending: logsync.Live}, nil
 		}
-		_, err := file.Write(ctx, []logstore.Fill{f}, false)
+		_, err := file.Write(ctx, []logstore.Fill{f})
 		last := f.Lines[len(f.Lines)-1].Pos
 		return logsync.Outcome{Ending: logsync.Cut, Edge: &last}, err
 	}}
@@ -784,7 +776,7 @@ func TestAReplacedDemandWaitsForTheView(t *testing.T) {
 func TestATailReadsNothingUntilItsViewResolvesAgain(t *testing.T) {
 	t.Parallel()
 	file, web1, web2 := liveFile(t, t.TempDir())
-	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(web1, 0, 2), web2Fill(web2, 3, 3)}, false)
+	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(web1, 0, 2), web2Fill(web2, 3, 3)})
 	require.NoError(t, err)
 	tl := liveTailOf(
 		liveReader(file, web1, web1Stream(), liveEnd, fromStart),
@@ -794,7 +786,7 @@ func TestATailReadsNothingUntilItsViewResolvesAgain(t *testing.T) {
 
 	next := web1Fill(web1, 3, 3)
 	next.Prev = new(posAt(2 * time.Second))
-	_, err = file.Write(t.Context(), []logstore.Fill{next}, false)
+	_, err = file.Write(t.Context(), []logstore.Fill{next})
 	require.NoError(t, err)
 
 	noFrame(t, frames)
@@ -842,7 +834,7 @@ func TestALiveTailNamesAnUnservedLogWhenItsDemandFindsIt(t *testing.T) {
 			if len(tc.saved) > 0 {
 				tc.saved[0].AtBeginning = true
 			}
-			_, err = file.Write(t.Context(), tc.saved, false)
+			_, err = file.Write(t.Context(), tc.saved)
 			require.NoError(t, err)
 			// A is web-1's previous instance, finished at 10:00:07, and B its current.
 			stA := web1Stream()
@@ -868,7 +860,7 @@ func TestALiveTailNamesAnUnservedLogWhenItsDemandFindsIt(t *testing.T) {
 			if len(after) > 0 {
 				assert.Equal(t, holeFrom(2, 4), after[0].Gap)
 			}
-			_, err = file.Write(t.Context(), []logstore.Fill{{Stream: ids[0], Lines: []logstore.Line{web1Line(9)}, AtBeginning: true}}, false)
+			_, err = file.Write(t.Context(), []logstore.Fill{{Stream: ids[0], Lines: []logstore.Line{web1Line(9)}, AtBeginning: true}})
 			require.NoError(t, err)
 			next := takeRecords(t, frames, 1)
 			assert.Equal(t, []int{9}, secondsOf(next))
@@ -884,7 +876,7 @@ func TestALiveTailNamesAnUnservedLogWhenItsDemandFindsIt(t *testing.T) {
 func TestATailCancelledAsAReaderEndsNamesNothing(t *testing.T) {
 	t.Parallel()
 	file, row := readerFile(t)
-	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 5)}, false)
+	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 5)})
 	require.NoError(t, err)
 	// No request serves the instance, so its saved lines are all there is.
 	st := web1Stream()
@@ -950,7 +942,7 @@ func TestALiveReaderFoundUnservedLooksBelowItsStartAgain(t *testing.T) {
 	file, row := readerFile(t)
 	head := web1Fill(row, 0, 1)
 	head.AtBeginning = true
-	_, err := file.Write(t.Context(), []logstore.Fill{head, web1Fill(row, 3, 4), web1Fill(row, 6, 7)}, false)
+	_, err := file.Write(t.Context(), []logstore.Fill{head, web1Fill(row, 3, 4), web1Fill(row, 6, 7)})
 	require.NoError(t, err)
 	st := web1Stream()
 	st.current, st.last = "the next instance", st.gen.instance
@@ -973,7 +965,7 @@ func TestALiveReaderFoundUnservedLooksBelowItsStartAgain(t *testing.T) {
 func TestALiveTailThatMeetsA401SendsWhatItHoldsThenEnds(t *testing.T) {
 	t.Parallel()
 	file, web1, web2 := liveFile(t, t.TempDir())
-	_, err := file.Write(t.Context(), []logstore.Fill{web2Fill(web2, 3, 3)}, false)
+	_, err := file.Write(t.Context(), []logstore.Fill{web2Fill(web2, 3, 3)})
 	require.NoError(t, err)
 	unauthorized := refusal.New(refusal.CodeUnauthorized, "the cluster refused to show this log: Unauthorized")
 	refused := liveCoverer{cover: func(context.Context, logsync.Demand) (logsync.Outcome, error) {
@@ -1106,7 +1098,7 @@ func TestALiveTailExcludesALaterInstanceWhileAnEarlierOnesReadRuns(t *testing.T)
 		}
 		f := web1Fill(a, 3, 3)
 		f.Prev, f.AtEnd = &d.At, true
-		_, err := file.Write(ctx, []logstore.Fill{f}, false)
+		_, err := file.Write(ctx, []logstore.Fill{f})
 		return logsync.Outcome{Ending: logsync.Covered}, err
 	}}
 	tl := restartedTail(file, a, b, slow)
@@ -1141,7 +1133,7 @@ func TestALiveTailExcludesAReaderWhoseReadIsSlowToReturn(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		file, web1, web2 := liveFile(t, t.TempDir())
-		_, err := file.Write(t.Context(), []logstore.Fill{web2Fill(web2, 3, 3)}, false)
+		_, err := file.Write(t.Context(), []logstore.Fill{web2Fill(web2, 3, 3)})
 		require.NoError(t, err)
 		cancelled, release := make(chan struct{}), make(chan struct{})
 		held := liveCoverer{cover: func(ctx context.Context, d logsync.Demand) (logsync.Outcome, error) {
@@ -1178,7 +1170,7 @@ func TestALiveTailExcludesAReaderWhoseReadIsSlowToReturn(t *testing.T) {
 
 		next := web2Fill(web2, 4, 4)
 		next.Prev = new(posAt(3 * time.Second))
-		_, err = file.Write(t.Context(), []logstore.Fill{next}, false)
+		_, err = file.Write(t.Context(), []logstore.Fill{next})
 		require.NoError(t, err)
 		sent := frames()
 		assert.Equal(t, []int{4}, secondsFrom(sent, "web-2"))

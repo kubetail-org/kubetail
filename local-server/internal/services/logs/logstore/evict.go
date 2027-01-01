@@ -26,11 +26,10 @@ import (
 // bounds are read in the same transaction, since a fill may have extended it since
 // the caller looked. A chunk linked to it starts a span from then on, since the lines
 // before it are gone. A chunk a tailer holds open is left as it is: the tail writes
-// it back from what it holds of it. So is one stamped at or past cutoff, in unix
-// nanoseconds: a page may have read it since the caller picked it.
-func (s *Store) Evict(ctx context.Context, id, cutoff int64) error {
+// it back from what it holds of it.
+func (s *Store) Evict(ctx context.Context, id int64) error {
 	err := s.operate(ctx, func(ctx context.Context, f *file) error {
-		_, err := f.evict(ctx, id, cutoff)
+		_, err := f.evict(ctx, id)
 		return err
 	})
 	if err != nil {
@@ -40,12 +39,12 @@ func (s *Store) Evict(ctx context.Context, id, cutoff int64) error {
 }
 
 // evict is Evict on f, answering whether it took the chunk.
-func (f *file) evict(ctx context.Context, id, cutoff int64) (bool, error) {
+func (f *file) evict(ctx context.Context, id int64) (bool, error) {
 	evicted := false
 	err := f.set.InTx(ctx, func(st stmts) error {
 		var stream int64
 		var c Chunk
-		err := st.QueryRow(ctx, stmtSelectChunkBounds, id, cutoff).Scan(&stream, &c.From.TS, &c.From.Ord, &c.To.TS, &c.To.Ord)
+		err := st.QueryRow(ctx, stmtSelectChunkBounds, id).Scan(&stream, &c.From.TS, &c.From.Ord, &c.To.TS, &c.To.Ord)
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
 			return nil

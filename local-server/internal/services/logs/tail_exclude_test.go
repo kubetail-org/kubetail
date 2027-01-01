@@ -31,7 +31,7 @@ import (
 func TestAnExcludedReadersNoticeWaitsForNoDemand(t *testing.T) {
 	t.Parallel()
 	tl, ctx, _, tr := refusedFollowTail(t, http.StatusForbidden)
-	_, err := tr.r.file.(*logstore.Store).Write(ctx, []logstore.Fill{web1Fill(tr.r.row, 3, 3)}, false)
+	_, err := tr.r.file.(*logstore.Store).Write(ctx, []logstore.Fill{web1Fill(tr.r.row, 3, 3)})
 	require.NoError(t, err)
 	d := &logsync.Demand{}
 	tr.demand, tl.demands = d, 1

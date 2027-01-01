@@ -30,20 +30,18 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/testutil"
 )
 
-// sweepRetention is a budget of three 100-byte chunks with no share to speak of, read
-// within ten seconds.
+// sweepRetention is a budget of three 100-byte chunks with no share to speak of.
 func sweepRetention() Retention {
 	ret := testRetention
-	ret.Bytes, ret.StreamShare, ret.ReadTTL = 300, 1<<40, 10*time.Second
+	ret.Bytes, ret.StreamShare = 300, 1<<40
 	return ret
 }
 
 // put adds a chunk of bytes at second from to the stream id, holding one line there,
-// stamped at stamp, in the clock's milliseconds (0 for none), and open or not, and
-// answers its id.
-func put(t *testing.T, s *Store, id, from, bytes, stamp int64, open bool) int64 {
+// open or not, and answers its id.
+func put(t *testing.T, s *Store, id, from, bytes int64, open bool) int64 {
 	t.Helper()
-	c := insertChunk(t, s, id, Chunk{From: at(from, 0), To: at(from, 0), Open: open, Bytes: bytes, ReadAt: stamp * int64(time.Millisecond)})
+	c := insertChunk(t, s, id, Chunk{From: at(from, 0), To: at(from, 0), Open: open, Bytes: bytes})
 	using(t, s, func(f *file) { insertLine(t, f, id, second(from), 0) })
 	return c.ID
 }
@@ -78,60 +76,43 @@ func sweep(t *testing.T, s *Store) sweepReport {
 	return r
 }
 
-// A sweep over budget evicts until the file is under it: never an open chunk or one a
-// page read within ReadTTL, a never-read chunk before a read one, the oldest first
-// within each — by its first line among the never-read and by its stamp among the read.
-func TestASweepEvictsLeastRecentlyReadFirst(t *testing.T) {
+// A sweep over budget evicts by position, the oldest line first whichever stream or
+// order it was written in, until the file is under it, and never an open chunk. At one
+// timestamp the lower ordinal goes first, then the chunk written first.
+func TestASweepEvictsByPosition(t *testing.T) {
 	t.Parallel()
-	c := newClock(100_000)
-	s := newClockedStore(t, sweepRetention(), c)
-	id := streamOf(t, s)
-	newer := put(t, s, id, 1, 100, 0, false)
-	readEarly := put(t, s, id, 2, 100, 50_000, false)
-	readNow := put(t, s, id, 3, 100, 95_000, false)
-	open := put(t, s, id, 4, 100, 0, true)
-	readEarliest := put(t, s, id, 5, 100, 40_000, false)
-	older := put(t, s, id, 0, 100, 0, false)
+	ret := sweepRetention()
+	ret.Bytes = 500
+	s := newStoreUnder(t, ret)
+	a, b := twoStreams(t, s)
+	newer := put(t, s, a, 3, 100, false)
+	open := put(t, s, a, 0, 100, true)
+	nextOrd := insertChunk(t, s, a, Chunk{From: at(2, 1), To: at(2, 1), Bytes: 100}).ID
+	using(t, s, func(f *file) { insertLine(t, f, a, second(2), 1) })
+	middle := put(t, s, b, 2, 100, false)
+	older := put(t, s, a, 1, 100, false)
+	samePos := put(t, s, a, 2, 100, false)
+	newest := put(t, s, b, 4, 100, false)
 
 	r := sweep(t, s)
 
-	assert.Equal(t, []int64{readEarly, readNow, open}, idsIn(t, s, "chunks"))
-	assert.NotContains(t, idsIn(t, s, "chunks"), newer)
-	assert.NotContains(t, idsIn(t, s, "chunks"), readEarliest)
+	assert.Equal(t, []int64{newer, open, nextOrd, samePos, newest}, idsIn(t, s, "chunks"))
+	assert.NotContains(t, idsIn(t, s, "chunks"), middle)
 	assert.NotContains(t, idsIn(t, s, "chunks"), older)
-	assert.Equal(t, sweepReport{Before: 600, After: 300, Evicted: 3}, r)
-}
-
-// An island, a chunk a page wrote linked to nothing, is stamped as every chunk a page
-// writes: a sweep keeps it for ReadTTL, then evicts it as any read chunk.
-func TestASweepKeepsAnIslandForReadTTL(t *testing.T) {
-	t.Parallel()
-	c := newClock(100_000)
-	ret := sweepRetention()
-	ret.Bytes = 1
-	s := newClockedStore(t, ret, c)
-	id := streamOf(t, s)
-	write(t, s, Fill{Stream: id, Lines: lines(at(5, 0), at(6, 0))})
-
-	sweep(t, s)
-	assert.Len(t, idsIn(t, s, "chunks"), 1, "within ReadTTL")
-	c.set(100_000 + ret.ReadTTL.Milliseconds() + 1)
-	sweep(t, s)
-	assert.Empty(t, idsIn(t, s, "chunks"))
+	assert.Equal(t, sweepReport{Before: 700, After: 500, Evicted: 2}, r)
 }
 
 // A stream over its share gives up its chunks before an older chunk of a stream under
 // its share, and only until it is back within the share.
 func TestASweepTakesAnOverShareStreamFirst(t *testing.T) {
 	t.Parallel()
-	c := newClock(100_000)
 	ret := sweepRetention()
 	ret.Bytes, ret.StreamShare = 1<<40, 150
-	s := newClockedStore(t, ret, c)
+	s := newStoreUnder(t, ret)
 	a, b := twoStreams(t, s)
-	other := put(t, s, b, 1, 100, 0, false)
-	first := put(t, s, a, 5, 100, 0, false)
-	second := put(t, s, a, 6, 100, 0, false)
+	other := put(t, s, b, 1, 100, false)
+	first := put(t, s, a, 5, 100, false)
+	second := put(t, s, a, 6, 100, false)
 
 	r := sweep(t, s)
 
@@ -145,17 +126,16 @@ func TestASweepTakesAnOverShareStreamFirst(t *testing.T) {
 // sweep. Serial: it reads the process's logger.
 func TestASweepWithNothingToEvictStopsShort(t *testing.T) {
 	logs := testutil.CaptureLogs(t)
-	c := newClock(100_000)
-	s := newClockedStore(t, sweepRetention(), c)
+	s := newStoreUnder(t, sweepRetention())
 	id := streamOf(t, s)
-	held := put(t, s, id, 1, 400, 99_000, false)
+	open := put(t, s, id, 1, 400, true)
 
 	assert.True(t, sweep(t, s).Short)
 	assert.True(t, sweep(t, s).Short)
-	assert.Equal(t, []int64{held}, idsIn(t, s, "chunks"))
+	assert.Equal(t, []int64{open}, idsIn(t, s, "chunks"))
 	assert.Equal(t, 1, strings.Count(logs.String(), "over its budget with nothing to evict"))
 
-	c.set(200_000)
+	alter(t, s, `UPDATE chunks SET is_open = 0`)
 	r := sweep(t, s)
 	assert.False(t, r.Short)
 	assert.Empty(t, idsIn(t, s, "chunks"))
@@ -191,14 +171,13 @@ func goneAre(gone ...string) PodsGone {
 // uid to ask about, and not with chunks left.
 func TestASweepRemovesAGonePodsEmptyStreams(t *testing.T) {
 	t.Parallel()
-	c := newClock(100_000)
-	s := newClockedStore(t, sweepRetention(), c)
+	s := newStoreUnder(t, sweepRetention())
 	gone := podStream(t, s, "gone", "uid-gone")
 	held := podStream(t, s, "held", "uid-held")
 	live := podStream(t, s, "live", "uid-live")
 	unknown := podStream(t, s, "unknown", "")
 	full := podStream(t, s, "full", "uid-full")
-	put(t, s, full, 1, 10, 0, false)
+	put(t, s, full, 1, 10, false)
 	release := s.Hold(held)
 
 	r := sweep(t, s)
@@ -219,8 +198,7 @@ func TestASweepRemovesAGonePodsEmptyStreams(t *testing.T) {
 // off: pods that stay never keep a gone one later in the order from being asked.
 func TestASweepAsksAboutThePodsInTurn(t *testing.T) {
 	t.Parallel()
-	c := newClock(100_000)
-	s := newClockedStore(t, sweepRetention(), c)
+	s := newStoreUnder(t, sweepRetention())
 	s.m.podsPerSweep = 2
 	var asked [][]string
 	s.m.SetPodsGone(func(ctx context.Context, cacheID int64, uids []string) ([]string, error) {
@@ -242,18 +220,17 @@ func TestASweepAsksAboutThePodsInTurn(t *testing.T) {
 // nothing leaves the file alone, and one that just evicted vacuums in the same sweep.
 func TestASweepVacuumsOnlyWithAFreelist(t *testing.T) {
 	t.Parallel()
-	c := newClock(100_000)
-	s := newClockedStore(t, sweepRetention(), c)
+	s := newStoreUnder(t, sweepRetention())
 	id := streamOf(t, s)
+	write(t, s, Fill{Stream: id, Lines: lines(at(0, 0))})
+
+	assert.False(t, sweep(t, s).Vacuumed, "nothing freed by a sweep under budget")
+
 	big := make([]Line, 64)
 	for i := range big {
 		big[i] = Line{Pos: at(int64(i+1), 0), Message: strings.Repeat("x", 8<<10)}
 	}
 	write(t, s, Fill{Stream: id, Lines: big})
-
-	assert.False(t, sweep(t, s).Vacuumed, "nothing freed while the page's stamp protects every chunk")
-
-	c.set(1_000_000)
 	r := sweep(t, s)
 	assert.NotZero(t, r.Evicted)
 	assert.True(t, r.Vacuumed)
@@ -265,10 +242,8 @@ func TestASweepVacuumsOnlyWithAFreelist(t *testing.T) {
 func TestTheJanitorSweepsAfterSweepBytes(t *testing.T) {
 	t.Parallel()
 	ret := sweepRetention()
-	ret.Interval, ret.SweepBytes, ret.ReadTTL = time.Hour, 3, 0
-	c := newClock(100_000)
+	ret.Interval, ret.SweepBytes = time.Hour, 3
 	m := NewManager(t.TempDir(), ret)
-	m.now = c.now
 	reports := make(chan sweepReport, 4)
 	m.sweeps = func(_ int64, r sweepReport) { reports <- r }
 	s := open(t, m, 1)
@@ -280,12 +255,11 @@ func TestTheJanitorSweepsAfterSweepBytes(t *testing.T) {
 		t.Fatalf("a sweep under SweepBytes: %+v", r)
 	default:
 	}
-	c.set(200_000)
-	big := Line{Pos: at(9, 0), Message: strings.Repeat("x", 400)}
+	big := Line{Pos: at(9, 0), Message: strings.Repeat("x", 299)}
 	write(t, s, Fill{Stream: id, Lines: []Line{big}})
 
 	r := testutil.Recv(t, reports, "the sweep SweepBytes owes")
-	assert.Equal(t, 1, r.Evicted, "the chunk read before the cutoff")
+	assert.Equal(t, 1, r.Evicted, "the older chunk puts the file back in its budget")
 	using(t, s, func(f *file) {
 		assert.Zero(t, f.written.Load(), "an eviction's writes count nothing")
 		assert.Empty(t, f.wake, "and owe no sweep")
@@ -318,15 +292,14 @@ func TestASweepTheFileRefusesFails(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			c := newClock(100_000)
 			ret := sweepRetention()
 			if tc.share != 0 {
 				ret.Bytes, ret.StreamShare = 1<<40, tc.share
 			}
-			s := newClockedStore(t, ret, c)
+			s := newStoreUnder(t, ret)
 			podStream(t, s, "gone", "uid-gone")
 			id := streamOf(t, s)
-			chunk := put(t, s, id, 1, 400, 0, false)
+			chunk := put(t, s, id, 1, 400, false)
 			if tc.held {
 				defer s.HoldChunks(chunk)()
 			}
@@ -457,13 +430,12 @@ func TestTheJanitorLogsASweepThatFails(t *testing.T) {
 // and once released goes as any other.
 func TestASweepLeavesAHeldChunkWhileAnotherCanGo(t *testing.T) {
 	t.Parallel()
-	c := newClock(100_000)
 	ret := sweepRetention()
 	ret.Bytes = 100
-	s := newClockedStore(t, ret, c)
+	s := newStoreUnder(t, ret)
 	id := streamOf(t, s)
-	held := put(t, s, id, 1, 100, 0, false)
-	other := put(t, s, id, 2, 100, 0, false)
+	held := put(t, s, id, 1, 100, false)
+	other := put(t, s, id, 2, 100, false)
 	release := s.HoldChunks(held)
 
 	sweep(t, s)
@@ -471,7 +443,7 @@ func TestASweepLeavesAHeldChunkWhileAnotherCanGo(t *testing.T) {
 	assert.NotContains(t, idsIn(t, s, "chunks"), other)
 
 	release()
-	newer := put(t, s, id, 3, 100, 0, false)
+	newer := put(t, s, id, 3, 100, false)
 	sweep(t, s)
 	assert.Equal(t, []int64{newer}, idsIn(t, s, "chunks"))
 }
@@ -487,14 +459,13 @@ func TestASweepEvictsHeldChunksLast(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			c := newClock(100_000)
 			ret := sweepRetention()
 			set(&ret)
-			s := newClockedStore(t, ret, c)
+			s := newStoreUnder(t, ret)
 			id := streamOf(t, s)
-			oldest := put(t, s, id, 1, 100, 0, false)
-			newest := put(t, s, id, 2, 100, 0, false)
-			unheld := put(t, s, id, 3, 100, 0, false)
+			oldest := put(t, s, id, 1, 100, false)
+			newest := put(t, s, id, 2, 100, false)
+			unheld := put(t, s, id, 3, 100, false)
 			defer s.HoldChunks(oldest, newest)()
 
 			r := sweep(t, s)

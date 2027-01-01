@@ -136,7 +136,7 @@ func setState(f *follow, state FollowState) {
 // that has saved up to 10:00:40.
 func webOneFollowedFrom30(t *testing.T, reg *Registry, row int64, h *Handle) *follow {
 	t.Helper()
-	_, err := reg.file.Write(t.Context(), []logstore.Fill{{Stream: row, Lines: web1Lines(20, 30)}}, false)
+	_, err := reg.file.Write(t.Context(), []logstore.Fill{{Stream: row, Lines: web1Lines(20, 30)}})
 	require.NoError(t, err)
 	f := driveFollow(t, reg, row, h, new(posAt(30)), new(posAt(30)))
 	commit(t, reg, row, f, web1Lines(31, 40))
@@ -745,7 +745,7 @@ func TestTheFollowsStretchLiesPastItsStartBeforeItsFirstCommit(t *testing.T) {
 	t.Parallel()
 	b := web1Backend()
 	reg, row, h := followed(t, b, PageTries, nil)
-	_, err := reg.file.Write(t.Context(), []logstore.Fill{{Stream: row, Lines: web1Lines(20, 30)}}, false)
+	_, err := reg.file.Write(t.Context(), []logstore.Fill{{Stream: row, Lines: web1Lines(20, 30)}})
 	require.NoError(t, err)
 	driveFollow(t, reg, row, h, new(posAt(30)), new(posAt(30)))
 
@@ -831,7 +831,7 @@ func TestCoverAnswersAtTheFollowADemandTheQueueMetInItsStretch(t *testing.T) {
 	reg, row := testRegistry(t, ret, servesWeb1)
 	b := web1Backend()
 	h := followedOn(t, reg, row, b, PageTries, nil)
-	_, err := reg.file.Write(t.Context(), []logstore.Fill{{Stream: row, Lines: web1Lines(31, 40)}}, false)
+	_, err := reg.file.Write(t.Context(), []logstore.Fill{{Stream: row, Lines: web1Lines(31, 40)}})
 	require.NoError(t, err)
 	reg.beforeHold = func() {
 		assert.NoError(t, reg.file.Sweep(t.Context()))
@@ -887,7 +887,7 @@ func TestADemandAtLinesLeftOutAtAReplacedTimestampReadsThemAgain(t *testing.T) {
 	started := make(chan time.Duration, 16)
 	reg, row, h := followed(t, b, PageTries, timers(started, nil))
 	f := webOneFollowedFrom30(t, reg, row, h)
-	_, err := reg.file.Write(t.Context(), []logstore.Fill{{Stream: row, Lines: web1Lines(42, 42), Replace: true}}, false)
+	_, err := reg.file.Write(t.Context(), []logstore.Fill{{Stream: row, Lines: web1Lines(42, 42), Replace: true}})
 	require.NoError(t, err)
 	held := append(web1Lines(41, 42), extra)
 	receive(f, held)

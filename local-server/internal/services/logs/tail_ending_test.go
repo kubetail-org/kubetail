@@ -42,7 +42,7 @@ import (
 func TestADrainSendsLinesPastAGap(t *testing.T) {
 	t.Parallel()
 	file, a, b := restartedFile(t)
-	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(a, 4, 5)}, false)
+	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(a, 4, 5)})
 	require.NoError(t, err)
 	tl := restartedTail(file, a, b, liveEnd)
 	ra := tailReaderOf(t, tl, web1A)
@@ -72,7 +72,7 @@ func TestADrainSendsLinesPastAGap(t *testing.T) {
 func TestADrainsHoleStartsNoOlderThanTheReadersPlace(t *testing.T) {
 	t.Parallel()
 	file, a, b := restartedFile(t)
-	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(a, 10, 10)}, false)
+	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(a, 10, 10)})
 	require.NoError(t, err)
 	tl := restartedTail(file, a, b, liveEnd)
 	ra := tailReaderOf(t, tl, web1A)
@@ -175,7 +175,7 @@ func TestATailEndsWithTheCauseOfItsLogFilesClose(t *testing.T) {
 func TestATailThatEndsSendsNoLineSavedAfterItsEnding(t *testing.T) {
 	t.Parallel()
 	file, row := readerFile(t)
-	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 5)}, false)
+	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 5)})
 	require.NoError(t, err)
 	tl := liveTailOf(liveReader(file, row, web1Stream(), liveEnd, fromStart))
 	tl.batch = 2
@@ -188,7 +188,7 @@ func TestATailThatEndsSendsNoLineSavedAfterItsEnding(t *testing.T) {
 	// As a follow saves: on from the last line saved, with no gap between.
 	more := web1Fill(row, 6, 9)
 	more.Prev = new(posAt(5 * time.Second))
-	_, err = file.Write(t.Context(), []logstore.Fill{more}, false)
+	_, err = file.Write(t.Context(), []logstore.Fill{more})
 	require.NoError(t, err)
 	records = append(records, takeRecords(t, frames, 5)...)
 
@@ -202,7 +202,7 @@ func TestATailThatEndsSendsNoLineSavedAfterItsEnding(t *testing.T) {
 func TestATailThatEndsAfterASpentTurnSendsWhatItHolds(t *testing.T) {
 	t.Parallel()
 	file, row := readerFile(t)
-	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 5)}, false)
+	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 5)})
 	require.NoError(t, err)
 	r := liveReader(file, row, web1Stream(), liveEnd, fromStart)
 	spent := &walkBudget{}
@@ -253,7 +253,7 @@ func TestADeletedPodsReaderThatCannotSendWhatTheFileHoldsFails(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
 			file, row := readerFileIn(t, dir)
-			_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 5)}, false)
+			_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 5)})
 			require.NoError(t, err)
 			tl := liveTailOf(liveReader(file, row, web1Stream(), liveEnd, fromStart))
 			ctx, cancel := context.WithCancel(t.Context())
@@ -273,7 +273,7 @@ func TestADeletedPodsReaderThatCannotSendWhatTheFileHoldsFails(t *testing.T) {
 func TestARevokedTailWhoseDrainItsLogFilesCloseCutsShortEndsRevoked(t *testing.T) {
 	t.Parallel()
 	file, row := readerFile(t)
-	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 5)}, false)
+	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 5)})
 	require.NoError(t, err)
 	tl := liveTailOf(liveReader(file, row, web1Stream(), liveEnd, fromStart))
 	tl.start.scope, tl.outlooks = web1Scope, []outlook{outlookRestarts}
@@ -291,7 +291,7 @@ func TestARevokedTailWhoseDrainItsLogFilesCloseCutsShortEndsRevoked(t *testing.T
 func TestATailThatTookAFatalFailureEndsWithItThoughItsDrainIsCutShort(t *testing.T) {
 	t.Parallel()
 	file, row := readerFile(t)
-	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 5)}, false)
+	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 5)})
 	require.NoError(t, err)
 	tl := liveTailOf(liveReader(file, row, web1Stream(), liveEnd, fromStart))
 	tl.start.scope, tl.outlooks = web1Scope, []outlook{outlookRestarts}
@@ -936,7 +936,7 @@ func TestATailNotesAnotherServerOfAFollowItLetsGoUntaken(t *testing.T) {
 func TestATailEndsAsRevokedOnceAReadOfItMetAnotherServer(t *testing.T) {
 	t.Parallel()
 	file, row := readerFile(t)
-	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 2)}, false)
+	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 2)})
 	require.NoError(t, err)
 	tl := liveTailOf(liveReader(file, row, web1Stream(), liveEnd, fromStart))
 	out := make(chan TailFrame, 10)

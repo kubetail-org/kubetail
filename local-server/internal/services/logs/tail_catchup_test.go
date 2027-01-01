@@ -146,7 +146,7 @@ func TestCatchingUpWaitsForTheFollowToSaveUpToTheEdge(t *testing.T) {
 			live := false
 			once.Do(func() {
 				live = true
-				_, err := file.Write(ctx, []logstore.Fill{{Stream: row, Lines: []logstore.Line{{TS: at(0).UnixNano(), Message: "a"}}, AtBeginning: true}}, false)
+				_, err := file.Write(ctx, []logstore.Fill{{Stream: row, Lines: []logstore.Line{{TS: at(0).UnixNano(), Message: "a"}}, AtBeginning: true}})
 				assert.NoError(t, err)
 			})
 			if live {
@@ -482,7 +482,7 @@ func TestAKeptReaderTakesNoShareOfAQuery(t *testing.T) {
 	file := fileOf(t, svc, f)
 	// web-1's first demand finds the follow at its live end, which then saves a line.
 	svc.covering = liveOnce(web1, savesOf(t, file, web1), func(ctx context.Context) {
-		_, err := file.Write(ctx, []logstore.Fill{{Stream: web1, Lines: []logstore.Line{{TS: at(0).UnixNano(), Message: line}}, AtBeginning: true}}, false)
+		_, err := file.Write(ctx, []logstore.Fill{{Stream: web1, Lines: []logstore.Line{{TS: at(0).UnixNano(), Message: line}}, AtBeginning: true}})
 		assert.NoError(t, err)
 	})
 	probes := len(s.RequestsOf("prod/web-1/app"))
@@ -1016,7 +1016,7 @@ func TestCatchingUpWaitsForAFollowOfAnInstanceTheCallersSeenLineIsPast(t *testin
 	a := tailReaderOf(t, tl, web1A)
 	file := fileOf(t, svc, f)
 	svc.covering = liveOnce(a.r.row, savesOf(t, file, a.r.row), func(ctx context.Context) {
-		_, err := file.Write(ctx, []logstore.Fill{{Stream: a.r.row, Lines: secondLines(3), AtBeginning: true}}, false)
+		_, err := file.Write(ctx, []logstore.Fill{{Stream: a.r.row, Lines: secondLines(3), AtBeginning: true}})
 		assert.NoError(t, err)
 	})
 

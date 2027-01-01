@@ -187,3 +187,4 @@ What differs here:
 | 2027-01-01 | [Size a backward read's windows by a fixed rule](2027-01-01-size-a-backward-reads-windows-by-a-fixed-rule.md) | local-server | Accepted |
 | 2027-01-01 | [Keep no place or labels on a saved stream](2027-01-01-keep-no-place-or-labels-on-a-saved-stream.md) | local-server | Accepted |
 | 2027-01-01 | [Send a tail's instances as they are read](2027-01-01-send-a-tails-instances-as-they-are-read.md) | local-server | Accepted |
+| 2027-01-01 | [Hold unread lines, and evict by position](2027-01-01-hold-unread-lines-and-evict-by-position.md) | local-server | Accepted |

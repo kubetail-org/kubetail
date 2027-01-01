@@ -147,7 +147,6 @@ Catching up is complete when every instance is.
 - **A tail opens with the view's exclusions**, from its cursor and from `TailRequest.Excluded`.
 - **The grep applies to every line a tail sends, padding included.** A page shows its padding
   whatever the grep says. A tail does not.
-- **Catching up stamps nothing**, as a tail's own walk stamps nothing.
 - **Nothing in the frames marks where catching up ends.**
 
 **What is not promised.** An instance whose clock goes backward is outside the guarantees
@@ -165,7 +164,7 @@ with one timestamp can lose one of them (G48).
   a slow one holds up no other stream. Its answer comes back to the loop as an event.
 - **A tail's demand reads every second whole** (`kubelet.FollowLimits`) and is cut only at a
   second's end. Each live demand reads under limits of its own, as a page's does. Its write is
-  held, not stamped, until the walk returns.
+  held until the walk returns.
 - **`MaxMessageBytes` and `ForModel` cut each message as a page's do.**
 - **A hole rides on the next line sent** ([step 11](11-previous-instances.md#4-holes)).
 - **A caller that stops taking frames delays only its own tail.** Its readers stop walking, and
@@ -275,7 +274,7 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
    - A restart (step 15) and a failed or ended demand (step 16) still panic.
    - Cases 22 to 28 and 30 run over a hand-built tail, and 21 and 27 over the registry's
      follow. Case 29's ending waits for step 16; its notice is tested at the reader's end.
-     Through `TailFromCursor`: cases 5, 8 to 11, 14, 17, 19, 21, 25 and 26, and
+     Through `TailFromCursor`: cases 5, 8 to 11, 14, 17, 19, 21 and 26, and
      `TestTailKeepsItsGuarantees` (case 20), over seeded worlds whose containers neither
      restart nor fail.
 4. **A tail's demand.** Held writes and whole seconds, at the syncer. Status: Done.
@@ -286,7 +285,7 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
    the instances behind that demand on the page. Live, each demand has its own, a share
    among the instances still read. Catching up reads over the tail's handles, and takes
    none of its own a page. A page keeps one `Caller.Limits` for all its demands. Every
-   caller's writes are held and unstamped.
+   caller's writes are held.
 
 ## Acceptance cases
 
@@ -341,7 +340,8 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 22. A page writes lines below a tail's place. The tail sends none of them. (G38)
 23. A tail that meets a gap sends the gap's lines before the lines past it. (G15)
 24. A demand for `web-1`'s gap is held open. `web-2`'s lines go on. (G15)
-25. A tail's walk stamps nothing, and neither does its catching up.
+25. Withdrawn: no read stamps a chunk
+    ([ADR](../../../local-server/docs/adr/2027-01-01-hold-unread-lines-and-evict-by-position.md)).
 26. A cancelled tail ends with no `Ended` frame and no error. (G42)
 27. One tail's caller stops taking frames. A second tail of the same container gets every line
     with no delay, and the follow keeps saving. (G46)
@@ -355,7 +355,7 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 
 **The syncer**
 
-31. A tail's demand leaves its chunks unstamped and held until `Handle.Walked` is called.
+31. A tail's demand leaves its chunks held until `Handle.Walked` is called.
 32. A tail's demand reads a second larger than the loud limit whole.
 
 **The edge**

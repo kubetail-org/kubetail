@@ -734,7 +734,7 @@ func TestAFailureIsKeptWhileCatchingUpWaitsForAFollow(t *testing.T) {
 	file := fileOf(t, svc, f)
 	// web-1's first demand finds the follow at its live end, which then saves a line.
 	live := liveOnce(web1, savesOf(t, file, web1), func(ctx context.Context) {
-		_, err := file.Write(ctx, []logstore.Fill{{Stream: web1, Lines: []logstore.Line{{TS: at(0).UnixNano(), Message: "a"}}, AtBeginning: true}}, false)
+		_, err := file.Write(ctx, []logstore.Fill{{Stream: web1, Lines: []logstore.Line{{TS: at(0).UnixNano(), Message: "a"}}, AtBeginning: true}})
 		assert.NoError(t, err)
 	})
 	var web2Demands atomic.Int32
@@ -785,7 +785,7 @@ func savingFollow(t *testing.T, file *logstore.Store, row int64) func(context.Co
 	n := 0
 	return func(ctx context.Context) {
 		line := logstore.Line{TS: at(time.Duration(n) * time.Millisecond).UnixNano(), Message: "e"}
-		_, err := file.Write(ctx, []logstore.Fill{{Stream: row, Lines: []logstore.Line{line}, Prev: last, AtBeginning: last == nil}}, false)
+		_, err := file.Write(ctx, []logstore.Fill{{Stream: row, Lines: []logstore.Line{line}, Prev: last, AtBeginning: last == nil}})
 		assert.NoError(t, err)
 		last, n = &logstore.Pos{TS: line.TS}, n+1
 	}
@@ -854,7 +854,7 @@ func waitingWebs(t *testing.T) (tl *tail, web1, web2 *tailReader, rx *conflate.R
 	write = func(tr *tailReader) {
 		t.Helper()
 		next = next.Add(time.Second)
-		_, err := file.Write(t.Context(), []logstore.Fill{{Stream: tr.r.row, Lines: []logstore.Line{{TS: next.UnixNano(), Message: "a"}}}}, false)
+		_, err := file.Write(t.Context(), []logstore.Fill{{Stream: tr.r.row, Lines: []logstore.Line{{TS: next.UnixNano(), Message: "a"}}}})
 		require.NoError(t, err)
 	}
 	saves = func(tr *tailReader) {
@@ -1021,7 +1021,7 @@ func restartedFile(t *testing.T) (file *logstore.Store, a, b int64) {
 	require.NoError(t, err)
 	fa, fb := web1Fill(a, 0, 2), web1Fill(ids[0], 10, 11)
 	fa.AtBeginning, fb.AtBeginning = true, true
-	_, err = file.Write(t.Context(), []logstore.Fill{fa, fb}, false)
+	_, err = file.Write(t.Context(), []logstore.Fill{fa, fb})
 	require.NoError(t, err)
 	return file, a, ids[0]
 }
@@ -1129,7 +1129,7 @@ func TestAnInstanceBehindOneCatchingUpSentStillSendsLive(t *testing.T) {
 	ra := tailReaderOf(t, tl, web1A)
 	file := tl.reg.File().(*logstore.Store)
 	next := logstore.Fill{Stream: ra.r.row, Lines: []logstore.Line{{Pos: posAt(5 * time.Second), Message: "5"}}, Prev: new(ra.r.at)}
-	_, err := file.Write(t.Context(), []logstore.Fill{next}, false)
+	_, err := file.Write(t.Context(), []logstore.Fill{next})
 	require.NoError(t, err)
 	out := make(chan TailFrame, 10)
 
@@ -1474,12 +1474,11 @@ func TestATailFromNowResumesOnANodeWhoseClockIsBehind(t *testing.T) {
 }
 
 // A tail opened at 10:00:20 from 10:00:00 sends 10:00:00, 10:00:03, 10:00:05 and
-// 10:00:12, then each new line as it is saved. Neither part stamps a chunk (cases 8 and
-// 25, G37).
+// 10:00:12, then each new line as it is saved (case 8, G37).
 func TestATailCatchesUpThenSendsNewLines(t *testing.T) {
 	t.Parallel()
 	s := webServer()
-	svc, f := followService(t, s)
+	svc, _ := followService(t, s)
 	svc.set.now = func() time.Time { return at(20 * time.Second) }
 
 	tl, _ := tailOf(t, svc, TailRequest{Scope: webScope, Since: timeAt(0)})
@@ -1492,23 +1491,6 @@ func TestATailCatchesUpThenSendsNewLines(t *testing.T) {
 	assert.Equal(t, []int{22}, secondsOfPod(live, "web-1"))
 	assert.Equal(t, []int{21}, secondsOfPod(live, "web-2"))
 	noFrame(t, tl.Frames)
-	rows := map[string]int64{}
-	for _, pod := range []string{"web-1", "web-2"} {
-		rows[pod] = rowsOf(t, f, "prod", pod)[containerID("uid-"+pod, "app", 0)]
-		require.NotZero(t, rows[pod])
-	}
-	require.NoError(t, fileOf(t, svc, f).Read(t.Context(), func(rd logstore.Reader) error {
-		for pod, row := range rows {
-			chunks, err := rd.Chunks(row)
-			if err != nil {
-				return err
-			}
-			for _, c := range chunks {
-				assert.Zero(t, c.ReadAt, "a chunk of %s is stamped", pod)
-			}
-		}
-		return nil
-	}))
 }
 
 // web-2 writes without a pause while a tail catches up from an hour ago, on a node
@@ -1746,7 +1728,7 @@ func TestATailThatEndsSendsWhatItHoldsFirst(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			file, web1, web2 := liveFile(t, t.TempDir())
-			_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(web1, 0, 5), web2Fill(web2, 3, 3)}, false)
+			_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(web1, 0, 5), web2Fill(web2, 3, 3)})
 			require.NoError(t, err)
 			tl := liveTailOf(
 				liveReader(file, web1, web1Stream(), liveEnd, fromStart),
@@ -1851,7 +1833,7 @@ func TestATailThatFindsAFatalFollowAsItEndsEndsWithItThoughItsDrainIsCutShort(t 
 func TestATailWithASourceLeftDoesNotEnd(t *testing.T) {
 	t.Parallel()
 	file, row := readerFile(t)
-	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 5)}, false)
+	_, err := file.Write(t.Context(), []logstore.Fill{web1Fill(row, 0, 5)})
 	require.NoError(t, err)
 	tl := liveTailOf(liveReader(file, row, web1Stream(), liveEnd, fromStart))
 	markGone(tl, web1Web2, true, false)
@@ -2698,7 +2680,7 @@ func TestATailWhoseFollowIsRevokedSendsWhatItHoldsThenEnds(t *testing.T) {
 			// disabled, so the follow's claim is refused.
 			once.Do(func() {
 				late := logstore.Fill{Stream: tr.r.row, Lines: []logstore.Line{{Pos: posAt(7 * time.Second), Message: "late"}}}
-				_, werr := tr.r.file.(*logstore.Store).Write(ctx, []logstore.Fill{late}, false)
+				_, werr := tr.r.file.(*logstore.Store).Write(ctx, []logstore.Fill{late})
 				require.NoError(t, werr)
 				f.set(func() { f.acquireErr = cluster.ErrNotConnectable })
 			})
@@ -3041,7 +3023,7 @@ func TestAnExcludedInstanceNamesTheHoleItOwes(t *testing.T) {
 	tl := restartedTail(file, a, b, liveEnd)
 	past := web1Fill(a, 4, 4)
 	past.AtBeginning = true
-	_, err := file.Write(t.Context(), []logstore.Fill{past}, false)
+	_, err := file.Write(t.Context(), []logstore.Fill{past})
 	require.NoError(t, err)
 	tr := tailReaderOf(t, tl, web1A)
 	tr.r.at = posAt(2 * time.Second)
