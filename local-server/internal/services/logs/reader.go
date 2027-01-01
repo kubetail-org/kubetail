@@ -338,6 +338,26 @@ func (r *reader) lookAgain() {
 // where it ended Covered.
 var errNoProgress = errors.New("logs: a covered demand left its reader in the gap")
 
+// demandProgress holds a reader to leaving the gap it demands. at is where its last
+// demand stood, nil with none, and spent whether another from there fails: once it has
+// been sent twice (errNoProgress). A page also sets spent after any ending but Covered,
+// so it sends no other demand again.
+type demandProgress struct {
+	at    *logstore.Pos
+	spent bool
+}
+
+// ask notes a demand the reader is about to send from at, or is errNoProgress where
+// the reader may not ask from there again.
+func (p *demandProgress) ask(at logstore.Pos) error {
+	repeat := p.at != nil && *p.at == at
+	if repeat && p.spent {
+		return errNoProgress
+	}
+	p.at, p.spent = &at, repeat
+	return nil
+}
+
 // errCutWithNoEdge is a demand ending Cut with no edge: the page could not tell where
 // to cut, nor where the instance goes on from.
 var errCutWithNoEdge = errors.New("logs: a demand ended cut with no edge")
@@ -363,10 +383,7 @@ var errCutWithNoEdge = errors.New("logs: a demand ended cut with no edge")
 func (r *reader) walkToStop(ctx context.Context, n int) (readerResult, error) {
 	res := readerResult{st: r.st, past: r.past}
 	start := r.at
-	// asked is where the last demand stood, covered whether it ended Covered, and
-	// resent whether it was a Covered demand sent once more.
-	var asked *logstore.Pos
-	covered, resent := false, false
+	var progress demandProgress
 	for {
 		d, err := r.walkFile(ctx, n, &res)
 		if err != nil {
@@ -376,20 +393,19 @@ func (r *reader) walkToStop(ctx context.Context, n int) (readerResult, error) {
 			res.unserved = r.unserved
 			return res, nil
 		}
-		repeat := asked != nil && *asked == d.At
-		if repeat && (!covered || resent) {
-			return readerResult{}, errNoProgress
+		if err := progress.ask(d.At); err != nil {
+			return readerResult{}, err
 		}
-		asked, resent = &d.At, repeat
 		o, err := r.syncer.Cover(ctx, *d)
 		if err != nil {
 			return readerResult{}, err
 		}
-		covered = o.Ending == logsync.Covered
-		if covered {
+		if o.Ending == logsync.Covered {
 			r.proved = o.Proved
 			continue
 		}
+		// Only a Covered demand is sent once more.
+		progress.spent = true
 		if o.Ending == logsync.Ended {
 			if u := unservedBy(o, d.At); u != nil {
 				r.unserved, r.proved = u, o.Proved
@@ -403,7 +419,7 @@ func (r *reader) walkToStop(ctx context.Context, n int) (readerResult, error) {
 		// A walk that stops at a gap sets no stop, so the demand's ending stands.
 		res.stop = ended
 		if o.Edge != nil {
-			again, err := r.settleAtEdge(ctx, n, &res, o, ended, *asked)
+			again, err := r.settleAtEdge(ctx, n, &res, o, ended, d.At)
 			if err != nil {
 				return readerResult{}, err
 			}

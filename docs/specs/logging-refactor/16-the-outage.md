@@ -202,9 +202,10 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 3. **Exclusions in a tail.** Section 2. Status: Done.
 
    - `LogsTailInput`'s `excluded` is task 1's, so this task changes no schema.
-   - `failureOf` classifies a follow's ending too, so a probe, a joiner's probe, a demand and a
-     follow each answer a failed read the same way. `readExclusion` makes the exclusion: a 403
-     as `denied`, any other failure as `read-failed`, in the status's own words.
+   - `failureOf` classifies a follow's tries and its ending too, and `actionOn` says what
+     a probe, a demand or a follow's end does about it, so they agree. A joiner's probe leaves
+     all but a fatal failure and an unserved log to its follow. `readExclusion` makes the
+     exclusion: a 403 as `denied`, any other failure as `read-failed`, in the status's own words.
    - The read that met a status says whether it answers for the instance
      (`syncer.answersInstance`): the mirror shows it served as the GET asked, and its
      container not waiting to start again (`kubelet.Log.Waiting`). A demand's answer that does

@@ -1792,6 +1792,50 @@ func TestAJoinerWhosePreviousLogIsUnauthorizedEndsTheTail(t *testing.T) {
 	assert.Zero(t, s.FollowsOpened("prod/web-3/app/previous"))
 }
 
+// web-1 restarted, and the probe of its previous log fails as it joins. The tail does
+// nothing at the probe and still asks for the follow, whose own answer decides: a 403
+// excludes the instance, and a 503 runs its outage (G40).
+func TestAJoinerLeavesItsProbesFailureToItsFollow(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		status int
+		state  readerState
+		holder outageHolder
+	}{
+		{"a 403", http.StatusForbidden, readerExcluded, 0},
+		{"a 503", http.StatusServiceUnavailable, readerReading, followHolds},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			const previous = "prod/web-1/app/previous"
+			s := webServer()
+			s.Restart("prod/web-1/app", stampedLines(7)...)
+			s.SetRefusal(previous, &logstest.Denial{Code: tc.status, Message: "no"})
+			f := webMirror(t)
+			f.store.Apply(t, web1At(1))
+			tl, ctx := reconcilingTail(t, f, s, TailRequest{Scope: zoneScope, Since: timeAt(0)})
+			tl.s.set.pageTries.Waits = nil
+			out := make(chan TailFrame, 8)
+			require.NoError(t, tl.reconcile(ctx, out))
+			for range 2 {
+				require.NoError(t, tl.takeFollow(ctx, out, recvFollow(t, tl)))
+			}
+			tr := tailReaderOf(t, tl, web1A)
+			require.Equal(t, readerReading, tr.state)
+			require.NotNil(t, tr.following)
+			assert.Empty(t, out)
+			assert.NotEqual(t, "true", s.RequestsOf(previous)[0].Get("follow"), "the probe goes first")
+			require.Eventually(t, func() bool { return tr.following.State().Failure != nil }, testutil.Timeout, time.Millisecond)
+
+			require.NoError(t, tl.followChanged(ctx, out, tr))
+
+			assert.Equal(t, tc.state, tr.state)
+			assert.Equal(t, tc.holder, tr.outage.holder)
+		})
+	}
+}
+
 // A reader that left the view before it sent a line joins again, and its probe finds
 // its previous log removed: its next walk looks below its start again. So does one
 // whose probe answers only after it left, since it probes no more when it joins again.

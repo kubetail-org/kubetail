@@ -369,12 +369,12 @@ func (t *tail) followEnded(ctx context.Context, out chan<- TailFrame, tr *tailRe
 	if s.EndedBy == nil {
 		return false, nil
 	}
-	switch failureOf(s.EndedBy) {
-	case failureFatal:
+	switch actionOn(failureOf(s.EndedBy), false) {
+	case actionEndTail:
 		return false, followFailure(tr.following)
-	case failureUnserved:
+	case actionNameUnserved:
 		return false, t.followUnserved(ctx, out, tr, s)
-	case failureExcludes, failureRetryable:
+	case actionExclude:
 		return true, t.exclude(ctx, out, tr, readExclusion(tr.r.st, s.EndedBy))
 	}
 	return false, nil // coverage:ignore a follow ends by no other class of failure (logsync's failedGet)
@@ -387,11 +387,8 @@ func (t *tail) followEnded(ctx context.Context, out chan<- TailFrame, tr *tailRe
 // every gap lost.
 func (t *tail) followUnserved(ctx context.Context, out chan<- TailFrame, tr *tailReader, s logsync.FollowState) error {
 	u := &unservedLog{at: tr.r.at, cause: s.EndedBy}
-	if !tr.named {
-		tr.named = true
-		if err := sendTailFrame(ctx, out, TailFrame{Notice: new(unservedNotice(tr.r.st, u))}); err != nil {
-			return err // coverage:ignore only a cancel as the notice is sent
-		}
+	if err := t.nameUnserved(ctx, out, tr, u); err != nil {
+		return err // coverage:ignore only a cancel as the notice is sent
 	}
 	if !s.Ended {
 		// The follow's writer is still saving, and its end wakes the loop again.
@@ -414,25 +411,23 @@ func (t *tail) unfollow(tr *tailReader) {
 }
 
 // demand sends d, tr's demand, on a goroutine of its own, whose answer comes back to
-// the loop. A demand at the place where the one before it ended Covered or Cut is sent
-// once more, as a page's is, and a third fails the tail: the reader would never leave
-// the gap. Each demand reads under limits of its own (demandLimits). A reader that
-// stops cancels it (tailReader.stopDemand). A demand the server asked to wait for is
-// not sent (tailReader.beforeRetry): the reader waits at the gap, and the loop wakes it
-// when the time has come (observeOverdue).
+// the loop. One that leaves the reader in its gap again and again fails the tail
+// (demandProgress). Each demand reads under limits of its own (demandLimits). A reader
+// that stops cancels it (tailReader.stopDemand). A demand the server asked to wait for
+// is not sent (tailReader.beforeRetry): the reader waits at the gap, and the loop wakes
+// it when the time has come (observeOverdue).
 func (t *tail) demand(ctx context.Context, tr *tailReader, d logsync.Demand) error {
 	if tr.outage.ranOut || tr.beforeRetry(time.Now()) {
 		tr.idle = true
 		return nil
 	}
-	repeat := tr.covered != nil && *tr.covered == d.At
-	if repeat && tr.resent {
-		return errNoProgress
+	if err := tr.progress.ask(d.At); err != nil {
+		return err
 	}
 	demandCtx, stop := context.WithCancel(ctx)
 	saved := new(atomic.Bool)
 	d.Saved = func() { saved.Store(true) }
-	tr.resent, tr.demand, tr.stopDemand, tr.asked = repeat, &d, stop, tr.r.st.ask()
+	tr.demand, tr.stopDemand, tr.asked = &d, stop, tr.r.st.ask()
 	tr.demandSaved = saved
 	t.demands++
 	syncer := tr.r.syncer
@@ -463,7 +458,7 @@ func (t *tail) takeAnswer(ctx context.Context, out chan<- TailFrame, a demandAns
 	if err != nil {
 		return err
 	}
-	if err := t.nameUnserved(ctx, out, a.reader); err != nil {
+	if err := t.nameUnserved(ctx, out, a.reader, a.reader.r.unserved); err != nil {
 		return err
 	}
 	if walk {
@@ -476,7 +471,7 @@ func (t *tail) takeAnswer(ctx context.Context, out chan<- TailFrame, a demandAns
 // again now. The reader keeps what the read proved for its next walk, whatever it does
 // next, and a wake that came while the demand ran has it walk at once where it would
 // otherwise wait. A demand that worked, or met an answer the tail waits out, ends the
-// clock the reader's demands held. A failed demand is classified once (demandFailure).
+// clock the reader's demands held. A failed demand does what actionOn answers.
 // An answer to a demand the reader no longer waits on, since it left the view or was
 // excluded, is dropped.
 func (t *tail) answered(ctx context.Context, out chan<- TailFrame, a demandAnswer) (walk bool, err error) {
@@ -494,11 +489,11 @@ func (t *tail) answered(ctx context.Context, out chan<- TailFrame, a demandAnswe
 		if o.Ending == logsync.Cut && o.Edge == nil {
 			return false, errCutWithNoEdge
 		}
-		tr.r.proved, tr.covered = o.Proved, &at
+		tr.r.proved = o.Proved
 		tr.demandsWorked()
 		return true, nil
 	case logsync.Live:
-		tr.covered, tr.idle = nil, !woken
+		tr.progress, tr.idle = demandProgress{}, !woken
 		tr.demandsWorked()
 		return woken, nil
 	case logsync.Ended, logsync.Failed:
@@ -507,25 +502,25 @@ func (t *tail) answered(ctx context.Context, out chan<- TailFrame, a demandAnswe
 		}
 		// The walk that follows, the next resolve's or the next try's, crosses what the
 		// read proved.
-		tr.r.proved, tr.covered = o.Proved, nil
-		switch demandFailure(o) {
-		case failureFatal:
+		tr.r.proved, tr.progress = o.Proved, demandProgress{}
+		switch actionOn(demandFailure(o), true) {
+		case actionEndTail:
 			// A demand at the follow's stretch fails by the follow's own failure.
 			return false, kubelet.FatalError(o.Cause) // coverage:ignore takeAnswer ends the tail on a fatal answer before it calls answered
-		case failureUnserved:
+		case actionNameUnserved:
 			tr.r.unserved = unservedBy(o, at)
 			t.unfollow(tr)
 			return true, nil
-		case failureMoved, failureStale:
+		case actionAwaitView:
 			tr.demandsWorked()
 			return t.awaitView(tr, woken), nil
-		case failureRetryable:
+		case actionRetry:
 			return t.outageFailed(tr, o), nil
-		case failureExcludes:
+		case actionExclude:
 			return false, t.exclude(ctx, out, tr, readExclusion(tr.r.st, o.Cause))
 		}
 	case logsync.Replaced:
-		tr.covered = nil
+		tr.progress = demandProgress{}
 		tr.demandsWorked()
 		// The read proved the stretch up to the lines it saved.
 		tr.r.proved = o.Proved

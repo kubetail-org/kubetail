@@ -46,12 +46,11 @@ contract](../../../local-server/internal/services/logs/README.md#order), guarant
 | --- | --- | --- |
 | Reading | It reads its instance | Its instance ends, fails or leaves the view |
 | Done | Its instance was read to its end, or is not read | Nothing. It stays done |
-| Stopped | Its log is gone from the node | The view shows its instance at another generation |
+| Left | Its instance left the view | The view shows its instance again |
 
-- **A stopped reader keeps its place** and reads on from it.
+- **A reader that left keeps its place** and reads on from it.
 - **A reader a 403 ended is excluded** ([step 8](8-failures.md#3-an-exclusion)), and is done:
-  no generation reads it again. One stopped because its log is gone sends one `stream-skipped` notice, unless it waits to start or its pod is
-  gone.
+  nothing reads it again. A restart is another instance, with a reader of its own.
 - **A live refusal of an instance is sent at once**, whatever another instance does. None of its
   saved lines follows ([step 16](16-the-outage.md)).
 
@@ -158,7 +157,7 @@ Built in this order. Each is one PR into `wip/logging-refactor`.
 **Pure logic** (no file, no server)
 
 1. A tail has one reader per instance, whichever sources lead to it.
-2. A stopped reader reads again only at another generation.
+2. A reader that left reads on when the view shows its instance again.
 3. A reader that joins between two others is read.
 
 **The tail**
@@ -173,7 +172,7 @@ Built in this order. Each is one PR into `wip/logging-refactor`.
 10. A's log is gone from the node, and the file holds half of it. The tail sends a notice,
     that half, and B's lines. (G22)
 11. A's log answers 403. The notice is sent at once, no line of A follows it, and A is not read
-    again, at any generation. (G28, G40)
+    again. (G28, G40)
 12. Two restarts in a row, A, B, C: the tail reads B though it never saw B run. (G39)
 13. A container that has finished is read to its end once, and not again when its pod changes
     for another reason. (G42)

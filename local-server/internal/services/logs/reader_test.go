@@ -2473,3 +2473,20 @@ func TestAWalkWhoseSpanAtTheFollowARestartDropsReadsOn(t *testing.T) {
 	assert.True(t, s.outcomes[1].Proved[0].Lost)
 	assert.Equal(t, web1RecordsDown(5, 0), res.records)
 }
+
+// A demand from the place of the one before it goes once more, and a third fails. One
+// from another place, or after a reset, starts afresh.
+func TestADemandFromOnePlaceIsSentOnceMore(t *testing.T) {
+	t.Parallel()
+	var p demandProgress
+
+	require.NoError(t, p.ask(posAt(0)))
+	require.NoError(t, p.ask(posAt(0)))
+	require.ErrorIs(t, p.ask(posAt(0)), errNoProgress)
+	require.NoError(t, p.ask(posAt(time.Second)))
+	require.NoError(t, p.ask(posAt(time.Second)))
+	p = demandProgress{}
+	require.NoError(t, p.ask(posAt(time.Second)))
+	p.spent = true
+	require.ErrorIs(t, p.ask(posAt(time.Second)), errNoProgress)
+}
