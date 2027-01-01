@@ -614,6 +614,33 @@ func TestADemandOlderWhoseLimitsRunOutInsideAWindowEndsCutAfterIt(t *testing.T) 
 	assert.Equal(t, "10", b.Requests()[1].Get("tailLines"))
 }
 
+// On an empty file, a demand going older from the end of a log whose last twelve lines
+// are all at 10:00:50 spends its query's bytes on a tailLines window of ten of them,
+// which sends none. It reads that moment whole with the one-second window, saves it, and
+// ends Cut at its first line (G24).
+func TestADemandOlderWhoseFirstWindowHoldsOneMomentEndsCutAtItsFirstLine(t *testing.T) {
+	t.Parallel()
+	reg, row := testRegistry(t, noJanitor, servesWeb1)
+	b := backendOf([]int{30}, nil)
+	var moment []logstore.Line
+	for i := range 12 {
+		l := logstore.Line{TS: posAt(50).TS, Ord: i, Message: fmt.Sprintf("same %d", i)}
+		moment = append(moment, l)
+		b.Add(stamped(50*time.Second, l.Message))
+	}
+
+	o, err := limitedHandleOn(t, reg, row, b, limitsOf(kubelet.Quota{Query: 200, MinWindow: 256})).Cover(t.Context(), older(logstore.Newest, 100))
+	require.NoError(t, err)
+
+	want := Outcome{Ending: Cut, Edge: new(posAt(50)), Cause: errSpent, Proved: []Proved{{From: moment[11].Pos.Next(), To: logstore.Newest.Prev()}}}
+	assert.Equal(t, want, o)
+	_, lines := saved(t, reg, row)
+	assert.Equal(t, moment, lines)
+	require.Len(t, b.Requests(), 3)
+	assert.Equal(t, "10", b.Requests()[1].Get("tailLines"))
+	assert.Equal(t, "2026-10-18T10:00:49Z", b.Requests()[2].Get("sinceTime"))
+}
+
 // With 10:00:50 to 10:00:59 saved and no line from 10:00:30 to 10:00:49, a demand going
 // older from 10:00:50 that has sent its GETs once the first window ends is cut at
 // that window's start, 10:00:35: the window held no line but the one it goes on from.

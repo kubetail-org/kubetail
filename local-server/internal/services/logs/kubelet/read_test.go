@@ -22,6 +22,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -1671,6 +1672,58 @@ func TestABackwardReadIsCutAtItsLimits(t *testing.T) {
 			assert.Len(t, got, tc.windows, "windows: %v", got)
 			assert.True(t, r.Short)
 			assert.Equal(t, tc.Stop, r.Stop)
+		})
+	}
+}
+
+// A tailLines window whose lines are all of one moment leaves them out and sends none.
+// A read at its limits there takes that moment with the one-second window before it is
+// cut, so the cut has an edge: the moment's first line, or the top of a loud second.
+// The read is one of a hundred streams, whose first window leaves the pool under four
+// times the least window (G24).
+func TestABackwardReadAtItsLimitsTakesTheMomentItsTailLinesWindowLeftOut(t *testing.T) {
+	t.Parallel()
+	moment := func(d time.Duration, msg string) []string {
+		return slices.Repeat([]string{logstest.Stamped(d, msg)}, 12)
+	}
+	// Twelve lines of msg hold less than the 1 KiB a second may, and ten of them more
+	// than the stream's allowance.
+	msg := strings.Repeat("x", 40)
+	half := 5*time.Second + 500*time.Millisecond
+	for name, tc := range map[string]struct {
+		lines   []string
+		windows []string
+		stop    logline.Cursor
+		err     error
+	}{
+		"read whole": {
+			lines: moment(half, msg), windows: []string{"0|", "12|"}, stop: lineAt(web.Key, half, 0),
+		},
+		"in a loud second": {
+			lines: moment(half, logstest.LoudLine), windows: []string{"0|"},
+			stop: logline.MomentAt(at(5 * time.Second)), err: LoudAt(at(5 * time.Second)),
+		},
+		"at a second's top above a loud second": {
+			lines:   append(moment(half, logstest.LoudLine), moment(6*time.Second, msg)...),
+			windows: []string{"0|", "8/", "12|"},
+			stop:    logline.MomentAt(at(5 * time.Second)), err: LoudAt(at(5 * time.Second)),
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newLogServer()
+			s.Add("prod/web/app", logstest.Stamped(time.Second, "older"))
+			s.Add("prod/web/app", tc.lines...)
+			o := backwardOpts()
+			o.Limits = QueryLimits(smallCaps, 100)[0]
+
+			r := readBackward(t.Context(), s.Get, web, o)
+
+			assert.Equal(t, tc.windows, shape(r))
+			assert.Equal(t, tc.err, r.Err)
+			assert.True(t, r.Short)
+			assert.Equal(t, tc.stop, r.Stop)
+			assert.Equal(t, "10", logstest.Tails(s)[0])
 		})
 	}
 }

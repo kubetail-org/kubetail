@@ -391,7 +391,9 @@ func (r *reader) tailWindow(first time.Time) (again bool, err error) {
 	}
 	l := r.o.Limits
 	l.windowEnded()
-	if l.reached() {
+	// A window whose lines are all of the moment it began in sent none, so a cut here
+	// would have no edge: the one-second window takes that moment first.
+	if l.reached() && !r.edge.IsZero() {
 		return false, errShort
 	}
 	// The window's rate is over the span from the moment it began in to its newest
