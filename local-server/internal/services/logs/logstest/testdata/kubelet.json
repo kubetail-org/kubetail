@@ -80,6 +80,31 @@
       ]
     },
     {
+      "id": "crlf",
+      "name": "A line ends at a carriage return and newline, and the runtime drops both",
+      "steps": [
+        {"write": "a\r\nb"},
+        {"read": {}, "body": "{a} a\n"}
+      ]
+    },
+    {
+      "id": "crlf-part",
+      "name": "A message of 16 KiB ended by a carriage return and newline is one record",
+      "steps": [
+        {"write": "<x*16384>"},
+        {"write": "\r\nb"},
+        {"read": {"tailLines": "1", "limitBytes": "32"}, "body": "{a} x"}
+      ]
+    },
+    {
+      "id": "cr-at-read-end",
+      "name": "A carriage return that ends a 4 KiB read is read with the next one",
+      "steps": [
+        {"write": "<x*4095>\r<y*16383>"},
+        {"read": {}, "body": "{a} <x*4095>\r<y*12288>"}
+      ]
+    },
+    {
       "id": "mixed-streams",
       "name": "A line of the other stream between two parts of a message is merged into it (G51)",
       "steps": [

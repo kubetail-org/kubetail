@@ -645,9 +645,10 @@ func (k *tableBackend) follow(t *testing.T, q url.Values) *followBody {
 }
 
 // fakeKubelet writes a row's log to a fake as containerd writes a container's
-// output. It reads each stream up to a newline or 4 KiB at a time, and writes a
-// message once it ends, or its first 16 KiB as a part once it holds more. Each
-// record is stamped as it is written, a millisecond apart.
+// output. It reads each stream as bufio.Reader.ReadLine does, up to a newline or
+// 4 KiB at a time, and writes a message once it ends, or its first 16 KiB as a
+// part once it holds more. Each record is stamped as it is written, a millisecond
+// apart.
 type fakeKubelet struct {
 	log fakeLog
 	pod string
@@ -672,8 +673,9 @@ func (k *fakeKubelet) write(_ *testing.T, stream, text string) {
 	}
 }
 
-// readOutput has containerd read stream's next piece: up to a newline, or 4 KiB, or
-// once the output has closed whatever is left. It is false when none is ready.
+// readOutput has containerd read stream's next piece: up to a "\n" or "\r\n", which
+// it drops, or 4 KiB, or once the output has closed whatever is left. It is false
+// when none is ready.
 func (k *fakeKubelet) readOutput(stream string, closed bool) bool {
 	unread := k.unread[stream]
 	n := min(len(unread), readSize)
@@ -681,9 +683,16 @@ func (k *fakeKubelet) readOutput(stream string, closed bool) bool {
 		n = i + 1
 	} else if n == 0 || (n < readSize && !closed) {
 		return false
+	} else if n == readSize && unread[n-1] == '\r' {
+		// ReadLine leaves a "\r" that fills its buffer for the next read, in case
+		// a "\n" follows it.
+		n--
 	}
 	k.unread[stream] = unread[n:]
 	text, ended := strings.CutSuffix(unread[:n], "\n")
+	if ended {
+		text = strings.TrimSuffix(text, "\r")
+	}
 	message := k.message[stream] + text
 	if len(message) > defaultPart {
 		k.log.addPart(k.stamp(message[:defaultPart]))
