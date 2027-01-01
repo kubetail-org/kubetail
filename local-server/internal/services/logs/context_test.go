@@ -576,6 +576,26 @@ func encoded(excluded []Exclusion) []string {
 	return out
 }
 
+// A container a side's notice names is left out of the later sides, though it left the
+// side's view and so its Excluded (G26), and one notice names it, though a later side's
+// names it too.
+func TestASidesNoticedExclusionIsCarriedToTheNextSide(t *testing.T) {
+	t.Parallel()
+	web1 := refusal.Stream{Namespace: "prod", PodName: "web-1", ContainerName: "app"}
+	e := Exclusion{Stream: web1, Instance: "containerd://a", Reason: refusal.CodeDenied, Message: "forbidden"}
+	var excluded [][]string
+	resp, err := fetchWithContext(t.Context(), "7", counted(1, 1, 1, 1), pagesOfRange("here", 100, func(_ context.Context, _ cluster.ClusterID, req FetchRequest) (FetchResponse, error) {
+		excluded = append(excluded, req.Excluded)
+		return FetchResponse{Notices: []Notice{excludedNotice(e)}}, nil
+	}))
+	require.NoError(t, err)
+	assert.Equal(t, [][]string{nil, {e.Encode()}}, excluded)
+	want := excludedNotice(e)
+	want.Dir = logline.Newer
+	want.Message = "reading the lines after the range failed for this container, so it is left out of the lines after and before the range; the range's next pages read it again: forbidden"
+	assert.Equal(t, []Notice{want}, slices.DeleteFunc(slices.Clone(resp.Notices), func(n Notice) bool { return n.Code == refusal.CodePaddingShort }))
+}
+
 // A container a side left out is named for the sides read without it, not for one the
 // page's bytes left unread.
 func TestAnExclusionNamesOnlyTheSidesRead(t *testing.T) {
