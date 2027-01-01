@@ -71,6 +71,7 @@ export type InvolvedObject = {
   name: string;
   // A core Node: the kubelet names it with the node's name as the uid.
   isCoreNode?: boolean;
+  creationTimestamp?: string | null;
   // A mirror Pod's static Pod: the kubelet names that uid in its events, not the mirror Pod's.
   staticPodUID?: string;
 };
@@ -98,7 +99,10 @@ export function isEventAbout(e: ClusterCachedDataEvent, object: InvolvedObject):
   }
   if (e.involvedAPIGroup !== null && e.involvedAPIGroup !== object.apiGroup) return false;
   // The kubelet's reference may name no group, so the object's own decides.
-  if (isKubeletNodeReference(e)) return !!object.isCoreNode;
+  if (isKubeletNodeReference(e)) {
+    // The name survives a Node replacement. Exclude only events known to predate it.
+    return !!object.isCoreNode && !(lastSeenMs(e) < timestampMs(object.creationTimestamp));
+  }
   if (!e.involvedUID) return e.involvedAPIGroup !== null;
   return e.involvedUID === object.uid || e.involvedUID === object.staticPodUID;
 }
@@ -128,9 +132,18 @@ export function isSameObject(a: ClusterCachedDataEvent, b: ClusterCachedDataEven
 
 // A cached object, as its events name it.
 export function involvedObjectFor(object: GVR & Omit<InvolvedObject, 'apiGroup' | 'isCoreNode'>): InvolvedObject {
-  const { uid, kind, namespace, name, staticPodUID } = object;
+  const { uid, kind, namespace, name, creationTimestamp, staticPodUID } = object;
   const apiGroup = apiGroupOf(object.apiVersion);
-  return { uid, apiGroup, kind, namespace, name, staticPodUID, isCoreNode: gvrKey(object) === gvrKey(NODES_GVR) };
+  return {
+    uid,
+    apiGroup,
+    kind,
+    namespace,
+    name,
+    creationTimestamp,
+    staticPodUID,
+    isCoreNode: gvrKey(object) === gvrKey(NODES_GVR),
+  };
 }
 
 // The uid of the static Pod a mirror Pod stands for, from its `kubernetes.io/config.mirror`

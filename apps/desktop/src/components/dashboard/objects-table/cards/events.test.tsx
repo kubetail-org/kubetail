@@ -107,6 +107,22 @@ describe('EventsCard', () => {
     });
   });
 
+  it('leaves out kubelet events last seen before the Node was recreated', () => {
+    const node = objectWith(
+      {},
+      {
+        uid: 'n2',
+        kind: 'Node',
+        namespace: '',
+        name: 'worker-1',
+        creationTimestamp: new Date(NOW - 60_000).toISOString(),
+      },
+    );
+    const ref = { involvedUID: node.name, involvedKind: node.kind, involvedNamespace: '', involvedName: node.name };
+    show([evt(2, ref), evt(1, ref), evt(0, ref)], 'live', node, { apiVersion: 'v1', resource: 'nodes' });
+    expect(reasons()).toEqual(['R0', 'R1']);
+  });
+
   it('draws a core Node’s kubelet events, and none on a custom resource of kind Node', () => {
     const node = objectWith({}, { uid: 'n1', kind: 'Node', namespace: '', name: 'worker-1' });
     const kubelet = evt(1, {

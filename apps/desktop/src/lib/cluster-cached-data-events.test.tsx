@@ -399,6 +399,12 @@ describe('isEventAbout', () => {
       expect(about(kubelet, { ...NODE, name: 'worker-2' })).toBe(false);
     });
 
+    it('keeps a kubelet event when its last observation is unknown', () => {
+      const node = { ...NODE, creationTimestamp: '2026-11-22T11:14:00Z' };
+      expect(about({ ...kubelet, lastSeen: null }, node)).toBe(true);
+      expect(about({ ...kubelet, lastSeen: 'invalid' }, node)).toBe(true);
+    });
+
     it('matches no custom resource of kind Node and the same name', () => {
       expect(about(kubelet, { ...NODE, isCoreNode: false })).toBe(false);
     });
