@@ -63,7 +63,7 @@ version number. The app has not shipped, so no cursor of the old engine needs to
 - A cursor of another version is `cursor-invalid`, and the viewer reloads. So is any string
   this version did not write.
 - Golden fixtures pin the new encoding from this step on, in `testdata/cursors.json`: a first
-  page each way, a continuation each way, with a counted padding, with `Seen`, with more than
+  page each way, a continuation each way, with `Seen`, with more than
   100 entries, with bounds in two time zones. A later step that adds a field adds fixtures.
 - The test decodes each fixture and encodes it again to the same string.
 

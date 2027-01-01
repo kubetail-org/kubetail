@@ -18,6 +18,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -103,7 +104,7 @@ func TestAFirstPage(t *testing.T) {
 	text, _ := readOf(t, l, webapp+`,"grep":"error","since":"2026-10-08T10:00:00Z","until":"2026-10-08T10:00:05Z"}`)
 
 	assert.Equal(t, "Read 2 lines of deployments/webapp in prod, matching /error/. Defaulted container app out of app, istio-proxy, setup.\n"+
-		"request: since=2026-10-08T10:00:00.000000000Z until=2026-10-08T10:00:05.999999999Z before=0 after=0 page_from=last page_size=50 max_message_bytes=2048 max_page_bytes=16384\n"+
+		"request: since=2026-10-08T10:00:00.000000000Z until=2026-10-08T10:00:05.999999999Z page_from=last page_size=50 max_message_bytes=2048 max_page_bytes=16384\n"+
 		"page: prev=none next=none follow=none\n"+
 		"2026-10-08T10:00:01.000000000Z prod/webapp-a/app error: one\n"+
 		"2026-10-08T10:00:03.000000000Z prod/webapp-a/app error: two", text)
@@ -154,7 +155,7 @@ func TestACursorReadsOn(t *testing.T) {
 	text, _ = readOf(t, l, `{"cursor":"`+next+`","page_size":2}`)
 	assert.Equal(t, []string{"m2", "m3"}, messagesOf(text))
 	assert.Equal(t, "Read 2 lines of deployments/webapp in prod.", strings.Split(text, "\n")[0])
-	assert.Equal(t, "request: since=2026-10-08T10:00:00.000000000Z until=2026-10-08T10:00:04.999999999Z before=0 after=0 page_size=2 max_message_bytes=2048 max_page_bytes=16384", strings.Split(text, "\n")[1])
+	assert.Equal(t, "request: since=2026-10-08T10:00:00.000000000Z until=2026-10-08T10:00:04.999999999Z page_size=2 max_message_bytes=2048 max_page_bytes=16384", strings.Split(text, "\n")[1])
 
 	text, _ = readOf(t, l, bounded+`}`)
 	assert.Equal(t, []string{"m3", "m4"}, messagesOf(text))
@@ -215,7 +216,7 @@ func TestPaddingIsMarked(t *testing.T) {
 	t.Parallel()
 	l := webappLogs(t, "m0", "m1", "m2", "m3", "m4", "m5", "m6")
 
-	text, read := readOf(t, l, webapp+`,"since":"2026-10-08T10:00:02Z","until":"2026-10-08T10:00:04Z","before":1,"after":"PT1S","page_from":"first"}`)
+	text, read := readOf(t, l, webapp+`,"since":"2026-10-08T10:00:02Z","until":"2026-10-08T10:00:04Z","before":"PT1S","after":"PT1S","page_from":"first"}`)
 
 	assert.Equal(t, []string{
 		"2026-10-08T10:00:01.000000000Z prod/webapp-a/app [before] m1",
@@ -224,9 +225,38 @@ func TestPaddingIsMarked(t *testing.T) {
 		"2026-10-08T10:00:04.000000000Z prod/webapp-a/app m4",
 		"2026-10-08T10:00:05.000000000Z prod/webapp-a/app [after] m5",
 	}, strings.Split(text, "\n")[3:])
-	assert.Equal(t, "request: since=2026-10-08T10:00:02.000000000Z until=2026-10-08T10:00:04.999999999Z before=1 after=PT1S page_from=first page_size=50 max_message_bytes=2048 max_page_bytes=16384", strings.Split(text, "\n")[1])
-	assert.Equal(t, tools.LogsPadding{Lines: 1}, read.Before)
+	assert.Equal(t, "request: since=2026-10-08T10:00:02.000000000Z until=2026-10-08T10:00:04.999999999Z before=PT1S after=PT1S page_from=first page_size=50 max_message_bytes=2048 max_page_bytes=16384", strings.Split(text, "\n")[1])
+	assert.Equal(t, tools.LogsPadding{Span: "PT1S"}, read.Before)
 	assert.Equal(t, tools.LogsPadding{Span: "PT1S"}, read.After)
+}
+
+// The request line of a bounded range parses as a call for the window it was printed
+// from, with no padding and with either side alone, and for the same lines of context,
+// whether the page read them or reaches neither end of the range.
+func TestARequestLineParsesAgain(t *testing.T) {
+	t.Parallel()
+	for _, padding := range []string{``, `,"before":"PT1M"`, `,"after":"PT1M30S"`, `,"before":10,"after":5`, `,"before":3,"after":"PT1M"`} {
+		call := webapp + `,"since":"2026-10-08T10:00:02Z","until":"2026-10-08T10:00:04Z"` + padding + `}`
+		text, isError, _ := runOn(t, echo(), call)
+		require.False(t, isError, text)
+		middle, isError, _ := runOn(t, func(req logs.FetchRequest) (logs.FetchResponse, error) {
+			return logs.FetchResponse{Request: req, ResolvedAt: clock, Page: logs.Page{Prev: new("p"), Next: new("n")}}, nil
+		}, call)
+		require.False(t, isError, middle)
+		assert.Equal(t, strings.Split(text, "\n")[1], strings.Split(middle, "\n")[1])
+
+		again := map[string]any{"sources": []any{map[string]any{"namespace": "prod", "resource": "deployments/webapp"}}}
+		for field := range strings.FieldsSeq(strings.TrimPrefix(strings.Split(text, "\n")[1], "request: ")) {
+			key, value, _ := strings.Cut(field, "=")
+			again[key] = value
+			if n, err := strconv.Atoi(value); err == nil {
+				again[key] = n
+			}
+		}
+		raw, err := json.Marshal(again)
+		require.NoError(t, err)
+		assert.Equal(t, parsed(t, call), parsed(t, string(raw)), text)
+	}
 }
 
 // With until open and after set, the after padding starts at the first page's
@@ -236,11 +266,11 @@ func TestAnOpenUntilWithAfterPrintsWhereThePaddingStarts(t *testing.T) {
 	t.Parallel()
 	l := webappLogs(t, "m0", "m1", "m2")
 
-	text, read := readOf(t, l, webapp+`,"since":"2026-10-08T10:00:01Z","after":5}`)
+	text, read := readOf(t, l, webapp+`,"since":"2026-10-08T10:00:01Z","after":"PT5S"}`)
 
 	lines := strings.Split(text, "\n")
 	resolved := logsinput.Stamp(read.ResolvedAt)
-	assert.Equal(t, "request: since=2026-10-08T10:00:01.000000000Z until=open resolved_at="+resolved+" before=0 after=5 page_from=last page_size=50 max_message_bytes=2048 max_page_bytes=16384", lines[1])
+	assert.Equal(t, "request: since=2026-10-08T10:00:01.000000000Z until=open resolved_at="+resolved+" after=PT5S page_from=last page_size=50 max_message_bytes=2048 max_page_bytes=16384", lines[1])
 	assert.Equal(t, []string{"m1", "m2"}, messagesOf(text))
 	assert.Empty(t, read.Notices)
 }
@@ -461,8 +491,8 @@ func TestTheDesignsExamples(t *testing.T) {
 		assert.Empty(t, prev)
 	})
 
-	t.Run("a moment padded by lines", func(t *testing.T) {
-		text, _ := readOf(t, l, webapp+`,"since":"`+stamp(3)+`","until":"`+stamp(3)+`","before":2,"after":2}`)
+	t.Run("a moment padded on each side", func(t *testing.T) {
+		text, _ := readOf(t, l, webapp+`,"since":"`+stamp(3)+`","until":"`+stamp(3)+`","before":"PT2S","after":"PT2S"}`)
 		assert.Equal(t, []string{
 			stamp(1) + " prod/webapp-a/app [before] m1", stamp(2) + " prod/webapp-a/app [before] m2", stamp(3) + " prod/webapp-a/app m3",
 			stamp(4) + " prod/webapp-a/app [after] m4", stamp(5) + " prod/webapp-a/app [after] m5",
@@ -483,7 +513,7 @@ func TestTheDesignsExamples(t *testing.T) {
 		assert.Equal(t, []string{"m2"}, messagesOf(text))
 		window := func(text string) string {
 			fields := strings.Fields(strings.Split(text, "\n")[1])
-			return strings.Join(fields[1:5], " ")
+			return strings.Join(fields[1:3], " ")
 		}
 		assert.Equal(t, window(first), window(text))
 	})

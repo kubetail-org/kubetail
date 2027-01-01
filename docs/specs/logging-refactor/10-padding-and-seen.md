@@ -5,13 +5,16 @@ Step 10 of [the logging refactor](README.md). Answers
 
 ## The goal
 
-**In the app:** the user searches for `error` and sees each match with the five lines before it.
+**A padding is a span of time. A count of lines is refused (G3).** What this step and the later
+ones say of a counted padding is withdrawn: sections 3 and 4 and tasks 2 and 5 below, and the
+acceptance cases marked so.
+
+**In the app:** the user reads a range of a log with the minute before it.
 The model reads on from the lines it already has.
 
 Two parts of a request that change where a page reads:
 
-1. **Padding.** `Before` and `After` show lines around a range, as "5 lines before the match" or
-   "one minute after".
+1. **Padding.** `Before` and `After` show lines around a range, as "one minute after".
 2. **`Seen`.** A caller that already holds some lines says so, and each container goes on from
    its own.
 
@@ -28,16 +31,14 @@ Every example uses two containers:
 
 | Layer | File | What |
 | --- | --- | --- |
-| Fetch | `window.go` | Padding by count and by span. Which side of the range a line is on |
-| Fetch | `position.go` | A counted padding paid down across pages. `Seen` entries |
-| Fetch | `fetch.go` | A first page's two reads, and their join |
+| Fetch | `window.go` | Padding by span. Which side of the range a line is on |
+| Fetch | `position.go` | `Seen` entries |
 
 ## Design
 
 ### 1. The window with padding (`window.go`)
 
-Padding is a count of lines or a span of time, never both. A count is at most 500 lines, a span
-at most 7 days.
+Padding is a span of time, at most 7 days.
 
 For a line's timestamp, the window answers: is it in the range, in the padding before, or in the
 padding after?
@@ -46,7 +47,6 @@ padding after?
 | --- | --- |
 | None | The bound itself |
 | A span | The bound widened by the span |
-| A count | Unknown until a read finds the farthest line |
 | A span past an open `Until` | Measured from the first page's clock, so every page agrees |
 
 - **With an open `Until` and `After` set, the range ends the nanosecond before `ResolvedAt`.** A
@@ -64,9 +64,8 @@ padding after?
 ### 2. The grep and the padding
 
 - **The grep applies to the range alone.** Padding lines arrive unfiltered.
-- **A counted padding costs its count whatever the grep.**
 
-### 3. A counted padding across pages
+### 3. A counted padding across pages (withdrawn)
 
 - **The pages share the count.** As they move away from the bound they deliver up to that many,
   and no more.
@@ -88,7 +87,7 @@ padding after?
   says so (`padding-short`).
 - **A counted padding that ends short of its count ends there.** No page reads past it.
 
-### 4. A first page's two reads
+### 4. A first page's two reads (withdrawn)
 
 A first page with padding before `Since` reads two ways from `Since`: the range going newer, and
 the padding going older. A first page from the end with a counted `After` reads two ways from
@@ -137,14 +136,10 @@ the padding going older. A first page from the end with a counted `After` reads 
 - **Two instances of one container have an entry each.** An instance with no entry reads from the
   window's start.
 - **Beside a `Next` or a `Follow`**, `Seen` merges into the cursor's own entries, the newer line
-  standing. Not beside a `Prev`, and not when the window's `After` is a count.
+  standing. Not beside a `Prev`.
 - **An entry outside the window positions nothing.** Its instance reads from the window's edge,
   or beside a cursor from the cursor's own position. `decodeCursor` refuses a position outside
-  the range and any span of padding (`reaches`), so a `Next` that kept such an entry would not
-  decode; on a counted padding's side it takes one at any distance. An entry past the range on a counted padding's side positions its instance only up to
-  the edge a first page found of that padding (`holdsSeen`). Before a first page finds it, or
-  past it, the entry positions nothing: read on from there, its instance would give padding
-  lines past the count.
+  the range and its padding (`reaches`), so a `Next` that kept such an entry would not decode.
 
 ## Tasks
 
@@ -157,20 +152,19 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
    `After` set, moves to `ResolvedAt` (G2). Any other count panics until task 2. The seeded
    tests generate spans, from a random stream of their own, so a seed makes the worlds it made
    before.
-2. **Padding by count**, the two reads and their join. Status: Done. A page toward a counted
-   padding takes the lines it still owes (`paddingLeft`) and ends the window at the last.
-   Going newer it reads no further than the first page's clock, or `Until` past it. A first
-   page with a count behind it reads both ways from the range's bound, the newer read first,
-   and joins the two (`Demand.Up`); from the end, a counted `After` does the same. A cursor
-   back the way it came owes what the pages passed (`paddingPassed`, a new cursor field). A
-   first page hands on where the padding it read ends (`paddingEdge`, a new cursor field), and
-   no page reads past it. A first page whose padding read ends short, at a limit, a loud
-   second or a failure, ends the padding there and says so: the loud second's notice, or
-   `padding-short` with its reason. No page reads the padding again. A short `Before` says
-   `padding-short`, on the first page going newer and the last going older. `start` and `end` still panic for a
+2. **Padding by count**, the two reads and their join. Status: Done, then withdrawn. A page
+   toward a counted padding takes the lines it still owes (`paddingLeft`) and ends the window at
+   the last. Going newer it reads no further than the first page's clock, or `Until` past it. A
+   first page with a count behind it reads both ways from the range's bound, the newer read
+   first, and joins the two (`Demand.Up`); from the end, a counted `After` does the same. A
+   cursor back the way it came owes what the pages passed (`paddingPassed`, a new cursor field).
+   A first page hands on where the padding it read ends (`paddingEdge`, a new cursor field), and
+   no page reads past it. A first page whose padding read ends short, at a limit, a loud second
+   or a failure, ends the padding there and says so: the loud second's notice, or `padding-short`
+   with its reason. No page reads the padding again. A short `Before` says `padding-short`, on
+   the first page going newer and the last going older. `start` and `end` still panic for a
    count: no page reaches them, and task 4 gives them the edges. The seeded tests generate
-   counts, an `After` no larger than the lines past `Until` while live windows are not
-   built.
+   counts, an `After` no larger than the lines past `Until` while live windows are not built.
 3. **`Seen`.** Status: Done. Each entry is decoded and checked as a line cursor
    (`cursor-invalid`) and positions its instance (`withSeen`), the farther of two the way the
    pages read standing, the newer beside a cursor's own. Each is merged once the scope is
@@ -190,12 +184,13 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
    cursors it must take: the seeded tests read every cursor the service hands out back through
    it. They generate `Seen` too, on a random stream of its own: the model's cursor holds the
    caller's line of each instance, and a first page with `Seen` may hand on a way back.
-5. **A padding edge's place, and the counters beside it.** Status: Done. `decodeCursor` checks
-   a cursor's `paddingEdge` against the read that found it, as it checks its start and positions
-   against the window. A first page reads a counted `After` no farther than `Until` or
-   `ResolvedAt`, the later of the two (`countedAfterEnd`, which `farIn` uses too). An `After`
-   edge stamped past that is one no page writes, and is `cursor-invalid`; one at that moment
-   decodes. Read on from such an edge, a page would show padding lines past the count (G3).
+5. **A padding edge's place, and the counters beside it.** Status: Done, then withdrawn.
+   `decodeCursor` checks a cursor's `paddingEdge` against the read that found it, as it checks
+   its start and positions against the window. A first page reads a counted `After` no farther
+   than `Until` or `ResolvedAt`, the later of the two (`countedAfterEnd`, which `farIn` uses
+   too). An `After` edge stamped past that is one no page writes, and is `cursor-invalid`; one at
+   that moment decodes. Read on from such an edge, a page would show padding lines past the count
+   (G3).
 
    The edge and the counts agree, too. A cursor carries the way its first page went
    (`fromLast`), which names the counted padding that page read behind it. Only a first page
@@ -218,31 +213,27 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 
 **Pure logic**
 
-1. Padding with both a count and a span is `conflicting-parameters`. A count over 500 or a span
-   over 7 days is `bad-padding`. (G3, G34)
+1. Padding with a count of lines, with a span beside it or not, is `bad-padding`. So is a span
+   over 7 days. A page or tail cursor that holds a count is `cursor-invalid`. (G3, G34)
 2. A line stamped exactly at `Since` or at `Until` is in the range. (G1)
 3. With an open `Until` and `After` set, a line at the first page's clock is padding. (G2)
 4. A window with `Before` of one minute starts one minute before `Since`. (G3)
 
 **The page**
 
-5. `Until` 10:00:04 with `After` of 1 line shows 10:00:00, 10:00:03, 10:00:05, whatever the grep.
+5. `Until` 10:00:04 with `After` of 1 second shows 10:00:00, 10:00:03, 10:00:05, whatever the grep.
    (G3, G6)
-6. `Since` 10:00:04 with `Before` of 1 line shows 10:00:03, 10:00:05, 10:00:12. (G3)
-7. `Since` 10:00:04 and `Until` 10:00:06, with `Before` and `After` of 1 line and a grep that
-   matches only 10:00:05, show 10:00:03, 10:00:05, 10:00:12. (G6)
-8. `After` of 2 lines with a page size of 1: the pages deliver two padding lines in all, and the
-   last has no `Next`. (G3)
-9. `Since` 10:00:00 with `Before` of 3 lines shows the four lines and `padding-short`. (G4)
-10. A first page's two reads leave one span across `Since` in the file.
-11. `web-1` fails three times under a counted padding. The page excludes `web-1` and counts its
-    padding over `web-2`, on either side. (G3, G26)
+6. `Since` 10:00:04 with `Before` of 1 second shows 10:00:03, 10:00:05, 10:00:12. (G3)
+7. `Since` 10:00:04 and `Until` 10:00:06, with `Before` of 1 second, `After` of 6 seconds and a
+   grep that matches only 10:00:05, show 10:00:03, 10:00:05, 10:00:12. (G6)
+8. `Until` 10:00:04 with `After` of 8 seconds and a page size of 1: the pages deliver two padding
+   lines in all, and the last has no `Next`. (G3)
+9. An open `Since` with `Before` of 1 minute shows the four lines and `empty-padding`. (G4)
+10. Withdrawn: a first page's two reads leave one span across `Since` in the file.
+11. Withdrawn: `web-1` fails three times under a counted padding. The page excludes `web-1` and
+    counts its padding over `web-2`, on either side. (G3, G26)
 12. `Seen` naming `web-1`'s 10:00:00, from the start, shows 10:00:03, 10:00:05, 10:00:12. (G33)
 13. `Seen` naming `web-2`'s 10:00:12, from the end, shows 10:00:00, 10:00:03, 10:00:05. (G33)
 14. `Seen` naming a container the view does not hold adds no line. (G33)
 15. `Seen` with padding, or beside a `Prev`, is `conflicting-parameters`. (G34)
 16. The seeded tests pass with padding and `Seen`. (G18)
-
-## What still panics
-
-- A counted `After` filled by polls (step 12).

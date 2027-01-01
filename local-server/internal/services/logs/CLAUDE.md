@@ -114,8 +114,8 @@ owns the log store and is the cluster service's `CacheFileOwner`.
   `Missing`. A source with nothing now is not refused: it carries a `SourceState`. Refused:
   `Unmirrored`, `NoNodes`, more than `MaxStreams` containers, or a reading cut at its row or byte
   cap.
-- **`ForModel` redacts each message before `capMessage` cuts it**, so a cut never leaves a fragment
-  of a secret.
+- **`ForModel` redacts each message before `capMessage` cuts it**, so no cut leaves part of a secret.
+- The engine pads by time; `context.go` counts context lines.
 - **A page cursor holds everything a continuation needs and nothing of the file**: deflated,
   versioned JSON in base64url, never expiring. The service keeps nothing. Each instance goes on
   from its last line passed within the cut; one read older past it, from the cut (`atCut`).
@@ -142,8 +142,9 @@ owns the log store and is the cluster service's `CacheFileOwner`.
   and a Cut with no edge fails the page (`errCutWithNoEdge`). A read that fails part way on a
   transient failure is such a stop, and the page names its stream.
 - **A change to a read path answers to `TestServicePagesJoinWithoutLossOrRepeat`,
-  `TestTheFileKeepsItsInvariant` and `TestChangingHistoryIsReported`** (seeded, over `built`), a
-  tail's to `TestATailSendsEveryLineAcrossRestarts`. `restarts_and_evictions_test.go` and
+  `TestTheFileKeepsItsInvariant`, `TestChangingHistoryIsReported` and
+  `TestServiceContextJoinsThePages`** (seeded), a tail's to
+  `TestATailSendsEveryLineAcrossRestarts`. `restarts_and_evictions_test.go` and
   `TestATailGoesOnPastItsDroppedChunkInAChunkOfItsOwn` (`logstore`) pin single cases.
 - **A read that reaches its backend's beginning never links**: it writes an `at_beginning` chunk
   with no link, so the hole is a lost gap. →

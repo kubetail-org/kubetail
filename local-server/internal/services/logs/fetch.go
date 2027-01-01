@@ -38,8 +38,14 @@ import (
 // the first page's ResolvedAt. A page the service's Close cuts fails with
 // errServiceClosed. A page fails with cluster.ErrIdentityMismatch once any read of it
 // met another server than its own (kubelet.ServerMove), though the page was cancelled
-// in the same moment or went on to an answer.
-func (s *Service) Fetch(ctx context.Context, id cluster.ClusterID, req FetchRequest) (resp FetchResponse, err error) {
+// in the same moment or went on to an answer. Lines of context counted around the range
+// are pages of their own, joined to the range's (fetchWithContext).
+func (s *Service) Fetch(ctx context.Context, id cluster.ClusterID, req FetchRequest) (FetchResponse, error) {
+	return fetchWithContext(ctx, id, req, s.fetchPage)
+}
+
+// fetchPage is Fetch of one page, whose padding is a span of time alone.
+func (s *Service) fetchPage(ctx context.Context, id cluster.ClusterID, req FetchRequest) (resp FetchResponse, err error) {
 	ctx, leave, err := s.admit(ctx)
 	if err != nil {
 		return FetchResponse{}, err
@@ -147,6 +153,8 @@ func (s *Service) acquirePageQuery(ctx context.Context, id cluster.ClusterID, sp
 	}
 	budget := &walkBudget{}
 	budget.left.Store(s.set.walkBudget)
+	// The answer names the server the page read, so a caller can pin its next read to it.
+	spec.req.ServerUID = resolved.serverUID
 	// The page answers and hands on only the exclusions still in effect (G31).
 	spec.cursor.excluded = exclusionsIn(spec.cursor.excluded, resolved.streams)
 	// Only a first page reads its counted padding behind: where it ends is the window's
@@ -324,6 +332,9 @@ type pageQuery struct {
 	// padNotices say why that padding is short of its count, once joinPadding has put
 	// its lines in front of readerResults'.
 	padNotices []Notice
+	// bytesCut is whether MaxPageBytes left out a line the page would otherwise show,
+	// once cutLines returns.
+	bytesCut bool
 }
 
 // pageStream is one instance a page reads: resolveScope's stream, its row in the file,
@@ -747,6 +758,7 @@ func (pq *pageQuery) cutLines() (records []logline.Record, at *mergePlace, notic
 	kept, capped := capPage(records, pq.req.MaxMessageBytes, pq.req.MaxPageBytes, pq.req.ForModel)
 	if len(kept) < len(records) {
 		at = new(mergePlaceOf(ranks, kept[len(kept)-1]))
+		pq.bytesCut = true
 	}
 	padNotices := pq.padNotices
 	owed := pq.cursor.owedIn(dir)
@@ -1039,5 +1051,5 @@ func (pq *pageQuery) answer(records []logline.Record, place Page, notices []Noti
 	if notices == nil {
 		notices = []Notice{}
 	}
-	return FetchResponse{Request: pq.req, ResolvedAt: pq.cursor.window.resolvedAt, Dir: pq.cursor.dir, Page: place, Records: records, Notices: notices, Excluded: excluded}
+	return FetchResponse{Request: pq.req, ResolvedAt: pq.cursor.window.resolvedAt, Dir: pq.cursor.dir, Page: place, Records: records, Notices: notices, Excluded: excluded, bytesCut: pq.bytesCut}
 }

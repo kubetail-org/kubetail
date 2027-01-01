@@ -192,41 +192,40 @@ var scope = logs.Scope{
 	Grep:    "error",
 }
 
-// A first page maps field by field: the scope, the bounds, a count of lines and a
-// span read as a duration, where the first page comes from and the caps.
+// A first page maps field by field: the scope, the bounds, each padding's span read as
+// a duration, where the first page comes from and the caps.
 func TestFetchRequestOfAFirstPage(t *testing.T) {
 	since, until := time.Date(2026, 10, 8, 10, 0, 0, 0, time.UTC), time.Date(2026, 10, 8, 11, 0, 0, 0, time.UTC)
-	ten, span, last := 10, "PT5M", logs.PageFromLast
+	before, after, last := "PT10S", "PT5M", logs.PageFromLast
 	size, msg, page := 50, 2048, 16384
 
 	got, err := fetchRequestOf(model.LogsFetchInput{
 		Scope: &scope, Since: &since, Until: &until,
-		Before: &model.LogsPaddingInput{Lines: &ten}, After: &model.LogsPaddingInput{Span: &span},
+		Before: &model.LogsPaddingInput{Span: &before}, After: &model.LogsPaddingInput{Span: &after},
 		PageFrom: &last, PageSize: &size, MaxMessageBytes: &msg, MaxPageBytes: &page,
 	})
 
 	require.NoError(t, err)
 	assert.Equal(t, logs.FetchRequest{
 		Scope: scope,
-		Since: &since, Until: &until, Before: logs.Padding{Lines: 10}, After: logs.Padding{Span: 5 * time.Minute},
+		Since: &since, Until: &until, Before: logs.Padding{Span: 10 * time.Second}, After: logs.Padding{Span: 5 * time.Minute},
 		PageFrom: logs.PageFromLast, PageSize: 50, MaxMessageBytes: 2048, MaxPageBytes: 16384,
 	}, got)
 }
 
-// A continuation is its cursor as it came, with seen beside it; what it omits is
+// A continuation is its cursor as it came, with seen and a count of lines beside it; what it omits is
 // the zero the service reads as its default.
 func TestFetchRequestOfAContinuation(t *testing.T) {
 	cursor := "opaque"
 
-	got, err := fetchRequestOf(model.LogsFetchInput{Cursor: &cursor, Seen: []string{"line-a", "line-b"}})
+	got, err := fetchRequestOf(model.LogsFetchInput{Cursor: &cursor, Seen: []string{"line-a", "line-b"}, Before: &model.LogsPaddingInput{Lines: new(2)}})
 
 	require.NoError(t, err)
-	assert.Equal(t, logs.FetchRequest{Cursor: &cursor, Seen: []string{"line-a", "line-b"}}, got)
+	assert.Equal(t, logs.FetchRequest{Cursor: &cursor, Seen: []string{"line-a", "line-b"}, Before: logs.Padding{Lines: 2}}, got)
 }
 
 // A span the reader refuses, or one over the service's cap, is bad-padding with
-// the reader's words. A zero count beside a span is a span, as null would be, and a
-// count and a span together are left to the service.
+// the reader's words.
 func TestFetchRequestOfRefusesABadSpan(t *testing.T) {
 	for _, span := range []string{"5m", "P1M", "P8D", ""} {
 		_, err := fetchRequestOf(model.LogsFetchInput{After: &model.LogsPaddingInput{Span: &span}})
@@ -234,12 +233,6 @@ func TestFetchRequestOfRefusesABadSpan(t *testing.T) {
 		require.True(t, ok, span)
 		assert.Equal(t, refusal.CodeBadPadding, r.Code, span)
 		assert.NotEmpty(t, r.Reason, span)
-	}
-	zero, ten, span := 0, 10, "PT1M"
-	for lines, want := range map[*int]logs.Padding{&zero: {Span: time.Minute}, &ten: {Lines: 10, Span: time.Minute}} {
-		got, err := fetchRequestOf(model.LogsFetchInput{Before: &model.LogsPaddingInput{Lines: lines, Span: &span}})
-		require.NoError(t, err)
-		assert.Equal(t, want, got.Before)
 	}
 }
 

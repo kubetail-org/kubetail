@@ -83,12 +83,14 @@ func TestARecordsPlaceIsItsStampAgainstTheBounds(t *testing.T) {
 		assert.Equal(t, want, PlaceOf(record(d, 0, "m"), bounded), d)
 	}
 
-	open := logs.FetchResponse{ResolvedAt: at(5 * time.Second), Request: logs.FetchRequest{Window: logs.Window{Since: &since, After: logs.Padding{Lines: 3}}}}
+	open := logs.FetchResponse{ResolvedAt: at(5 * time.Second), Request: logs.FetchRequest{Window: logs.Window{Since: &since, After: logs.Padding{Span: 3 * time.Second}}}}
 	for d, want := range map[time.Duration]string{5*time.Second - 1: "", 5 * time.Second: PlaceAfter, 6 * time.Second: PlaceAfter} {
 		assert.Equal(t, want, PlaceOf(record(d, 0, "m"), open), d)
 	}
 	open.Request.After = logs.Padding{}
 	assert.Equal(t, "", PlaceOf(record(6*time.Second, 0, "m"), open), "no after, no padding")
+	open.Request.After = logs.Padding{Lines: 3}
+	assert.Equal(t, "", PlaceOf(record(6*time.Second, 0, "m"), open), "no line is counted past an open until")
 }
 
 // A record is the action's line field for field, and the view around a line is
@@ -153,10 +155,12 @@ func TestAnExclusionIsALineOfItsOwn(t *testing.T) {
 	ns.AddExcluded(e)
 	e.Message = ""
 	ns.AddExcluded(e)
+	ns.AddContextExcluded(e)
 	assert.Equal(t, []string{
 		"notice: stream-excluded: web-1 left out",
 		"excluded: prod/web-1/app (previous): read-failed: the node answered 503",
 		"excluded: prod/web-1/app (previous): read-failed",
+		"excluded from context: prod/web-1/app (previous): read-failed",
 	}, ns.Lines())
 
 }

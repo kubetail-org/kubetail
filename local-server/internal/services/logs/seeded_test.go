@@ -90,8 +90,10 @@ type features struct {
 
 var everything = features{several: true, backward: true, live: true, span: true, count: true, seen: true, excluded: true, restarts: true, rotations: true}
 
-// built is what the Service builds so far, which the seeded runs against it generate.
-var built = features{several: true, backward: true, live: true, span: true, count: true, seen: true, excluded: true, restarts: true, rotations: true}
+// built is what the Service's page engine builds, which the seeded runs against it
+// generate. Its pages pad by span alone: countedPager (context_test.go) joins counted
+// context above them, as Fetch does.
+var built = features{several: true, backward: true, live: true, span: true, seen: true, excluded: true, restarts: true, rotations: true}
 
 // seeds is how many worlds a seeded test generates: fewer under -short.
 func seeds(full int) int {

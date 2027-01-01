@@ -307,11 +307,10 @@ func (w walker) value(dst any, field string) error {
 }
 
 // paddingMessage is the refusal of a padding, naming both forms and their caps.
-var paddingMessage = fmt.Sprintf("a number of lines from 0 to %d, or an ISO 8601 duration such as PT5M of at most %s",
-	logs.MaxPageSize, iso8601.Format(logs.MaxPaddingSpan))
+var paddingMessage = fmt.Sprintf("a number of lines from 0 to %d, or a duration up to %s, such as PT30S", logs.MaxPaddingLines, iso8601.Format(logs.MaxPaddingSpan))
 
-// padding reads a number as lines, a whole number up to logs.MaxPageSize, or a
-// string as a span up to logs.MaxPaddingSpan, refusing anything else.
+// padding reads a whole number up to logs.MaxPaddingLines as lines, or a string as a span up
+// to logs.MaxPaddingSpan, refusing anything else.
 func (w walker) padding(out *logs.Padding, field string) error {
 	refused := &InputError{Field: field, Source: -1, Message: paddingMessage}
 	tok, err := w.dec.Token()
@@ -320,7 +319,7 @@ func (w walker) padding(out *logs.Padding, field string) error {
 	}
 	switch v := tok.(type) {
 	case float64:
-		if v != math.Trunc(v) || v < 0 || v > logs.MaxPageSize {
+		if v != math.Trunc(v) || v < 0 || v > logs.MaxPaddingLines {
 			return refused
 		}
 		*out = logs.Padding{Lines: int(v)}

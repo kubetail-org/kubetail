@@ -122,6 +122,8 @@ The answer is a header, then one line per log line, oldest first, each starting 
 
 The header's `request:` line is the read as it ran, under your keys: change those keys to change the read. The `page:` line prints three tokens, `none` for each the page has not. To read on, call LogsRead with `cursor` set to the `prev` token for older lines or the `next` token for newer ones. `follow` is the token for lines written since, on a window that is still live; a later page may hold a line stamped earlier than one already shown. Never build or change a token. A `notice:` line is something the page wants you to know, such as a stream it could not read.
 
+`before` and `after` show context around the range, marked `[before]` and `[after]`, whatever the grep. It is around the range, not around each match. To read around one line, such as a match you found, put its printed timestamp in both `since` and `until` with `before: 10, after: 10` and no grep. A number of lines counts over every source merged by time: name one pod to see its own. It prints on the page that reaches that end of the range, `before` where `prev` is `none`, `after` where `next` and `follow` are: on a longer range, read on toward that end and send it with the `cursor`. A page read the other way, such as a `follow`, does not print `before` again. A `padding-short` notice says why a side has fewer lines than you asked for.
+
 A page asked for more lines than fit one answer comes back with fewer: its `request:` line prints the `page_size` it ran with, and `next` or `prev` reads the rest.
 
 A refusal is one JSON line: an `error` code, with the `field` or `source` to change, or a `message` saying why. Use `kubectl logs` in Bash for what LogsRead refuses.
@@ -416,7 +418,7 @@ Read a window of logs yourself: one or more resources merged by timestamp over a
         "integer",
         "string"
       ],
-      "description": "Context before the range: 0 to 500 lines, or a duration up to P7D."
+      "description": "Context before the range, not before each match: 0 to 100 lines over every source merged by time, or a duration up to P7D such as PT30S. The grep does not apply to it. With a cursor, a number of lines alone."
     },
     "after": {
       "type": [
@@ -437,7 +439,7 @@ Read a window of logs yourself: one or more resources merged by timestamp over a
       "type": "integer",
       "minimum": 1,
       "maximum": 100,
-      "description": "Default 50."
+      "description": "Default 50. Lines of context asked for by number are not counted; those of a duration are."
     },
     "max_message_bytes": {
       "type": "integer",
@@ -452,7 +454,7 @@ Read a window of logs yourself: one or more resources merged by timestamp over a
     },
     "cursor": {
       "type": "string",
-      "description": "A prev, next or follow token a read printed, copied exactly. Send only page_size, max_message_bytes, max_page_bytes and description with it."
+      "description": "A prev, next or follow token a read printed, copied exactly. Send only page_size, max_message_bytes, max_page_bytes, description, and before or after as a number of lines with it."
     }
   }
 }

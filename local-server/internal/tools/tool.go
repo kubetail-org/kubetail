@@ -422,7 +422,7 @@ type LogsReadAction struct {
 	ViewAround *LogsViewAction `json:"viewAround"`
 }
 
-// LogsPadding is one side's padding as the service ran it: a number of lines, or
+// LogsPadding is one side's padding as the read ran it: a number of lines, or
 // a span as an ISO 8601 duration, normalised. At most one is set.
 type LogsPadding struct {
 	Lines int    `json:"lines"`
@@ -435,9 +435,9 @@ func LogsPaddingOf(p logs.Padding) LogsPadding {
 }
 
 // LogsNotice is something a page or a follow said, by code. Stream is the
-// container it names, nil for none; Reason is set on a stream-skipped notice alone;
-// Exclusion is set on a stream-excluded notice of a page alone, and a row never
-// keeps one.
+// container it names, nil for none; Reason is set on a stream-skipped or a
+// padding-short notice alone; Exclusion is set on a stream-excluded notice of a page
+// alone, and a row never keeps one.
 type LogsNotice struct {
 	Code      string         `json:"code"`
 	Message   string         `json:"message"`

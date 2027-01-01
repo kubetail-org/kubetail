@@ -76,11 +76,11 @@ const (
 
 	// CodeEmptyPadding is padding asked past an open bound that found no line.
 	CodeEmptyPadding Code = "empty-padding"
-	// CodePaddingShort is a counted padding with fewer lines than it asked for: a
-	// Before that reached the oldest line, or a padding whose read ended short of its
-	// count, at a limit (its reason CodeReadLimit) or a failure (the failure's reason).
+	// CodePaddingShort is fewer lines of context on one side of a range than the caller
+	// counted out, its reason why where a code fits.
 	CodePaddingShort Code = "padding-short"
-	// CodeReadLimit is the reason of a read a page's read limits ended.
+	// CodeReadLimit is the reason of a read a limit ended before its lines did: a page's
+	// read limits or its bytes.
 	CodeReadLimit Code = "read-limit"
 	// CodePageByteLimitExceeded is a page whose first line alone is over MaxPageBytes.
 	CodePageByteLimitExceeded Code = "page-byte-limit-exceeded"

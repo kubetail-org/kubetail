@@ -79,6 +79,8 @@ func TestATailThatCannotBeServedIsRefused(t *testing.T) {
 	prev := followCursor(t)
 	prev.dir, prev.follow = logline.Older, false
 	prev.start = prev.window.end()
+	counted := followCursor(t)
+	counted.window.After = Padding{Lines: 2}
 	tooMany := func(t *testing.T) *fakeService {
 		f := webMirror(t)
 		addPods(t, f, MaxStreams-1) // with web-1 and web-2, one container over
@@ -100,6 +102,7 @@ func TestATailThatCannotBeServedIsRefused(t *testing.T) {
 		{name: "a cursor with a scope", req: TailRequest{Scope: web1Scope, Cursor: new(followCursor(t).encode())}, code: refusal.CodeConflictingParameters},
 		{name: "a prev cursor", req: TailRequest{Cursor: new(prev.encode())}, code: refusal.CodeCursorInvalid},
 		{name: "a prev cursor with seen", req: TailRequest{Cursor: new(prev.encode()), Seen: []string{entry}}, code: refusal.CodeCursorInvalid},
+		{name: "a cursor with a count of padding", req: TailRequest{Cursor: new(counted.encode())}, code: refusal.CodeCursorInvalid},
 		{name: "a cursor no page wrote", req: TailRequest{Cursor: new("token")}, code: refusal.CodeCursorInvalid},
 		{name: "a seen entry no page wrote", req: TailRequest{Scope: web1Scope, Since: timeAt(0), Seen: []string{"token"}}, code: refusal.CodeCursorInvalid},
 		{name: "an exclusion no page wrote", req: TailRequest{Scope: web1Scope, Excluded: []string{"token"}, Since: timeAt(0)}, code: refusal.CodeCursorInvalid},
@@ -219,14 +222,10 @@ func TestATailCapsItsMessages(t *testing.T) {
 
 // Seen merges into a tail's start, the newer line of an instance standing. An entry
 // older than the start still applies, though a page's would not, and so does one
-// beside a cursor whose After was counted, which a page refuses. (G33, G36, G43)
+// beside a cursor whose window has a padding. (G33, G36, G43)
 func TestATailTakesSeenBesideAnyStart(t *testing.T) {
 	t.Parallel()
 	follow := followCursor(t)
-	countedAfter := follow
-	countedAfter.window.After, countedAfter.passedAfter = Padding{Lines: 2}, 1
-	_, err := decodeCursor(countedAfter.encode())
-	require.NoError(t, err, "a cursor a page writes")
 
 	for _, tc := range []struct {
 		name string
@@ -247,8 +246,8 @@ func TestATailTakesSeenBesideAnyStart(t *testing.T) {
 			want: map[InstanceKey]logline.Cursor{keyOf(webStream): lineAt(webStream.key, 30*time.Second, 0), keyOf(web2Stream): lineAt(web2Stream.key, 5*time.Second, 1)},
 		},
 		{
-			name: "a newer line beside a counted after",
-			req:  TailRequest{Cursor: new(countedAfter.encode())},
+			name: "a newer line than the cursor's position",
+			req:  TailRequest{Cursor: new(follow.encode())},
 			seen: []logline.Cursor{lineAt(webStream.key, 30*time.Second, 1)},
 			want: map[InstanceKey]logline.Cursor{keyOf(webStream): lineAt(webStream.key, 30*time.Second, 1)},
 		},
@@ -498,22 +497,20 @@ func takeRecords(t *testing.T, frames *cluster.Stream[TailFrame], n int) []logli
 	return out
 }
 
-// A tail from a page's Follow whose window has a counted After sends lines and drops.
+// A tail from a page's Follow whose window has a padding sends lines and drops.
 // A tail from the same cursor with the line it sent as Seen is not refused, and sends
 // the next line (case 6, G36, G43).
-func TestATailFromACountedFollowResumesPastItsSeenLine(t *testing.T) {
+func TestATailFromAPaddedFollowResumesPastItsSeenLine(t *testing.T) {
 	t.Parallel()
 	s := newLogServer()
 	s.Add("prod/web-1/app", stampedLines(31, 32, 33)...)
 	svc, _ := serviceOver(t, sharedMirror(t), s)
-	follow := followCursor(t)
-	follow.window.After = Padding{Lines: 2}
-	token := follow.encode()
+	token := new(followCursor(t).encode())
 
-	first, drop := tailOf(t, svc, TailRequest{Cursor: &token})
+	first, drop := tailOf(t, svc, TailRequest{Cursor: token})
 	sent := takeRecords(t, first.Frames, 1)
 	drop()
-	again, _ := tailOf(t, svc, TailRequest{Cursor: &token, Seen: []string{sent[0].Cursor()}})
+	again, _ := tailOf(t, svc, TailRequest{Cursor: token, Seen: []string{sent[0].Cursor()}})
 
 	assert.Equal(t, []int{31}, secondsOf(sent))
 	assert.Equal(t, at(30*time.Minute), again.ResolvedAt)

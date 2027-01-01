@@ -87,6 +87,23 @@ func TestAWindowWhoseEndHasPassedIsNotLive(t *testing.T) {
 	assert.False(t, fromClock.live(at(11*time.Second)))
 }
 
+// A window is live while its end, a span of After past Until or past the first page's
+// clock, lies in the future, or while its end is open (G5).
+func TestAWindowIsLiveUntilItsEnd(t *testing.T) {
+	t.Parallel()
+	after := Padding{Span: 10 * time.Second}
+	for name, w := range map[string]resolvedWindow{
+		"past until":     {Window: Window{Until: timeAt(time.Second), After: after}, resolvedAt: at(0)},
+		"past the clock": {Window: Window{After: after}, resolvedAt: at(time.Second)},
+	} {
+		c := pageCursor{window: w}
+		assert.True(t, c.live(at(2*time.Second)), name)
+		assert.True(t, c.live(at(11*time.Second-1)), name)
+		assert.False(t, c.live(at(11*time.Second)), name)
+	}
+	assert.True(t, pageCursor{}.live(at(time.Minute)), "an open end")
+}
+
 var updateCursors = flag.Bool("update-cursors", false, "add the fixtures testdata/cursors.json lacks")
 
 // cursorsFile holds the golden page cursors, each by its fixture's name.
@@ -128,12 +145,6 @@ func goldenCursors() []goldenCursor {
 	owing := positionAt(web2Stream, 12)
 	owing.hole = &logline.Gap{After: at(3 * time.Second), Before: at(12 * time.Second)}
 
-	padded := first
-	padded.window.Before = Padding{Span: 30 * time.Second}
-	padded.window.After = Padding{Lines: 10}
-	padded.start = logline.Bound{At: logline.MomentAt(at(-30 * time.Second)), Inclusive: true}
-	padded.passedAfter = 6
-
 	var many []position
 	for i := range 120 {
 		pod := fmt.Sprintf("many-%d", i)
@@ -168,7 +179,6 @@ func goldenCursors() []goldenCursor {
 			c.moves = 1
 			return c
 		}()},
-		{name: "with a counted padding", want: padded},
 		{name: "with Seen", want: with(first, seen(webStream, 5), seen(web2Stream, 3))},
 		{name: "with a hole owed", want: with(first, positionAt(webStream, 5), owing)},
 		{name: "with more than 100 entries", want: with(first, many...)},
@@ -182,32 +192,16 @@ func goldenCursors() []goldenCursor {
 			return with(last, before, after)
 		}()},
 		{name: "with exclusions", want: excluding},
-		{name: "with a counted padding passed", want: func() pageCursor {
-			c := with(first, positionAt(webStream, 5))
-			c.window.Before, c.window.After = Padding{Lines: 3}, Padding{Lines: 2}
-			c.start = logline.Bound{At: logline.MomentAt(*c.window.Since), Inclusive: true}
-			// An After still filling, behind a first page from the end, has no edge yet.
-			c.fromLast = true
-			c.passedBefore, c.passedAfter = 3, 1
-			return c
-		}()},
-		{name: "with a counted padding's edge", want: func() pageCursor {
-			c := with(first, positionAt(webStream, 5))
-			c.window.Before, c.window.After = Padding{Lines: 3}, Padding{Lines: 2}
-			c.window.Since = timeAt(4 * time.Second)
-			c.start = logline.Bound{At: logline.MomentAt(*c.window.Since), Inclusive: true}
-			c.padEdge = &paddingEdge{line: new(web2Stream.instanceCursor().At(passedAt(3).Pos))}
-			return c
-		}()},
-		{name: "with the edge of a counted padding that holds no line", want: func() pageCursor {
-			c := with(last, positionAt(webStream, 5))
-			c.window.After = Padding{Lines: 2}
-			c.fromLast = true
-			c.start = logline.Bound{At: logline.MomentAt(*c.window.Until), Inclusive: true}
-			c.padEdge = &paddingEdge{after: true}
-			return c
-		}()},
 	}
+}
+
+// refusedCursors names the entries of testdata/cursors.json whose window counts a
+// padding in lines: each string must answer cursor-invalid.
+var refusedCursors = []string{
+	"with a counted padding",
+	"with a counted padding passed",
+	"with a counted padding's edge",
+	"with the edge of a counted padding that holds no line",
 }
 
 // namedCursor is one entry of testdata/cursors.json: a cursor's JSON, and the string
@@ -218,6 +212,16 @@ type namedCursor struct {
 	Cursor string          `json:"cursor"`
 }
 
+// readGolden reads testdata/cursors.json.
+func readGolden(t testing.TB) []namedCursor {
+	t.Helper()
+	data, err := os.ReadFile(cursorsFile)
+	require.NoError(t, err)
+	var golden []namedCursor
+	require.NoError(t, json.Unmarshal(data, &golden))
+	return golden
+}
+
 // Every golden string decodes to its cursor, which is written as its golden JSON
 // (G34). The strings are pinned to be read, not written again: a Go release may
 // deflate one JSON to other bytes. -update-cursors adds the entries the file lacks
@@ -225,10 +229,7 @@ type namedCursor struct {
 func TestEveryGoldenCursorDecodesAndEncodesAgain(t *testing.T) {
 	t.Parallel()
 	fixtures := goldenCursors()
-	data, err := os.ReadFile(cursorsFile)
-	require.NoError(t, err)
-	var golden []namedCursor
-	require.NoError(t, json.Unmarshal(data, &golden))
+	golden := readGolden(t)
 	if *updateCursors {
 		for _, f := range fixtures {
 			if !slices.ContainsFunc(golden, func(g namedCursor) bool { return g.Name == f.name }) {
@@ -239,6 +240,7 @@ func TestEveryGoldenCursorDecodesAndEncodesAgain(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, os.WriteFile(cursorsFile, append(data, '\n'), 0o644))
 	}
+	golden = slices.DeleteFunc(golden, func(g namedCursor) bool { return slices.Contains(refusedCursors, g.Name) })
 	require.Len(t, golden, len(fixtures))
 
 	for i, f := range fixtures {
@@ -254,6 +256,22 @@ func TestEveryGoldenCursorDecodesAndEncodesAgain(t *testing.T) {
 			require.NoError(t, json.Compact(&want, g.JSON))
 			assert.Equal(t, want.String(), string(f.want.json()))
 			assert.Equal(t, want.String(), inflated(t, f.want.encode()))
+		})
+	}
+}
+
+// A golden string whose window counts a padding in lines is cursor-invalid (G3, G34).
+func TestAGoldenCursorWithACountedPaddingIsRefused(t *testing.T) {
+	// Serial, so it reads the file before -update-cursors rewrites it
+	// (TestEveryGoldenCursorDecodesAndEncodesAgain runs once the serial tests are done).
+	golden := readGolden(t)
+	for _, name := range refusedCursors {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			i := slices.IndexFunc(golden, func(g namedCursor) bool { return g.Name == name })
+			require.GreaterOrEqual(t, i, 0, "the file holds it")
+			_, err := decodeCursor(golden[i].Cursor)
+			assert.Equal(t, errBadCursor, err)
 		})
 	}
 }
@@ -318,17 +336,10 @@ func TestACursorNoPageWroteIsRefused(t *testing.T) {
 	goodBytes, err := base64.RawURLEncoding.DecodeString(good)
 	require.NoError(t, err)
 	const (
-		window  = `"window":{"before":{},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"}`
-		head    = `{"schemaVersion":1,"direction":"newer",` + window
-		since   = `{"schemaVersion":1,"direction":"newer","window":{"since":"2026-10-08T10:00:00Z","before":{},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"}`
-		counted = `{"schemaVersion":1,"direction":"newer","window":{"since":"2026-10-08T10:00:00Z","before":{"lines":3},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"},"start":{"at":"2026-10-08T10:00:00Z","inclusive":true}`
-		// fromEnd is counted's window read from its end: its Before lies ahead of the
-		// first page, which finds no edge of it.
-		fromEnd = `{"schemaVersion":1,"direction":"newer","fromLast":true,"window":{"since":"2026-10-08T10:00:00Z","before":{"lines":3},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"},"start":{"at":"2026-10-08T10:00:00Z","inclusive":true}`
-		// both counts a padding on each side and is read from its first line; after
-		// counts its After and is read from its end.
-		both      = `{"schemaVersion":1,"direction":"newer","window":{"since":"2026-10-08T10:00:03Z","before":{"lines":1},"after":{"lines":2},"resolvedAt":"2026-10-08T11:00:00Z"},"start":{"at":"2026-10-08T10:00:03Z","inclusive":true}`
-		after     = `{"schemaVersion":1,"direction":"older","fromLast":true,"window":{"until":"2026-10-08T10:01:00Z","before":{},"after":{"lines":2},"resolvedAt":"2026-10-08T11:00:00Z"},"start":{"at":"2026-10-08T10:01:00Z","inclusive":true}`
+		window    = `"window":{"before":{},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"}`
+		head      = `{"schemaVersion":1,"direction":"newer",` + window
+		since     = `{"schemaVersion":1,"direction":"newer","window":{"since":"2026-10-08T10:00:00Z","before":{},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"}`
+		counted   = `{"schemaVersion":1,"direction":"newer","window":{"since":"2026-10-08T10:00:00Z","before":{"lines":3},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"},"start":{"at":"2026-10-08T10:00:00Z","inclusive":true}`
 		until     = `{"schemaVersion":1,"direction":"older","window":{"until":"2026-10-08T10:01:00Z","before":{},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"}`
 		names     = `"namespace":"prod","pod":"web-1","container":"app","containerID":"containerd://a"`
 		line      = names + `,"time":"2026-10-08T10:00:05Z","ordinal":0`
@@ -352,22 +363,11 @@ func TestACursorNoPageWroteIsRefused(t *testing.T) {
 		{"a clock past year 9999 in UTC", deflated(t, `{"schemaVersion":1,"direction":"newer","window":{"before":{},"after":{},"resolvedAt":"9999-12-31T23:59:59-01:00"}}`)},
 		{"crossed bounds", deflated(t, `{"schemaVersion":1,"direction":"newer","window":{"since":"2026-10-08T10:01:00Z","until":"2026-10-08T10:00:00Z","before":{},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"}}`)},
 		{"a bound no line can have", deflated(t, `{"schemaVersion":1,"direction":"newer","window":{"since":"1500-01-01T00:00:00Z","before":{},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"}}`)},
-		{"before passed past its window's count", deflated(t, counted+`,"passedBefore":4,"paddingEdge":{}}`)},
+		{"a count of lines before", deflated(t, counted+`,"paddingEdge":{}}`)},
+		{"a count of lines after", deflated(t, `{"schemaVersion":1,"direction":"newer","window":{"until":"2026-10-08T10:01:00Z","before":{},"after":{"lines":1},"resolvedAt":"2026-10-08T11:00:00Z"}}`)},
+		{"a padding's edge with no count", deflated(t, head+`,"paddingEdge":{}}`)},
 		{"after passed past its limit", deflated(t, head+`,"passedAfter":501}`)},
-		{"after passed past its window's count", deflated(t, `{"schemaVersion":1,"direction":"newer","window":{"until":"2026-10-08T10:01:00Z","before":{},"after":{"lines":1},"resolvedAt":"2026-10-08T11:00:00Z"},"passedAfter":2}`)},
 		{"before passed with no count", deflated(t, head+`,"passedBefore":1}`)},
-		{"after passed past its window's count, from the end", deflated(t, fromEnd+`,"passedAfter":4}`)},
-		{"padding passed below none", deflated(t, counted+`,"passedBefore":-1,"paddingEdge":{}}`)},
-		{"a padding's edge on a side with no count", deflated(t, counted+`,"paddingEdge":{"after":true}}`)},
-		{"no edge of the counted before its first page read", deflated(t, counted+`}`)},
-		{"no edge, with lines of both paddings passed", deflated(t, both+`,"passedBefore":1,"passedAfter":1}`)},
-		{"an edge of a padding its first page read ahead", deflated(t, fromEnd+`,"paddingEdge":{}}`)},
-		{"an after's edge past the clock", deflated(t, after+`,"paddingEdge":{"after":true,"line":{`+names+`,"time":"2026-10-08T11:00:01Z","ordinal":0}}}`)},
-		{"an after's edge past an until in the future", deflated(t, strings.Replace(after, "11:00:00Z", "10:00:30Z", 1)+`,"paddingEdge":{"after":true,"line":{`+names+`,"time":"2026-10-08T10:01:01Z","ordinal":0}}}`)},
-		{"a padding's edge in the range", deflated(t, counted+`,"paddingEdge":{"line":{`+line+`}}}`)},
-		{"a padding's edge that is no line", deflated(t, counted+`,"paddingEdge":{"line":{`+names+`,"time":"2026-10-08T09:59:59Z","ordinal":0,"atCut":true}}}`)},
-		{"a padding's edge with no ordinal", deflated(t, counted+`,"paddingEdge":{"line":{`+names+`,"time":"2026-10-08T09:59:59Z"}}}`)},
-		{"a padding's edge with no instance", deflated(t, counted+`,"paddingEdge":{"line":{"namespace":"prod","pod":"web-1","container":"app","containerID":"","time":"2026-10-08T09:59:59Z","ordinal":0}}}`)},
 		{"a negative count of moves", deflated(t, head+`,"moves":-1}`)},
 		{"a start no line can have", deflated(t, head+`,"start":{"at":"1500-01-01T00:00:00Z"}}`)},
 		{"a start with an open since", deflated(t, head+`,"start":{"at":"2026-10-08T10:00:00Z","inclusive":true}}`)},
@@ -381,12 +381,10 @@ func TestACursorNoPageWroteIsRefused(t *testing.T) {
 		{"a start that leaves out its until, going older", deflated(t, until+`,"start":{"at":"2026-10-08T10:01:00Z"}}`)},
 		{"a position before its since", deflated(t, `{"schemaVersion":1,"direction":"newer","window":{"since":"2026-10-08T10:00:05Z","until":"2026-10-08T10:01:00Z","before":{},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"},"start":{"at":"2026-10-08T10:00:05Z","inclusive":true},"positions":[{`+names+`,"time":"2026-10-08T10:00:01Z","ordinal":0}]}`)},
 		{"a position past its until", deflated(t, `{"schemaVersion":1,"direction":"newer","window":{"since":"2026-10-08T10:00:05Z","until":"2026-10-08T10:01:00Z","before":{},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"},"start":{"at":"2026-10-08T10:00:05Z","inclusive":true},"positions":[{`+names+`,"time":"2026-10-08T10:01:01Z","ordinal":0}]}`)},
-		{"a since past the clock with an open until and after", deflated(t, `{"schemaVersion":1,"direction":"newer","window":{"since":"2026-10-08T10:00:12Z","before":{},"after":{"lines":1},"resolvedAt":"2026-10-08T10:00:10Z"},"start":{"at":"2026-10-08T10:00:12Z","inclusive":true}}`)},
+		{"a since past the clock with an open until and after", deflated(t, `{"schemaVersion":1,"direction":"newer","window":{"since":"2026-10-08T10:00:12Z","before":{},"after":{"span":1000000000},"resolvedAt":"2026-10-08T10:00:10Z"},"start":{"at":"2026-10-08T10:00:12Z","inclusive":true}}`)},
 		{"a start inside its span before", deflated(t, `{"schemaVersion":1,"direction":"newer","window":{"since":"2026-10-08T10:00:00Z","before":{"span":30000000000},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"},"start":{"at":"2026-10-08T10:00:00Z","inclusive":true}}`)},
 		{"a start an open until's span leaves out, going older", deflated(t, `{"schemaVersion":1,"direction":"older","window":{"before":{},"after":{"span":60000000000},"resolvedAt":"2026-10-08T10:00:10Z"},"start":{"at":"2026-10-08T10:01:00Z","inclusive":true}}`)},
-		{"an open start behind a counted before", deflated(t, `{"schemaVersion":1,"direction":"newer","window":{"since":"2026-10-08T10:00:00Z","before":{"lines":3},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"}}`)},
-		{"an open start behind a counted after, going older", deflated(t, `{"schemaVersion":1,"direction":"older","window":{"until":"2026-10-08T10:01:00Z","before":{},"after":{"lines":2},"resolvedAt":"2026-10-08T11:00:00Z"}}`)},
-		{"an open start with no count behind", deflated(t, `{"schemaVersion":1,"direction":"newer","window":{"since":"2026-10-08T10:00:00Z","before":{"span":1000000000},"after":{"lines":2},"resolvedAt":"2026-10-08T11:00:00Z"}}`)},
+		{"an open start behind a span before", deflated(t, `{"schemaVersion":1,"direction":"newer","window":{"since":"2026-10-08T10:00:00Z","before":{"span":1000000000},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"}}`)},
 		{"a position before its span before", deflated(t, `{"schemaVersion":1,"direction":"newer","window":{"since":"2026-10-08T10:00:05Z","before":{"span":1000000000},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"},"start":{"at":"2026-10-08T10:00:04Z","inclusive":true},"positions":[{`+names+`,"time":"2026-10-08T10:00:01Z","ordinal":0}]}`)},
 		{"a position past its span after", deflated(t, `{"schemaVersion":1,"direction":"newer","window":{"until":"2026-10-08T10:01:00Z","before":{},"after":{"span":1000000000},"resolvedAt":"2026-10-08T11:00:00Z"},"positions":[{`+names+`,"time":"2026-10-08T10:01:02Z","ordinal":0}]}`)},
 		{"a count of moves at its bound", deflated(t, head+`,"moves":`+strconv.Itoa(maxMoves)+`}`)},
@@ -427,8 +425,8 @@ func TestACursorNoPageWroteIsRefused(t *testing.T) {
 }
 
 // A cursor a page could write decodes: a position at ordinal 0, the edge a reader cut
-// before its first line reads back from, a start that padding moves outward, and the
-// positions of a counted padding.
+// before its first line reads back from, a start that padding moves outward, and a
+// position in the padding.
 func TestACursorAPageCouldWriteDecodes(t *testing.T) {
 	t.Parallel()
 	const (
@@ -441,13 +439,8 @@ func TestACursorAPageCouldWriteDecodes(t *testing.T) {
 		{"a position at ordinal 0", `{"schemaVersion":1,"direction":"newer","window":{"before":{},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"},"positions":[{` + line + `}]}`},
 		{"a cut's edge going newer", `{"schemaVersion":1,"direction":"newer","window":{"before":{},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"},"positions":[{` + line + `,"atCut":true}]}`},
 		{"a start an open until's padding widens, going older", `{"schemaVersion":1,"direction":"older","window":{"before":{},"after":{"span":60000000000},"resolvedAt":"2026-10-08T10:00:10Z"},"start":{"at":"2026-10-08T10:01:10Z","inclusive":true}}`},
-		{"a position before a since moved to the clock, in its padding", `{"schemaVersion":1,"direction":"newer","window":{"since":"2026-10-08T10:00:10Z","before":{"span":1000000000},"after":{"lines":1},"resolvedAt":"2026-10-08T10:00:10Z"},"start":{"at":"2026-10-08T10:00:09Z","inclusive":true},"positions":[{"namespace":"prod","pod":"web-1","container":"app","containerID":"containerd://a","time":"2026-10-08T10:00:09Z","ordinal":0}]}`},
+		{"a position before a since moved to the clock, in its padding", `{"schemaVersion":1,"direction":"newer","window":{"since":"2026-10-08T10:00:10Z","before":{"span":1000000000},"after":{"span":1000000000},"resolvedAt":"2026-10-08T10:00:10Z"},"start":{"at":"2026-10-08T10:00:09Z","inclusive":true},"positions":[{"namespace":"prod","pod":"web-1","container":"app","containerID":"containerd://a","time":"2026-10-08T10:00:09Z","ordinal":0}]}`},
 		{"a position in the span padding", `{"schemaVersion":1,"direction":"newer","window":{"since":"2026-10-08T10:00:05Z","before":{"span":5000000000},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"},"start":{"at":"2026-10-08T10:00:00Z","inclusive":true},"positions":[{` + line + `}]}`},
-		{"padding owed and passed of an after still filling", `{"schemaVersion":1,"direction":"newer","fromLast":true,"window":{"since":"2026-10-08T10:00:00Z","until":"2026-10-08T10:01:00Z","before":{"lines":3},"after":{"lines":2},"resolvedAt":"2026-10-08T11:00:00Z"},"start":{"at":"2026-10-08T10:00:00Z","inclusive":true},"passedBefore":3,"passedAfter":1}`},
-		{"the edge of the before its first page read, and the after owed", `{"schemaVersion":1,"direction":"newer","window":{"since":"2026-10-08T10:00:03Z","before":{"lines":1},"after":{"lines":2},"resolvedAt":"2026-10-08T11:00:00Z"},"start":{"at":"2026-10-08T10:00:03Z","inclusive":true},"passedBefore":1,"paddingEdge":{}}`},
-		{"an after's edge at the clock", `{"schemaVersion":1,"direction":"older","fromLast":true,"window":{"until":"2026-10-08T10:01:00Z","before":{},"after":{"lines":2},"resolvedAt":"2026-10-08T11:00:00Z"},"start":{"at":"2026-10-08T10:01:00Z","inclusive":true},"paddingEdge":{"after":true,"line":{` + names + `,"time":"2026-10-08T11:00:00Z","ordinal":0}}}`},
-		{"an after's edge at the clock past an open until", `{"schemaVersion":1,"direction":"older","fromLast":true,"window":{"before":{},"after":{"lines":2},"resolvedAt":"2026-10-08T11:00:00Z"},"start":{"at":"2026-10-08T11:00:00Z"},"paddingEdge":{"after":true,"line":{` + names + `,"time":"2026-10-08T11:00:00Z","ordinal":0}}}`},
-		{"a position far into a counted after", `{"schemaVersion":1,"direction":"newer","window":{"until":"2026-10-08T10:01:00Z","before":{},"after":{"lines":2},"resolvedAt":"2026-10-08T11:00:00Z"},"positions":[{"namespace":"prod","pod":"web-1","container":"app","containerID":"containerd://a","time":"2026-10-08T10:30:00Z","ordinal":0}]}`},
 		{"a start padding moves outward", `{"schemaVersion":1,"direction":"newer","window":{"since":"2026-10-08T10:00:00Z","before":{"span":30000000000},"after":{},"resolvedAt":"2026-10-08T11:00:00Z"},"start":{"at":"2026-10-08T09:59:30Z","inclusive":true}}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -489,9 +482,9 @@ func randomText(r *rand.Rand, chars string, n int) string {
 }
 
 // The largest cursor a page writes fits maxCursorBytes, its JSON and its string: a
-// scope at maxScopeBytes, counted paddings at their largest with the Before's edge
-// held, and a position and an exclusion for each of MaxStreams containers' two
-// instances, with every field at its longest. So encode never writes a cursor decodeCursor refuses.
+// scope at maxScopeBytes, paddings at their longest, and a position and an exclusion
+// for each of MaxStreams containers' two instances, with every field at its longest.
+// So encode never writes a cursor decodeCursor refuses.
 func TestTheLargestCursorAPageWritesFits(t *testing.T) {
 	t.Parallel()
 	const nameChars = "abcdefghijklmnopqrstuvwxyz0123456789-."
@@ -522,7 +515,7 @@ func TestTheLargestCursorAPageWritesFits(t *testing.T) {
 			c, err := firstCursor(FetchRequest{
 				Scope: scope, PageFrom: PageFromFirst,
 				Since: timeAt(0), Until: timeAt(time.Minute),
-				Before: Padding{Lines: MaxPageSize}, After: Padding{Lines: MaxPageSize},
+				Before: Padding{Span: MaxPaddingSpan}, After: Padding{Span: MaxPaddingSpan},
 			}, at(time.Hour))
 			require.NoError(t, err)
 			c.positions = map[InstanceKey]position{}
@@ -547,14 +540,7 @@ func TestTheLargestCursorAPageWritesFits(t *testing.T) {
 				})
 			}
 			c.excluded = mergeExclusions(c.excluded, nil)
-			// The first page found the Before's edge, and its line is longer than a
-			// count.
-			c.padEdge = &paddingEdge{line: &logline.Cursor{
-				Namespace: randomText(r, nameChars, 253), PodName: randomText(r, nameChars, 253),
-				ContainerName: randomText(r, nameChars, 253),
-				ContainerID:   randomText(r, tc.textChars, 256), Timestamp: at(-time.Second + 123456789), Ordinal: math.MaxInt - 1,
-			}}
-			c.passedBefore, c.passedAfter, c.moves = MaxPageSize, MaxPageSize, maxMoves-1
+			c.moves = maxMoves - 1
 
 			s := c.encode()
 			assert.LessOrEqual(t, len(c.json()), maxCursorBytes)
@@ -610,11 +596,7 @@ func TestAFirstPagesClockIsOneACursorHolds(t *testing.T) {
 // fuzzer varies the JSON a cursor carries, since a changed deflated byte rarely
 // inflates: the seeds are the golden cursors' JSON.
 func FuzzDecodeCursor(f *testing.F) {
-	data, err := os.ReadFile(cursorsFile)
-	require.NoError(f, err)
-	var golden []namedCursor
-	require.NoError(f, json.Unmarshal(data, &golden))
-	for _, g := range golden {
+	for _, g := range readGolden(f) {
 		f.Add(string(g.JSON))
 	}
 	f.Fuzz(func(t *testing.T, raw string) {

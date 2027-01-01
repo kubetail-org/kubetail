@@ -29,15 +29,13 @@ Every example uses `web-1`, with a line every second from 10:00:00 on.
 
 ### 1. A live window and its poll
 
-- **A window is live** while its end is open, lies in the future, or its counted `After` has not
-  yet been filled.
+- **A window is live** while its end is open or lies in the future.
 - **A live window's newest page sets `Follow`**, never beside `Next`.
 - **A `Follow` page answers like any other**: with `Follow` again when there is still nothing
   newer, or `Next` once there is more than a page.
 - **A poll reads each container on from its own last line.** So a line stamped among lines
   already delivered is on the next poll, once. A container whose clock runs behind loses nothing.
 - **A view with no container answers an empty page that polls.**
-- **A counted `After` fills by polls** as its lines arrive.
 
 A poll uses no follow. It is a page, and its demand reads the newest gap. The follow is for a
 tail (step 13), and for a page that meets one.
@@ -109,7 +107,8 @@ returns all eight lines.
 
 ## Tasks
 
-Built in this order, top down. Each is one PR into `wip/logging-refactor`.
+Built in this order, top down. Each is one PR into `wip/logging-refactor`. What task 1 says of a
+counted padding is withdrawn ([step 10](10-padding-and-seen.md)).
 
 1. **`Follow` and the poll.** Status: Done.
 

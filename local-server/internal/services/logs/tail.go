@@ -172,9 +172,8 @@ var errTailFromPrev = refusal.New(refusal.CodeCursorInvalid, "a tail starts from
 
 // tailCursor is req's start as one page cursor, before Seen: a first page's from Since,
 // or req's Cursor, a page's Next or Follow, with its Until and its padding dropped,
-// since a tail does not stop. What the padding counted goes with it, so Seen goes
-// beside a cursor whose After is a count (G36). An instance with no position starts at
-// the window's Since (G39).
+// since a tail does not stop. So Seen goes beside a cursor whose window has a padding
+// (G36), and an instance with no position starts at the window's Since (G39).
 func tailCursor(req TailRequest, now time.Time) (pageCursor, error) {
 	if req.Cursor == nil {
 		return firstCursor(FetchRequest{Scope: req.Scope, Since: req.Since, PageFrom: PageFromFirst}, now)

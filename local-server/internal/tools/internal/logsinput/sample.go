@@ -57,11 +57,17 @@ func (ns *Notices) Add(n logs.Notice) {
 // the budget is spent: its container, then why. An exclusion a request or cursor
 // carried has no message. A message is cut to the room left, so a long one never
 // costs the line that names the container.
-func (ns *Notices) AddExcluded(e logs.Exclusion) {
+func (ns *Notices) AddExcluded(e logs.Exclusion) { ns.addExclusion("excluded", e) }
+
+// AddContextExcluded is AddExcluded for an instance only a read of the lines of context
+// left out: the range and its tokens still read it.
+func (ns *Notices) AddContextExcluded(e logs.Exclusion) { ns.addExclusion("excluded from context", e) }
+
+func (ns *Notices) addExclusion(label string, e logs.Exclusion) {
 	if ns.spent(&ns.exclusionsOut) {
 		return
 	}
-	named := "excluded: " + streamOf(e.Stream) + ": " + string(e.Reason)
+	named := label + ": " + streamOf(e.Stream) + ": " + string(e.Reason)
 	line := named
 	if e.Message != "" {
 		line += ": " + logline.ForModel(e.Message)
@@ -122,7 +128,7 @@ const (
 )
 
 // PlaceOf is rec's mark in resp's window: PlaceBefore before the echoed Since,
-// PlaceAfter past the echoed Until, or, with Until open and After set, at or past
+// PlaceAfter past the echoed Until, or, with Until open and a span After, at or past
 // ResolvedAt, where the service ends an open range; "" inside the range. The
 // bounds include their moment.
 func PlaceOf(rec logline.Record, resp logs.FetchResponse) string {
@@ -132,7 +138,7 @@ func PlaceOf(rec logline.Record, resp logs.FetchResponse) string {
 		return PlaceBefore
 	case w.Until != nil && rec.Timestamp.After(*w.Until):
 		return PlaceAfter
-	case w.Until == nil && w.After != (logs.Padding{}) && !rec.Timestamp.Before(resp.ResolvedAt):
+	case w.Until == nil && w.After.Span > 0 && !rec.Timestamp.Before(resp.ResolvedAt):
 		return PlaceAfter
 	}
 	return ""

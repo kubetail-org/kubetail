@@ -157,7 +157,9 @@ After two restarts the node has removed B's log, or the kubelet answers an error
 
 ## Tasks
 
-Built in this order, top down. Each is one PR into `wip/logging-refactor`.
+Built in this order, top down. Each is one PR into `wip/logging-refactor`. What tasks 2 and 4 say
+of a first page's own read of its padding, and of `padding-short`, is withdrawn
+([step 10](10-padding-and-seen.md)): one read takes the range and its padding.
 
 1. **Which instances a view reads.** Status: Done.
 
@@ -272,7 +274,7 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
      saved runs. `TestTheFileKeepsItsInvariant` checks each chunk and link against one state
      of the log, and `TestChangingHistoryIsReported` checks that every line not given is
      reported and that a line repeats only at a split timestamp.
-   - Two restarts with a served previous log, paged with a counted padding, give each line
+   - Two restarts with a served previous log, paged with a padding, give each line
      once.
    - Acceptance cases 23 to 25 run through `Fetch`. No step-11 panic is left.
 

@@ -136,8 +136,9 @@ func TestTheFileKeepsItsInvariantUnderSmallLimits(t *testing.T) {
 }
 
 // checkTheFileKeepsItsInvariant pages a changing case of seed through the service
-// under quota for its instances, checks the file after every page, rotates the logs
-// the case rotates and evicts chunks from the file between pages.
+// under quota for its instances, with lines of context on every request
+// (countedPager), checks the file after every page, rotates the logs the case rotates
+// and evicts chunks from the file between pages.
 func checkTheFileKeepsItsInvariant(t *testing.T, seed uint64, quota func(streams int) kubelet.Quota) {
 	g := newGen(seed, built)
 	c := g.changingCase()
@@ -186,12 +187,14 @@ func checkTheFileKeepsItsInvariant(t *testing.T, seed uint64, quota func(streams
 		}
 		c.rotate(p, a.page)
 	}
-	hooked := &hookedPager{pager: p, after: after}
+	counted := newCountedPager(p, g, c.req)
+	hooked := &hookedPager{pager: counted, after: after}
 	var found problems
 	if c.rotated() {
 		found = checkChangingTraversal(t.Context(), hooked, c, p.fileHolds(t, file))
 	} else {
 		found = checkStableTraversal(t.Context(), hooked, c.stableCase)
+		found = append(found, checkContext(c.w, counted)...)
 	}
 	if found = append(found, broken...); len(found) > 0 {
 		t.Errorf("%s, %+v:\n%s\n%s", c.name, c.req, strings.Join(found, "\n"), c.w)

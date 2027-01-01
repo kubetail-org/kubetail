@@ -43,11 +43,11 @@
     },
     "before": {
       "type": ["integer", "string"],
-      "description": "Context before the range: 0 to 500 lines, or a duration up to P7D."
+      "description": "Context before the range, not before each match: 0 to 100 lines over every source merged by time, or a duration up to P7D such as PT30S. The grep does not apply to it. With a cursor, a number of lines alone."
     },
     "after": { "type": ["integer", "string"], "description": "Context after the range, in the same forms." },
     "page_from": { "type": "string", "enum": ["first", "last"], "description": "Default last, the newest lines." },
-    "page_size": { "type": "integer", "minimum": 1, "maximum": 100, "description": "Default 50." },
+    "page_size": { "type": "integer", "minimum": 1, "maximum": 100, "description": "Default 50. Lines of context asked for by number are not counted; those of a duration are." },
     "max_message_bytes": {
       "type": "integer",
       "minimum": 0,
@@ -56,7 +56,7 @@
     "max_page_bytes": { "type": "integer", "minimum": 1, "maximum": 16384, "description": "Default 16384." },
     "cursor": {
       "type": "string",
-      "description": "A prev, next or follow token a read printed, copied exactly. Send only page_size, max_message_bytes, max_page_bytes and description with it."
+      "description": "A prev, next or follow token a read printed, copied exactly. Send only page_size, max_message_bytes, max_page_bytes, description, and before or after as a number of lines with it."
     }
   }
 }

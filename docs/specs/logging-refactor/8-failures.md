@@ -291,7 +291,7 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 
    - The table is `TestARequestThatCannotBeServedIsRefused`, through `Fetch`: every code G34
      lists, the mirror's among them, and that no request reached the kubelet. The refusals of
-     `Seen` beside a `Prev` or a counted `After`, and of a malformed `Seen` entry, wait for
+     `Seen` beside a `Prev`, and of a malformed `Seen` entry, wait for
      step 10, which builds `Seen`.
    - Every code was already raised where G34 says. The task adds no code, and folds the
      earlier refusal tests into the table.

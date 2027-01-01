@@ -42,3 +42,17 @@ func TestLogsFetchReadsAnEmptyScopeAsNone(t *testing.T) {
 		assert.Equal(t, rule, errs[0].Extensions["rule"], grep)
 	}
 }
+
+// A padding holds a number of lines up to the service's cap, or a span, never both.
+func TestLogsFetchRefusesABadCountOfLines(t *testing.T) {
+	svc := logs.New(nil, t.TempDir(), logstore.Retention{})
+	t.Cleanup(func() { _ = svc.Close() })
+	srv := httptest.NewServer(graph.NewServer(context.Background(), &graph.Resolver{Logs: svc}))
+	defer srv.Close()
+
+	for _, before := range []string{`{lines: 2, span: "PT1S"}`, `{lines: 101}`, `{lines: -1}`} {
+		_, errs := mutation(t, srv.URL, `{ logsFetch(id: "7", request: {scope: `+logsScope+`, before: `+before+`, pageFrom: Last}) { resolvedAt } }`)
+		require.Len(t, errs, 1, before)
+		assert.Equal(t, "bad-padding", errs[0].Extensions["rule"], before)
+	}
+}

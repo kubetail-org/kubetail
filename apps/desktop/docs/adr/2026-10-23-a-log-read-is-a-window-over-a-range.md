@@ -3,7 +3,9 @@ title: A log read is a window over a range
 date: 2026-10-23
 scope: cross-cutting
 status: Accepted
-amended_by: 2027-01-01-start-a-log-tail-from-since-or-a-cursor.md
+amended_by:
+  - 2027-01-01-pad-a-log-window-by-a-span-of-time.md
+  - 2027-01-01-start-a-log-tail-from-since-or-a-cursor.md
 ---
 
 # A log read is a window over a range

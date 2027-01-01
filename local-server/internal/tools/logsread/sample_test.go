@@ -143,8 +143,8 @@ func TestASampleCountsTheRecordsThatFit(t *testing.T) {
 	}})
 	room := len(s.output(""))
 
-	assert.Equal(t, 2, s.fitting(room))
-	assert.Equal(t, 1, s.fitting(room-1))
+	assert.Equal(t, 2, s.fitting(s.records, logline.Newer, room))
+	assert.Equal(t, 1, s.fitting(s.records, logline.Newer, room-1))
 }
 
 // A page whose header leaves no room for one line is refused, never cut: a cut token
