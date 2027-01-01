@@ -249,6 +249,11 @@ func (t *tail) reconcile(ctx context.Context, out chan<- TailFrame) error {
 			if tr.done() {
 				continue
 			}
+			// The handle comes first: a reader that leaves below can end the tail, whose
+			// ending walks each joining reader (drain).
+			if err := t.take(tr); err != nil { // coverage:ignore the registry closes between the rows and the handles only in a race
+				return err
+			}
 			// Joining from here: a reader that stops before the ask for its follow must not
 			// count it among those that share a query (share).
 			tr.state = readerJoining
@@ -368,11 +373,12 @@ func (t *tail) add(tr *tailReader, streams []stream) {
 }
 
 // readLive has tr, which joined the view, read live, one of the instances whose
-// demands share a query (tail.sharing). It takes the instance's handle and asks for
-// its follow, from the reader's edge, or with none from the log's beginning or the
-// newest line the file holds of it: a joiner probes no edge. The follow is asked for
-// on a goroutine of its own, whose answer comes back to the loop (followed): it can
-// wait behind another caller's demand of the instance, and holds up no other reader.
+// demands share a query (tail.sharing). It takes the instance's handle, unless the
+// reader holds it already (reconcile), and asks for its follow, from the reader's
+// edge, or with none from the log's beginning or the newest line the file holds of it:
+// a joiner probes no edge. The follow is asked for on a goroutine of its own, whose
+// answer comes back to the loop (followed): it can wait behind another caller's demand
+// of the instance, and holds up no other reader.
 // Until the loop takes the answer, the goroutine owns the follow; once the tail ends
 // it gives back the follow and the handle.
 //
@@ -380,8 +386,10 @@ func (t *tail) add(tr *tailReader, streams []stream) {
 // cluster no longer serves has nothing to follow, and reads at once. A fatal failure of
 // the probe fails the tail, and any other answer is left to the follow.
 func (t *tail) readLive(ctx context.Context, tr *tailReader) error {
-	if err := t.take(tr); err != nil {
-		return err
+	if tr.syncer == nil {
+		if err := t.take(tr); err != nil {
+			return err
+		}
 	}
 	if tr.r.unserved != nil {
 		// The reader's own handle: no answer of a reader that left.

@@ -34,6 +34,8 @@ import (
 //	Joining (readerJoining)
 //	  its saved lines, if its pod is deleted      reconcile (drain)         G39
 //	  its saved lines, if the tail ends           end (drain)               G42
+//	  its handle, which a walk of its saved
+//	  lines reads through                         reconcile, readLive
 //	  the follow and handle its ask holds         followed, readLive
 //	Reading (readerReading)
 //	  its place, and the lines past it            walkAndSend               G38
@@ -111,7 +113,8 @@ const (
 	// shows its instance again.
 	readerLeft
 	// readerJoining is a reader whose instance joined the view, and whose follow is
-	// being asked for. It holds its handle, and reads once the follow is taken.
+	// being asked for, or is about to be. It holds its handle from the moment it joins,
+	// and reads once the follow is taken.
 	readerJoining
 )
 

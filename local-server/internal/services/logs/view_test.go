@@ -2124,6 +2124,27 @@ func TestAReaderThatLeavesEndsTheTailItsFollowEnded(t *testing.T) {
 	assert.Equal(t, refusal.CodeUnauthorized, r.Code)
 }
 
+// One reconcile sees web-2 join the view and web-1 leave it, web-1's follow ended by a
+// 401. The tail ends unauthorized while web-2 is joining, before the ask for its follow
+// (G42).
+func TestAReaderThatJoinsAsAnotherLeavesUnauthorizedEndsWithTheTail(t *testing.T) {
+	t.Parallel()
+	tl, ctx, f, _ := refusedFollowTail(t, http.StatusUnauthorized)
+	out := make(chan TailFrame, 8)
+
+	f.store.Apply(t, node("node-a", "eu", "eu-1c", "linux", "amd64"))
+	f.store.Apply(t, node("node-b", "eu", "eu-1a", "linux", "arm64"))
+	err := tl.reconcile(ctx, out)
+	require.True(t, isUnauthorized(err), "got %v", err)
+	require.Equal(t, readerJoining, tailReaderOf(t, tl, web2A).state)
+	require.Zero(t, tl.joins)
+	err = tl.end(ctx, out, err)
+
+	assert.True(t, isUnauthorized(err), "got %v", err)
+	close(out)
+	assert.Empty(t, framesIn(out))
+}
+
 // refusedFollowTail is a tail of web-1 whose follow the node refuses with status, once
 // the follow has ended, and its reader. The loop has taken no change of the follow.
 func refusedFollowTail(t *testing.T, status int) (*tail, context.Context, *fakeService, *tailReader) {
