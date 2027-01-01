@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -46,10 +47,13 @@ type writer struct {
 
 // batch is one hand-off from a tail: its lines, oldest first, and for the batch that
 // ends the tail, where the writer answers once that write has landed or failed.
+// handled is lines with those the writer left out for a fill to read, at a timestamp a
+// replacement holds.
 type batch struct {
-	tail  *Tail
-	lines []Line
-	last  chan error
+	tail    *Tail
+	lines   []Line
+	last    chan error
+	handled []Line
 }
 
 // tailState is where a tail's next line goes: the chunk it extends, nil until its
@@ -140,12 +144,12 @@ func (w *writer) flush() {
 		// counted before committed is set, so whoever sees the line sees its commit.
 		counted := map[*Tail]bool{}
 		for _, b := range batches {
-			if len(b.lines) > 0 && b.tail.Err() == nil {
+			if len(b.handled) > 0 && b.tail.Err() == nil {
 				if !counted[b.tail] {
 					counted[b.tail] = true
 					b.tail.commits.Add(1)
 				}
-				b.tail.committed.Store(&b.lines[len(b.lines)-1].Pos)
+				b.tail.committed.Store(&b.handled[len(b.handled)-1].Pos)
 			}
 		}
 		w.f.committed(streams, linesBytes(batches, func(b batch) []Line { return b.lines }))
@@ -207,8 +211,10 @@ func (w *writer) answer(batches []batch, err error) {
 
 // writeBatches files every batch, each extending its tail's chunk, but for lines that
 // may be the next instance's, which it takes out of their batch, so nothing counts them as
-// written. It then trims each stream they wrote that has finished, taking the lines the
-// trim removed out of their batch too, and answers the streams they wrote.
+// written. Lines at a timestamp a replacement holds are left out too, but counted as
+// handled (writeAroundReplaced). It then trims each stream with a line handled that has
+// finished, taking the lines the trim removed out of their batch too, and answers those
+// streams.
 func writeBatches(ctx context.Context, st stmts, ret Retention, tails map[*Tail]tailState, batches []batch) ([]int64, error) {
 	for i := range batches {
 		b := &batches[i]
@@ -240,7 +246,7 @@ func writeBatches(ctx context.Context, st stmts, ret Retention, tails map[*Tail]
 				b.lines = nil
 			}
 		}
-		s, err := writeBatch(ctx, st, ret, *b, s)
+		s, err := writeAroundReplaced(ctx, st, ret, b, s)
 		if err != nil {
 			return nil, err
 		}
@@ -257,7 +263,7 @@ func writeBatches(ctx context.Context, st stmts, ret Retention, tails map[*Tail]
 		}
 		for i := range batches {
 			if b := &batches[i]; b.tail.stream == id {
-				b.lines = linesThrough(b.lines, cut)
+				b.lines, b.handled = linesThrough(b.lines, cut), linesThrough(b.handled, cut)
 			}
 		}
 		// The trim cut what came after the instance's end, so a tail of it goes on, if at
@@ -297,6 +303,86 @@ func reloadChunk(ctx context.Context, st stmts, s tailState) (tailState, error) 
 	}
 	s.chunk = &chunks[0]
 	return s, nil
+}
+
+// writeAroundReplaced files b's lines as writeBatch does, but for those at a timestamp a
+// replacement holds: it takes them out of b and counts them as handled, so a fill reads
+// them again. The tail may have read them before a rotation renumbered them, and the
+// replacement after. So the tail's chunk claims nothing across such a timestamp: it
+// closes before it, and the tail goes on past it in a chunk of its own, linked to
+// nothing. The file knows a replaced timestamp by its marked chunk, so this holds
+// until that chunk is evicted.
+func writeAroundReplaced(ctx context.Context, st stmts, ret Retention, b *batch, s tailState) (tailState, error) {
+	runs, err := runsAroundReplaced(ctx, st, b.tail.stream, b.lines)
+	if err != nil {
+		return s, err
+	}
+	b.handled = b.lines
+	if len(runs) > 1 {
+		b.lines = slices.Concat(runs...)
+	}
+	for i, run := range runs {
+		if i > 0 {
+			if s.chunk != nil {
+				if _, err := st.Exec(ctx, stmtCloseChunk, s.chunk.ID); err != nil {
+					return s, err
+				}
+			}
+			s = tailState{}
+		}
+		r := batch{tail: b.tail, lines: run}
+		if i == len(runs)-1 {
+			r.last = b.last
+		}
+		if s, err = writeBatch(ctx, st, ret, r, s); err != nil {
+			return s, err
+		}
+	}
+	return s, nil
+}
+
+// runsAroundReplaced is lines, oldest first, without those at a timestamp a replacement
+// holds, cut into a run on each side of every such timestamp. A run is empty where
+// lines start or end at one, or where two follow each other. With none, the one run is
+// lines itself.
+func runsAroundReplaced(ctx context.Context, st stmts, stream int64, lines []Line) ([][]Line, error) {
+	if len(lines) == 0 {
+		return [][]Line{nil}, nil
+	}
+	replaced, err := replacedIn(ctx, st, stream, lines[0].TS, lines[len(lines)-1].TS)
+	if err != nil {
+		return nil, err
+	}
+	var runs [][]Line
+	start := 0
+	for i, l := range lines {
+		if !replaced[l.TS] {
+			continue
+		}
+		if i == 0 || l.TS != lines[i-1].TS {
+			runs = append(runs, lines[start:i])
+		}
+		start = i + 1
+	}
+	return append(runs, lines[start:]), nil
+}
+
+// replacedIn is each of the stream's timestamps from first to last a replacement holds.
+func replacedIn(ctx context.Context, st stmts, stream, first, last int64) (map[int64]bool, error) {
+	rows, err := st.Query(ctx, stmtReplacedIn, stream, first, last)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]bool{}
+	for rows.Next() {
+		var ts int64
+		if err := rows.Scan(&ts); err != nil { // coverage:ignore a STRICT integer column always scans into an int64
+			return nil, err // coverage:ignore a STRICT integer column always scans into an int64
+		}
+		out[ts] = true
+	}
+	return out, rows.Err()
 }
 
 // linesThrough is lines, oldest first, up to the last at or before ts.
@@ -357,9 +443,10 @@ func writeBatch(ctx context.Context, st stmts, ret Retention, b batch, s tailSta
 	return s, nil
 }
 
-// batchStreams is each stream batches write a line to, once.
+// batchStreams is each stream with a line of batches handled, once: lines left out for a
+// fill ping their stream as written ones do.
 func batchStreams(batches []batch) []int64 {
-	return streamsWithLines(batches, func(b batch) (int64, int) { return b.tail.stream, len(b.lines) })
+	return streamsWithLines(batches, func(b batch) (int64, int) { return b.tail.stream, len(b.handled) })
 }
 
 // Tail is one tailer's way into its file's writer: the lines it hands over go into one
@@ -375,9 +462,10 @@ type Tail struct {
 	// opens an at-beginning chunk.
 	prev        *Pos
 	atBeginning bool
-	// committed is the last line of the tail's that has landed, nil before the first.
+	// committed is the last line of the tail's that a commit has handled, nil before
+	// the first.
 	committed atomic.Pointer[Pos]
-	// commits counts the commits that have landed lines of the tail's.
+	// commits counts the commits that have handled lines of the tail's.
 	commits atomic.Uint64
 	// failed is closed once a write of the tail's lines has failed, err saying why.
 	// The writer alone closes it.
@@ -399,12 +487,13 @@ func (s *Store) OpenTail(id int64, prev *Pos, atBeginning bool) (*Tail, error) {
 	}, nil
 }
 
-// Committed is the last line of the tail's that has landed, nil before the first; it
-// holds once the tail has closed. It is set before the commit's ping.
+// Committed is the last line of the tail's that has landed, or that the writer left out
+// for a fill to read at a timestamp a replacement holds, nil before the first. It holds
+// once the tail has closed. It is set before the commit's ping.
 func (t *Tail) Committed() *Pos { return t.committed.Load() }
 
-// Commits is how many commits, each one transaction, have landed lines of the tail's.
-// It is raised before Committed is set.
+// Commits is how many commits, each one transaction, have moved Committed. It is raised
+// before Committed is set.
 func (t *Tail) Commits() uint64 { return t.commits.Load() }
 
 // Failed is closed once a write of the tail's lines has failed: the writer takes no

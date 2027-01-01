@@ -1297,6 +1297,18 @@ Example: `web-1` wrote `x` and `y` with one timestamp, 10:00:09.5. A page ended 
 node then rotated the log between the two, so the cluster serves `y` as the first line at
 10:00:09.5. The next page cannot join, and delivers `y` again, with a hole.
 
+**A tail can repeat a line at that timestamp with no hole.** A read that cannot join saves the
+timestamp's lines again, at the positions the cluster now serves. A tail that read them before
+the rotation holds them at their old positions, and the log file keeps those out while it holds
+what the read saved. Once its budget drops what the read saved, the file takes the tail's lines,
+and a line the file still holds can be saved twice. It is not detected. It needs a tail that
+still holds lines from before the rotation when the file drops the read.
+
+Example: `web-1` wrote `a`, `b` and `c` at 10:00:09.5, and the node rotated `a` away. A read
+saved `b` and `c` as the first and second line there, and the file dropped that read but kept
+the two lines under an older one. A tail then handed over `b` and `c` as the second and third
+line. The file holds `b`, `c`, `c`.
+
 #### G48. A timestamp split by a rotation
 
 **Two lines with one timestamp, on either side of a rotation, can lose a line in silence.**
@@ -1400,6 +1412,7 @@ the message gets its rest as a line at that part's time, as G49 says of a rest s
 | A hole lies just before a `Seen` line the grep rejects, or below a line an earlier page gave | The hole may be reported again, on another record or in a notice (G21) |
 | A traversal toward older lines, and a line written after it began | Nothing. A forward read or a new first page shows it (G12) |
 | Continuity was lost between two reads | A hole. A line may be repeated (G47) |
+| Continuity was lost at a timestamp, and the log file dropped the read that saved it again while a tail held its lines from before the rotation | Nothing. A line at that timestamp may be given twice (G47) |
 | The node rotated a log between two lines with one timestamp | Nothing. One of them may be lost (G48) |
 | The node rotated a log while a tail's follow was busy | Nothing. A file's lines may be missing or given twice (G50) |
 | A split message was written over a rotation, or while the other stream wrote | Nothing. Part of it may be given twice, or another message merged into it (G51) |
