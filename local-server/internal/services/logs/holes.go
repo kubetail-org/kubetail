@@ -24,6 +24,7 @@ import (
 
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstore"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logsync"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/refusal"
 )
 
@@ -86,6 +87,56 @@ func (r *reader) passLostGap(res *readerResult, g logstore.Gap) {
 		h = holeOver(r.at.TS, g.Before.TS)
 	}
 	r.passHole(res, h)
+}
+
+// unsavedEdge is the edge of a tail's reader that went live short of it (leaveEdge):
+// the log held a line there, which the caller has not been given. Only reading that
+// line pays it with no hole. Where the reader stands proves nothing, since a walk can
+// cross the edge without a line to show the stretch came.
+type unsavedEdge struct {
+	// line is the line at the edge. At an edge that is a moment it has no sum, and its
+	// place is the moment's start.
+	line logsync.PassedLine
+	// after is where the stretch owed starts: the reader's place when it went live, then
+	// the last line it read short of the edge.
+	after logstore.Pos
+	// onLine is whether after is a line the caller was given, past which the walk
+	// reports every hole it crosses.
+	onLine bool
+}
+
+// stretchTo is the hole over the stretch u owes, up to a line stamped before. From the
+// log's beginning, which has no time, it starts at the edge's own time.
+func (u *unsavedEdge) stretchTo(before int64) *logline.Gap {
+	after := u.after.TS
+	if u.after == logstore.Oldest {
+		after = u.line.Pos.TS
+	}
+	return holeOver(after, before)
+}
+
+// meetUnsaved settles the edge r went live short of (reader.unsaved) at l, a line read
+// going newer. A line short of the edge moves the stretch owed up to it. The edge's own
+// line pays it. Any other line at or past the edge carries the stretch as a hole: the
+// log lost the edge's line, or the walk crossed it with nothing to show the stretch
+// came. Past an edge that is a moment, a reader on a line owes the moment's hole alone,
+// since nothing shows the lines before and after the moment met (G37).
+func (r *reader) meetUnsaved(l logstore.Line) {
+	u := r.unsaved
+	if u == nil {
+		return
+	}
+	switch c := l.Pos.Compare(u.line.Pos); {
+	case c < 0:
+		u.after, u.onLine = l.Pos, true
+		return
+	case c == 0 && u.line.HasSum && logsync.PassedLineOf(l).Sum == u.line.Sum:
+	case !u.line.HasSum && u.onLine:
+		r.hole = joinHoles(r.hole, holeOver(u.line.Pos.TS, u.line.Pos.TS))
+	default:
+		r.hole = joinHoles(r.hole, u.stretchTo(l.TS))
+	}
+	r.unsaved = nil
 }
 
 // giveOwed gives the hole a reader going older owes, before it keeps a line stamped

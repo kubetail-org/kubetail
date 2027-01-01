@@ -220,13 +220,12 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
      and the grep alone as its keep. An instance is caught up when its reader stopped
      `Far` or `End` with every line it read on the page. A reader stopped `Replaced` panics
      until step 15.
-   - A reader that stops `Live` is short of its edge: a follow another tail started has yet
-     to save lines that may sort before another instance's. The page is then not sent, and
-     is read again after a commit on that reader's row. A reader whose stop excludes its
-     instance is not asked again: its result is kept for the page's next read. After
-     `edgeWait` with no commit the page is sent as it is, and the reader is caught up where
-     the follow stands (`tailReader.short`): it stands there, not at its edge, and the live
-     part sends what the follow saves later.
+   - A reader that stops `Live` with every line it read on the page is caught up: a follow
+     another tail started has yet to save the lines up to its edge. The reader drops its edge
+     and stands at its place in the cursor, and the live part sends what the follow saves
+     later. Those lines may be stamped before lines already sent. The reader keeps the edge
+     as a debt (`tailReader.unsaved`): one that stops before it names the stretch in a
+     `stream-skipped` notice (`sendHole`).
    - An instance that is caught up owes every hole its reader passed, one past the page's
      cut too.
    - `Handle.ProbeEdge` locates the instance again after its GETs, and probes again when

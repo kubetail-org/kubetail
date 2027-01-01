@@ -341,6 +341,9 @@ type pageStream struct {
 	unserved *unservedLog
 	// catchingUp is a stream of a tail's catch-up page (reader.catchingUp).
 	catchingUp bool
+	// edge is the line a tail's probe found at far, nil otherwise: the reader owes the
+	// stretch up to it until it reads it (reader.unsaved).
+	edge *logsync.PassedLine
 
 	padSyncer *logsync.Handle
 	padLimits *kubelet.Limits
@@ -477,6 +480,9 @@ func (pq *pageQuery) reader(ps pageStream, dir logline.Direction) *reader {
 	}
 	if dir == logline.Newer {
 		r.lookFrom = start.lookFrom()
+	}
+	if ps.edge != nil && dir == pq.cursor.dir {
+		r.unsaved = &unsavedEdge{line: *ps.edge, after: start.at, onLine: start.from != nil}
 	}
 	w := pq.cursor.window
 	if dir != pq.cursor.dir {

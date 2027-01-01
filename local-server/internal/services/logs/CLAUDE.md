@@ -162,11 +162,12 @@ owns the log store and is the cluster service's `CacheFileOwner`.
   the cursor with its `Until` and padding cleared. `Seen` merges in past the window too.
   Every stream, at open or joining later, starts at its `keyFor`.
 - **A tail asks for no previous log that finished before its start.** `NoNodes` refuses its open.
-- **A tail has one reader per instance** (`reader.go`). The request that serves it (`stream.ask`) is
-  worked out from the latest resolve, never kept.
-- **Live, no reader waits on another instance**: order holds within one alone. →
+- **A tail has one reader per instance** (`reader.go`). The request that serves it (`stream.ask`) comes
+  from the latest resolve, never kept.
+- **Catching up never waits for a follow to reach an edge.**
+- **Live, no reader waits on another instance**: order holds within one. →
   [ADR](../../../docs/adr/2027-01-01-send-a-tails-instances-as-they-are-read.md).
-- **A done reader stays done.** `readerState`'s table says what a reader owes in each state.
+- **A done reader stays done.** `readerState`'s table says what each state owes.
 - A reader ended by an error sends one `stream-skipped` notice a generation, unless
   waiting to start or gone. An unserved previous log is named when found
   (`nameUnserved`); the file's lines are still sent.

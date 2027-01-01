@@ -68,9 +68,6 @@ type settings struct {
 	// retry how long it waits to resolve again after the mirror could not answer.
 	settle time.Duration
 	retry  time.Duration
-	// edgeWait is how long catching up waits, with no commit, for a follow to save up
-	// to an instance's edge before it goes on from where the follow stands.
-	edgeWait time.Duration
 	// outageLimit is how long a tail tries a failing instance before it excludes it.
 	outageLimit time.Duration
 	// now is the clock a first page and a tail's start resolve at.
@@ -108,7 +105,6 @@ func New(clusters cluster.Service, dir string, ret logstore.Retention) *Service 
 			lookBytes:   ret.LookBytes,
 			settle:      250 * time.Millisecond,
 			retry:       time.Second,
-			edgeWait:    30 * time.Second,
 			outageLimit: 2 * time.Minute,
 			now:         time.Now,
 		},

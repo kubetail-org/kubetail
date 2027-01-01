@@ -53,8 +53,6 @@ func (s *scriptedSyncer) Cover(_ context.Context, d logsync.Demand) (logsync.Out
 
 func (s *scriptedSyncer) Walked() { s.walked++ }
 
-func (s *scriptedSyncer) FollowCommits() uint64 { return 0 }
-
 // noDemand is a syncer's answer in a test whose reader must demand nothing.
 func noDemand(t *testing.T) func(logsync.Demand) (logsync.Outcome, error) {
 	return func(d logsync.Demand) (logsync.Outcome, error) {
@@ -1707,12 +1705,10 @@ func TestAReaderGoingOlderEndsAtTheLogsBeginningAfterItsMarkIsEvicted(t *testing
 	assert.Empty(t, b.Requests())
 }
 
-// coverFunc is a coverer whose demands go to cover, and whose walks to h. Its follow's
-// commits are commits', or with none set, h's.
+// coverFunc is a coverer whose demands go to cover, and whose walks to h.
 type coverFunc struct {
-	h       *logsync.Handle
-	cover   func(context.Context, logsync.Demand) (logsync.Outcome, error)
-	commits func() uint64
+	h     *logsync.Handle
+	cover func(context.Context, logsync.Demand) (logsync.Outcome, error)
 }
 
 func (c coverFunc) Cover(ctx context.Context, d logsync.Demand) (logsync.Outcome, error) {
@@ -1720,13 +1716,6 @@ func (c coverFunc) Cover(ctx context.Context, d logsync.Demand) (logsync.Outcome
 }
 
 func (c coverFunc) Walked() { c.h.Walked() }
-
-func (c coverFunc) FollowCommits() uint64 {
-	if c.commits != nil {
-		return c.commits()
-	}
-	return c.h.FollowCommits()
-}
 
 // evictingFile is a file with web-1's app filed in it, kept to a budget of budget
 // bytes, and the row's id. With none, its sweep evicts every chunk.

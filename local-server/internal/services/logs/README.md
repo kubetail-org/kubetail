@@ -118,7 +118,7 @@ container, named here by its pod:
 - **Paging** rebuilds history in timestamp order. A page is a slice of the lines of every
   instance in the view, merged by timestamp.
 - **Catching up** is the first part of a tail. It is paging, from each instance's position up
-  to the instance's newest line when the tail opened.
+  to the instance's newest line when the tail opened, or as far as a shared follow has saved.
 - **Live tailing** is the rest of a tail. It sends each line as it arrives, and does not sort
   the lines of different containers against each other.
 
@@ -1045,14 +1045,19 @@ Example: a tail from a page's `Follow` takes the page's scope and ignores its `U
 
 - An instance's line is either up to its edge or past it, so it is sent in one part only.
   Nothing is skipped or repeated where the two parts meet. G21, G45, G47 and G50 state the
-  exceptions: a rotation between finding the edge and going live can drop lines, and the first
-  live line then carries a hole. Past an edge that is a time alone, the first live line carries a
-  hole too, since nothing shows the two parts met.
+  exceptions: a rotation after the edge is found can drop lines up to it. Until the edge's own
+  line is read, the first line at the edge or past it then carries a hole, or a notice names
+  the stretch. Past an edge that is a time alone, the first live line carries a hole too, since
+  nothing shows the two parts met.
 - An instance whose follow another tail opened is caught up only as far as that follow has
-  saved. When the follow saves nothing more for about 30 seconds (a target) short of the edge,
-  catching up goes on without the rest. A line the follow saves again, after the file evicted
-  it, counts as saved. The lines the follow saves later are sent live, each once, and may be
-  stamped before lines already sent.
+  saved, though that is short of its edge. Catching up does not wait for the rest. The lines
+  the follow saves later are sent live, each once, and may be stamped before lines already sent.
+  If the log loses them before the follow saves them, the next line carries the stretch as a
+  hole. If the tail can never send them, as when the pod is deleted first, a `stream-skipped`
+  notice names the stretch up to the edge (G21), unless the instance is excluded (G40). Past an
+  edge that is a time alone, the first line at or past that time carries a hole too.
+- A tail that ends while catching up sends what the file holds past each instance's place. It
+  names in a `stream-skipped` notice the stretch up to an edge it did not reach (G21, G42).
 - No frame marks the change from catching up to live.
 - A line written past an instance's edge never adds to catching up: an edge does not move. So
   a tail whose reads and whose caller keep going reaches live delivery, however fast a
@@ -1417,6 +1422,7 @@ the message gets its rest as a line at that part's time, as G49 says of a rest s
 | The node's clock was set back between two instances of one container | Nothing. A page interleaves them by timestamp, and each record names its instance (G14) |
 | A live tail sent a container's later instance before the last lines of its earlier one | Nothing more. Each record names its instance (G15) |
 | Across a clock set back, two instances of one container wrote the same message at the same timestamp, in the same place among the lines stamped then, and the node rotated the later copy away | Nothing. Pages going newer can stop at the same place each time, and a live reader can keep trying (G14) |
+| A tail opened on an instance before the follow of another tail had saved up to its edge | Nothing when the rest is sent live, stamped before lines already sent (G37). A `stream-skipped` notice for the stretch up to the edge when the tail can never send it, as when the pod is deleted first (G21) |
 | A pod joined a tail that started from now, on a node whose clock disagrees with the user's machine's | Nothing. It is read from a slightly different moment (G39) |
 | A tail that started from now is resumed, and an instance had sent nothing | Nothing. The new tail reads that instance from a slightly different place (G43) |
 | A container sends lines slowly | Nothing. The page takes as long as the container keeps sending (G24) |

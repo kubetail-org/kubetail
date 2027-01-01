@@ -33,7 +33,6 @@ import (
 type coverer interface {
 	Cover(ctx context.Context, d logsync.Demand) (logsync.Outcome, error)
 	Walked()
-	FollowCommits() uint64
 }
 
 // lineReader is what a page reads one stream's lines through: a reader, or a script in
@@ -89,6 +88,10 @@ type reader struct {
 	// entered is the replaced timestamps a walk going newer entered from outside, whose
 	// holes the reader owes once it reads a line at or past them (reachReplaced).
 	entered []int64
+	// unsaved is the edge of a tail's reader that went live short of it, nil for any
+	// other. A line read settles it (meetUnsaved); a reader that stops first owes its
+	// stretch in a notice (tail.sendHole).
+	unsaved *unsavedEdge
 	// lookBytes is what one look for a hole may read.
 	lookBytes int64
 	// lookFrom is where the reader's first call looks back from, going newer, for the
@@ -200,6 +203,8 @@ type readerResult struct {
 	// replaced is the call giving a replaced timestamp again. Its lines then stand in
 	// place of the position the reader came with, which names a line that is gone.
 	replaced bool
+	// owesEdge is whether the reader still owes the line at its edge (reader.unsaved).
+	owesEdge bool
 }
 
 // next is up to n lines the caller's test keeps, and why the walk stopped. It walks the
@@ -229,14 +234,20 @@ type readerResult struct {
 // the hole goes to the last line the call kept.
 func (r *reader) next(ctx context.Context, n int) (readerResult, error) {
 	at, from, proved, hole, lookFrom, entered := r.at, r.from, r.proved, r.hole, r.lookFrom, slices.Clone(r.entered)
+	unsaved := r.unsaved
+	if unsaved != nil {
+		// meetUnsaved moves the stretch's start in place.
+		unsaved = new(*unsaved)
+	}
 	res, err := r.walkAndLook(ctx, n)
 	if err != nil {
 		// A call that fails hands out no line, so the reader stays where it stood, with
-		// the ranges, the holes and the look it was owed, and no range a demand of this
-		// call proved.
-		r.at, r.from, r.proved, r.hole, r.lookFrom, r.entered = at, from, proved, hole, lookFrom, entered
+		// the ranges, the holes, the look and the edge it was owed, and no range a
+		// demand of this call proved.
+		r.at, r.from, r.proved, r.hole, r.lookFrom, r.entered, r.unsaved = at, from, proved, hole, lookFrom, entered, unsaved
 		return readerResult{}, err
 	}
+	res.owesEdge = r.unsaved != nil
 	return res, nil
 }
 
@@ -794,6 +805,7 @@ func (r *reader) readTo(rd logstore.Reader, to logstore.Pos, n int, res *readerR
 	err := rd.Lines(r.row, r.at, to, func(l logstore.Line) bool {
 		last, read = l, true
 		r.reachReplaced(l.TS)
+		r.meetUnsaved(l)
 		if res.first == nil {
 			res.first = new(logsync.PassedLineOf(l))
 		}

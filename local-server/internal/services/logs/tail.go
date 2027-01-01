@@ -35,9 +35,9 @@ import (
 
 // TailFromCursor streams req's lines on cluster id as they are written, from req's
 // start. It first catches up: each instance's lines up to its edge, the newest finished
-// line its log held when the tail opened, sent in time order as pages. It then sends
-// each line past its instance's edge as it is saved: in log order within an instance,
-// and in no order between two. A line is sent once. A failing instance is tried, then
+// line its log held when the tail opened, or as far as a follow another tail shares has
+// saved, sent in time order as pages. It then sends each later line of an instance as it
+// is saved: in log order within an instance, and in no order between two. A line is sent once. A failing instance is tried, then
 // excluded, and the tail goes on. An ending the user can read is an Ended frame; a
 // cancel ends it with no frame and no error.
 func (s *Service) TailFromCursor(ctx context.Context, id cluster.ClusterID, req TailRequest) (resp TailResponse, err error) {
@@ -449,10 +449,10 @@ func (t *tail) run(ctx context.Context, out chan<- TailFrame) error {
 }
 
 // startFollows holds each reading instance's follow open from its edge
-// (logsync.Handle.Follow), or from its log's beginning with none, once catching up has
-// stood its reader there: the follow saves the lines past the edge, which the live part
-// sends. A follow another tail holds is joined. A previous log the cluster no longer
-// serves has none.
+// (logsync.Handle.Follow), or with none from the newest line the file holds of it or its
+// log's beginning, once catching up has stood its reader: the follow saves the lines past
+// there, which the live part sends. A follow another tail holds is joined. A previous log
+// the cluster no longer serves has none.
 func (t *tail) startFollows(ctx context.Context) error {
 	for tr := range t.readers() {
 		if tr.state != readerReading || tr.r.unserved != nil {
@@ -535,15 +535,20 @@ func (t *tail) markUnserved(ctx context.Context, tr *tailReader, cause error) er
 	})
 }
 
-// sendHole sends the hole tr passed that no line of it will carry, as a
-// stream-skipped notice.
+// sendHole sends the hole no line of tr will carry, as a stream-skipped notice: one it
+// passed, and the stretch from its place up to an edge it went live short of
+// (reader.unsaved), as one. It is called once tr sends no more.
 func (t *tail) sendHole(ctx context.Context, out chan<- TailFrame, tr *tailReader) error {
-	h := tr.r.hole
+	r := tr.r
+	h := r.hole
+	if u := r.unsaved; u != nil {
+		h = joinHoles(h, u.stretchTo(u.line.Pos.TS))
+	}
+	r.hole, r.unsaved = nil, nil
 	if h == nil {
 		return nil
 	}
-	tr.r.hole = nil
-	notice := holeNotice(tr.r.st.lineKey(), *h)
+	notice := holeNotice(r.st.lineKey(), *h)
 	return sendTailFrame(ctx, out, TailFrame{Notice: &notice})
 }
 
