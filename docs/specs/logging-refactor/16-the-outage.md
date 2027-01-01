@@ -90,7 +90,7 @@ A tail follows the rules of [step 8](8-failures.md#3-an-exclusion), with these o
 | A container has not started | Waits for it, and says nothing |
 | A quiet connection closed with no error | Opens it again, and says nothing |
 | A finished container | Reads it to its end once |
-| An earlier instance that holds up a later one | Waits for it. Its own outage excludes it, and the later one goes on (step 15) |
+| An earlier instance that fails while a later one runs | Sends the later one's lines meanwhile. Its own outage excludes the earlier one (step 15) |
 
 ### 4. What ends a tail
 
@@ -224,14 +224,12 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
      `Replaced` does (`reader.catchingUp`), and the live part reads on.
    - A previous log's follow that ends `stream-skipped` excludes nothing: the tail names the
      log at once, and once the follow has ended gives it back and reads the file's lines to
-     the end (`followUnserved`), so the container's next instance gets its turn.
-   - `tail.exclude` queues the reader for its container's turn (`readerLeaving`). There
-     `sendLeaving` sends what the file holds of the instance, a notice for a hole no line
-     carried, then the `stream-excluded` notice, and the reader is `readerExcluded`. An
-     instance behind an earlier one waits for that turn, so lines stay in restart order and
-     none is lost. A tail that ends, or a reconcile that sees the pod deleted, sends all three
-     first. A pod that leaves the view another way sends the `stream-excluded` notice alone
-     (G39).
+     the end (`followUnserved`).
+   - `tail.exclude` queues the reader for a turn (`readerLeaving`). There `sendLeaving` sends what
+     the file holds of the instance, a notice for a hole no line carried, then the
+     `stream-excluded` notice, and the reader is `readerExcluded`. A tail that ends, or a
+     reconcile that sees the pod deleted, sends all three first. A pod that leaves the view
+     another way sends the `stream-excluded` notice alone (G39).
    - An excluded reader's lines wait in one place, `tail.drain`, for one signal
      (`tail.settle`): its cancelled demand has returned, its follow has ended where a failure
      ended it, and the file's writer has written every batch it was handed
@@ -246,9 +244,8 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
      only once its reads have settled, and the loop goes on with every other reader
      meanwhile. A demand hands its answer to the loop before it counts as returned, so the
      loop has taken it by then. A reconcile that sees the pod deleted while the reads
-     settle leaves the reader, and each later instance of its container, to its turn, so
-     lines keep restart order; the reader keeps the deletion, which the mirror may forget
-     first (`tailReader.podDeleted`). A pod that leaves the view another way sends its
+     settle leaves the reader to its turn; the reader keeps the deletion, which the mirror
+     may forget first (`tailReader.podDeleted`). A pod that leaves the view another way sends its
      notice at once, without waiting.
    - An ending is what the tail knew when it began to end. It reports every refusal and
      exclusion met by then, and the answer of each piece of work still out, as the work

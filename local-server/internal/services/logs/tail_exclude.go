@@ -22,13 +22,11 @@ import (
 
 // exclude takes tr's instance out of the live tail by e. The reader asks the cluster
 // nothing more (quiet), so the tail reads the instance no more, even once it works. It
-// keeps its handle, and queues for its container's turn, where what is left of it goes
-// out (sendLeaving): behind an earlier instance it waits as any reader does, so lines
-// stay in restart order and none is lost. Its reads may still be saving lines: it
-// queues once they have settled (settle), and the loop goes on with the others
-// meanwhile. It keeps its follow until its turn, so a fatal failure the follow meets
-// meanwhile still ends the tail. A restart of the container is another instance,
-// which the view's next resolve reads (G28, G29).
+// keeps its handle, and queues for a turn, where what is left of it goes out
+// (sendLeaving). Its reads may still be saving lines: it queues once they have settled
+// (settle), and the loop goes on with the others meanwhile. It keeps its follow until
+// its turn, so a fatal failure the follow meets meanwhile still ends the tail. A restart
+// of the container is another instance, which the view's next resolve reads (G28, G29).
 func (t *tail) exclude(ctx context.Context, tr *tailReader, e Exclusion) {
 	demandDone := tr.demandDone
 	following := t.quiet(tr, readerLeaving)
@@ -101,30 +99,27 @@ func (t *tail) awaitSaved(ctx context.Context, following *logsync.Following, dem
 	_ = t.reg.Settle(ctx)
 }
 
-// sendLeaving sends what is left of tr, which the live part reads no more
-// (readerLeaving): with lines, the lines the file holds of it once its reads have
-// settled and a notice for a hole no line carried (drain), then, for an excluded
-// instance, the stream-excluded notice, which carries the exclusion since a tail hands
-// out no cursor. The notice goes last: a caller drops the instance's lines from it on
-// (G32). The reader is then excluded, or left as one whose pod is deleted, and the
-// turn passes on.
-func (t *tail) sendLeaving(ctx context.Context, out chan<- TailFrame, tr *tailReader, lines bool) error {
-	if lines {
-		if err := t.waitSettled(ctx, tr); err != nil {
-			return err
-		}
-		to, err := t.drainBound(ctx, tr)
-		if err != nil {
-			return err
-		}
-		if err := t.drainTo(ctx, out, tr, to); err != nil {
-			return err
-		}
+// sendLeaving sends what is left of tr, whose instance is excluded (readerLeaving): the
+// lines the file holds of it once its reads have settled, a notice for a hole no line
+// carried (drainTo), then its exclusion (sendExclusion). The exclusion goes last: a
+// caller drops the instance's lines from it on (G32).
+func (t *tail) sendLeaving(ctx context.Context, out chan<- TailFrame, tr *tailReader) error {
+	if err := t.waitSettled(ctx, tr); err != nil {
+		return err
 	}
-	if !tr.excluded() {
-		t.leave(tr)
-		return nil
+	to, err := t.drainBound(ctx, tr)
+	if err != nil {
+		return err
 	}
+	if err := t.drainTo(ctx, out, tr, to); err != nil {
+		return err
+	}
+	return t.sendExclusion(ctx, out, tr)
+}
+
+// sendExclusion stops tr, whose instance is excluded, and sends the stream-excluded
+// notice, which carries the exclusion since a tail hands out no cursor.
+func (t *tail) sendExclusion(ctx context.Context, out chan<- TailFrame, tr *tailReader) error {
 	t.stop(tr, readerExcluded)
 	return sendTailFrame(ctx, out, TailFrame{Notice: new(excludedNotice(tr.exclusion))})
 }

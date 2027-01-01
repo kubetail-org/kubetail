@@ -611,6 +611,29 @@ func containerID(uid, name string, instance int) string {
 	return fmt.Sprintf("containerd://%s-%s-%d", uid, name, instance)
 }
 
+// appInstance is the key of the instance-th instance of pod's app container, in prod.
+func appInstance(pod string, instance int) InstanceKey {
+	return InstanceKey{Namespace: "prod", PodName: pod, ContainerName: "app", ContainerID: containerID("uid-"+pod, "app", instance)}
+}
+
+// web1A and web1B are the instances of web-1's app before and after its first restart,
+// and web2A web-2's first.
+var web1A, web1B, web2A = appInstance("web-1", 0), appInstance("web-1", 1), appInstance("web-2", 0)
+
+// tailReaderOf is tl's reader of the instance key.
+func tailReaderOf(t *testing.T, tl *tail, key InstanceKey) *tailReader {
+	t.Helper()
+	tr := tl.byKey[key]
+	require.NotNil(t, tr, "no reader of %v", key)
+	return tr
+}
+
+// secondsOfInstance is the seconds of records' lines of the instance key, in the order
+// they came.
+func secondsOfInstance(records []logline.Record, key InstanceKey) []int {
+	return secondsOf(slices.DeleteFunc(slices.Clone(records), func(rec logline.Record) bool { return rec.ContainerID != key.ContainerID }))
+}
+
 // withInit is body, a pod, with a terminated init container named name.
 func withInit(body map[string]any, name string) map[string]any {
 	body["spec"].(map[string]any)["initContainers"] = []any{map[string]any{"name": name, "image": name + ":1"}}

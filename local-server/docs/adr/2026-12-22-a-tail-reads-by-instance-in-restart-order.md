@@ -2,7 +2,7 @@
 title: A tail reads by instance, in restart order
 date: 2026-12-22
 scope: local-server
-status: Accepted
+status: Superseded by [send-a-tails-instances-as-they-are-read](2027-01-01-send-a-tails-instances-as-they-are-read.md)
 ---
 
 # A tail reads by instance, in restart order

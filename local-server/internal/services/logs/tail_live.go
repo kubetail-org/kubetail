@@ -81,22 +81,16 @@ func (t *tail) walkBatch(ctx context.Context, tr *tailReader) (readerResult, *lo
 	return tr.r.walkOn(ctx, t.batch)
 }
 
-// takeTurn has tr, a reader with a walk to make, walk and send (walkAndSend) when its
-// container's turn is its own (instances.turn), and holds it when the turn is an
-// earlier instance's, until that one stops reading (stop). An excluded reader sends
-// what is left of its instance instead (sendLeaving).
+// takeTurn has tr, the first reader queued, walk and send (walkAndSend). An excluded
+// reader sends what is left of its instance instead (sendLeaving).
 func (t *tail) takeTurn(ctx context.Context, out chan<- TailFrame, tr *tailReader) error {
 	// The row's ping of a follow's end can come before the follow's own. A reader
 	// excluded here is queued for its turn.
 	if excluded, err := t.followEnded(ctx, out, tr); excluded || err != nil {
 		return err
 	}
-	switch {
-	case t.instancesOf(tr).turn() != tr:
-		tr.held = true
-		return nil
-	case tr.state == readerLeaving:
-		return t.sendLeaving(ctx, out, tr, true)
+	if tr.state == readerLeaving {
+		return t.sendLeaving(ctx, out, tr)
 	}
 	return t.walkAndSend(ctx, out, tr)
 }
@@ -119,38 +113,11 @@ func (t *tail) walkAgain(tr *tailReader) {
 	t.wake(tr)
 }
 
-// holding is whether a reader is held for an earlier instance of its container.
-func (t *tail) holding() bool {
-	for tr := range t.readers() {
-		if tr.held {
-			return true
-		}
-	}
-	return false
-}
-
-// wakeTurns wakes the reader each held reader waits for. It asks for its instance's
-// lines again, so no wake that failed to come holds a later instance for good. It
-// drops no line and stops no reader.
-func (t *tail) wakeTurns() {
-	for _, in := range t.containers {
-		if tr := in.turn(); tr != nil && tr.state == readerReading && in.holds() {
-			t.wake(tr)
-		}
-	}
-}
-
-// instancesOf is the readers of tr's container.
-func (t *tail) instancesOf(tr *tailReader) *instances {
-	st := tr.r.st
-	return t.containers[podContainer{podUID: st.gen.uid, container: st.key.ContainerName}]
-}
-
 // stop has tr send no more, as state: read to its end, excluded, or left the view. It
 // is the one way a reader stops once the tail is live. The reader asks the cluster
 // nothing more (quiet), and the tail gives back its follow and its handle. A joining
 // reader's handle is its ask's answer to give back (followed). The reader keeps its
-// place. Then the held reader of its container whose turn has come walks next.
+// place.
 func (t *tail) stop(tr *tailReader, state readerState) {
 	handle := tr.syncer
 	if tr.state == readerJoining {
@@ -158,9 +125,6 @@ func (t *tail) stop(tr *tailReader, state readerState) {
 	}
 	t.release(t.quiet(tr, state), handle)
 	tr.liveState, tr.r.syncer = liveState{}, nil
-	if next := t.instancesOf(tr).release(); next != nil {
-		t.ready = append(t.ready, next)
-	}
 }
 
 // quiet has tr, now in state, ask the cluster nothing more: its demand or its ask for
@@ -206,9 +170,6 @@ func (t *tail) share() {
 // after it share it, and one reconcile follows. While the view is unresolved, no reader
 // takes a turn.
 //
-// A container's readers take their turns in restart order (takeTurn): a later
-// instance's is held until the earlier ones stop reading.
-//
 // The loop holds the clock of each instance whose follow fails (observeFollow), or
 // with no follow trying, whose demands fail (outageFailed): one whose tries fail for
 // settings.outageLimit is excluded, and the tail goes on with the others.
@@ -229,7 +190,7 @@ func (t *tail) live(ctx context.Context, out chan<- TailFrame) error {
 			tr.unlisten()
 		}
 	}()
-	// Lines of different containers are not sorted against each other, so the readers
+	// Lines of different instances are not sorted against each other, so the readers
 	// start in any order. Every reading reader listens, whether it walks now or not, so
 	// none is left with nothing to wake it.
 	for tr := range t.readers() {
@@ -251,17 +212,11 @@ func (t *tail) live(ctx context.Context, out chan<- TailFrame) error {
 	// turns and events share one select and neither starves the other.
 	turn := make(chan struct{})
 	close(turn)
-	// recheck is the wait to wake the readers that hold others up (wakeTurns), nil
-	// while none is held.
-	var recheck <-chan time.Time
 	// due is the wait for the readers' next wake (nextWake), nil while none asks, and
 	// dueAt its time: a pass makes a new wait only when the time moves.
 	var dueAt time.Time
 	var due <-chan time.Time
 	for {
-		if recheck == nil && t.holding() {
-			recheck = time.After(t.heldWait)
-		}
 		var turns <-chan struct{}
 		if len(t.ready) > 0 && t.retry == nil {
 			turns = turn
@@ -322,9 +277,6 @@ func (t *tail) live(ctx context.Context, out chan<- TailFrame) error {
 			if err := t.end(ctx, out, t.reconcile(ctx, out)); err != nil {
 				return err
 			}
-		case <-recheck:
-			recheck = nil
-			t.wakeTurns()
 		case w := <-t.view.ended:
 			return watchEnd(ctx, w)
 		case <-turns:
@@ -334,7 +286,7 @@ func (t *tail) live(ctx context.Context, out chan<- TailFrame) error {
 				return err
 			}
 			// A reader with more to send goes to the back of the queue.
-			if tr.ready() && !tr.held {
+			if tr.ready() {
 				t.ready = append(t.ready, tr)
 			}
 		}
@@ -457,7 +409,7 @@ func (t *tail) followEnded(ctx context.Context, out chan<- TailFrame, tr *tailRe
 // cluster no longer serves its previous log: the file's lines are all there is of it
 // (G22). The tail names the log at once, so a reader that ends first leaves it named.
 // Once the follow has ended, its lines saved, the reader walks them to the end, its
-// every gap lost, so the container's next instance gets its turn.
+// every gap lost.
 func (t *tail) followUnserved(ctx context.Context, out chan<- TailFrame, tr *tailReader, s logsync.FollowState) error {
 	u := &unservedLog{at: tr.r.at, cause: s.EndedBy}
 	if !tr.named {

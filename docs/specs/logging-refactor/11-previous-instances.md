@@ -341,4 +341,4 @@ Built in this order, top down. Each is one PR into `wip/logging-refactor`.
 
 ## What still panics
 
-- A tail's readers in restart order (step 15).
+- A tail's reader per instance (step 15).

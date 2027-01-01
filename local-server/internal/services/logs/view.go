@@ -202,12 +202,11 @@ func (t *tail) retryResolve(err error) error {
 // (sendDeleted). A reader whose pod's deletion the mirror records sends to out what the
 // file holds of it (drain) before it leaves, whatever source led to it. A pod that
 // left another way, as by its node leaving a filter, may come back: its reader stops.
-// An excluded reader still to take its turn sends its notice as it leaves, after its
-// lines where its pod is deleted (sendLeaving); a deleted one whose reads still settle
-// sends them at its turn.
-// A reader the resolve does not show, done or not, counts for no source meanwhile
-// (viewEnding). A resolve the mirror could not answer leaves the readers as they are
-// (retryResolve).
+// An excluded reader still to take its turn sends its notice as it leaves
+// (sendExclusion), after its lines where its pod is deleted (sendLeaving); a deleted
+// one whose reads still settle sends them at its turn. A reader the resolve does not
+// show, done or not, counts for no source meanwhile (viewEnding). A resolve the mirror
+// could not answer leaves the readers as they are (retryResolve).
 //
 // A reader of an instance that joined starts from the tail's start (startOf): its
 // place in the start cursor, Seen's included, or else the window's Since, the
@@ -237,16 +236,13 @@ func (t *tail) reconcile(ctx context.Context, out chan<- TailFrame) error {
 	if err != nil {
 		return err
 	}
-	// left is each reader the resolve has not shown.
-	left := map[InstanceKey]*tailReader{}
-	for tr := range t.readers() {
-		left[keyOf(tr.r.st)] = tr
-	}
+	// unseen is each reader the resolve has not shown.
+	unseen := maps.Clone(t.byKey)
 	// joined is each reader that reads anew or again.
 	var joined []*tailReader
 	for i, st := range resolved.streams {
-		tr := left[keyOf(st)]
-		delete(left, keyOf(st))
+		tr := unseen[keyOf(st)]
+		delete(unseen, keyOf(st))
 		switch {
 		case tr == nil:
 			tr = t.newReader(st, ids[i])
@@ -274,30 +270,27 @@ func (t *tail) reconcile(ctx context.Context, out chan<- TailFrame) error {
 			}
 		}
 	}
+	left := slices.DeleteFunc(t.sortedReaders(), func(tr *tailReader) bool { return unseen[keyOf(tr.r.st)] == nil })
 	// An instance the view does not show is no source's, whatever its reader's state,
 	// until a resolve shows it again (stay).
 	for _, tr := range left {
 		tr.r.st.sources = nil
 	}
-	// In restart order: a later instance's held lines follow an earlier one's.
-	for tr := range t.readers() {
-		if left[keyOf(tr.r.st)] != tr {
-			continue
-		}
+	for _, tr := range left {
 		// The follow's end is acted on before the reader lets the follow go.
 		if _, err := t.followEnded(ctx, out, tr); err != nil {
 			return err
 		}
 		switch {
-		case tr.podDeleted && (tr.settling || t.instancesOf(tr).turn() != tr):
-			// Its reads, or an earlier instance's, still settle: its lines go out at its
-			// turn, in restart order.
-			if err := t.awaitTurn(tr); err != nil { // coverage:ignore the registry closes between the rows and the handles only in a race
-				return err
-			}
+		case tr.podDeleted && tr.settling:
+			// Its reads still settle: its lines go out once they have (takeSettle).
 		case tr.state == readerLeaving:
 			// A pod that only left the view sends no more lines (G39).
-			if err := t.sendLeaving(ctx, out, tr, tr.podDeleted); err != nil {
+			send := t.sendExclusion
+			if tr.podDeleted {
+				send = t.sendLeaving
+			}
+			if err := send(ctx, out, tr); err != nil {
 				return err
 			}
 		case tr.active():
@@ -340,7 +333,7 @@ func (t *tail) stay(tr *tailReader, st stream) {
 // a reader kept for its next line is a stream-skipped notice to out. A pod the mirror
 // holds keeps its readers, which read on when it joins again. A mirror that cannot say
 // keeps them until the next reconcile.
-func (t *tail) retire(ctx context.Context, out chan<- TailFrame, cacheID cluster.ClusterCacheID, left map[InstanceKey]*tailReader) error {
+func (t *tail) retire(ctx context.Context, out chan<- TailFrame, cacheID cluster.ClusterCacheID, left []*tailReader) error {
 	if len(left) == 0 {
 		return nil
 	}
@@ -359,31 +352,22 @@ func (t *tail) retire(ctx context.Context, out chan<- TailFrame, cacheID cluster
 		if err := t.sendHole(ctx, out, tr); err != nil { // coverage:ignore only a cancel between the resolve and the notice
 			return err
 		}
-		pc := podContainer{podUID: tr.r.st.gen.uid, container: tr.r.st.key.ContainerName}
-		in := t.containers[pc]
-		in.readers = slices.DeleteFunc(in.readers, func(r *tailReader) bool { return r == tr })
-		if len(in.readers) == 0 {
-			delete(t.containers, pc)
-		}
+		delete(t.byKey, keyOf(tr.r.st))
 		t.release(tr.following, tr.syncer)
 		tr.following, tr.syncer, tr.r.syncer = nil, nil, nil
 	}
 	return nil
 }
 
-// add files tr, a reader new to the tail, among its container's in restart order
-// (instances.join). It is done when the tail does not read its instance of streams,
-// the view: skipped where the tail is past it (past), else excluded where the start
-// excludes it. An instance the tail is past is skipped whatever excludes it, so it
-// counts toward no ending (viewEnding). Either way the reader keeps the hole the start
-// owes its instance, which the tail names as it ends.
+// add files tr, a reader new to the tail, by its instance. It is done when the tail
+// does not read its instance of streams, the view: skipped where the tail is past it
+// (past), else excluded where the start excludes it. An instance the tail is past is
+// skipped whatever excludes it, so it counts toward no ending (viewEnding). Either way
+// the reader keeps the hole the start owes its instance, which the tail names as it
+// ends.
 func (t *tail) add(tr *tailReader, streams []stream) {
 	st := tr.r.st
-	pc := podContainer{podUID: st.gen.uid, container: st.key.ContainerName}
-	if t.containers[pc] == nil {
-		t.containers[pc] = &instances{}
-	}
-	t.containers[pc].join(tr)
+	t.byKey[keyOf(st)] = tr
 	hole := t.start.startOf(st).hole
 	e, excluded := t.start.exclusionOf(st)
 	switch {
@@ -505,13 +489,11 @@ func (t *tail) followed(ctx context.Context, out chan<- TailFrame, a followAnswe
 // following, its follow, where a refusal ended the follow as it would exclude a reader
 // that reads (followEnded): the view would otherwise read the instance again when it
 // comes back. An instance out of the view sends no more lines (G39), so its
-// stream-excluded notice goes alone, and may follow a later instance's lines: it names
-// only its own instance's. One whose pod is deleted, with lines still to send
-// (readerLeaving), sends the notice after them, at its turn (sendLeaving).
+// stream-excluded notice goes alone. One whose pod is deleted sent its lines as it left
+// (reconcile).
 func (t *tail) excludeLeft(ctx context.Context, out chan<- TailFrame, tr *tailReader, following *logsync.Following) error {
 	// A reader excluded since keeps its exclusion: the answer is older.
-	leftOrDeleted := tr.state == readerLeft || tr.state == readerLeaving && !tr.excluded()
-	if !leftOrDeleted || following == nil {
+	if tr.state != readerLeft || following == nil {
 		return nil
 	}
 	cause := following.State().EndedBy
@@ -521,34 +503,9 @@ func (t *tail) excludeLeft(ctx context.Context, out chan<- TailFrame, tr *tailRe
 	switch failureOf(cause) {
 	case failureExcludes, failureRetryable:
 		tr.exclusion = readExclusion(tr.r.st, cause)
-		if tr.state == readerLeaving {
-			return nil
-		}
 		tr.state = readerExcluded
 		return sendTailFrame(ctx, out, TailFrame{Notice: new(excludedNotice(tr.exclusion))})
 	}
-	return nil
-}
-
-// awaitTurn has tr, whose pod is deleted, send what is left of its instance at its
-// turn (takeTurn). A reader that reads or joins asks the cluster nothing more and
-// shares no demand's bytes (readerLeaving). One already leaving waits as it is.
-func (t *tail) awaitTurn(tr *tailReader) error {
-	switch tr.state {
-	case readerReading:
-		t.release(t.quiet(tr, readerLeaving), nil)
-	case readerJoining:
-		// Its ask for a follow is cancelled, and the ask's answer gives back the follow
-		// and the handle (followed): the drain walks with a handle of its own.
-		t.quiet(tr, readerLeaving)
-		tr.syncer, tr.r.syncer = nil, nil
-		if err := t.take(tr); err != nil { // coverage:ignore the registry closes between the rows and the handles only in a race
-			return err
-		}
-	default:
-		return nil
-	}
-	tr.held = true
 	return nil
 }
 
