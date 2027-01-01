@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"math"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -2252,6 +2253,29 @@ func TestAReaderGivesAReplacedTimestampAgain(t *testing.T) {
 			assert.Nil(t, res.hole)
 		})
 	}
+}
+
+// A reader going older gives every line of a replaced timestamp whose replacement was
+// cut into two chunks: it starts past the newer chunk's last line.
+func TestAReaderGoingOlderGivesAReplacedTimestampCutIntoTwoChunks(t *testing.T) {
+	t.Parallel()
+	five := 5 * time.Second
+	b := logstore.Line{Pos: posAt(five), Message: strings.Repeat("b", int(testRetention.ChunkBytes))}
+	c := logstore.Line{TS: b.TS, Ord: 1, Message: "c"}
+	file, row := readerFile(t)
+	_, err := file.Write(t.Context(), []logstore.Fill{{Stream: row, Lines: []logstore.Line{b, c}, Replace: true}}, false)
+	require.NoError(t, err)
+	// The reader's line was at ordinal 2 before the rotation.
+	from := logsync.PassedLine{Pos: logstore.Pos{TS: c.TS, Ord: 2}}
+	r := web1OlderReader(file, row, &scriptedSyncer{cover: noDemand(t)}, from.Pos)
+	r.from = &from
+
+	res, err := r.next(t.Context(), 2)
+	require.NoError(t, err)
+
+	bRecord := withHole(line("web-1", "app", five, b.Message), gapOf(five, five))
+	assert.Equal(t, []logline.Record{nth("web-1", "app", five, 1, "c"), bRecord}, res.records)
+	assert.True(t, res.replaced)
 }
 
 // A reader that walks into a timestamp a read replaced from outside it owes the
