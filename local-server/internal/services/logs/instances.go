@@ -37,6 +37,8 @@ import (
 //	  the follow and handle its ask holds         followed, readLive
 //	Reading (readerReading)
 //	  its place, and the lines past it            walkAndSend               G38
+//	  the lines up to an edge it went live short
+//	  of, or the stretch in a notice              walkAndSend, sendHole     G21, G37
 //	  a hole, on the next line it sends           reader.readTo             G21
 //	  a hole no line carries, in a notice         sendHole                  G21
 //	  a look at its follow's failure              followEnded               G40, G42
@@ -56,6 +58,8 @@ import (
 //	  shared follow saves on                      exclude (stop), drain     G29
 //	  the hole of one the tail never read live,
 //	  in a notice                                 retire, end (sendHole)    G21
+//	  nothing for an edge it went live short of:
+//	  its stream-excluded notice reports it       exclude                   G40
 //	  the exclusion, though it leaves the view    reconcile (stay), retire  G29
 //	  its part in how the tail ends               viewEnding                G42
 //	Pod deleted (podDeleted)
@@ -73,6 +77,9 @@ import (
 //	  its demand and its join, cancelled          stop
 //	  its follow and its handle, given back       release
 //	  a fatal failure its follow has met          release (keepFatal)       G42
+//
+// A hole paid by sendHole includes the stretch up to an edge the reader went live short
+// of, whose line it has not read (reader.unsaved).
 //
 // An instance excluded live sends nothing after its stream-excluded notice: no line the
 // file holds of it, though one reconcile finds its pod deleted too. One excluded while
@@ -114,14 +121,12 @@ const (
 type tailReader struct {
 	r     *reader
 	state readerState
-	// edge is where catching up ends on the instance, nil for an empty log. With an
+	// edge is where catching up ends on the instance, nil for an empty log and for a
+	// reader that catching up left to read on live from its place (leaveEdge). With an
 	// edge that is a moment, the reader owes its first live line a hole (reader.hole).
 	edge *logsync.Edge
 	// exclusion is the exclusion of a readerExcluded reader's instance.
 	exclusion Exclusion
-	// short is whether catching up gave the reader up short of its edge: the follow it
-	// shares went quiet there. It stands where catching up left it, not at its edge.
-	short bool
 	// stopJoin cancels the ask for a joining reader's follow, nil otherwise.
 	stopJoin context.CancelFunc
 	// pageLimits is what the instance's demands of one catch-up page spend together,
@@ -142,11 +147,6 @@ type tailReader struct {
 
 // catchUpState is what catching up keeps of a reader, dead once the tail is live.
 type catchUpState struct {
-	// waitUntil is when catching up gives the reader up short of its edge, unless its
-	// follow saves a line first. Zero while it waits for no follow. waitAt is the
-	// follow's commits when the wait began.
-	waitUntil time.Time
-	waitAt    uint64
 	// owed is the hole catching up left the reader owing, where the cursor holds no
 	// position of its instance to carry it.
 	owed *logline.Gap
@@ -262,7 +262,8 @@ func (tr *tailReader) done() bool {
 // hole, what it owes its instance, which none of its lines will carry now: the tail
 // names it as it ends (tail.end).
 func (tr *tailReader) exclude(e Exclusion, hole *logline.Gap) {
-	tr.state, tr.exclusion, tr.r.hole = readerExcluded, e, hole
+	// The stream-excluded notice reports the lines up to an edge the reader never reached.
+	tr.state, tr.exclusion, tr.r.hole, tr.r.unsaved = readerExcluded, e, hole, nil
 }
 
 // prospect is what a reader says of whether more can come from the sources that lead
@@ -313,32 +314,71 @@ func (tr *tailReader) unlisten() {
 // standAtEdge stands tr's reader where the live part reads on from: at its edge's
 // line, or, at an edge that is a moment, before the moment, owing its first live line
 // the hole the follow leaves there (G21). start is where catching up left the
-// instance, whose hole the reader still owes. With no edge, an empty log, or a start
-// past the edge, the reader stands at start: the file may hold lines before the window
-// or lines a resumed tail sent, and a line written later may be stamped before the
-// window, none of which the live part may send. A reader given up short of its edge
-// stands at start too, and reads on from there. It hands the reader to the live part
-// ready to walk, with no far bound: the edge ends catching up, not the reader.
+// instance, whose hole the reader still owes. With no edge, or a start past the edge,
+// the reader stands at start: the file may hold lines before the window or lines a
+// resumed tail sent, and a line written later may be stamped before the window, none of
+// which the live part may send. It hands the reader to the live part ready to walk, with
+// no far bound: the edge ends catching up, not the reader.
 func (tr *tailReader) standAtEdge(start readerStart) {
 	r, e := tr.r, tr.edge
 	r.from, r.hole, r.lookFrom, r.far = nil, start.hole, nil, nil
 	tr.idle, tr.demand = false, nil
 	switch {
-	case e == nil || tr.short || start.at.Compare(e.At) > 0:
+	case e == nil || start.at.Compare(e.At) > 0:
 		r.at, r.from, r.lookFrom = start.at, start.from, start.lookFrom()
 	case e.Moment:
 		r.at = e.At
+	case start.at == e.At && start.from != nil:
+		// The line a page passed at the edge's place. Where it is not the probe's, it
+		// carried the stretch up to the edge (reader.meetUnsaved).
+		r.at, r.from = start.at, start.from
 	default:
 		r.at = e.At
-		r.from = new(logsync.PassedLineOf(logstore.Line{Pos: r.at, Message: e.Message}))
+		r.from = new(tr.edgeLine())
 	}
-	if e != nil && e.Moment {
-		// A start inside the moment has not passed all of it.
+	if e != nil && e.Moment && tr.shortOfMoment(r.at) {
 		moment := e.At.Next().TS
-		if r.at.Compare(logstore.EndOf(moment)) < 0 {
-			r.hole = joinHoles(r.hole, holeOver(moment, moment))
-		}
+		r.hole = joinHoles(r.hole, holeOver(moment, moment))
 	}
+}
+
+// owesEdge is whether a reader that starts catching up at start owes the line at tr's
+// edge: it starts short of the edge, or on another line at the edge's place, which the
+// log replaced after the caller was given it. A Seen line holds no sum to tell. An edge
+// that is a moment has no line to owe (standAtEdge).
+func (tr *tailReader) owesEdge(start readerStart) bool {
+	e := tr.edge
+	switch {
+	case e.Moment:
+		return false
+	case start.from != nil && start.from.Pos == e.At:
+		return start.from.HasSum && *start.from != tr.edgeLine()
+	}
+	return start.at.Compare(e.At) < 0
+}
+
+// edgeLine is the line at tr's edge, with no sum at an edge that is a moment, whose
+// place is then the moment's start.
+func (tr *tailReader) edgeLine() logsync.PassedLine {
+	e := tr.edge
+	if e.Moment {
+		return logsync.PassedLine{Pos: e.At.Next()}
+	}
+	return logsync.PassedLineOf(logstore.Line{Pos: e.At, Message: e.Message})
+}
+
+// shortOfMoment is whether a reader at at has yet to pass every line of tr's edge, a
+// moment. A place inside the moment has not passed all of it.
+func (tr *tailReader) shortOfMoment(at logstore.Pos) bool {
+	return at.Compare(logstore.EndOf(tr.edge.At.Next().TS)) < 0
+}
+
+// leaveEdge has tr, short of its edge, read on live from its place. It owes the lines up
+// to the edge (reader.unsaved), the line at an edge that is a moment among them, from
+// where it stands once catching up ends (tail.stand).
+func (tr *tailReader) leaveEdge() {
+	tr.r.unsaved = &unsavedEdge{line: tr.edgeLine()}
+	tr.edge = nil
 }
 
 // standAt stands tr's reader at start, where the pages a tail sent left its instance

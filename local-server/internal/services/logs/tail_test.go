@@ -30,7 +30,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/amorey/gobus/conflate"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -299,20 +298,6 @@ func TestATailTakesTheRequestsExclusions(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, []Exclusion{web1, web2}, c.excluded)
-}
-
-// savesOf is how many lines the file holds of row: the commits of a follow a test
-// fakes by writing one line to the file at a time.
-func savesOf(t *testing.T, file *logstore.Store, row int64) func() uint64 {
-	return func() (n uint64) {
-		assert.NoError(t, file.Read(t.Context(), func(rd logstore.Reader) error {
-			return rd.Lines(row, logstore.Oldest, logstore.Newest, func(logstore.Line) bool {
-				n++
-				return true
-			})
-		}))
-		return n
-	}
 }
 
 // openTail is a tail of req over svc at 11:00:00, opened as TailFromCursor opens one,
@@ -689,29 +674,6 @@ func TestATailFromNowThatCannotReadTheFileFailsToOpen(t *testing.T) {
 	assert.ErrorContains(t, err, "no such table")
 }
 
-// liveOnce answers the first demand of row's page readers as a follow at its live end
-// does, after before has run, and passes every other demand on. The follow's commits
-// are commits'.
-func liveOnce(row int64, commits func() uint64, before func(ctx context.Context)) func(int64, coverer) coverer {
-	var once sync.Once
-	return func(r int64, c coverer) coverer {
-		if r != row {
-			return c
-		}
-		return coverFunc{h: c.(*logsync.Handle), commits: commits, cover: func(ctx context.Context, d logsync.Demand) (logsync.Outcome, error) {
-			live := false
-			once.Do(func() {
-				live = true
-				before(ctx)
-			})
-			if live {
-				return logsync.Outcome{Ending: logsync.Live}, nil
-			}
-			return c.Cover(ctx, d)
-		}}
-	}
-}
-
 // web2Failing is s with web-2's probe working and every read after it failing.
 func web2Failing(s *logstest.Server) http.Handler {
 	var reads atomic.Int32
@@ -724,25 +686,72 @@ func web2Failing(s *logstest.Server) http.Handler {
 	})
 }
 
-// A page that waits for a follow keeps the result of a reader whose tries are spent:
-// the page read again asks that instance nothing, and excludes it once (G27, G40).
-func TestAFailureIsKeptWhileCatchingUpWaitsForAFollow(t *testing.T) {
+// A reader that sends no more names, with the hole it owes, the stretch up to an edge it
+// left, from where it stood or the last line it read short of it, once it has not read
+// the edge's own line. Its own line pays the stretch, and a line past it carries the
+// stretch as a hole that is owed (G21).
+func TestSendHoleNamesTheStretchUpToAnEdgeTheReaderLeft(t *testing.T) {
+	t.Parallel()
+	edge := logsync.Edge{At: posAt(5 * time.Second), Message: "e"}
+	moment := logsync.Edge{At: logstore.Pos{TS: at(5 * time.Second).UnixNano()}.Prev(), Moment: true}
+	over := func(from, to time.Duration) *logline.Gap { return holeOver(at(from).UnixNano(), at(to).UnixNano()) }
+	for name, tc := range map[string]struct {
+		edge  logsync.Edge
+		after logstore.Pos
+		hole  *logline.Gap
+		read  *logstore.Line
+		want  *logline.Gap
+	}{
+		"short of it":              {edge: edge, after: posAt(time.Second), want: over(time.Second, 5*time.Second)},
+		"short of it, a hole owed": {edge: edge, after: posAt(2 * time.Second), hole: over(time.Second, 2*time.Second), want: over(time.Second, 5*time.Second)},
+		"at the log's beginning":   {edge: edge, after: logstore.Oldest, want: over(5*time.Second, 5*time.Second)},
+		"its line read":            {edge: edge, after: posAt(time.Second), read: &logstore.Line{Pos: edge.At, Message: "e"}},
+		"a line past it read":      {edge: edge, after: posAt(time.Second), read: &logstore.Line{Pos: posAt(6 * time.Second)}, want: over(time.Second, 6*time.Second)},
+		"short of a moment":        {edge: moment, after: posAt(time.Second), want: over(time.Second, 5*time.Second)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			tr := &tailReader{r: &reader{st: webStream, hole: tc.hole}, edge: &tc.edge}
+			tr.leaveEdge()
+			assert.Nil(t, tr.edge)
+			tr.r.unsaved.after = tc.after
+			if tc.read != nil {
+				tr.r.meetUnsaved(*tc.read)
+			}
+			out := make(chan TailFrame, 2)
+
+			require.NoError(t, new(tail).sendHole(t.Context(), out, tr))
+			// Named once.
+			require.NoError(t, new(tail).sendHole(t.Context(), out, tr))
+			close(out)
+
+			var want []TailFrame
+			if tc.want != nil {
+				want = []TailFrame{{Notice: new(holeNotice(webStream.lineKey(), *tc.want))}}
+			}
+			var got []TailFrame
+			for f := range out {
+				got = append(got, f)
+			}
+			assert.Equal(t, want, got)
+		})
+	}
+}
+
+// A page whose one reader is at a follow's live end and whose other has spent its tries
+// asks the failing instance once, and excludes it (G27, G40).
+func TestAFailureBesideAFollowsLiveEndIsAskedOnce(t *testing.T) {
 	t.Parallel()
 	svc, f := serviceOver(t, sharedMirror(t), web2Failing(twoWebs()))
+	seed(t, svc, f, rowOf("web-1", "app"), logstore.Fill{Lines: []logstore.Line{{TS: at(0).UnixNano(), Message: "a"}}, AtBeginning: true})
 	tl := catchingUp(t, svc, webScope, 0)
-	web1, web2 := tailReaderOf(t, tl, web1A).r.row, tailReaderOf(t, tl, web2A).r.row
-	file := fileOf(t, svc, f)
-	// web-1's first demand finds the follow at its live end, which then saves a line.
-	live := liveOnce(web1, savesOf(t, file, web1), func(ctx context.Context) {
-		_, err := file.Write(ctx, []logstore.Fill{{Stream: web1, Lines: []logstore.Line{{TS: at(0).UnixNano(), Message: "a"}}, AtBeginning: true}})
-		assert.NoError(t, err)
-	})
+	web2 := tailReaderOf(t, tl, web2A).r.row
 	var web2Demands atomic.Int32
 	svc.covering = func(r int64, c coverer) coverer {
-		if r != web2 {
-			return live(r, c)
-		}
 		return coverFunc{h: c.(*logsync.Handle), cover: func(ctx context.Context, d logsync.Demand) (logsync.Outcome, error) {
+			if r != web2 {
+				return logsync.Outcome{Ending: logsync.Live}, nil
+			}
 			web2Demands.Add(1)
 			return c.Cover(ctx, d)
 		}}
@@ -751,7 +760,7 @@ func TestAFailureIsKeptWhileCatchingUpWaitsForAFollow(t *testing.T) {
 	frames := caughtUp(t, tl)
 
 	lines, notices := linesOf(frames)
-	assert.Equal(t, []string{"0s a", "5s b"}, lines)
+	assert.Equal(t, []string{"0s a"}, lines)
 	assert.Equal(t, []refusal.Code{refusal.CodeStreamExcluded}, notices)
 	assert.Equal(t, "web-2", frames[len(frames)-1].Notice.Stream.PodName)
 	assert.Equal(t, int32(1), web2Demands.Load())
@@ -778,93 +787,6 @@ func TestALiveDemandReadsUnderLimitsOfItsOwn(t *testing.T) {
 	assert.Zero(t, l.Gets)
 }
 
-// savingFollow saves row's next line at each call, a millisecond past the last from
-// 10:00:00, in one chunk from the log's beginning, as a follow of row would.
-func savingFollow(t *testing.T, file *logstore.Store, row int64) func(context.Context) {
-	var last *logstore.Pos
-	n := 0
-	return func(ctx context.Context) {
-		line := logstore.Line{TS: at(time.Duration(n) * time.Millisecond).UnixNano(), Message: "e"}
-		_, err := file.Write(ctx, []logstore.Fill{{Stream: row, Lines: []logstore.Line{line}, Prev: last, AtBeginning: last == nil}})
-		assert.NoError(t, err)
-		last, n = &logstore.Pos{TS: line.TS}, n+1
-	}
-}
-
-// A reader's wait, once begun, is not begun again by another reader's follow saving:
-// each page read keeps it, and starts again only the wait of the reader whose follow
-// saved (G37).
-func TestAReadersWaitOutlastsAnothersProgress(t *testing.T) {
-	t.Parallel()
-	svc, f := serviceOver(t, sharedMirror(t), twoWebs())
-	svc.set.edgeWait = time.Hour
-	tl := catchingUp(t, svc, webScope, 0)
-	web1, web2 := tailReaderOf(t, tl, web1A), tailReaderOf(t, tl, web2A)
-	file := fileOf(t, svc, f)
-	// web-1's follow saves nothing, and web-2's saves a line at each demand.
-	save := savingFollow(t, file, web2.r.row)
-	svc.covering = func(r int64, c coverer) coverer {
-		return coverFunc{h: c.(*logsync.Handle), commits: savesOf(t, file, r), cover: func(ctx context.Context, d logsync.Demand) (logsync.Outcome, error) {
-			if r == web2.r.row {
-				save(ctx)
-			}
-			return logsync.Outcome{Ending: logsync.Live}, nil
-		}}
-	}
-	rx, err := file.ListenForStreamChanges(web1.r.row, web2.r.row)
-	require.NoError(t, err)
-	defer rx.Close()
-	ctx, cancel := context.WithTimeout(t.Context(), testutil.Timeout)
-	defer cancel()
-	page := func() {
-		t.Helper()
-		_, behind, err := tl.catchUpPage(ctx, make(chan TailFrame), tl.start, []stream{web1.r.st, web2.r.st}, []*tailReader{web1, web2}, rx, map[*tailReader]readerResult{})
-		require.NoError(t, err)
-		require.Len(t, behind, 2)
-	}
-
-	page()
-	first1, first2 := web1.waitUntil, web2.waitUntil
-	require.False(t, first1.IsZero())
-	page()
-
-	assert.Equal(t, first1, web1.waitUntil)
-	assert.True(t, web2.waitUntil.After(first2))
-}
-
-// waitingWebs is a tail of the two webs opened to catch up, its two readers waiting
-// for their follows, neither of which has saved a line: web-1's wait has passed, and
-// web-2's has an hour to go. saves has a reader's follow save a line, and write writes
-// one to its row as a read that is not its follow's does.
-func waitingWebs(t *testing.T) (tl *tail, web1, web2 *tailReader, rx *conflate.Receiver[int64, struct{}], saves, write func(*tailReader)) {
-	t.Helper()
-	svc, f := serviceOver(t, sharedMirror(t), twoWebs())
-	tl = catchingUp(t, svc, webScope, 0)
-	web1, web2 = tailReaderOf(t, tl, web1A), tailReaderOf(t, tl, web2A)
-	commits := map[int64]uint64{}
-	svc.covering = func(r int64, c coverer) coverer {
-		return coverFunc{h: c.(*logsync.Handle), commits: func() uint64 { return commits[r] }}
-	}
-	file := fileOf(t, svc, f)
-	rx, err := file.ListenForStreamChanges(web1.r.row, web2.r.row)
-	require.NoError(t, err)
-	t.Cleanup(rx.Close)
-	web1.waitUntil, web2.waitUntil = time.Now(), time.Now().Add(time.Hour)
-	next := at(0)
-	write = func(tr *tailReader) {
-		t.Helper()
-		next = next.Add(time.Second)
-		_, err := file.Write(t.Context(), []logstore.Fill{{Stream: tr.r.row, Lines: []logstore.Line{{TS: next.UnixNano(), Message: "a"}}}})
-		require.NoError(t, err)
-	}
-	saves = func(tr *tailReader) {
-		t.Helper()
-		write(tr)
-		commits[tr.r.row]++
-	}
-	return tl, web1, web2, rx, saves, write
-}
-
 // liveCoverer answers each demand of a live tail's reader with cover, on the demand's
 // own goroutine.
 type liveCoverer struct {
@@ -876,8 +798,6 @@ func (c liveCoverer) Cover(ctx context.Context, d logsync.Demand) (logsync.Outco
 }
 
 func (liveCoverer) Walked() {}
-
-func (liveCoverer) FollowCommits() uint64 { return 0 }
 
 // liveEnd is a syncer whose follow has saved every line it received.
 var liveEnd = liveCoverer{cover: func(context.Context, logsync.Demand) (logsync.Outcome, error) {
@@ -1667,6 +1587,41 @@ func TestTwoTailsShareOneFollowThroughTheService(t *testing.T) {
 	assert.Equal(t, []int{13}, secondsOf(takeRecords(t, first.Frames, 1)))
 	assert.Equal(t, []int{13}, secondsOf(takeRecords(t, second.Frames, 1)))
 	assert.Equal(t, 1, followsOf(s, "prod/web-1/app"))
+}
+
+// A tail joins web-1's follow, another tail's, which has yet to receive web-1's newest
+// line. Catching up does not wait for the follow: the line comes live, after web-2's
+// later ones. Each tail gets every line once, over one follow (G37, G38).
+func TestATailJoiningAFollowShortOfItsEdgeSendsEachLineOnce(t *testing.T) {
+	t.Parallel()
+	// The node serves follows from a log of its own, which a test can leave behind.
+	s, followed := webServer(), webServer()
+	svc, _ := serviceOver(t, sharedMirror(t), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("follow") == "true" {
+			followed.ServeHTTP(w, r)
+			return
+		}
+		s.ServeHTTP(w, r)
+	}))
+	// As followService waits for a commit.
+	svc.set.timing.Flush = testutil.Timeout
+	first, _ := tailOf(t, svc, TailRequest{Scope: web1Scope, Since: timeAt(0)})
+	assert.Equal(t, []int{0, 5}, secondsOf(takeRecords(t, first.Frames, 2)))
+	writeWeb(s, "web-1", 6)
+	writeWeb(followed, "web-1", 6)
+	// The follow has saved up to here.
+	assert.Equal(t, []int{6}, secondsOf(takeRecords(t, first.Frames, 1)))
+	writeWeb(s, "web-1", 7)
+
+	second, _ := tailOf(t, svc, TailRequest{Scope: webScope, Since: timeAt(0)})
+	assert.Equal(t, []int{0, 3, 5, 6, 12}, secondsOf(takeRecords(t, second.Frames, 5)))
+	writeWeb(followed, "web-1", 7)
+
+	assert.Equal(t, []int{7}, secondsOf(takeRecords(t, second.Frames, 1)))
+	assert.Equal(t, []int{7}, secondsOf(takeRecords(t, first.Frames, 1)))
+	noFrame(t, second.Frames)
+	noFrame(t, first.Frames)
+	assert.Equal(t, 1, followsOf(followed, "prod/web-1/app"))
 }
 
 // A tail cancelled while it is live ends with no Ended frame and no error, and gives

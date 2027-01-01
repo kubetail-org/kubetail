@@ -23,6 +23,8 @@ import "context"
 // so the tail reads the instance no more, even once it works. A restart of the container
 // is another instance, which the view's next resolve reads (G28, G29).
 func (t *tail) exclude(ctx context.Context, out chan<- TailFrame, tr *tailReader, e Exclusion) error {
+	// The stream-excluded notice reports the lines up to an edge the reader never reached.
+	tr.r.unsaved = nil
 	if err := t.sendHole(ctx, out, tr); err != nil {
 		return err
 	}

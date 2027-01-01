@@ -123,7 +123,7 @@ Built in this order. Each is one PR into `wip/logging-refactor`.
      `Ended` as `stream-skipped` makes it unserved the same way (`unservedBy`, shared with the
      page reader). It then walks the file, every live gap lost.
    - The tail names an unserved log once, when it finds out (`nameUnserved`): before any line
-     for a probe's finding (`nameProbed`), before the page's lines and any wait for a catch-up
+     for a probe's finding (`nameProbed`), before the page's lines for a catch-up
      page's, and at the answer for a live demand's or a joiner's probe's. Nothing is owed when
      the reader ends, so no way of ending leaves the log unnamed.
    - A catch-up page's reader starts with what the tail knows (`pageStream.unserved`), so a log

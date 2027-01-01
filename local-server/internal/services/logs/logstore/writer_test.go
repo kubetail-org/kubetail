@@ -223,7 +223,6 @@ func TestABatchPastAFinishedStreamIsTrimmed(t *testing.T) {
 
 	assert.Equal(t, []Pos{at(1, 0), at(2, 0)}, positions(t, s, ids[0]))
 	assert.Equal(t, []Chunk{chunk(at(1, 0), at(2, 0))}, chunksOfStream(t, s, ids[0]))
-	assert.Equal(t, uint64(1), tail.Commits())
 	assert.Equal(t, new(at(2, 0)), tail.Committed())
 }
 
@@ -240,7 +239,6 @@ func TestABatchTrimmedWholeCommitsNothing(t *testing.T) {
 	require.NoError(t, tail.Close(t.Context(), lines(at(9, 0))))
 
 	assert.Empty(t, positions(t, s, ids[0]))
-	assert.Zero(t, tail.Commits())
 	assert.Nil(t, tail.Committed())
 }
 
@@ -413,34 +411,14 @@ func TestATailAnswersWhatItCommitted(t *testing.T) {
 	pings := subscribe(t, s, id)
 	tail := openTail(t, s, id, nil, false)
 	assert.Nil(t, tail.Committed())
-	assert.Zero(t, tail.Commits())
 
 	require.NoError(t, tail.Write(t.Context(), lines(at(1, 0), at(2, 0))))
 	fire(t, tick)
 	testutil.Recv(t, pings, "the batch's ping")
 	assert.Equal(t, new(at(2, 0)), tail.Committed())
-	assert.Equal(t, uint64(1), tail.Commits())
 
 	require.NoError(t, tail.Close(t.Context(), lines(at(3, 0))))
 	assert.Equal(t, new(at(3, 0)), tail.Committed())
-	assert.Equal(t, uint64(2), tail.Commits())
-}
-
-// Two writes of a tail that land in one transaction are one commit.
-func TestATailCountsOneCommitForTwoWritesInOneTransaction(t *testing.T) {
-	t.Parallel()
-	s, tick := newWriterStore(t, testRetention)
-	id := streamOf(t, s)
-	pings := subscribe(t, s, id)
-	tail := openTail(t, s, id, nil, false)
-
-	require.NoError(t, tail.Write(t.Context(), lines(at(1, 0))))
-	require.NoError(t, tail.Write(t.Context(), lines(at(2, 0))))
-	fire(t, tick)
-	testutil.Recv(t, pings, "the transaction's ping")
-
-	assert.Equal(t, new(at(2, 0)), tail.Committed())
-	assert.Equal(t, uint64(1), tail.Commits())
 }
 
 // A tail that closes with no lines left still closes the chunk it wrote.
@@ -720,7 +698,6 @@ func TestATailGoesOnPastAReplacedTimestampInAChunkOfItsOwn(t *testing.T) {
 	fire(t, tick)
 	testutil.Recv(t, pings, "the ping of a batch left out whole")
 	assert.Equal(t, new(at(2, 2)), tail.Committed())
-	assert.Equal(t, uint64(2), tail.Commits())
 
 	require.NoError(t, tail.Close(t.Context(), lines(at(3, 0))))
 	assert.Equal(t, []Pos{at(1, 0), at(2, 0), at(3, 0)}, positions(t, s, id))

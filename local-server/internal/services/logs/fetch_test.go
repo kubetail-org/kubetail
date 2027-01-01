@@ -5267,12 +5267,13 @@ func TestAPageWithSeenNamesAPreviousInstanceItsCursorPassedALaterLineOf(t *testi
 	svc.set.pageTries.Waits = []time.Duration{time.Millisecond, time.Millisecond}
 	rows, err := fileOf(t, svc, f).PutStreams(t.Context(), []logstore.Stream{rowOf("web-1", "app")})
 	require.NoError(t, err)
-	svc.covering = liveOnce(rows[0], nil, func(context.Context) {})
+	svc.covering = answersOf(rows[0], logsync.Live, new(int))
 
 	first, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: web1Scope, PageFrom: PageFromFirst})
 	require.NoError(t, err)
 	require.Equal(t, []int{7, 8}, secondsOf(first.Records))
 	require.Empty(t, first.Notices)
+	svc.covering = nil
 	next, err := svc.Fetch(t.Context(), "7", FetchRequest{Cursor: first.Page.Follow, Seen: []string{seenC}})
 	require.NoError(t, err)
 

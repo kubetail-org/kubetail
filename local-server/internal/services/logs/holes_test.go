@@ -166,6 +166,79 @@ func TestARecordCarriesTheHoleBeforeItEitherWay(t *testing.T) {
 	}
 }
 
+// A tail's reader that went live short of its edge owes the stretch up to it, from where
+// it stood or the last line it read short of it, until it reads the edge's own line. The
+// first line past the edge otherwise carries the stretch, however the walk crossed the
+// edge: a lost gap, a range a demand proved empty, or another line at the edge's place.
+// From the log's beginning the stretch starts at the edge's own time. Past an edge that
+// is a moment, a reader on a line owes the moment alone (G21, G37).
+func TestAReaderOwesTheStretchToAnEdgeItLeftUntilItReadsItsLine(t *testing.T) {
+	t.Parallel()
+	edgeAt := func(n int) logsync.PassedLine { return logsync.PassedLineOf(web1Line(n)) }
+	moment := logsync.PassedLine{Pos: logstore.Pos{TS: at(5 * time.Second).UnixNano()}}
+	// fromBeginning saves from to upTo as a log's first lines, below a lost gap.
+	fromBeginning := func(from, upTo int) func(*testing.T, *logstore.Store, int64) {
+		return func(t *testing.T, file *logstore.Store, row int64) {
+			f := web1Fill(row, from, upTo)
+			f.AtBeginning = true
+			_, err := file.Write(t.Context(), []logstore.Fill{f})
+			require.NoError(t, err)
+		}
+	}
+	for name, tc := range map[string]struct {
+		save   func(*testing.T, *logstore.Store, int64)
+		proves bool
+		at     logstore.Pos
+		edge   logsync.PassedLine
+		onLine bool
+		keep   func(int64, string) bool
+		want   []logline.Record
+	}{
+		"a lost gap past it, from the log's beginning": {save: fromBeginning(40, 49), at: logstore.Oldest, edge: edgeAt(5), want: []logline.Record{withHole(web1Record(40), holeFrom(5, 40)), web1Record(41)}},
+		"a lost gap past it, from a place":             {save: fromBeginning(40, 49), at: beforeLine(2), edge: edgeAt(5), want: []logline.Record{withHole(web1Record(40), holeFrom(2, 40)), web1Record(41)}},
+		"a lost gap short of it":                       {save: fromBeginning(40, 49), at: logstore.Oldest, edge: edgeAt(41), want: []logline.Record{web1Record(40), web1Record(41)}},
+		"its own line":                                 {save: fromBeginning(40, 49), at: logstore.Oldest, edge: edgeAt(40), want: []logline.Record{web1Record(40), web1Record(41)}},
+		"another line at its place": {
+			save: fromBeginning(40, 49), at: beforeLine(2), edge: logsync.PassedLineOf(logstore.Line{Pos: posAt(40 * time.Second), Message: "rotated away"}),
+			want: []logline.Record{withHole(web1Record(40), holeFrom(2, 40)), web1Record(41)},
+		},
+		"a range proved empty past it":      {proves: true, at: fromStart, edge: edgeAt(5), want: []logline.Record{withHole(web1Record(10), holeFrom(0, 10)), web1Record(11)}},
+		"a moment, on a line":               {save: fromBeginning(0, 9), at: posAt(2 * time.Second), edge: moment, onLine: true, want: []logline.Record{web1Record(3), web1Record(4), withHole(web1Record(5), holeFrom(5, 5))}},
+		"a moment, its line rejected":       {save: fromBeginning(0, 9), at: posAt(2 * time.Second), edge: moment, onLine: true, keep: rejecting(5), want: []logline.Record{web1Record(3), web1Record(4), withHole(web1Record(6), holeFrom(5, 5))}},
+		"a moment, no line short of it":     {save: fromBeginning(5, 9), at: beforeLine(2), edge: moment, want: []logline.Record{withHole(web1Record(5), holeFrom(2, 5)), web1Record(6)}},
+		"a moment, a line read short of it": {save: fromBeginning(4, 9), at: beforeLine(2), edge: moment, want: []logline.Record{web1Record(4), withHole(web1Record(5), holeFrom(5, 5))}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			file, row := readerFile(t)
+			s := &scriptedSyncer{cover: noDemand(t)}
+			if tc.save != nil {
+				tc.save(t, file, row)
+			}
+			if tc.proves {
+				// The first demand proves the stretch to 10:00:09 empty, past the edge.
+				s.cover = func(d logsync.Demand) (logsync.Outcome, error) {
+					if len(s.demands) == 1 {
+						return logsync.Outcome{Ending: logsync.Covered, Proved: []logsync.Proved{{From: d.At.Next(), To: posAt(9*time.Second + 1)}}}, nil
+					}
+					return writes(t, file, row, func(d logsync.Demand) []logstore.Line { return web1Lines(d.At, d.Far) })(d)
+				}
+			}
+			r := web1Reader(file, row, s, tc.at)
+			if tc.keep != nil {
+				r.keep = tc.keep
+			}
+			r.unsaved = &unsavedEdge{line: tc.edge, after: tc.at, onLine: tc.onLine}
+
+			res, err := r.next(t.Context(), len(tc.want))
+			require.NoError(t, err)
+
+			assert.Equal(t, tc.want, res.records)
+			assert.Nil(t, r.unsaved)
+		})
+	}
+}
+
 // A reader that starts at 10:00:40, past the lost gap below it, carries the hole on its
 // first line, read either way. A reader going newer with no look to make, from a line
 // the caller holds, gives none (G21).
