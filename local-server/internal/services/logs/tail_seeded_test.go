@@ -63,12 +63,15 @@ type scriptPod struct {
 	starts []int
 	// out is a pod whose node the script moved out of the view's zones, and left the
 	// lines each instance had written once the tail let go of it: the tail sends no
-	// more of them until the pod is back.
+	// more of them until the pod is back, nor when it is deleted out of the view.
 	out  bool
 	left map[int]int
 	// holeAt is the second of the line of each instance, by its index, that follows the
-	// lines a rotation dropped while the pod was out: the line carries their hole.
-	holeAt map[int]int
+	// lines a rotation dropped while the pod was out, and dropped those lines. The tail
+	// lets go of a follow a grace after the pod leaves, so the file may hold some of
+	// them, which the tail then sends. The line carries the hole of the rest.
+	holeAt  map[int]int
+	dropped map[int][]int
 	// deleted is a deleted pod, and trimmed one whose deletion the mirror forgot since.
 	// saved is how many lines of each instance, by its index, the file held as the pod
 	// was deleted: the tail sends them all.
@@ -126,11 +129,26 @@ func (p *scriptPod) owed(i int) bool {
 	return !p.deleted && !p.out && !p.pending && !excluded && i >= p.current()-1
 }
 
+// lines is what instance i of p owes, given got, what the tail sent of it: the lines
+// it wrote, and those a rotation dropped that the tail sent.
+func (p *scriptPod) lines(i int, got []int) []int {
+	want := slices.Clone(p.wrote[i])
+	for _, s := range p.dropped[i] {
+		if slices.Contains(got, s) {
+			want = append(want, s)
+		}
+	}
+	slices.Sort(want)
+	return want
+}
+
 // spent is whether nothing more can come of p: it is deleted, and the mirror still
-// records it, or the instance it runs is excluded.
+// records it, or the instance it runs is excluded. An exclusion spends nothing while
+// p is out of the view: the tail drops the sources of a reader it does not read, and
+// waits for p to come back.
 func (p *scriptPod) spent() bool {
 	_, excluded := p.excluded[p.current()]
-	return (p.deleted && !p.trimmed) || (!p.deleted && excluded)
+	return (p.deleted && !p.trimmed) || (!p.deleted && !p.out && excluded)
 }
 
 // viewScript is one seeded run of a live tail of web-1 and web-2.
@@ -365,8 +383,9 @@ func (c *viewScript) awaitOwed(what string) {
 	c.until(what, func(frames []TailFrame) bool {
 		records := recordsOfFrames(frames)
 		for _, p := range c.pods {
-			for i, want := range p.wrote {
-				if p.owed(i) && len(secondsOfInstance(records, p.instance(i))) < len(want) {
+			for i := range p.wrote {
+				got := secondsOfInstance(records, p.instance(i))
+				if p.owed(i) && len(got) < len(p.lines(i, got)) {
 					return false
 				}
 			}
@@ -491,9 +510,11 @@ func (c *viewScript) leave(p *scriptPod) {
 		}
 		return true
 	}, testutil.Timeout, time.Millisecond, "the tail letting go of %s\n%s", p.name, c)
+	frames, _, _ := c.snapshot()
+	records := recordsOfFrames(frames)
 	p.left = map[int]int{}
-	for i, wrote := range p.wrote {
-		p.left[i] = len(wrote)
+	for i := range p.wrote {
+		p.left[i] = len(p.lines(i, secondsOfInstance(records, p.instance(i))))
 	}
 }
 
@@ -525,7 +546,7 @@ func (c *viewScript) rejoin(p *scriptPod) {
 		c.step("the node rotates away %s's lines before %d", p.name, after)
 		c.s.Rotate(p.key(), time.Duration(after)*time.Second)
 		p.wrote[i] = slices.DeleteFunc(p.wrote[i], func(s int) bool { return slices.Contains(lost, s) })
-		p.holeAt[i] = after
+		p.holeAt[i], p.dropped[i] = after, lost
 	}
 	c.step("%s rejoins the view", p.name)
 	p.out, p.left = false, nil
@@ -549,10 +570,6 @@ func (c *viewScript) moveNode(p *scriptPod) {
 // at once, or while the view has no nodes, at the retry that finds them. Now and then
 // the script waits for the file to hold every line first.
 func (c *viewScript) delete(p *scriptPod) {
-	if p.out {
-		frames, _, _ := c.snapshot()
-		c.checkLeft(p, frames)
-	}
 	var reading []int
 	for i := range p.wrote {
 		if p.owed(i) {
@@ -569,7 +586,7 @@ func (c *viewScript) delete(p *scriptPod) {
 		p.saved[i] = c.saved(p, i)
 	}
 	c.step("%s is deleted, the file holding %v of its lines by instance", p.name, p.saved)
-	p.deleted, p.left = true, nil
+	p.deleted = true
 	c.f.betweenReadings(func() { c.f.store.Delete(c.t, p.body()) })
 	c.resolves.Drain()
 	c.tell(c.f.pods, bookmark)
@@ -839,7 +856,7 @@ func (c *viewScript) check(want refusal.Code) (found problems) {
 		found.add("the tail sent a frame after its Ended frame\n%s", c)
 	}
 	for _, p := range c.pods {
-		if p.out && !p.deleted {
+		if p.out {
 			c.checkLeft(p, frames)
 		}
 	}
@@ -869,9 +886,10 @@ func (c *viewScript) check(want refusal.Code) (found problems) {
 	}
 	records, checked := recordsOfFrames(frames), 0
 	for _, p := range c.pods {
-		paid := 0
-		for i, want := range p.wrote {
+		owed, paid := 0, 0
+		for i := range p.wrote {
 			got := secondsOfInstance(records, p.instance(i))
+			want := p.lines(i, got)
 			checked += len(got)
 			// What the tail sent of an instance is the first lines it wrote, with none
 			// skipped or repeated: the lines after are those of an instance that left the
@@ -879,7 +897,8 @@ func (c *viewScript) check(want refusal.Code) (found problems) {
 			if len(got) > len(want) || !slices.Equal(got, want[:len(got)]) {
 				found.add("the tail sent %v of %s's instance %d, want %v\n%s", got, p.name, i, want, c)
 			}
-			paid += c.checkHoles(&found, p, i, records)
+			owes, pays := c.checkHoles(&found, p, i, got, records)
+			owed, paid = owed+owes, paid+pays
 			id := p.instance(i).ContainerID
 			at, excluded := noticed[id]
 			delete(noticed, id)
@@ -902,8 +921,8 @@ func (c *viewScript) check(want refusal.Code) (found problems) {
 			}
 		}
 		// A notice pays a hole no line carried, which only a rotation makes.
-		if n := len(holes[p.name]); n > len(p.holeAt)-paid {
-			found.add("the tail sent %d notices of holes in %s, which owes %d\n%s", n, p.name, len(p.holeAt)-paid, c)
+		if n := len(holes[p.name]); n > owed-paid {
+			found.add("the tail sent %d notices of holes in %s, which owes %d\n%s", n, p.name, owed-paid, c)
 		}
 	}
 	if checked != len(records) {
@@ -916,9 +935,15 @@ func (c *viewScript) check(want refusal.Code) (found problems) {
 }
 
 // checkHoles notes in found a hole on any line of p's instance i but the one after a
-// rotation, and that one carrying none, and answers how many holes its lines paid.
-func (c *viewScript) checkHoles(found *problems, p *scriptPod, i int, records []logline.Record) (paid int) {
+// rotation that dropped lines the tail did not send, and that one carrying none. It
+// answers how many holes the instance owes, and how many its lines paid. got is what
+// the tail sent of it.
+func (c *viewScript) checkHoles(found *problems, p *scriptPod, i int, got []int, records []logline.Record) (owed, paid int) {
 	after, rotated := p.holeAt[i]
+	rotated = rotated && slices.ContainsFunc(p.dropped[i], func(s int) bool { return !slices.Contains(got, s) })
+	if rotated {
+		owed = 1
+	}
 	for _, rec := range records {
 		if rec.ContainerID != p.instance(i).ContainerID {
 			continue
@@ -933,7 +958,7 @@ func (c *viewScript) checkHoles(found *problems, p *scriptPod, i int, records []
 			found.add("the line of %s at %d carries a hole, %v\n%s", p.name, second, rec.Gap, c)
 		}
 	}
-	return paid
+	return owed, paid
 }
 
 // checkGivenBack is what the ended tail did not give back: a follow still open, or a
@@ -993,8 +1018,8 @@ func runViewScript(t *testing.T, seed uint64) problems {
 		taken: map[*logsync.Handle]int64{}, released: map[*logsync.Handle]int{},
 		follows: map[*logsync.Following]int64{}, followsReleased: map[*logsync.Following]int{},
 		pods: []*scriptPod{
-			{name: "web-1", uid: "uid-web-1", wrote: [][]int{nil}, starts: []int{0}, excluded: map[int]refusal.Code{}, holeAt: map[int]int{}},
-			{name: "web-2", uid: "uid-web-2", wrote: [][]int{nil}, starts: []int{0}, excluded: map[int]refusal.Code{}, holeAt: map[int]int{}},
+			{name: "web-1", uid: "uid-web-1", wrote: [][]int{nil}, starts: []int{0}, excluded: map[int]refusal.Code{}, holeAt: map[int]int{}, dropped: map[int][]int{}},
+			{name: "web-2", uid: "uid-web-2", wrote: [][]int{nil}, starts: []int{0}, excluded: map[int]refusal.Code{}, holeAt: map[int]int{}, dropped: map[int][]int{}},
 		},
 	}
 	svc, resolves := movingService(t, f, c)
