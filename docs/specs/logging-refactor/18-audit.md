@@ -99,6 +99,15 @@ the simplified engine, and each records that run, not the first.
      test counts its seeds through `testutil.Seeds`, which multiplies them by the factor. The
      first bullet of §3 is a dispatch with `seed-factor` 10, `count` 1 and `cpu` `[1,4,8]`. The
      second is one with `packages` set to the two packages and `count` 100.
+   - Each dispatch must finish inside `scripts/stress.sh`'s 90-minute `go test -timeout`. As one
+     dispatch each, neither does: on the simplified engine, the `-race` legs at ten times the
+     seeds and every leg at `count` 100 ran out of time. So each bullet is split into
+     dispatches whose totals match it. The first runs the seeded tests alone, through the
+     dispatch's `run` input, one dispatch per group of tests that fits. The second is five
+     dispatches of `count` 20.
+   - A job that runs out of time files one issue per package, not one per test that was
+     running ([#3885](https://github.com/kubetail-org/kubetail/issues/3885)). The reruns wait
+     for that change and for the `run` input.
    - The measurements of §4 run against the fake kubelet, behind `-tags measure`
      (`fetch_measure_test.go`, `tail_measure_test.go`). CI's vet keeps them compiling. `main`
      is measured by the same tests copied onto its API.
