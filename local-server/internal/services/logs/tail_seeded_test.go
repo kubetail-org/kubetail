@@ -130,14 +130,12 @@ func (p *scriptPod) owed(i int) bool {
 }
 
 // lines is what instance i of p owes, given got, what the tail sent of it: the lines
-// it wrote, and those a rotation dropped that the tail sent.
+// it wrote, and as many of those a rotation dropped as the tail sent. A follow reads
+// in order, so the file holds the first of them, if any.
 func (p *scriptPod) lines(i int, got []int) []int {
-	want := slices.Clone(p.wrote[i])
-	for _, s := range p.dropped[i] {
-		if slices.Contains(got, s) {
-			want = append(want, s)
-		}
-	}
+	dropped := p.dropped[i]
+	held := len(slices.DeleteFunc(slices.Clone(dropped), func(s int) bool { return !slices.Contains(got, s) }))
+	want := append(slices.Clone(p.wrote[i]), dropped[:held]...)
 	slices.Sort(want)
 	return want
 }
@@ -496,6 +494,8 @@ func (c *viewScript) leave(p *scriptPod) {
 	c.step("%s leaves the view", p.name)
 	p.out = true
 	c.moveNode(p)
+	// Until a reconcile reads p out, an exclusion of p counts toward the tail's ending.
+	c.awaitResolve("after " + p.name + " left")
 	rows := map[int64]bool{}
 	for _, row := range c.rowsOf(p) {
 		rows[row] = true
@@ -558,10 +558,12 @@ func (c *viewScript) rejoin(p *scriptPod) {
 	}
 }
 
-// moveNode applies p's node to the mirror and tells the nodes watch.
+// moveNode applies p's node to the mirror and tells the nodes watch. A resolve after
+// reads the node where it is now.
 func (c *viewScript) moveNode(p *scriptPod) {
 	body := p.node()
-	c.f.store.Apply(c.t, body)
+	c.f.betweenReadings(func() { c.f.store.Apply(c.t, body) })
+	c.resolves.Drain()
 	c.tell(c.f.nodes, bookmark)
 	c.tell(c.f.nodes, nodeFrame(cluster.CollectionWatchFrameModified, body))
 }
@@ -935,12 +937,13 @@ func (c *viewScript) check(want refusal.Code) (found problems) {
 }
 
 // checkHoles notes in found a hole on any line of p's instance i but the one after a
-// rotation that dropped lines the tail did not send, and that one carrying none. It
-// answers how many holes the instance owes, and how many its lines paid. got is what
-// the tail sent of it.
+// rotation, and that one carrying none when the tail did not send every line the
+// rotation dropped. Sent every one, the line may still carry a hole: the file cannot
+// tell they join up. It answers how many holes the instance may owe, and how many its
+// lines paid. got is what the tail sent of it.
 func (c *viewScript) checkHoles(found *problems, p *scriptPod, i int, got []int, records []logline.Record) (owed, paid int) {
 	after, rotated := p.holeAt[i]
-	rotated = rotated && slices.ContainsFunc(p.dropped[i], func(s int) bool { return !slices.Contains(got, s) })
+	lost := slices.ContainsFunc(p.dropped[i], func(s int) bool { return !slices.Contains(got, s) })
 	if rotated {
 		owed = 1
 	}
@@ -950,9 +953,9 @@ func (c *viewScript) checkHoles(found *problems, p *scriptPod, i int, got []int,
 		}
 		second := int(rec.Timestamp.Sub(at(0)) / time.Second)
 		switch {
-		case rotated && second == after && rec.Gap == nil:
+		case lost && second == after && rec.Gap == nil:
 			found.add("the line of %s at %d after a rotation carries no hole\n%s", p.name, second, c)
-		case rotated && second == after:
+		case rotated && second == after && rec.Gap != nil:
 			paid++
 		case rec.Gap != nil:
 			found.add("the line of %s at %d carries a hole, %v\n%s", p.name, second, rec.Gap, c)
