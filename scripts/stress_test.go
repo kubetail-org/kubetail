@@ -49,7 +49,7 @@ func act(test, a string) event { return event{Action: a, Package: pkg, Test: tes
 
 func readStream(t *testing.T, events ...event) report {
 	t.Helper()
-	r, err := read(stream(t, events...), "", 4, 3, true)
+	r, err := read(stream(t, events...), "", 4, 3, true, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,25 +89,128 @@ func TestCommandRunsAnOutsideModuleInItsDirectory(t *testing.T) {
 		{workspacePath + "/local-server", "go -C local-server test -cpu 1 -shuffle=7 -count=3 ./"},
 		{workspacePath + "/serverx", "go test -cpu 1 -shuffle=7 -count=3 ./serverx"},
 	} {
-		equal(t, command("", tt.pkg, 1, "7", 3, false), tt.want)
+		equal(t, command("", tt.pkg, 1, "7", 3, false, ""), tt.want)
 	}
 }
 
 func TestCommandSetsTheEnvironmentTheTestsRanUnder(t *testing.T) {
-	got := command("SSH_AUTH_SOCK= KUBETAIL_REQUIRE_SANDBOX=1", workspacePath+"/local-server/internal/run/sandbox", 2, "7", 3, true)
+	got := command("SSH_AUTH_SOCK= KUBETAIL_REQUIRE_SANDBOX=1", workspacePath+"/local-server/internal/run/sandbox", 2, "7", 3, true, "")
 	equal(t, got, "SSH_AUTH_SOCK= KUBETAIL_REQUIRE_SANDBOX=1 go -C local-server test -race -cpu 2 -shuffle=7 -count=3 ./internal/run/sandbox")
+}
+
+// The seed orders only the tests -run picks, so each command carries the
+// job's pattern, quoted.
+func TestReadCommandsCarryTheRunPattern(t *testing.T) {
+	r, err := read(stream(t,
+		out("", "-test.shuffle 42\n"),
+		act("TestA", "run"),
+		act("TestA", "fail"),
+		act("", "fail"),
+	), "", 4, 3, true, "^TestA$|it's")
+	if err != nil {
+		t.Fatal(err)
+	}
+	equal(t, len(r.Failures), 1)
+	equal(t, r.Failures[0].Command, `go test -race -cpu 4 -shuffle=42 -count=3 -run '^TestA$|it'\''s' ./libs/go-common/logs`)
 }
 
 func TestReadTimeoutBlamesRunningTests(t *testing.T) {
 	r := readStream(t,
 		out("", "-test.shuffle 42\n"),
+		act("TestB", "run"),
+		act("TestA", "run"),
+		out("TestA", "panic: test timed out after 90m0s\n"),
+		act("", "fail"),
+	)
+	equal(t, r.Timeouts, []timeout{{
+		Package: pkg, CPU: 4, Seed: "42",
+		Running: []string{"TestA", "TestB"},
+		Command: "go test -race -cpu 4 -shuffle=42 -count=3 ./libs/go-common/logs",
+	}})
+	equal(t, r.Failures, []failure{})
+	equal(t, r.Outside, []outside{})
+}
+
+// A test that failed in one round and ran on into the round the alarm caught
+// is both a failure and one of the tests the timeout names.
+// With parallel tests, the alarm can print under no test.
+func TestReadTimeoutPrintedUnderNoTest(t *testing.T) {
+	r := readStream(t,
+		out("", "-test.shuffle 42\n"),
+		act("TestA", "run"),
+		act("TestA", "pause"),
+		out("", "panic: test timed out after 90m0s\n"),
+		act("", "fail"),
+	)
+	equal(t, len(r.Timeouts), 1)
+	equal(t, r.Outside, []outside{})
+}
+
+// The report job's jq iterates running, which must never be null.
+func TestReadTimeoutWithNoTestRunning(t *testing.T) {
+	r := readStream(t,
+		out("", "-test.shuffle 42\n"),
+		act("TestA", "run"),
+		out("TestA", "panic: test timed out after 90m0s\n"),
+		act("TestA", "pass"),
+		act("", "fail"),
+	)
+	data, err := json.Marshal(r.Timeouts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `"running":[]`) {
+		t.Errorf("running is not an empty array: %s", data)
+	}
+}
+
+func TestReadTimeoutKeepsAnEarlierFailure(t *testing.T) {
+	r := readStream(t,
+		out("", "-test.shuffle 42\n"),
+		act("TestA", "run"),
+		act("TestA", "fail"),
 		act("TestA", "run"),
 		out("TestA", "panic: test timed out after 90m0s\n"),
 		act("", "fail"),
 	)
 	equal(t, len(r.Failures), 1)
-	equal(t, r.Failures[0].TimedOut, true)
-	equal(t, r.Outside, []outside{})
+	equal(t, r.Failures[0].Test, "TestA")
+	equal(t, len(r.Timeouts), 1)
+	equal(t, r.Timeouts[0].Running, []string{"TestA"})
+}
+
+// go test checks -run in each package's test binary, so a bad pattern would
+// fail every package outside a test.
+func TestCheckRunSplitsAsGoTestDoes(t *testing.T) {
+	for _, tc := range []struct {
+		pattern string
+		ok      bool
+	}{
+		{"", true},
+		{"^TestSeeded|Fuzz$", true},
+		{"TestA/sub[", false},
+		{"^Test[", false},
+		{"Test(A|B)/x", true},
+		{"Test[/|]", true},
+		{`Test\/x`, true},
+		{"a]/b", true},
+		{"(a", false},
+		{"a)|(b", false},
+		// Whole, it compiles; split at the /, its second element does not.
+		{`\Qa]/b\E`, false},
+		// go test reads a space as _, and an invisible rune as its escape.
+		{"^TestA$/^hello world$", true},
+		{"^Test[ ]A$", true},
+		{"^Test\u200bA$", false},
+		// A line break would split the report's Markdown.
+		{"^TestA$|foo\n```\nbar", false},
+		{"^TestA$\r", false},
+	} {
+		t.Run(tc.pattern, func(t *testing.T) {
+			err := checkRun(tc.pattern)
+			equal(t, err == nil, tc.ok)
+		})
+	}
 }
 
 func TestReadCrashInRunningTest(t *testing.T) {
@@ -192,7 +295,7 @@ func TestReadPassingPackage(t *testing.T) {
 		act("TestA", "pass"),
 		act("", "pass"),
 	)
-	equal(t, r, report{Failures: []failure{}, Outside: []outside{}})
+	equal(t, r, report{Failures: []failure{}, Timeouts: []timeout{}, Outside: []outside{}})
 }
 
 func TestExcerpt(t *testing.T) {
@@ -262,5 +365,38 @@ func TestMarkdownFencesOutput(t *testing.T) {
 		if !strings.Contains(md, want) {
 			t.Errorf("markdown lacks %q:\n%s", want, md)
 		}
+	}
+}
+
+// A -run alternation puts a | in the command, which would split its table cell.
+func TestMarkdownEscapesPipesInTheTable(t *testing.T) {
+	md := markdown(report{Failures: []failure{{
+		Package: pkg, Test: "TestA", CPU: 4, Seed: "42", Command: "go test -run '^TestA|B$' ./x",
+	}}})
+	want := "| ` go test -run '^TestA\\|B$' ./x ` |\n"
+	if !strings.Contains(md, want) {
+		t.Errorf("markdown lacks %q:\n%s", want, md)
+	}
+}
+
+func TestCode(t *testing.T) {
+	for _, tc := range []struct{ in, want string }{
+		{"go test", "` go test `"},
+		{"-run '^A|`'", "`` -run '^A|`' ``"},
+		{"a `` b", "``` a `` b ```"},
+	} {
+		t.Run(tc.in, func(t *testing.T) {
+			equal(t, code(tc.in), tc.want)
+		})
+	}
+}
+
+func TestMarkdownNamesATimeout(t *testing.T) {
+	md := markdown(report{Timeouts: []timeout{{
+		Package: pkg, Running: []string{"TestA", "TestB"}, Command: "go test",
+	}}})
+	want := pkg + " timed out while TestA, TestB ran. Reproduce with ` go test `.\n"
+	if !strings.Contains(md, want) {
+		t.Errorf("markdown lacks %q:\n%s", want, md)
 	}
 }

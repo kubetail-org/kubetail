@@ -5,7 +5,8 @@
 # GOMAXPROCS set to CPU, one value, which the report records, with the race
 # detector when RACE is true. PKG, when set, names the packages to run in
 # place of the area's: ./ patterns relative to the area's module, separated by
-# whitespace. KUBETAIL_REQUIRE_SANDBOX, when set, fails the Local-Server's sandbox
+# whitespace. RUN, when set, is the go test -run pattern that picks the tests
+# to run. KUBETAIL_REQUIRE_SANDBOX, when set, fails the Local-Server's sandbox
 # tests rather than skipping them. KUBETAIL_SEED_FACTOR, when set, multiplies
 # the seeds of the Local-Server's seeded tests (testutil.Seeds), at most 1000
 # times. It writes
@@ -78,10 +79,15 @@ if [ -n "${PKG:-}" ]; then
     esac
   done
 fi
+# Each package's test binary checks the pattern, so one it rejects would fail
+# every package, an issue apiece.
+if [ -n "${RUN:-}" ]; then
+  go run ./scripts/stress.go -check -run "$RUN" || exit 2
+fi
 
 # Each value is quoted, so none is read as code: a dispatch input sets some.
 vars=""
-for v in CPU COUNT RACE STRESS_ID PKG KUBETAIL_REQUIRE_SANDBOX KUBETAIL_SEED_FACTOR; do
+for v in CPU COUNT RACE STRESS_ID PKG RUN KUBETAIL_REQUIRE_SANDBOX KUBETAIL_SEED_FACTOR; do
   if [ -n "${!v:-}" ]; then
     vars+="$v=$(printf %q "${!v}") "
   fi
@@ -104,10 +110,10 @@ status=0
 # -timeout sits under the job's timeout-minutes, so a hang fails the test
 # binary with a goroutine dump rather than the runner killing the job.
 # shellcheck disable=SC2086 # an empty race_flag is no argument
-go -C "$dir" test $race_flag -cpu "$CPU" -shuffle=on -count="$COUNT" -timeout 90m -json "${pkgs[@]}" |
+go -C "$dir" test $race_flag -cpu "$CPU" -shuffle=on -count="$COUNT" ${RUN:+-run "$RUN"} -timeout 90m -json "${pkgs[@]}" |
   tee stress/stress.json |
   jq -rR --unbuffered 'fromjson? | select(.Test == null and (.Action == "pass" or .Action == "fail"))
     | "\(.Action) \(.Package) \(.Elapsed)s"' ||
   status=$?
-go run ./scripts/stress.go -cpu "$CPU" -count "$COUNT" -race="$RACE" -runner "$STRESS_ID" -env "${test_env% }" stress/stress.json
+go run ./scripts/stress.go -cpu "$CPU" -count "$COUNT" -race="$RACE" ${RUN:+-run "$RUN"} -runner "$STRESS_ID" -env "${test_env% }" stress/stress.json
 exit "$status"
