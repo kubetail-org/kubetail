@@ -59,14 +59,15 @@ type contextSide struct {
 // range's: an instance a side alone left out is read again from them, and only the side's
 // notices name it. A previous log named unserved is named once across the range, its
 // sides and the pages after: each side reads with the logs named before it, and the
-// answer's cursors carry those the sides name.
+// answer's cursors carry those the sides name. A range that excludes every instance it
+// reads, with no line to show, is refused only where no side has a line either (G35).
 func fetchWithContext(ctx context.Context, id cluster.ClusterID, req FetchRequest, fetch pageFetcher) (FetchResponse, error) {
 	if err := checkCounts(req); err != nil {
 		return FetchResponse{}, err
 	}
 	before, after := req.Before.Lines, req.After.Lines
 	if before == 0 && after == 0 {
-		return fetch(ctx, id, req)
+		return orRefusal(fetch(ctx, id, req))
 	}
 	held, err := heldExclusions(req)
 	if err != nil {
@@ -118,7 +119,7 @@ func fetchWithContext(ctx context.Context, id cluster.ClusterID, req FetchReques
 		}
 		c.read = true
 		sides := len(due) - i
-		page, err := fetch(ctx, id, c.request(resp, excluded, named, (left+sides-1)/sides))
+		page, err := orRefusal(fetch(ctx, id, c.request(resp, excluded, named, (left+sides-1)/sides)))
 		switch {
 		case errors.Is(err, cluster.ErrIdentityMismatch), errors.Is(err, errServiceClosed), err != nil && errors.Is(ctx.Err(), context.Canceled):
 			return FetchResponse{}, err
@@ -149,6 +150,12 @@ func fetchWithContext(ctx context.Context, id cluster.ClusterID, req FetchReques
 		excluded = mergeExclusions(excluded, page.Excluded)
 	}
 
+	// A side's line is a line to show (G35).
+	if resp.refused != nil && len(older.records)+len(newer.records) == 0 {
+		return FetchResponse{}, resp.refused
+	}
+	resp.refused = nil
+
 	for _, x := range leftOut {
 		n := due[x.at].excludedNotice(x.e, due[x.at+1:])
 		if !slices.ContainsFunc(resp.Notices, func(m Notice) bool { return reflect.DeepEqual(m, n) }) {
@@ -175,6 +182,15 @@ func fetchWithContext(ctx context.Context, id cluster.ClusterID, req FetchReques
 		resp.Request.After.Lines = after
 	}
 	return resp, nil
+}
+
+// orRefusal is a page fetch's answer, with the page's refusal as the error: a page read
+// on its own has no side to give it a line.
+func orRefusal(resp FetchResponse, err error) (FetchResponse, error) {
+	if err == nil && resp.refused != nil {
+		return FetchResponse{}, resp.refused
+	}
+	return resp, err
 }
 
 // checkCounts refuses a count of padding that cannot be read: one below 0, over

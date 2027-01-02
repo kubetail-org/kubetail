@@ -2848,9 +2848,9 @@ func TestAPageCutInsideAnotherInstancesLoudSecondNamesIt(t *testing.T) {
 	assert.Equal(t, []Notice{tooLoudNotice(webStream, 30)}, notices)
 }
 
-// A page whose every instance is excluded, with no line to show, is an error, which
-// records no exclusion: unauthorized where the cluster denied each, else read-failed,
-// naming each. (G35)
+// A page whose every instance is excluded, with no line to show, is an error:
+// unauthorized where the cluster denied each, else read-failed, naming each. Its notices
+// come with the error, for a page whose counted context has a line to show. (G35)
 func TestAPageWhoseEveryInstanceIsExcludedIsAnError(t *testing.T) {
 	t.Parallel()
 	failed := func(st stream) readerResult { return failedAt(readerRead(st, stopFailed), 1) }
@@ -2873,7 +2873,7 @@ func TestAPageWhoseEveryInstanceIsExcludedIsAnError(t *testing.T) {
 			records, _, _ := pq.cut()
 			notices, err := pq.excludeStopped(records, pq.resolved.streams)
 
-			assert.Nil(t, notices)
+			assert.Len(t, notices, 2)
 			r, ok := refusal.As(err)
 			require.True(t, ok)
 			assert.Equal(t, tc.code, r.Code)
