@@ -126,6 +126,11 @@ These are this project's rules, not properties of the contracts.
 - **Nothing polls a query.** A value that changes without the caller acting gets a
   subscription. A query alone is for a value only the caller's own writes change, and for a
   Fetch.
+- **The user's own writes are the caller's, whichever window made them.** So the webview may ask
+  such a Get again when its window takes focus, besides on opening and after a write made there:
+  never on a timer. A value that Local-Server, the agent or the cluster changes gets a subscription, as
+  does one an unfocused window must show at once.
+  → [ADR](../adr/2026-12-30-ask-a-get-only-the-user-changes-again-on-window-focus.md)
 - **A query with no caller is removed.**
 - **A mutation that writes a Get's value returns that value**, so the caller needs no second
   read: setting an environment variable returns what the Get of the environment variables does.
