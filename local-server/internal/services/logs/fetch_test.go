@@ -141,8 +141,8 @@ func TestAFirstPageKeepsTheLinesItsGrepMatches(t *testing.T) {
 	assert.Equal(t, []string{"0s even 0", "2s even 2", "4s even 4", "6s even 6", "8s even 8"}, stamps(resp.Records))
 }
 
-// A page echoes its request as it ran, with the defaults filled and the server it read,
-// which a request that names none leaves to the cluster.
+// A page echoes its request as it ran, with the defaults filled and the server it read:
+// for a request that names none, the one the cluster cache was taken from.
 func TestAFirstPageEchoesItsDefaults(t *testing.T) {
 	t.Parallel()
 	resp := firstPageOf(t, FetchRequest{}, 0, 9*time.Second)
@@ -475,8 +475,23 @@ func TestAReaderThatFailsFailsThePage(t *testing.T) {
 	assert.ErrorIs(t, err, broken)
 }
 
+// A page with no ServerUID may read only the server the cluster cache was taken from:
+// one whose connection reaches another fails with the identity error, and reads no log
+// (G35).
+func TestAPageWithNoServerUIDReadsOnlyTheCachesServer(t *testing.T) {
+	t.Parallel()
+	s := twoWebs()
+	svc, f := serviceOver(t, sharedMirror(t), s)
+	f.lease.serverUID = "uid-2"
+
+	_, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, PageFrom: PageFromFirst})
+
+	assert.ErrorIs(t, err, cluster.ErrIdentityMismatch)
+	assert.Empty(t, s.Requests())
+}
+
 // A page whose read met another server fails with that, though its own context ended
-// in the same moment: the caller hears the server moved, not its cancel.
+// in the same moment: the caller hears the server moved, not its cancel (G35).
 func TestAPageThatMetAnotherServerSaysSoThoughItsContextEnded(t *testing.T) {
 	t.Parallel()
 	svc, f := serviceOver(t, sharedMirror(t), twoWebs())
@@ -3988,21 +4003,26 @@ const previousFailure = "failed to open log file \"/var/log/pods/prod_web-1/app/
 // webPreviousStream is web-1's app as a line of its previous instance names it.
 var webPreviousStream = refusal.Stream{Namespace: "prod", PodName: "web-1", ContainerName: "app", Previous: true}
 
-// B's log is gone from the node, a 400 or a 200 whose body is the failure, and the
-// file holds half of it: the page shows that half and C's lines, either way, with a
-// stream-skipped notice that names web-1's previous log, and excludes nothing (G22).
+// B's log is gone from the node, a 400, another status under 500 or a 200 whose body
+// is the failure, and the file holds half of it: the page shows that half and C's
+// lines, either way, with a stream-skipped notice that names web-1's previous log, and
+// excludes nothing (G22, G27).
 func TestAPageServesWhatTheFileHoldsOfAPreviousLogTheClusterNoLongerServes(t *testing.T) {
 	t.Parallel()
 	const key = "prod/web-1/app"
-	for _, reason := range []string{"a 400", "a failure in a 200's body"} {
+	for _, reason := range []string{"a 400", "a 404", "a failure in a 200's body"} {
 		for _, from := range []PageFrom{PageFromFirst, PageFromLast} {
 			t.Run(fmt.Sprintf("%s, %s", reason, from), func(t *testing.T) {
 				t.Parallel()
 				s := newLogServer()
-				// With no restart, the server has no previous log, and answers a 400.
-				if reason == "a 400" {
+				switch reason {
+				case "a 400":
+					// With no restart, the server has no previous log, and answers a 400.
 					s.Add(key, stampedLines(8, 9)...)
-				} else {
+				case "a 404":
+					s.Restart(key, stampedLines(8, 9)...)
+					s.SetRefusal(key+"/previous", &logstest.Denial{Code: http.StatusNotFound, Message: previousFailure})
+				default:
 					s.Restart(key, stampedLines(8, 9)...)
 					s.SetRefusal(key+"/previous", &logstest.Denial{Code: http.StatusOK, Message: previousFailure, Late: true})
 				}

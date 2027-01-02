@@ -170,8 +170,8 @@ Two more fields are read on every page:
 
 - `ForModel` strips color from each message and redacts the secrets it recognizes, before the
   message is cut (G8).
-- `ServerUID` names the one API server the page may read. A page that would read another is an
-  error.
+- `ServerUID` names the one API server the page may read. With none, that is the server the
+  cluster cache was taken from. A page that would read another is an error (G35).
 
 ## One response
 
@@ -842,6 +842,7 @@ an error, which excludes none (G35).
 | The user may not read the log (403) | Excludes the instance at once, reason `denied` |
 | The server had a problem (5xx, 408, 429, a dropped connection, no answer) | Tries again, then excludes, reason `read-failed` |
 | The server says to wait longer than the read has left | Excludes at once, reason `read-failed` |
+| The cluster answers another status under 500 for a previous log | The cluster no longer serves it. Names it in a `stream-skipped` notice and excludes nothing (G22) |
 | Any other status | Excludes at once, reason `read-failed` |
 | The login no longer works (401), or Kubetail no longer connects to the cluster | The page is an error (G35) |
 
@@ -1002,7 +1003,7 @@ Example: a request with a cursor and a `Since` is `conflicting-parameters`.
 | A 401 | `unauthorized` |
 | Kubetail no longer connects to the cluster | `revoked` |
 | The connection was replaced while the page was read | `replaced`. Send the same request again |
-| The resolve, any read of the page or a follow the page waited on finds the cluster on another server than `ServerUID` names | The cluster service's identity error. It wins over every other row: a page cancelled in the same moment still answers it |
+| The resolve, any read of the page or a follow the page waited on finds the cluster on another server than the page's: the one `ServerUID` names, or with none, the one the cluster cache was taken from | The cluster service's identity error. It wins over every other row: a page cancelled in the same moment still answers it |
 | The log file fails | The file's error |
 | The caller's context ends | The context's error |
 
