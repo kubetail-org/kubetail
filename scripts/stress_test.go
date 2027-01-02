@@ -67,10 +67,12 @@ func TestReadTestFailure(t *testing.T) {
 	r := readStream(t,
 		act("", "start"),
 		out("", "-test.shuffle 42\n"),
+		out("", "a log line from TestMain\n"),
 		act("TestA", "run"),
 		act("TestA/sub", "run"),
 		act("TestA/sub", "fail"),
 		act("TestA", "fail"),
+		out("", "FAIL\n"),
 		out("", "FAIL\t"+pkg+"\t0.1s\n"),
 		act("", "fail"),
 	)
@@ -114,12 +116,20 @@ func TestReadCommandsCarryTheRunPattern(t *testing.T) {
 	equal(t, r.Failures[0].Command, `go test -race -cpu 4 -shuffle=42 -count=3 -run '^TestA$|it'\''s' ./libs/go-common/logs`)
 }
 
-func TestReadTimeoutBlamesRunningTests(t *testing.T) {
+func TestReadTimeoutNamesTheTestsTheAlarmLists(t *testing.T) {
 	r := readStream(t,
 		out("", "-test.shuffle 42\n"),
 		act("TestB", "run"),
 		act("TestA", "run"),
-		out("TestA", "panic: test timed out after 90m0s\n"),
+		act("TestA/sub", "run"),
+		out("TestA/sub", "panic: test timed out after 90m0s\n"),
+		out("TestA/sub", "\trunning tests:\n"),
+		out("TestA/sub", "\t\tTestA (90m0s)\n"),
+		out("TestA/sub", "\t\tTestA/sub (1m0s)\n"),
+		out("TestA/sub", "\t\tTestB (90m0s)\n"),
+		out("TestA/sub", "\n"),
+		out("TestA/sub", "goroutine 1 [running]:\n"),
+		out("TestA/sub", "\t\tTestC (1m0s)\n"),
 		act("", "fail"),
 	)
 	equal(t, r.Timeouts, []timeout{{
@@ -131,8 +141,41 @@ func TestReadTimeoutBlamesRunningTests(t *testing.T) {
 	equal(t, r.Outside, []outside{})
 }
 
-// A test that failed in one round and ran on into the round the alarm caught
-// is both a failure and one of the tests the timeout names.
+// go test -json splits a long line into several events.
+func TestReadTimeoutJoinsASplitListEntry(t *testing.T) {
+	long := "TestL/" + strings.Repeat("x", 1500)
+	r := readStream(t,
+		out("", "-test.shuffle 42\n"),
+		act("TestL", "run"),
+		act(long, "run"),
+		act("TestM", "run"),
+		out(long, "panic: test timed out after 90m0s\n"),
+		out(long, "\trunning tests:\n"),
+		out(long, "\t\t"+long[:1000]),
+		out(long, long[1000:]+" (90m0s)\n"),
+		out(long, "\t\tTestM (90m0s)\n"),
+		act("", "fail"),
+	)
+	equal(t, len(r.Timeouts), 1)
+	equal(t, r.Timeouts[0].Running, []string{"TestL", "TestM"})
+}
+
+// A paused parallel test is not running, and the alarm leaves it out.
+func TestReadTimeoutLeavesOutPausedTests(t *testing.T) {
+	r := readStream(t,
+		out("", "-test.shuffle 42\n"),
+		act("TestA", "run"),
+		act("TestA", "pause"),
+		act("TestB", "run"),
+		out("TestB", "panic: test timed out after 90m0s\n"),
+		out("TestB", "\trunning tests:\n"),
+		out("TestB", "\t\tTestB (90m0s)\n"),
+		act("", "fail"),
+	)
+	equal(t, len(r.Timeouts), 1)
+	equal(t, r.Timeouts[0].Running, []string{"TestB"})
+}
+
 // With parallel tests, the alarm can print under no test.
 func TestReadTimeoutPrintedUnderNoTest(t *testing.T) {
 	r := readStream(t,
@@ -164,6 +207,8 @@ func TestReadTimeoutWithNoTestRunning(t *testing.T) {
 	}
 }
 
+// A test that failed in one round and ran on into the round the alarm caught
+// is both a failure and one of the tests the timeout names.
 func TestReadTimeoutKeepsAnEarlierFailure(t *testing.T) {
 	r := readStream(t,
 		out("", "-test.shuffle 42\n"),
@@ -171,6 +216,8 @@ func TestReadTimeoutKeepsAnEarlierFailure(t *testing.T) {
 		act("TestA", "fail"),
 		act("TestA", "run"),
 		out("TestA", "panic: test timed out after 90m0s\n"),
+		out("TestA", "\trunning tests:\n"),
+		out("TestA", "\t\tTestA (90m0s)\n"),
 		act("", "fail"),
 	)
 	equal(t, len(r.Failures), 1)
@@ -254,6 +301,135 @@ func TestReadCrashAfterTestEnded(t *testing.T) {
 	equal(t, len(r.Outside), 1)
 	equal(t, r.Outside[0].Running, []string{"TestA"})
 	equal(t, r.Outside[0].Output, "fatal error: unknown caller pc\n")
+}
+
+// A crash is reported even when an earlier test failed.
+func TestReadCrashAfterAnotherTestFailed(t *testing.T) {
+	r := readStream(t,
+		out("", "-test.shuffle 42\n"),
+		act("TestA", "run"),
+		out("TestA", "=== RUN   TestA\n"),
+		out("TestA", "    a_test.go:9: boom\n"),
+		out("TestA", "--- FAIL: TestA (0.00s)\n"),
+		act("TestA", "fail"),
+		act("TestB", "run"),
+		out("TestB", "=== RUN   TestB\n"),
+		out("TestB", "fatal error: unknown caller pc\n"),
+		out("", "FAIL\n"),
+		out("", "FAIL\t"+pkg+"\t0.2s\n"),
+		act("", "fail"),
+	)
+	command := "go test -race -cpu 4 -shuffle=42 -count=3 ./libs/go-common/logs"
+	equal(t, r.Failures, []failure{{Package: pkg, Test: "TestA", CPU: 4, Seed: "42", Command: command}})
+	equal(t, r.Outside, []outside{{
+		Package: pkg, CPU: 4, Seed: "42",
+		Running: []string{"TestB"},
+		Output:  "fatal error: unknown caller pc\n",
+		Command: command,
+	}})
+}
+
+// A test that panics prints its --- FAIL line first, and its panic ends the
+// test binary with other tests still open: that is the test's failure alone.
+func TestReadTestPanic(t *testing.T) {
+	r := readStream(t,
+		out("", "-test.shuffle 42\n"),
+		act("TestA", "run"),
+		act("TestA", "pause"),
+		act("TestB", "run"),
+		act("TestB", "pause"),
+		act("TestA", "cont"),
+		act("TestB", "cont"),
+		act("TestA/sub", "run"),
+		out("TestA/sub", "--- FAIL: TestA/sub (0.00s)\n"),
+		act("TestA/sub", "fail"),
+		out("TestA", "--- FAIL: TestA (0.05s)\n"),
+		out("TestA", "panic: oops [recovered, repanicked]\n"),
+		out("TestA", "\n"),
+		out("TestA", "goroutine 7 [running]:\n"),
+		out("TestA", "testing.tRunner.func1.2({0x37a1c8, 0x1fedb8})\n"),
+		act("TestA", "fail"),
+		out("", "FAIL\t"+pkg+"\t0.1s\n"),
+		act("", "fail"),
+	)
+	equal(t, len(r.Failures), 1)
+	equal(t, r.Failures[0].Test, "TestA")
+	equal(t, r.Outside, []outside{})
+}
+
+// test2json prints a panic under the test that printed last. Its stack,
+// not that name, says whose it is.
+func TestReadPanicOwnerFromItsStack(t *testing.T) {
+	t.Run("a goroutine of an open test, under a failed test", func(t *testing.T) {
+		r := readStream(t,
+			out("", "-test.shuffle 42\n"),
+			act("TestB", "run"),
+			act("TestA", "run"),
+			out("TestA", "--- FAIL: TestA (0.00s)\n"),
+			out("TestA", "panic: worker\n"),
+			out("TestA", "\n"),
+			out("TestA", "goroutine 9 [running]:\n"),
+			out("TestA", "scratch.TestB.func1()\n"),
+			out("TestA", "created by scratch.TestB in goroutine 7\n"),
+			out("TestA", "\n"),
+			out("TestA", "goroutine 1 [chan receive]:\n"),
+			out("TestA", "testing.tRunner.func1()\n"),
+			act("TestA", "fail"),
+			act("", "fail"),
+		)
+		equal(t, len(r.Failures), 1)
+		equal(t, len(r.Outside), 1)
+		equal(t, r.Outside[0].Running, []string{"TestB"})
+	})
+	t.Run("a failed test's, under an open test", func(t *testing.T) {
+		r := readStream(t,
+			out("", "-test.shuffle 42\n"),
+			act("TestA", "run"),
+			act("TestB", "run"),
+			out("TestA", "--- FAIL: TestA (0.00s)\n"),
+			act("TestA", "fail"),
+			// TestB printed with no newline.
+			out("TestB", "progress...panic: oops [recovered, repanicked]\n"),
+			out("TestB", "goroutine 8 [running]:\n"),
+			out("TestB", "testing.tRunner.func1.2({0x37a1c8, 0x1fedb8})\n"),
+			out("TestB", "scratch.TestA(0xc0000d0488)\n"),
+			act("", "fail"),
+		)
+		equal(t, len(r.Failures), 1)
+		equal(t, r.Outside, []outside{})
+	})
+}
+
+// Once every test has finished, a diagnostic printed under a finished test's
+// name is not a crash: a running test's race, which fails that test, or a
+// recovered panic logged.
+func TestReadDiagnosticUnderAFinishedTest(t *testing.T) {
+	for name, report := range map[string][]string{
+		"race":  {"WARNING: DATA RACE\n", "  scratch.TestA.func2()\n"},
+		"panic": {"panic: bad input\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			events := []event{
+				out("", "-test.shuffle 42\n"),
+				act("TestA", "run"),
+				act("TestDone", "run"),
+				out("TestDone", "--- PASS: TestDone (0.00s)\n"),
+			}
+			for _, s := range report {
+				events = append(events, out("TestDone", s))
+			}
+			events = append(events,
+				act("TestDone", "pass"),
+				out("TestA", "--- FAIL: TestA (0.04s)\n"),
+				act("TestA", "fail"),
+				out("", "FAIL\n"),
+				act("", "fail"),
+			)
+			r := readStream(t, events...)
+			equal(t, len(r.Failures), 1)
+			equal(t, r.Outside, []outside{})
+		})
+	}
 }
 
 func TestReadPanicInTestMain(t *testing.T) {

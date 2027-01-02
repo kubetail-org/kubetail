@@ -86,9 +86,10 @@ type timeout struct {
 	Command string   `json:"command"`
 }
 
-// A package failing in this job with no test to blame: a build failure, a
-// panic in TestMain, a race found after the last test, a crash of the test
-// binary.
+// A package failing in this job in a way no test's failure explains: a build
+// failure, a panic in TestMain, a race found after the last test, a crash of
+// the test binary. A package with failing tests has this only for a crash
+// that left tests open.
 type outside struct {
 	Package string `json:"package"`
 	CPU     int    `json:"cpu"`
@@ -133,9 +134,20 @@ func (b *buffer) add(l line) {
 type pkgState struct {
 	seed     string
 	timedOut bool
+	// The top-level tests the alarm lists as running, whether the list is
+	// being read, and the start of an entry go test -json split in parts.
+	// The list leaves out paused parallel tests.
+	running  map[string]bool
+	listing  bool
+	entry    string
 	failed   bool
-	running  map[string]bool // top-level tests started and not finished
 	failures []failure
+	// Whether a test's own panic ended the test binary. A panic's owner is
+	// read from the stack of its goroutine, the first after the panic line:
+	// inPanic after that line, inStack within that goroutine.
+	testPanicked bool
+	inPanic      bool
+	inStack      bool
 	// Output no running test holds, and that of each test, subtests
 	// included, started and not finished. A finished test's output is
 	// dropped.
@@ -239,9 +251,39 @@ func read(in io.Reader, env string, cpu, count int, race bool, runPattern string
 			order = append(order, e.Package)
 		}
 
-		// The alarm prints under the test that printed last, or under none.
-		if e.Action == "output" && strings.HasPrefix(e.Output, "panic: test timed out after ") {
-			p.timedOut = true
+		// The alarm and a panic print under the test that printed last, or
+		// under none: not always the test that panicked.
+		if e.Action == "output" {
+			if strings.HasPrefix(e.Output, "panic: test timed out after ") {
+				p.timedOut = true
+			} else if strings.Contains(e.Output, "panic: ") {
+				// Output with no newline runs into the panic's line.
+				p.inPanic, p.inStack = true, false
+			} else if p.inPanic {
+				// The testing package catches a test's panic, fails the
+				// test and panics again from its handler.
+				switch {
+				case strings.HasPrefix(e.Output, "goroutine "):
+					p.inStack = true
+				case p.inStack && e.Output == "\n":
+					p.inPanic = false
+				case p.inStack && strings.HasPrefix(e.Output, "testing.tRunner.func1"):
+					p.testPanicked = true
+				}
+			} else if p.timedOut && e.Output == "\trunning tests:\n" {
+				p.listing = true
+			} else if p.listing {
+				// go test -json splits a long line into several events.
+				p.entry += e.Output
+				if strings.HasSuffix(p.entry, "\n") {
+					if test, ok := runningTest(p.entry); ok {
+						p.running[test] = true
+					} else {
+						p.listing = false
+					}
+					p.entry = ""
+				}
+			}
 		}
 		if e.Test == "" {
 			switch e.Action {
@@ -274,17 +316,8 @@ func read(in io.Reader, env string, cpu, count int, race bool, runPattern string
 			delete(p.open, e.Test)
 		}
 		// A subtest's failure fails its parent too, and the issue is the parent's.
-		if strings.Contains(e.Test, "/") {
-			continue
-		}
-		switch e.Action {
-		case "run":
-			p.running[e.Test] = true
-		case "fail":
+		if e.Action == "fail" && !strings.Contains(e.Test, "/") {
 			p.failures = addFailure(p.failures, failure{Package: e.Package, Test: e.Test, CPU: cpu})
-			delete(p.running, e.Test)
-		case "pass", "skip":
-			delete(p.running, e.Test)
 		}
 	}
 
@@ -294,14 +327,15 @@ func read(in io.Reader, env string, cpu, count int, race bool, runPattern string
 		if !p.failed {
 			continue
 		}
-		// The alarm names the tests running when it fired, and test2json
-		// closes none of them.
 		if p.timedOut {
 			t := timeout{Package: name, CPU: cpu, Seed: p.seed, Running: slices.AppendSeq([]string{}, maps.Keys(p.running))}
 			slices.Sort(t.Running)
 			t.Command = command(env, name, cpu, p.seed, count, race, runPattern)
 			r.Timeouts = append(r.Timeouts, t)
-		} else if len(p.failures) == 0 {
+		} else if len(p.failures) == 0 || len(p.open) > 0 && !p.testPanicked {
+			// Once every test has finished, output cannot tell a crash from
+			// a log, so beside failing tests only tests left open, which no
+			// test's own panic explains, show a crash.
 			o := outside{Package: name, CPU: cpu, Seed: p.seed, Running: slices.AppendSeq([]string{}, maps.Keys(p.open))}
 			slices.Sort(o.Running)
 			bufs := []*buffer{&p.out}
@@ -314,7 +348,6 @@ func read(in io.Reader, env string, cpu, count int, race bool, runPattern string
 			o.Output, o.Omitted = excerpt(bufs)
 			o.Command = command(env, name, cpu, p.seed, count, race, runPattern)
 			r.Outside = append(r.Outside, o)
-			continue
 		}
 		for _, f := range p.failures {
 			f.Seed = p.seed
@@ -335,10 +368,22 @@ func addFailure(fs []failure, f failure) []failure {
 	return append(fs, f)
 }
 
-// isSummary reports whether s is the line go test ends a failed package
-// with, which says nothing the issue does not.
+// isSummary reports whether s is one of the lines a failed package ends
+// with, which say nothing the issue does not.
 func isSummary(s, pkg string) bool {
-	return strings.HasPrefix(s, "FAIL\t"+pkg+"\t") || strings.HasPrefix(s, "FAIL\t"+pkg+" [")
+	return s == "FAIL\n" || strings.HasPrefix(s, "FAIL\t"+pkg+"\t") || strings.HasPrefix(s, "FAIL\t"+pkg+" [")
+}
+
+// runningTest returns the top-level test of a line in the alarm's list of
+// running tests, "\t\tTestA/sub (1m0s)".
+func runningTest(s string) (string, bool) {
+	s, ok := strings.CutPrefix(s, "\t\t")
+	i := strings.LastIndex(s, " (")
+	if !ok || i < 0 {
+		return "", false
+	}
+	test, _, _ := strings.Cut(s[:i], "/")
+	return test, true
 }
 
 // isResult reports whether s is the line that ends test, which test2json
