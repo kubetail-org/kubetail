@@ -58,17 +58,36 @@ Compare with the old engine on `main`, on one machine:
 | A tail of 100 containers, each writing 10 lines a second | The delay from a line's write to its frame |
 
 A result that is worse than the old engine's by more than a quarter is looked into before the
-landing. The serialized reads of one instance ([README](README.md#3-one-instance-one-queue)) are
-the likely cause of any such result.
+landing.
 
 ## Tasks
 
-Built in this order.
+Built in this order. Each is one PR into `wip/logging-refactor`, but the last.
+
+Tasks 1 to 3 first ran on the engine before
+[#3051](https://github.com/kubetail-org/kubetail/issues/3051) simplified it. Each runs again on
+the simplified engine, and each records that run, not the first.
 
 1. **Check each guarantee has its test.** Status: Planned.
+   - The first run left no guarantee without a test. Its tests and contract edits stand.
+   - Check again just before the landing, since #3051 edited the contract.
 2. **Run the old page tests once.** Status: Planned.
+   - The first run's table is of the engine before #3051, which changed the padding, the
+     window sizes and several endings. Run again on the simplified engine.
+   - Check each row the first run added to *What is not promised* against the rows #3051
+     added. None may contradict another.
 3. **Stress and measure.** Status: Planned.
-4. **Land.** The pull request from `wip/logging-refactor` into `main`, with everything the
+   - The first run's tools stand: the stress run's seed factor and package inputs, and the
+     measurements behind `-tags measure`.
+   - Its results do not. Stress and measure again on the simplified engine.
+4. **Check each write against the mirror in one statement.** Status: Planned.
+   - The first measurement found a first page of 100 containers 21% to 36% slower than
+     `main`'s, and a tail using 1.8 times its CPU. The cause was not the serialized reads of
+     one instance but the whole resolve a syncer runs before every write.
+   - This task replaces that resolve with one statement. It merges only if task 3's second
+     measurement still finds a result more than a quarter worse than `main`'s. Otherwise it is
+     dropped.
+5. **Land.** The pull request from `wip/logging-refactor` into `main`, with everything the
    [README](README.md#when-it-lands) lists. Status: Planned.
 
 ## Acceptance cases
