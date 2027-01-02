@@ -811,6 +811,7 @@ func TestATailCancelledAsItNamesAnUnservedLogEnds(t *testing.T) {
 
 // A live demand finds A's log gone from the node. The tail names A's log at once, sends
 // what the file holds of A past the gap, with its hole, and goes on with B (G21, G22).
+// A asks for nothing more, so B's demands have the whole query.
 func TestALiveTailNamesAnUnservedLogWhenItsDemandFindsIt(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -855,6 +856,7 @@ func TestALiveTailNamesAnUnservedLogWhenItsDemandFindsIt(t *testing.T) {
 			require.NotNil(t, f.Notice)
 			assert.Equal(t, unservedNotice(stA, &unservedLog{cause: errSkipped}), *f.Notice)
 			assert.True(t, f.Notice.Stream.Previous)
+			assert.Equal(t, int64(1), tl.sharing.Load(), "A asks for nothing more, so B has the whole query")
 			after := takeRecords(t, frames, len(tc.after))
 			assert.Equal(t, tc.after, secondsOf(after))
 			if len(after) > 0 {

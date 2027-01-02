@@ -413,7 +413,7 @@ func (t *tail) readLive(ctx context.Context, tr *tailReader) error {
 			}
 		}
 		if a.unserved == nil && a.err == nil {
-			a.following, a.err = h.Follow(joinCtx, edge)
+			a.following, a.err = t.follow(joinCtx, h, edge)
 		}
 		f := a.following
 		select {
@@ -459,6 +459,8 @@ func (t *tail) followed(ctx context.Context, out chan<- TailFrame, a followAnswe
 		if a.unserved != nil && tr.r.unserved == nil {
 			tr.r.unserved = &unservedLog{at: logstore.Oldest, cause: a.unserved}
 			tr.r.lookAgain()
+			// One that joined again meanwhile asks for nothing more.
+			t.share()
 		}
 		err := t.excludeLeft(ctx, out, tr, a.following)
 		t.release(a.following, a.syncer)

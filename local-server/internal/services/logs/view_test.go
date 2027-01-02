@@ -1875,6 +1875,27 @@ func TestARejoiningReaderFoundUnservedLooksBelowItsStartAgain(t *testing.T) {
 	}
 }
 
+// A reader left while it joined and joined again, and reads before its first join's
+// answer finds its previous log unserved. It asks for nothing more, so it shares no
+// query.
+func TestAReaderWhoseStaleAnswerFindsItsLogUnservedSharesNoQuery(t *testing.T) {
+	t.Parallel()
+	file, row := readerFile(t)
+	tl := liveTailOf(liveReader(file, row, web1Stream(), liveEnd, posAt(3*time.Second)))
+	tl.reg = logsync.NewRegistry(file, nil, nil, logsync.DefaultTiming)
+	t.Cleanup(func() { _ = tl.reg.Close() })
+	tr := tailReaderOf(t, tl, web1A)
+	// It reads on the handle of its second join.
+	tr.state, tr.syncer = readerReading, new(logsync.Handle)
+	tl.share()
+	require.EqualValues(t, 1, tl.sharing.Load())
+
+	require.NoError(t, tl.followed(t.Context(), nil, followAnswer{reader: tr, unserved: errSkipped}))
+
+	assert.NotNil(t, tr.r.unserved)
+	assert.Zero(t, tl.sharing.Load())
+}
+
 // web-1's app has finished, in a pod that runs on. A tail reads it to its end once,
 // and reads it no more when the pod changes for another reason (case 13, G42).
 func TestAFinishedContainerIsReadToItsEndOnce(t *testing.T) {

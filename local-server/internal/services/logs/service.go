@@ -39,6 +39,13 @@ type Service struct {
 	set      settings
 	// covering wraps the syncer of each page reader of a row, nil outside tests.
 	covering func(row int64, c coverer) coverer
+	// releaseHandle gives back each syncer handle a tail took in place of
+	// Handle.Release, nil outside tests.
+	releaseHandle func(*logsync.Handle)
+	// follow and releaseFollowing take and give back each follow a tail holds in place
+	// of Handle.Follow and Following.Release, nil outside tests.
+	follow           func(context.Context, *logsync.Handle, *logsync.Edge) (*logsync.Following, error)
+	releaseFollowing func(*logsync.Following)
 
 	// ctx ends every request the service admitted once Close begins. requests counts
 	// them, and each tail's goroutine, for Close to wait for.

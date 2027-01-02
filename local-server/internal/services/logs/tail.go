@@ -82,6 +82,12 @@ func (s *Service) TailFromCursor(ctx context.Context, id cluster.ClusterID, req 
 		return TailResponse{}, err
 	}
 	tl = newTail(s, id, claim, reg, c, grep, req)
+	if s.releaseHandle != nil {
+		tl.releaseHandle = s.releaseHandle
+	}
+	if s.follow != nil {
+		tl.follow, tl.releaseFollowing = s.follow, s.releaseFollowing
+	}
 	if err := tl.open(ctx, resolved); err != nil {
 		// A probe that met another server refuses the open, even when the open
 		// itself failed with something else, such as a cancel.
@@ -257,8 +263,12 @@ type tail struct {
 	// query's bytes. A demand's limits read it on the demand's goroutine.
 	sharing atomic.Int64
 	// releaseHandle gives back a handle the tail took: Handle.Release, which a test
-	// wraps to see each handle given back.
+	// wraps, here or as Service.releaseHandle, to see each handle given back.
 	releaseHandle func(*logsync.Handle)
+	// follow and releaseFollowing take and give back a follow: Handle.Follow and
+	// Following.Release, which a test wraps as Service's to see each follow given back.
+	follow           func(context.Context, *logsync.Handle, *logsync.Edge) (*logsync.Following, error)
+	releaseFollowing func(*logsync.Following)
 }
 
 // newTail is the tail of req from start, over claim, which it owes back, and reg, the
@@ -295,6 +305,10 @@ func newTail(s *Service, id cluster.ClusterID, claim *kubelet.Claim, reg *logsyn
 		changed:    make(chan *tailReader),
 
 		releaseHandle: (*logsync.Handle).Release,
+		follow: func(ctx context.Context, h *logsync.Handle, from *logsync.Edge) (*logsync.Following, error) {
+			return h.Follow(ctx, from)
+		},
+		releaseFollowing: (*logsync.Following).Release,
 	}
 	t.resolve = func(ctx context.Context) (resolvedScope, error) {
 		resolved, err := resolveWith(ctx, t.s.clusters, t.id, t.serverUID, t.start.scope, true, t.podsHeld())
@@ -425,7 +439,7 @@ func (t *tail) startFollows(ctx context.Context) error {
 		if tr.state != readerReading || tr.r.unserved != nil {
 			continue
 		}
-		f, err := tr.syncer.Follow(ctx, tr.edge)
+		f, err := t.follow(ctx, tr.syncer, tr.edge)
 		if err != nil {
 			return err
 		}
@@ -591,7 +605,7 @@ func (t *tail) release(following *logsync.Following, syncer *logsync.Handle) {
 func (t *tail) releaseNow(following *logsync.Following, syncer *logsync.Handle) {
 	t.claim.Move.Note(followFailure(following))
 	if following != nil {
-		following.Release()
+		t.releaseFollowing(following)
 	}
 	if syncer != nil {
 		t.releaseHandle(syncer)
@@ -599,10 +613,15 @@ func (t *tail) releaseNow(following *logsync.Following, syncer *logsync.Handle) 
 }
 
 // close releases what the tail holds: its follows, its syncers, its watches and the
-// claim.
+// claim. A reader whose join's answer the loop never took leaves its handle to the
+// join, which gave it back as the live part ended (readLive).
 func (t *tail) close() {
 	for tr := range t.readers() {
-		t.releaseNow(tr.following, tr.syncer)
+		syncer := tr.syncer
+		if tr.stopJoin != nil {
+			syncer = nil
+		}
+		t.releaseNow(tr.following, syncer)
 	}
 	if t.view != nil {
 		t.view.stop()

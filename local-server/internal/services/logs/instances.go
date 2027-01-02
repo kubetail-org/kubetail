@@ -65,7 +65,8 @@ import (
 //	  the exclusion, though it leaves the view    reconcile (stay), retire  G29
 //	  its part in how the tail ends               viewEnding                G42
 //	Pod deleted (podDeleted)
-//	  its saved lines, now                        reconcile (drain)         G39
+//	  its saved lines, now, or at the first
+//	  resolve that finds the view's nodes again   reconcile (drain)         G39
 //	  its saved lines, if the tail ends           end (drain)               G42
 //	  its hole, in a notice                       drainTo (sendHole)        G21
 //	Ended (readerEnded)
