@@ -1022,8 +1022,10 @@ exclusion and names each instance in a `stream-excluded` notice (G26). A request
 those exclusions then reads nothing, and is the error.
 
 The view is as the page resolves it after its reads. An instance that joined it during them is
-not excluded, so the page hands on a cursor that reads it. The error names each instance as
-that resolve does, `Previous` included.
+not excluded, so the page hands on a cursor that reads it.
+
+A `read-failed` error's message names each container once, in G11's order, as a tail's ending
+does (G42).
 
 A view with no container in it is not an error. It answers an empty page, with `Follow` when
 the window is live.

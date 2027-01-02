@@ -303,7 +303,7 @@ func (t *tail) drainTo(ctx context.Context, out chan<- TailFrame, tr *tailReader
 // instance read to its end says nothing of whether its pod can give more, and a reader
 // that left, was skipped, or whose instance the view no longer shows says nothing at
 // all. A view whose every source ends by its exclusions, a finished pod only where none
-// of its instances was read, ends as excludedEnding says, any other as finishedEnding
+// of its instances was read, ends as excludedRefusal says, any other as finishedEnding
 // does.
 func (t *tail) viewEnding() error {
 	sources := t.start.scope.Sources
@@ -352,7 +352,7 @@ func (t *tail) viewEnding() error {
 		}
 	}
 	if byExclusions {
-		return excludedEnding(named)
+		return excludedRefusal(named)
 	}
 	return finishedEnding(sources, t.outlooks)
 }
@@ -385,19 +385,4 @@ func finishedEnding(sources []ScopeSource, outlooks []outlook) refusal.Refusal {
 		parts = append(parts, strings.Join(deleted, ", ")+" were deleted")
 	}
 	return refusal.New(refusal.CodeFinished, strings.Join(parts, "; "))
-}
-
-// excludedEnding is the ending of a view whose every instance is excluded, by
-// excluded: unauthorized where the cluster denied each, else read-failed, naming each
-// container once, in G11's order, as a stream filter spells it.
-func excludedEnding(excluded []Exclusion) refusal.Refusal {
-	if !slices.ContainsFunc(excluded, func(e Exclusion) bool { return e.Reason != refusal.CodeDenied }) {
-		return refusal.New(refusal.CodeUnauthorized, "the cluster refused to show any log of this view")
-	}
-	slices.SortFunc(excluded, func(a, b Exclusion) int { return compareInstances(a.Key(), b.Key()) })
-	var names []string
-	for _, e := range excluded {
-		names = append(names, e.Stream.Namespace+"/"+e.Stream.PodName+"/"+e.Stream.ContainerName)
-	}
-	return refusal.New(refusal.CodeReadFailed, "no container of this view could be read: "+strings.Join(slices.Compact(names), ", "))
 }

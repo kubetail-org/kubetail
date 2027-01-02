@@ -739,28 +739,14 @@ func (pq *pageQuery) excludeStopped(records []logline.Record, streams []stream) 
 	return notices, nil
 }
 
-// viewExcluded is the error of a view, streams its instances, whose every instance the
-// cursor excludes, nil while it reads one, or holds none: unauthorized where the
-// cluster denied each, else read-failed, naming each. An exclusion does not carry
-// previous, so each is named as streams resolve it, in G11's order (G35).
+// viewExcluded is the error of a view, streams its instances, whose every instance
+// the cursor excludes, as excludedRefusal says; nil while it reads one, or holds none (G35).
 func (pq *pageQuery) viewExcluded(streams []stream) error {
 	reads := func(st stream) bool { return !pq.cursor.excludes(st) }
 	if len(streams) == 0 || slices.ContainsFunc(streams, reads) {
 		return nil
 	}
-	failed := func(e Exclusion) bool { return e.Reason != refusal.CodeDenied }
-	if !slices.ContainsFunc(exclusionsIn(pq.cursor.excluded, streams), failed) {
-		return refusal.New(refusal.CodeUnauthorized, "the cluster refused to show any log of this view")
-	}
-	sorted := slices.SortedFunc(slices.Values(streams), compareStreams)
-	names := make([]refusal.Stream, len(sorted))
-	for i, st := range sorted {
-		names[i] = st.lineKey()
-	}
-	return refusal.ReadFailed{
-		Refusal: refusal.New(refusal.CodeReadFailed, "no container of this view could be read"),
-		Streams: names,
-	}
+	return excludedRefusal(exclusionsIn(pq.cursor.excluded, streams))
 }
 
 // answer is the response: the request as it ran, the first page's clock, the page's

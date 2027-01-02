@@ -2139,13 +2139,6 @@ func ended(rr readerResult, cause error) readerResult {
 	return rr
 }
 
-// streamsOf is the containers err names as a read-failed page's, nil for any other
-// error.
-func streamsOf(err error) []refusal.Stream {
-	failed, _ := errors.AsType[refusal.ReadFailed](err)
-	return failed.Streams
-}
-
 // errDenied is a 403's cause, as a demand that ended on one carries it.
 var errDenied = refusal.New(refusal.CodeDenied, `pods "web-1" is forbidden`)
 
@@ -2858,12 +2851,11 @@ func TestAPageWhoseEveryInstanceIsExcludedIsAnError(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		results []readerResult
-		code    refusal.Code
-		streams []refusal.Stream
+		want    refusal.Refusal
 	}{
-		{"failed", []readerResult{failed(webStream), failed(web2Stream)}, refusal.CodeReadFailed, []refusal.Stream{webStream.lineKey(), web2Stream.lineKey()}},
-		{"denied", []readerResult{denied(webStream), denied(web2Stream)}, refusal.CodeUnauthorized, nil},
-		{"denied and failed", []readerResult{denied(webStream), failed(web2Stream)}, refusal.CodeReadFailed, []refusal.Stream{webStream.lineKey(), web2Stream.lineKey()}},
+		{"failed", []readerResult{failed(webStream), failed(web2Stream)}, viewReadFailed("prod/web-1/app", "prod/web-2/app")},
+		{"denied", []readerResult{denied(webStream), denied(web2Stream)}, viewDenied},
+		{"denied and failed", []readerResult{denied(webStream), failed(web2Stream)}, viewReadFailed("prod/web-1/app", "prod/web-2/app")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -2876,8 +2868,7 @@ func TestAPageWhoseEveryInstanceIsExcludedIsAnError(t *testing.T) {
 			assert.Len(t, notices, 2)
 			r, ok := refusal.As(err)
 			require.True(t, ok)
-			assert.Equal(t, tc.code, r.Code)
-			assert.Equal(t, tc.streams, streamsOf(err))
+			assert.Equal(t, tc.want, r)
 		})
 	}
 }
@@ -2905,26 +2896,6 @@ func TestAPageWhoseViewGainedAnInstanceDuringItsReadsIsNotAnError(t *testing.T) 
 	next, ok, _ := pq.cursor.cursorAhead(pq.readerResults, records, at, true, closed)
 	require.True(t, ok)
 	assert.False(t, next.excludes(restarted))
-}
-
-// An excluded view names each instance as the page resolved it: an exclusion does not
-// carry previous, so a container's two instances are told apart by their streams. (G35)
-func TestAnExcludedViewNamesEachInstanceAsTheViewResolvesIt(t *testing.T) {
-	t.Parallel()
-	last, current := webStream, webStream
-	last.current, last.last = containerID("uid-web-1", "app", 1), webStream.gen.instance
-	current.current, current.last = last.current, last.last
-	current.gen.instance = last.current
-	pq := webView()
-	pq.cursor.excluded = mergeExclusions(nil, []Exclusion{exclusionOf(current), exclusionOf(last)})
-
-	err := pq.viewExcluded([]stream{current, last})
-
-	streams := streamsOf(err)
-	require.Len(t, streams, 2)
-	assert.Equal(t, []refusal.Stream{last.lineKey(), current.lineKey()}, streams)
-	assert.True(t, streams[0].Previous)
-	assert.False(t, streams[1].Previous)
 }
 
 // A page that excludes every instance of its view, with a line to show, is a page:
@@ -2995,8 +2966,7 @@ func TestAPageThatExcludesItsOnlyInstanceKeepsTheLinesItRead(t *testing.T) {
 
 	r, ok := refusal.As(err)
 	require.True(t, ok, "%v", err)
-	assert.Equal(t, refusal.CodeReadFailed, r.Code)
-	assert.Equal(t, []refusal.Stream{webStream.key}, streamsOf(err))
+	assert.Equal(t, viewReadFailed("prod/web-1/app"), r)
 	assert.Len(t, s.RequestsOf(web1), 3)
 }
 
@@ -3030,23 +3000,21 @@ func TestAPageThatSpendsItsBudgetOnAFailedReadsLastLineLeavesTheFailureToTheNext
 
 	r, ok := refusal.As(err)
 	require.True(t, ok, "%v", err)
-	assert.Equal(t, refusal.CodeReadFailed, r.Code)
-	assert.Equal(t, []refusal.Stream{webStream.key}, streamsOf(err))
+	assert.Equal(t, viewReadFailed("prod/web-1/app"), r)
 }
 
 // A page whose every instance the cluster will not serve is an error, through the
-// syncers' tries: unauthorized where each answers 403, read-failed naming each where
-// each answers 503 on every try. (G35)
+// syncers' tries: unauthorized where each answers 403, read-failed naming each in
+// G11's order where each answers 503 on every try. (G35)
 func TestAPageWhoseEveryInstanceTheClusterRefusesIsAnError(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name    string
-		status  int
-		code    refusal.Code
-		streams []refusal.Stream
+		name   string
+		status int
+		want   refusal.Refusal
 	}{
-		{"a 403 for each", http.StatusForbidden, refusal.CodeUnauthorized, nil},
-		{"a 503 on every try of each", http.StatusServiceUnavailable, refusal.CodeReadFailed, []refusal.Stream{webStream.key, web2Stream.key}},
+		{"a 403 for each", http.StatusForbidden, viewDenied},
+		{"a 503 on every try of each", http.StatusServiceUnavailable, viewReadFailed("prod/web-1/app", "prod/web-2/app")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -3061,8 +3029,7 @@ func TestAPageWhoseEveryInstanceTheClusterRefusesIsAnError(t *testing.T) {
 
 			r, ok := refusal.As(err)
 			require.True(t, ok, "%v", err)
-			assert.Equal(t, tc.code, r.Code)
-			assert.Equal(t, tc.streams, streamsOf(err))
+			assert.Equal(t, tc.want, r)
 		})
 	}
 }
@@ -3091,11 +3058,10 @@ func TestARequestThatExcludesEveryInstanceIsAnError(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		excluded []Exclusion
-		code     refusal.Code
-		streams  []refusal.Stream
+		want     refusal.Refusal
 	}{
-		{"read-failed", []Exclusion{exclusionOf(webStream), deny(exclusionOf(web2Stream))}, refusal.CodeReadFailed, []refusal.Stream{webStream.key, web2Stream.key}},
-		{"denied", []Exclusion{deny(exclusionOf(webStream)), deny(exclusionOf(web2Stream))}, refusal.CodeUnauthorized, nil},
+		{"read-failed", []Exclusion{exclusionOf(webStream), deny(exclusionOf(web2Stream))}, viewReadFailed("prod/web-1/app", "prod/web-2/app")},
+		{"denied", []Exclusion{deny(exclusionOf(webStream)), deny(exclusionOf(web2Stream))}, viewDenied},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -3110,8 +3076,7 @@ func TestARequestThatExcludesEveryInstanceIsAnError(t *testing.T) {
 
 			r, ok := refusal.As(err)
 			require.True(t, ok, "%v", err)
-			assert.Equal(t, tc.code, r.Code)
-			assert.Equal(t, tc.streams, streamsOf(err))
+			assert.Equal(t, tc.want, r)
 			assert.Empty(t, s.RequestsOf("prod/web-1/app"))
 			assert.Empty(t, s.RequestsOf("prod/web-2/app"))
 		})
