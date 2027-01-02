@@ -22,7 +22,6 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"io"
 	"io/fs"
 	"net/http"
 	"net/url"
@@ -445,10 +444,6 @@ func TestEveryDialectBoundsAnIdleStream(t *testing.T) {
 		t.Run("stalled before its headers", func(t *testing.T) {
 			stalled := testutil.NewSignal()
 			p := w.serve(t, func(rw http.ResponseWriter, r *http.Request) {
-				// The request is read before the stall: a server with a body still
-				// unread never notices the client leave, and the handler outlives
-				// the test.
-				io.Copy(io.Discard, r.Body)
 				stalled.Fire()
 				<-r.Context().Done()
 			})
