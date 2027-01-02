@@ -3274,7 +3274,7 @@ type Query {
   "A Get of why the last read of the login shell's PATH failed, at launch or on refresh; null once one answers, and on a machine with no sandbox."
   sandboxPathFaultGet: String
 
-  "A Get of the account's login shell when Kubetail runs the platform's in its place: a shell outside the folders every sandboxed run reads never runs outside the sandbox, since a folder grant could change what it runs. Null when the account's shell runs. Draw it through VisibleText."
+  "A Get of the account's login shell when Kubetail runs the platform's in its place: a shell outside the folders every sandboxed run reads never runs outside the sandbox, since a folder grant could change what it runs. Null when the account's shell runs, as any does on a machine with no sandbox. Draw it through VisibleText."
   sandboxUntrustedShellGet: String
 
   "A Get of one scope's variables in the order added, a refused one with its refusal: a cluster's, or with no `clusterID` every cluster's. A command gets every cluster's, its chat's cluster's value in place of one of the same name, of the targets that reach it."

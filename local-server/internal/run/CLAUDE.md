@@ -31,7 +31,7 @@ one Local-Server does not start (client-go's `exec` plugin) runs through `outsid
 `app.New` runs the user's login shell once per launch, **outside the sandbox**, with the access
 the user's terminal gives the same files (macOS and Linux, with or without a sandbox; never on
 Windows), and again on Refresh PATH, which sets the sandbox's `PATH` and needs a sandbox. Its
-`Env` is set process-wide on macOS; its `Keys` are never set on the process. The shell is the account record's (`accountShell`), never `$SHELL`. **Only a shell `sandbox.TrustedShell` passes runs outside the sandbox**, the bash tool's at each launch: a system binary the user cannot write. Any other gives way to the system's own → [ADR](../../docs/adr/2026-12-10-only-a-trusted-shell-runs-outside-the-sandbox.md). The environment is scrubbed and `PATH` starts at
+`Env` is set process-wide on macOS; its `Keys` are never set on the process. The shell is the account record's (`accountShell`), never `$SHELL`. **Where runs are sandboxed, only a shell `sandbox.TrustedShell` passes runs outside**, the bash tool's at each launch: a system binary the user cannot write. So the probe comes first. Any other gives way to the system's own → [ADR](../../docs/adr/2026-12-30-judge-a-shell-only-where-runs-are-sandboxed.md). The environment is scrubbed and `PATH` starts at
 `DefaultPath`. **`app/userenv` reads the user's environment** (`Resolve`, `Environ`) through
 **`shellread.Read`**; `tools/bash` takes its snapshot through it too. Each asks for an answer, never
 a command. Each run starts through `outside.Command`, in the home. → [ADR: the login shell runs outside the sandbox](../../docs/adr/2026-12-10-the-login-shell-runs-outside-the-sandbox.md),

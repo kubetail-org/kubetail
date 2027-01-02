@@ -167,7 +167,7 @@ What differs here:
 | 2026-12-10 | [Start every process outside the sandbox through one function](2026-12-10-start-every-process-outside-the-sandbox-through-one-function.md) | local-server | Accepted |
 | 2026-12-10 | [The forwarder of a command outside the sandbox lives in outside](2026-12-10-the-forwarder-of-a-command-outside-the-sandbox-lives-in-outside.md) | local-server | Accepted |
 | 2026-12-10 | [Let a folder grant open what it names](2026-12-10-let-a-folder-grant-open-what-it-names.md) | local-server | Accepted |
-| 2026-12-10 | [Only a trusted shell runs outside the sandbox](2026-12-10-only-a-trusted-shell-runs-outside-the-sandbox.md) | local-server | Accepted |
+| 2026-12-10 | [Only a trusted shell runs outside the sandbox](2026-12-10-only-a-trusted-shell-runs-outside-the-sandbox.md) | local-server | Superseded by [2026-12-30-judge-a-shell-only-where-runs-are-sandboxed](2026-12-30-judge-a-shell-only-where-runs-are-sandboxed.md) |
 | 2026-12-10 | [Start every process outside the sandbox disclaimed on macOS](2026-12-10-start-every-process-outside-the-sandbox-disclaimed.md) | local-server | Accepted |
 | 2026-12-14 | [Pin the shared folder layout by its fixture, and keep the layout package internal](2026-12-14-pin-the-shared-folder-layout-by-its-fixture-and-keep-the-layout-package-internal.md) | host-contract | Accepted |
 | 2026-12-17 | [Call it Local-Server in prose](2026-12-17-call-it-local-server-in-prose.md) | local-server | Accepted |
@@ -182,3 +182,4 @@ What differs here:
 | 2026-12-22 | [Drop what a restart leaves unproven](2026-12-22-drop-what-a-restart-leaves-unproven.md) | local-server | Accepted |
 | 2026-12-28 | [On Windows, Local-Server joins a Job Object of its own](2026-12-28-on-windows-local-server-joins-a-job-object-of-its-own.md) | local-server | Accepted |
 | 2026-12-29 | [A sandboxed command takes the system's umask, not the shell profile's](2026-12-29-a-sandboxed-command-takes-the-systems-umask.md) | local-server | Accepted |
+| 2026-12-30 | [Judge a shell only where runs are sandboxed](2026-12-30-judge-a-shell-only-where-runs-are-sandboxed.md) | local-server | Accepted |

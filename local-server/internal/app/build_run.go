@@ -34,7 +34,9 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/tools/bash"
 )
 
-// findSandbox probes the machine's sandbox.
+// findSandbox probes the machine's sandbox. It comes before readUserEnv, which
+// judges the login shell only where runs are sandboxed. The probe takes nothing
+// from the environment that shell sets.
 func (b *builder) findSandbox(ctx context.Context) error {
 	var err error
 	probe := b.cfg.probeSandbox
@@ -57,19 +59,23 @@ func (b *builder) findSandbox(ctx context.Context) error {
 func (b *builder) readUserEnv(ctx context.Context) error {
 	// A quit during startup runs no shell.
 	if err := ctx.Err(); err != nil {
+		_ = b.sandbox.Close()
 		return err
 	}
-	// Before anything that reads the environment, the sandbox's probe among
-	// them: on macOS the login shell's sets it process-wide, credential plugins
-	// resolve against it, and net/http and WebFetch read the proxy variables
-	// from it. The keys it answers reach the catalog alone.
+	// Before anything that reads the environment: on macOS the login shell's
+	// sets it process-wide, credential plugins resolve against it, and net/http
+	// and WebFetch read the proxy variables from it. The keys it answers reach
+	// the catalog alone.
 	newSource := b.cfg.newUserEnvSource
 	if newSource == nil {
 		newSource = newUserEnvSource
 	}
-	b.trusted = b.cfg.trustedShell
-	if b.trusted == nil {
-		b.trusted = trustedShell
+	// With no sandbox there is no run a shell must be kept from.
+	if b.sandbox != nil {
+		b.trusted = b.cfg.trustedShell
+		if b.trusted == nil {
+			b.trusted = trustedShell
+		}
 	}
 	findShell := b.cfg.findShell
 	if findShell == nil {
@@ -98,7 +104,9 @@ func (b *builder) buildRun(ctx context.Context) error {
 	var envReader func(context.Context) (map[string]string, error)
 	if cfg.RunLoginShell {
 		envReader = newEnvReader(b.userEnv)
-		rt.UntrustedShell = untrustedShell(b.trusted)
+		if b.trusted != nil {
+			rt.UntrustedShell = untrustedShell(b.trusted)
+		}
 	}
 	var err error
 	rt.EnvVars, err = envvars.New(rt.DB, time.Now, envvars.WithAccountShellReader(envReader))
@@ -110,12 +118,7 @@ func (b *builder) buildRun(ctx context.Context) error {
 	// rt.Settings is set below, before any run reads it.
 	pathList := func(ctx context.Context) (settings.RunPath, error) { return rt.Settings.RunPath(ctx) }
 	platforms := cloudPlatformsFor(b.probed, cfg.cloudPlatforms, rt.Kubeconfig, rt.GitHub)
-	// With no sandbox there is no run a shell must be kept from.
-	var trusted func(shell string) bool
-	if b.sandbox != nil {
-		trusted = b.trusted
-	}
-	bashTool, found := bash.New(ctx, p.Bash, p.Runs, cfg.HostPID, b.sandbox, trusted, rt.Cluster, pathList, rt.EnvVars.For, bash.Cloud{Platforms: platforms, Switches: b.settingsStore.GetCloudPlatformSwitches}, cfg.UserUmask)
+	bashTool, found := bash.New(ctx, p.Bash, p.Runs, cfg.HostPID, b.sandbox, b.trusted, rt.Cluster, pathList, rt.EnvVars.For, bash.Cloud{Platforms: platforms, Switches: b.settingsStore.GetCloudPlatformSwitches}, cfg.UserUmask)
 	// A quit ends the search for the shell, which then finds none.
 	if err := ctx.Err(); err != nil {
 		return err

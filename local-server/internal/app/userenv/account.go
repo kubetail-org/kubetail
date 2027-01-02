@@ -32,7 +32,8 @@ import (
 // the record's shell when it names an executable file by absolute path that
 // trusted passes, since it runs outside the sandbox, else the system's shell
 // of the same name, which reads the same startup files, else the first of
-// the platform's own shells, each only if trusted passes it.
+// the platform's own shells, each only if trusted passes it. A nil trusted
+// passes every shell.
 func AccountShell(trusted func(shell string) bool) ShellLookup {
 	return accountShell(systemAccount(), trusted)
 }
@@ -43,7 +44,7 @@ func accountShell(a account, trusted func(shell string) bool) ShellLookup {
 	return func(ctx context.Context) (string, *Fault) {
 		record := a.recordShell(ctx)
 		for _, shell := range append([]string{record, filepath.Join(systemBin, filepath.Base(record))}, a.shells...) {
-			if filepath.IsAbs(shell) && executable(shell) && trusted(shell) {
+			if filepath.IsAbs(shell) && executable(shell) && (trusted == nil || trusted(shell)) {
 				return shell, nil
 			}
 		}

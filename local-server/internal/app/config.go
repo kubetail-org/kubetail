@@ -119,7 +119,8 @@ type Config struct {
 	// nil for the account record's.
 	findShell shellLookup
 	// trustedShell is a test's stand-in for which shells may run outside the
-	// sandbox; nil for sandbox.TrustedShell.
+	// sandbox; nil for sandbox.TrustedShell. A machine with no sandbox asks
+	// neither.
 	trustedShell func(shell string) bool
 	// callDeadline is a test's stand-in for what starts a Bash call's
 	// deadline, so the test fires the timeout; nil for time.After.

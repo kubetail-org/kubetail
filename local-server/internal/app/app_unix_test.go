@@ -477,6 +477,71 @@ func TestNewReadsTheLoginShellWithNoSandbox(t *testing.T) {
 	assert.True(t, slices.ContainsFunc(offered, func(v envvars.Var) bool { return v.Name == "KUBETAIL_TEST_EXPORTED" }))
 }
 
+// The login shell is judged only where runs are sandboxed, and only there does
+// Settings name one passed over: with no sandbox there is no run to keep a shell
+// from.
+func TestTheLoginShellIsJudgedOnlyWithASandbox(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		sandbox *sandbox.Sandbox
+		judged  bool
+	}{
+		"a sandbox":  {&sandbox.Sandbox{}, true},
+		"no sandbox": {nil, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var judged atomic.Bool
+			var findShell shellLookup
+			a, err := New(t.Context(), withDirs(t, Config{
+				RunLoginShell: true,
+				probeSandbox: func(context.Context) (*sandbox.Sandbox, sandbox.State, error) {
+					return tc.sandbox, sandbox.State{Reason: "a test's"}, nil
+				},
+				trustedShell: func(string) bool {
+					judged.Store(true)
+					return false
+				},
+				newUserEnvSource: func(find shellLookup) userEnvSource {
+					findShell = find
+					return stubUserEnvSource(userenv.Result{Path: []string{"/usr/bin"}}, nil)
+				},
+			}))
+			require.NoError(t, err)
+			t.Cleanup(func() { assert.NoError(t, a.Close()) })
+
+			_, f := findShell(t.Context())
+			assert.Equal(t, tc.judged, f != nil, "no shell is trusted, so one is found only unjudged")
+			assert.Equal(t, tc.judged, judged.Load())
+			assert.Equal(t, tc.judged, a.rt.UntrustedShell != nil)
+		})
+	}
+}
+
+// A quit once the sandbox is probed runs no login shell and releases the lock.
+func TestAQuitAfterTheProbeRunsNoLoginShell(t *testing.T) {
+	t.Parallel()
+
+	ctx, quit := context.WithCancel(t.Context())
+	source := stubUserEnvSource(userenv.Result{Path: []string{"/usr/bin"}}, nil)
+	cfg := withDirs(t, Config{
+		RunLoginShell: true,
+		probeSandbox: func(context.Context) (*sandbox.Sandbox, sandbox.State, error) {
+			quit()
+			return &sandbox.Sandbox{}, sandbox.State{Reason: "a test's"}, nil
+		},
+		newUserEnvSource: always(source),
+	})
+
+	_, err := build(ctx, cfg)
+
+	require.ErrorIs(t, err, context.Canceled)
+	assert.Zero(t, source.runs)
+	requireUnlocked(t, cfg.Folders.Data)
+}
+
 // New probes the sandbox once and runs the login shell once.
 func TestTheSandboxIsProbedOnce(t *testing.T) {
 	t.Parallel()

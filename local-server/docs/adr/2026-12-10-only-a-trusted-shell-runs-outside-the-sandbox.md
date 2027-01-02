@@ -2,7 +2,7 @@
 title: Only a trusted shell runs outside the sandbox
 date: 2026-12-10
 scope: local-server
-status: Accepted
+status: Superseded by [judge-a-shell-only-where-runs-are-sandboxed](2026-12-30-judge-a-shell-only-where-runs-are-sandboxed.md)
 ---
 
 # Only a trusted shell runs outside the sandbox
