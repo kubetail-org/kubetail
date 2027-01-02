@@ -44,7 +44,10 @@ func (s *Service) Fetch(ctx context.Context, id cluster.ClusterID, req FetchRequ
 	return fetchWithContext(ctx, id, req, s.fetchPage)
 }
 
-// fetchPage is Fetch of one page, whose padding is a span of time alone.
+// fetchPage is Fetch of one page, whose padding is a span of time alone. A page that
+// excludes every instance it reads, with no line to show, is answered with its refusal
+// on it (FetchResponse.refused), not as an error: a line of counted context makes it an
+// answer (G35).
 func (s *Service) fetchPage(ctx context.Context, id cluster.ClusterID, req FetchRequest) (resp FetchResponse, err error) {
 	ctx, leave, err := s.admit(ctx)
 	if err != nil {
@@ -90,10 +93,7 @@ func (s *Service) fetchPage(ctx context.Context, id cluster.ClusterID, req Fetch
 	records, cutAt, notices := pq.cut()
 	notices = append(spec.emptyPadding(), notices...)
 	// Exclude each instance whose reader failed, or that the cluster denied.
-	excluded, err := pq.excludeStopped(records, current)
-	if err != nil {
-		return FetchResponse{}, err
-	}
+	excluded, refused := pq.excludeStopped(records, current)
 	notices = append(excluded, notices...)
 	// The cursors and the answer carry only the exclusions of instances still in the
 	// view (G31). A page names each hole no line carried that no cursor it hands on
@@ -106,6 +106,7 @@ func (s *Service) fetchPage(ctx context.Context, id cluster.ClusterID, req Fetch
 	notices = append(notices, pq.holesLeft(place)...)
 	resp = pq.answer(records, place, notices, handedOn)
 	resp.named = from.named
+	resp.refused = endedByClose(ctx, refused)
 	return resp, nil
 }
 
@@ -710,11 +711,11 @@ func loudSecondNotice(st stream, loud kubelet.LoudSecond) Notice {
 // failure (G26).
 //
 // A view whose every instance now, streams as the page resolved them again after its
-// reads, is then excluded is an error (viewExcluded), which records no exclusion, only
-// where the page shows no line: a page with lines is a useful answer, and so is the
-// cursor to an instance that joined the view during the reads (G35). An instance the
-// page is past counts for neither side: a view of past instances alone is an empty
-// page.
+// reads, is then excluded is an error (viewExcluded), only where the page shows no line:
+// a page with lines is a useful answer, and so is the cursor to an instance that joined
+// the view during the reads (G35). The notices come with the error, for a page whose
+// counted context has a line to show. An instance the page is past counts for neither
+// side: a view of past instances alone is an empty page.
 func (pq *pageQuery) excludeStopped(records []logline.Record, streams []stream) ([]Notice, error) {
 	shown := countByInstance(records)
 	var made []Exclusion
@@ -733,9 +734,7 @@ func (pq *pageQuery) excludeStopped(records []logline.Record, streams []stream) 
 		past := func(st stream) bool {
 			return slices.ContainsFunc(pq.readerResults, func(rr readerResult) bool { return rr.past && keyOf(rr.st) == keyOf(st) })
 		}
-		if err := pq.viewExcluded(slices.DeleteFunc(slices.Clone(streams), past)); err != nil {
-			return nil, err
-		}
+		return notices, pq.viewExcluded(slices.DeleteFunc(slices.Clone(streams), past))
 	}
 	return notices, nil
 }

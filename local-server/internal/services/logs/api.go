@@ -155,6 +155,9 @@ type FetchResponse struct {
 	bytesCut bool
 	// named is each previous log the page's cursors carry as named unserved.
 	named []InstanceKey
+	// refused is the refusal of a page that excludes every instance it reads and shows
+	// no line (G35), nil for any other: a line of counted context makes it an answer.
+	refused error
 }
 
 // TailRequest is one tail. It starts from Since, that moment's lines included, or from

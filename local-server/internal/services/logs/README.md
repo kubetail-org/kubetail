@@ -996,8 +996,8 @@ Example: a request with a cursor and a `Since` is `conflicting-parameters`.
 
 | What happened | The error |
 | --- | --- |
-| Every instance in the view is excluded, at least one not as `denied`, and the page has no line to show | `read-failed`, listing them |
-| Every instance in the view is excluded as `denied`, and the page has no line to show | `unauthorized` |
+| Every instance the page reads is excluded, at least one not as `denied`, and the page has no line to show | `read-failed`, listing them |
+| Every instance the page reads is excluded as `denied`, and the page has no line to show | `unauthorized` |
 | A 401 | `unauthorized` |
 | Kubetail no longer connects to the cluster | `revoked` |
 | The connection was replaced while the page was read | `replaced`. Send the same request again |
@@ -1012,6 +1012,10 @@ caller's cancel, is still the error.
 
 An error hands out no cursor and no exclusion. The same request sent again is tried from the
 start.
+
+The instances a page reads are those of its view, except a previous instance that finished
+before the page's start or before a line its pages passed (G22). A line of a padding counted in
+lines is a line to show.
 
 A page that excludes every instance is still a page while it has a line to show. It lists each
 exclusion and names each instance in a `stream-excluded` notice (G26). A request that carries
@@ -1029,6 +1033,11 @@ both.
 
 Example: the view is `web-1` alone. Its read saves 300 lines, then the node answers 503 three
 times. The page shows the 300 lines and excludes `web-1`. It is not an error.
+
+Example: `web-1` restarted once. Its previous instance wrote `a1` at 10:00:01 and finished at
+10:00:05. Its current instance answers 403. A first page from 10:10 with a padding of 1 line
+before it shows `a1`, names the current instance in a `stream-excluded` notice and lists it in
+`Excluded`. The same page with no padding is `unauthorized`.
 
 ### Tail
 

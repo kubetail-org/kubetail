@@ -198,6 +198,41 @@ func TestAnOpenBoundHasNoContextPastIt(t *testing.T) {
 	assert.Len(t, resp.Notices, 2, "no empty-padding beside them")
 }
 
+// A range that excludes every instance it reads, with no line to show, is a page while a
+// side has a line: web-1's previous instance finished before the range, which reads the
+// current one alone, and the cluster denies that. With the line before the range, the page
+// excludes the current instance and names it. With no line on a side, it is unauthorized.
+// (G35)
+func TestARangeThatExcludesEveryInstanceIsAPageWhileASideHasALine(t *testing.T) {
+	t.Parallel()
+	s := newLogServer()
+	s.Add("prod/web-1/app/previous", logstest.Stamped(time.Second, "a1"))
+	s.Add("prod/web-1/app", logstest.Stamped(3*time.Minute, "b1"))
+	s.SetRefusal("prod/web-1/app", &logstest.Denial{Code: http.StatusForbidden, Message: "forbidden"})
+	svc, _ := serviceOver(t, newMirror(t, append([]map[string]any{restartedWeb1()}, webNodes()...)...), s)
+	req := FetchRequest{Scope: web1Scope, Since: timeAt(10 * time.Minute), PageFrom: PageFromFirst, PageSize: 10}
+
+	before := req
+	before.Before = Padding{Lines: 1}
+	resp := fetched(t, svc, before)
+	assert.Equal(t, []string{"a1"}, messagesOf(resp.Records))
+	require.Len(t, resp.Excluded, 1)
+	assert.Equal(t, refusal.CodeDenied, resp.Excluded[0].Reason)
+	i := slices.IndexFunc(resp.Notices, func(n Notice) bool { return n.Code == refusal.CodeStreamExcluded })
+	require.GreaterOrEqual(t, i, 0, "%v", resp.Notices)
+	assert.Equal(t, &resp.Excluded[0], resp.Notices[i].Exclusion)
+
+	// until is open, so no line lies after the range.
+	after := req
+	after.After = Padding{Lines: 1}
+	for name, req := range map[string]FetchRequest{"no padding": req, "a side with no line": after} {
+		_, err := svc.Fetch(t.Context(), "7", req)
+		r, ok := refusal.As(err)
+		require.True(t, ok, "%s: %v", name, err)
+		assert.Equal(t, refusal.CodeUnauthorized, r.Code, name)
+	}
+}
+
 // A range whose until has not passed can still grow, so nothing is after it yet.
 func TestALiveRangeHasNoContextAfterItYet(t *testing.T) {
 	t.Parallel()
