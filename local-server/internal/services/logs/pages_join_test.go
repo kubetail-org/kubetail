@@ -281,6 +281,19 @@ func TestTheGeneratorMakesEveryHistoryOfInstances(t *testing.T) {
 	}
 }
 
+// A seed of those the service's traversals run puts Since past the first page's clock,
+// with an open Until and a span of After, so G2 moves it to the clock.
+func TestTheGeneratorPutsSinceAfterTheClock(t *testing.T) {
+	t.Parallel()
+	for seed := range 100 {
+		c := newGen(uint64(seed), everything).stableCase()
+		if c.req.Since != nil && c.req.Until == nil && c.req.After.Span > 0 && c.req.Since.After(c.now) {
+			return
+		}
+	}
+	t.Error("no seed of 100 puts Since past the clock with an open Until and a span of After (G2)")
+}
+
 // Without live windows built, the generator closes every window (G5).
 func TestTheGeneratorClosesEveryWindowWithoutLive(t *testing.T) {
 	t.Parallel()
@@ -483,6 +496,12 @@ func TestTheStableCheckCatchesABrokenPager(t *testing.T) {
 		{
 			name: "another window echoed", req: closed,
 			after: func(a answer) { a.Request.Until = timeAt(time.Hour) },
+			want:  "a page is resolved at",
+		},
+		{name: "a Since past the clock, moved to it", req: FetchRequest{Since: timeAt(2 * time.Hour), After: Padding{Span: time.Second}, PageSize: 2}},
+		{
+			name: "a Since past the clock, echoed as sent", req: FetchRequest{Since: timeAt(2 * time.Hour), After: Padding{Span: time.Second}, PageSize: 2},
+			after: func(a answer) { a.Request.Since = timeAt(2 * time.Hour) },
 			want:  "a page is resolved at",
 		},
 		{

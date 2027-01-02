@@ -106,10 +106,11 @@ func generatorSeeds(full int) int {
 }
 
 // gen makes random worlds and requests from one seed, within what is built. Padding,
-// Seen, Excluded, restarts and rotations are each drawn from a stream of their own, so
-// a seed makes one world but for its restarts and rotations, and one request but for
-// its padding, its Seen and its Excluded, whether they are built or not. A restart's
-// lines are also moments the request's bounds fall on.
+// Seen, Excluded, restarts, rotations and a clock before Since are each drawn from a
+// stream of their own, so a seed makes one world but for its restarts and rotations,
+// and one request but for its padding, its Seen, its Excluded and its clock, whether
+// they are built or not. A restart's lines are also moments the request's bounds fall
+// on.
 type gen struct {
 	*rand.Rand
 	built     features
@@ -118,13 +119,14 @@ type gen struct {
 	excluded  *rand.Rand
 	restarts  *rand.Rand
 	rotations *rand.Rand
+	clock     *rand.Rand
 }
 
 func newGen(seed uint64, built features) gen {
 	return gen{
 		rand.New(rand.NewPCG(seed, 0)), built,
 		rand.New(rand.NewPCG(seed, 1)), rand.New(rand.NewPCG(seed, 2)), rand.New(rand.NewPCG(seed, 3)),
-		rand.New(rand.NewPCG(seed, 4)), rand.New(rand.NewPCG(seed, 5)),
+		rand.New(rand.NewPCG(seed, 4)), rand.New(rand.NewPCG(seed, 5)), rand.New(rand.NewPCG(seed, 6)),
 	}
 }
 
@@ -235,7 +237,25 @@ func (g gen) stableCase() stableCase {
 	if g.chance(0.2) && g.built.live {
 		now = at(time.Duration(g.Int64N(int64(30 * time.Second))))
 	}
-	return stableCase{name: "random", w: w, req: g.request(w), now: now, then: g.then()}
+	req := g.request(w)
+	if g.built.live && g.built.span && req.Since != nil && g.clock.Float64() < 0.2 {
+		now = g.clockBeforeSince(&req, now)
+	}
+	return stableCase{name: "random", w: w, req: req, now: now, then: g.then()}
+}
+
+// clockBeforeSince is a clock before req's Since, or now where it is already, with req
+// given an open Until and a span of After: G2 moves Since to the clock, the range is
+// empty and every line from the clock on is padding. Seen goes with no padding (G33).
+func (g gen) clockBeforeSince(req *FetchRequest, now time.Time) time.Time {
+	req.Until, req.Seen = nil, nil
+	if req.After == (Padding{}) {
+		req.After = Padding{Span: 1 + time.Duration(g.clock.Int64N(int64(5*time.Second)))}
+	}
+	if req.Since.After(now) {
+		return now
+	}
+	return req.Since.Add(-1 - time.Duration(g.clock.Int64N(int64(2*time.Second))))
 }
 
 // history is first and the instances its container ran after it, most often none: one
@@ -531,13 +551,13 @@ func (p problems) has(subs ...string) bool {
 	})
 }
 
-// checkRan checks the request a page says it ran: view's window and grep, and req's
-// caps with their defaults filled (G2). It checks that the page is resolved at
-// resolvedAt, the clock when its view's first page ran, and that its notices are a
-// list.
+// checkRan checks the request a page says it ran: view's window as resolved at
+// resolvedAt, view's grep, and req's caps with their defaults filled (G2). It checks
+// that the page is resolved at resolvedAt, the clock when its view's first page ran,
+// and that its notices are a list.
 func checkRan(view, req FetchRequest, resolvedAt time.Time, resp FetchResponse, found *problems) {
-	if !resp.ResolvedAt.Equal(resolvedAt) || !windowsEqual(resp.Request.Window, view.Window) {
-		found.add("a page is resolved at %v over %+v, want %v over %+v (G2)", resp.ResolvedAt, resp.Request.Window, resolvedAt, view.Window)
+	if window := ranWindow(view.Window, resolvedAt); !resp.ResolvedAt.Equal(resolvedAt) || !windowsEqual(resp.Request.Window, window) {
+		found.add("a page is resolved at %v over %+v, want %v over %+v (G2)", resp.ResolvedAt, resp.Request.Window, resolvedAt, window)
 	}
 	ran := resp.Request
 	if ran.Grep != view.Grep {

@@ -60,9 +60,9 @@ func (p *modelPager) Fetch(_ context.Context, _ cluster.ClusterID, req FetchRequ
 		}
 		view, cur = c.view, c.cur
 	}
-	// A page runs its view with its own request's caps (G2).
+	// A page runs its view's window as resolved, with its own request's caps (G2).
 	ran := view
-	ran.Window = copyWindow(view.Window)
+	ran.Window = ranWindow(view.Window, cur.resolvedAt)
 	ran.Cursor = req.Cursor
 	ran.PageSize = capOf(req.PageSize, DefaultPageSize, MaxPageSize)
 	ran.MaxPageBytes = capOf(req.MaxPageBytes, MaxPageBytesCap, MaxPageBytesCap)
