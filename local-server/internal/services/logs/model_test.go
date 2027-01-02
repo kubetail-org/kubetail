@@ -281,6 +281,14 @@ func rangeEnd(window Window, resolvedAt time.Time) *time.Time {
 	return window.Until
 }
 
+// ranWindow is window as a page resolved at resolvedAt echoes it, with moments of its
+// own: a Since that G2 moves stands at resolvedAt.
+func ranWindow(window Window, resolvedAt time.Time) Window {
+	window = copyWindow(window)
+	window.Since = rangeStart(window, resolvedAt)
+	return window
+}
+
 // sides is the view's readable lines by where they stand against the window (G1 to
 // G6): a span of padding cuts its side by time. The grep reads a message without its
 // colors.
