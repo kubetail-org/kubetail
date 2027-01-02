@@ -118,8 +118,8 @@ type Outcome struct {
 	Cause error
 	// Stale is a Failed read whose status, one under 500, does not answer for the
 	// instance: its container waits to start again, a restart moved it under the GET,
-	// or the mirror could not say. A caller that would exclude the instance for the
-	// status resolves it again first.
+	// or, but for a 403, the mirror could not say. A caller that would exclude the
+	// instance for the status resolves it again first.
 	Stale bool
 }
 

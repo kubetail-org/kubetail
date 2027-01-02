@@ -516,6 +516,36 @@ func TestAProbeOfAPreviousLogTheNodeRemovedFailsAsSkipped(t *testing.T) {
 	}
 }
 
+// A 403 on a probe's GET a restart moved the instance under is the next instance's:
+// the probe asks again as the mirror shows, and finds the instance's edge. An
+// exclusion names one instance (G28).
+func TestAProbeDeniedAsItsInstanceMovesProbesAgain(t *testing.T) {
+	t.Parallel()
+	b := newWeb1(web1Text(0))
+	b.Restart(web1Text(5))
+	var located atomic.Int32
+	reg, row := testRegistry(t, noJanitor, func(context.Context, Instance) (kubelet.Log, bool, error) {
+		log := web1Log
+		log.Previous = located.Add(1) > 1
+		return log, true, nil
+	})
+	h := handleOn(t, reg, row, b)
+	var denied atomic.Int32
+	get := func(ctx context.Context, path string, q url.Values) (io.ReadCloser, error) {
+		if q.Get("previous") != "true" {
+			denied.Add(1)
+			return nil, &kubelet.StatusError{Code: http.StatusForbidden, Message: "forbidden"}
+		}
+		return b.Get(ctx, path, q)
+	}
+
+	e, ok := probeOn(t, h, get)
+
+	require.True(t, ok)
+	assert.Equal(t, at(0).UnixNano(), e.At.TS)
+	assert.EqualValues(t, 1, denied.Load())
+}
+
 // A probe locates its instance as a read does: one no request serves sends no GET and
 // fails the probe as moved.
 func TestAProbeOfAnUnservedInstanceFails(t *testing.T) {

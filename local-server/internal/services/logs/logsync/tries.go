@@ -103,10 +103,11 @@ func passedAt(p *logstore.Pos) *PassedLine {
 // and a 401 or a revoked claim is an error. On a previous log that other status ends
 // Ended, as stream-skipped: the node removed the log, and a retry would not bring it
 // back (G22). On a plain one it is Stale where it does not answer for the instance
-// (answersInstance). Ended or Failed, the outcome has the edge the reads reached and every
-// range they proved, so the caller reads the lines they saved. A read sending lines is
-// not failing, however long it takes: only a GET that does not answer, or a body that
-// stalls, fails it.
+// (answersInstance), and a 403 ends Failed and Stale where a restart moved the
+// instance under its GET (deniedInstance). Ended or Failed, the outcome has the edge
+// the reads reached and every range they proved, so the caller reads the lines they
+// saved. A read sending lines is not failing, however long it takes: only a GET that
+// does not answer, or a body that stalls, fails it.
 func (s *syncer) tried(ctx context.Context, h *Handle, d Demand) (Outcome, error) {
 	// done is what the failed tries wrote and proved.
 	var done Outcome
@@ -140,10 +141,12 @@ func (s *syncer) tried(ctx context.Context, h *Handle, d Demand) (Outcome, error
 			return done, nil
 		case kind == kubelet.FailEnded:
 			done.Stale = !s.answersInstance(ctx, h, f.log)
-		case kind == kubelet.FailDenied:
+		case kind == kubelet.FailDenied && s.deniedInstance(ctx, h, f.log):
 			done.Ending = Ended
 			done.Cause = fmt.Errorf("%w: %w", refusal.New(refusal.CodeDenied, "the cluster refused to show this log"), f.error)
 			return done, nil
+		case kind == kubelet.FailDenied:
+			done.Stale = true
 		case kind == kubelet.FailGone:
 			done.Ending, done.Cause = Ended, f.error
 			return done, nil

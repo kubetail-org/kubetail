@@ -690,6 +690,23 @@ func answersFor(log, now kubelet.Log) bool {
 	return now.Key == log.Key && now.Previous == log.Previous && !log.Waiting && !now.Waiting
 }
 
+// deniedInstance is whether a 403 that failed a GET of log denies the syncer's
+// instance: unless the mirror shows that a restart moved the instance off log under
+// the GET, whose 403 then answered for the next instance, or that no request serves
+// it now, which the next try finds (locateServed). A mirror that cannot say bears the
+// 403 out, so a later try that works does not clear it.
+func (s *syncer) deniedInstance(ctx context.Context, h *Handle, log kubelet.Log) bool {
+	now, ok, err := s.locate(ctx, h)
+	return deniesFor(log, now, ok, err)
+}
+
+// deniesFor is whether a 403 that failed a GET of log denies its instance, which the
+// mirror's lookup after it found served as now (ok) or failed to find with err
+// (deniedInstance).
+func deniesFor(log, now kubelet.Log, ok bool, err error) bool {
+	return err != nil || ok && now.Key == log.Key && now.Previous == log.Previous
+}
+
 // restartedPast is whether the node restarted the container past the instance whose
 // current log a GET of log began to serve. The kubelet names no instance and the mirror
 // can lag the node, so the GET may have served the next instance under this one's name.

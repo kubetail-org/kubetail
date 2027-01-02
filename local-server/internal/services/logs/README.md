@@ -855,7 +855,16 @@ Example: `web-1` answers 503 once, then works. The page shows the four lines, wi
 A restart of the container makes another instance. So does a pod that replaces its pod. Both
 are read normally.
 
+A read sent as the container restarts can be answered for the next instance. Where the cluster
+cache shows that restart, the read's 403 excludes neither instance, and a live tail reads each
+as the cache shows it. Where the cache cannot answer, the 403 excludes the instance the read
+asked for.
+
 Example: `web-1` is excluded, then restarts. The next page shows the new instance's lines.
+
+Example: a tail reads `web-1`, which restarts, and its new instance answers 403. A read of the
+old instance sent as it restarted meets that 403. The tail reads the old instance on as the
+previous log, and excludes only the new one.
 
 #### G29. An excluded instance gives no line
 
