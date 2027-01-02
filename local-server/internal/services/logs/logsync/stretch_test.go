@@ -166,7 +166,7 @@ func covering(ctx context.Context, h *Handle, d Demand) <-chan answered {
 
 // A demand past what a connected follow has saved, which holds nothing more, ends Live
 // at once: it sends no request and starts no timer. One below is the file's, and ends
-// Covered.
+// Covered. So a page reads an instance up to the last line its follow received (G18).
 func TestADemandAtAQuietFollowEndsLiveWithNoWait(t *testing.T) {
 	t.Parallel()
 	b := web1Backend()

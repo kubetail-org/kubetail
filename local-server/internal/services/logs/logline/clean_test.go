@@ -82,7 +82,7 @@ func TestGrepMatchesTheStrippedText(t *testing.T) {
 }
 
 // KeepColor keeps SGR sequences in their ESC form and strips every other control as
-// StripControl does.
+// StripControl does (G10).
 func TestKeepColorKeepsOnlySGR(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct{ in, want string }{
