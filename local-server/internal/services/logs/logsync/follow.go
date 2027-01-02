@@ -729,16 +729,23 @@ func restartedFrom(ctx context.Context, b kubelet.Backend, log kubelet.Log, from
 }
 
 // failedGet is how a try ends whose GET of log failed with err. A 403 is one no try
-// mends, however the instance is served: the try is refused. So is another status
-// under 500 that answers for the instance: a previous log's as the stream-skipped
-// refusal of a log the node removed (unservedCause), a plain one where the mirror
-// bears it out (answersFor). Any other failure is run's to end the follow by or try
-// again. A fatal failure of the mirror's lookup is the try's, in place of the status:
-// the follow ends by a cluster that answers as another server.
+// mends where it denies the instance (deniedInstance): the try is refused. So is
+// another status under 500 that answers for the instance: a previous log's as the
+// stream-skipped refusal of a log the node removed (unservedCause), a plain one where
+// the mirror bears it out (answersFor). Any other failure is run's to end the follow
+// by or try again. A fatal failure of the mirror's lookup is the try's, in place of
+// the status: the follow ends by a cluster that answers as another server.
 func (s *syncer) failedGet(ctx context.Context, log kubelet.Log, err error) (tryEnd, error) {
 	switch kind := kubelet.FailureKind(err); {
 	case kind == kubelet.FailDenied:
-		return tryRefused, err
+		now, ok, lerr := s.locate(ctx, nil)
+		switch {
+		case kubelet.FatalError(lerr) != nil:
+			return tryFailed, lerr
+		case deniesFor(log, now, ok, lerr):
+			return tryRefused, err
+		}
+		// The next try asks as the mirror shows.
 	case kind == kubelet.FailEnded && log.Previous:
 		return tryRefused, unservedCause(err)
 	case kind == kubelet.FailEnded:

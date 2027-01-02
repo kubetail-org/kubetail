@@ -686,32 +686,38 @@ func TestAFollowDeniedEndsThoughTheMirrorCannotSay(t *testing.T) {
 }
 
 // A restart moves the instance to its previous log under a GET the node refuses: the
-// refusal is not the instance's, and the next try asks as the mirror shows.
+// refusal, a 403 included, is the next instance's, and the next try asks as the
+// mirror shows. An exclusion names one instance (G28).
 func TestAFollowRefusedAsItsInstanceMovesTriesAgain(t *testing.T) {
 	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		var located atomic.Int32
-		locate := func(context.Context, Instance) (kubelet.Log, bool, error) {
-			log := web1Log
-			log.Previous = located.Add(1) > 1
-			return log, true, nil
-		}
-		b := backendUpTo(30)
-		b.Script(logstest.Answer{Deny: &logstest.Denial{Code: http.StatusBadRequest, Message: "no"}})
-		file, row := testFile(t, noJanitor)
-		reg, _ := followRegistry(t, file, b, locate, noGrace)
+	for name, code := range map[string]int{"bad request": http.StatusBadRequest, "denied": http.StatusForbidden} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				var located atomic.Int32
+				locate := func(context.Context, Instance) (kubelet.Log, bool, error) {
+					log := web1Log
+					log.Previous = located.Add(1) > 1
+					return log, true, nil
+				}
+				b := backendUpTo(30)
+				b.Script(logstest.Answer{Deny: &logstest.Denial{Code: code, Message: "no"}})
+				file, row := testFile(t, noJanitor)
+				reg, _ := followRegistry(t, file, b, locate, noGrace)
 
-		hf := followOn(t, handleOn(t, reg, row, b), nil)
-		synctest.Wait()
+				hf := followOn(t, handleOn(t, reg, row, b), nil)
+				synctest.Wait()
 
-		require.False(t, ended(hf))
-		assert.NoError(t, hf.State().EndedBy)
-		assert.Error(t, hf.State().Failure)
-		time.Sleep(noGrace.Retry)
-		synctest.Wait()
-		require.Len(t, b.Requests(), 2)
-		assert.Equal(t, "true", b.Requests()[1].Get("previous"))
-	})
+				require.False(t, ended(hf))
+				assert.NoError(t, hf.State().EndedBy)
+				assert.Error(t, hf.State().Failure)
+				time.Sleep(noGrace.Retry)
+				synctest.Wait()
+				require.Len(t, b.Requests(), 2)
+				assert.Equal(t, "true", b.Requests()[1].Get("previous"))
+			})
+		})
+	}
 }
 
 // A follow ends where its instance finishes or restarts, its chunk closed at its last
@@ -1478,33 +1484,38 @@ func TestAGraceBelowZeroEndsTheFollowInItsLastRelease(t *testing.T) {
 	})
 }
 
-// A follow whose GET a status under 500 failed, and whose mirror then answers as
-// another server, ends by the server: the status is not tried again.
+// A follow whose GET a status under 500 failed, a 403 among them, and whose mirror
+// then answers as another server, ends by the server: the status is not tried again.
 func TestAFollowEndsByAServerMoveMetWhileItJudgesAStatus(t *testing.T) {
 	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		var located atomic.Int32
-		b := backendUpTo(30)
-		b.Script(logstest.Answer{Deny: &logstest.Denial{Code: http.StatusBadRequest, Message: "no"}})
-		file, row := testFile(t, noJanitor)
-		// The second locate is the one that judges the status.
-		reg, c := followRegistry(t, file, b, func(context.Context, Instance) (kubelet.Log, bool, error) {
-			if located.Add(1) == 2 {
-				return kubelet.Log{}, false, cluster.ErrIdentityMismatch
-			}
-			return web1Log, true, nil
-		}, noGrace)
-		saveUpTo(t, reg, row, 30)
-		hf := followOn(t, handleOn(t, reg, row, b), nil)
-		synctest.Wait()
+	for _, code := range []int{http.StatusBadRequest, http.StatusForbidden} {
+		t.Run(http.StatusText(code), func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				var located atomic.Int32
+				b := backendUpTo(30)
+				b.Script(logstest.Answer{Deny: &logstest.Denial{Code: code, Message: "no"}})
+				file, row := testFile(t, noJanitor)
+				// The second locate is the one that judges the status.
+				reg, c := followRegistry(t, file, b, func(context.Context, Instance) (kubelet.Log, bool, error) {
+					if located.Add(1) == 2 {
+						return kubelet.Log{}, false, cluster.ErrIdentityMismatch
+					}
+					return web1Log, true, nil
+				}, noGrace)
+				saveUpTo(t, reg, row, 30)
+				hf := followOn(t, handleOn(t, reg, row, b), nil)
+				synctest.Wait()
 
-		require.True(t, ended(hf))
-		assert.ErrorIs(t, hf.State().EndedBy, cluster.ErrIdentityMismatch)
-		assert.Equal(t, int32(0), c.out.Load())
-		time.Sleep(time.Minute)
-		synctest.Wait()
-		assert.Len(t, b.Requests(), 1)
-	})
+				require.True(t, ended(hf))
+				assert.ErrorIs(t, hf.State().EndedBy, cluster.ErrIdentityMismatch)
+				assert.Equal(t, int32(0), c.out.Load())
+				time.Sleep(time.Minute)
+				synctest.Wait()
+				assert.Len(t, b.Requests(), 1)
+			})
+		})
+	}
 }
 
 // A follow does not start on a closed registry, nor once its close has begun while

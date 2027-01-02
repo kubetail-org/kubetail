@@ -538,6 +538,52 @@ func TestAFailedDemandIsStaleWhereItsStatusIsNotTheInstances(t *testing.T) {
 	}
 }
 
+// A 403 on a GET a restart moved the instance under is the next instance's: the
+// demand fails Stale, not denied, and its caller resolves the instance again. One the
+// mirror cannot say of stays denied. An exclusion names one instance (G28).
+func TestADemandDeniedAsItsInstanceMovesIsStale(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		locate func(n int32) (kubelet.Log, error)
+		ending Ending
+		code   refusal.Code
+		stale  bool
+	}{
+		"restarted": {func(n int32) (kubelet.Log, error) {
+			log := web1Log
+			log.Previous = n > 1
+			return log, nil
+		}, Failed, refusal.CodeReadFailed, true},
+		"no mirror": {func(n int32) (kubelet.Log, error) {
+			if n > 1 {
+				return kubelet.Log{}, errors.New("syncing")
+			}
+			return web1Log, nil
+		}, Ended, refusal.CodeDenied, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				var located atomic.Int32
+				reg, row := testRegistry(t, noJanitor, func(context.Context, Instance) (kubelet.Log, bool, error) {
+					log, err := c.locate(located.Add(1))
+					return log, err == nil, err
+				})
+				b := web1Backend()
+				b.Script(logstest.Answer{Deny: &logstest.Denial{Code: http.StatusForbidden, Message: "forbidden"}})
+
+				o, err := triedOn(t, reg, row, b, PageTries).Cover(t.Context(), Demand{At: from(10), Want: 10, Keep: keepAll})
+				require.NoError(t, err)
+
+				assert.Equal(t, c.ending, o.Ending)
+				assert.Equal(t, c.code, codeOf(o.Cause))
+				assert.Equal(t, c.stale, o.Stale)
+				assert.Len(t, b.Requests(), 1)
+			})
+		})
+	}
+}
+
 // A body that breaks after 10:00:10, then an answer that is not transient: the demand
 // ends Ended, with the edge and the range the first try proved, so its caller reads
 // the line the try saved (G26).

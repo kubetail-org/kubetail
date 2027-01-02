@@ -84,7 +84,8 @@ func (h *Handle) probeEdge(ctx context.Context, get kubelet.Getter) (Edge, bool,
 }
 
 // probe is one try of ProbeEdge. A restart during its GETs makes the same request
-// serve another instance, so it probes again once the instance's log has moved.
+// serve another instance, so it probes again once the instance's log has moved, a 403
+// included.
 func (s *syncer) probe(ctx context.Context, h *Handle, get kubelet.Getter, o kubelet.Options) (Edge, bool, error) {
 	for {
 		log, err := s.locateServed(ctx, h)
@@ -99,6 +100,9 @@ func (s *syncer) probe(ctx context.Context, h *Handle, get kubelet.Getter, o kub
 			return Edge{}, false, unservedCause(err)
 		case err != nil && kubelet.FailureKind(err) == kubelet.FailEnded && !s.answersInstance(ctx, h, log):
 			return Edge{}, false, fmt.Errorf("%w: %w", ErrStale, err)
+		case err != nil && kubelet.FailureKind(err) == kubelet.FailDenied && !s.deniedInstance(ctx, h, log):
+			// The 403 answered for the next instance.
+			continue
 		case err != nil:
 			return Edge{}, false, err
 		}
