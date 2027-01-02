@@ -84,8 +84,8 @@ the simplified engine, and each records that run, not the first.
    - G17 no longer says a new first page shows a line stamped behind its instance's last:
      it is missed in silence.
    - A new row of *What is not promised*: a tail's follow answered 400, waiting to start,
-     before the cluster cache shows the container waiting, excludes the instance as
-     `read-failed`. G27 and G39 say a view waits once the cache shows it. A test answers a
+     while the cluster cache still shows the container running when the tail checks the
+     answer, excludes the instance as `read-failed`. G27 and G39 say a view waits once the cache shows it. A test answers a
      real follow so, the cache showing the container running.
    - The contract's paragraph that said it describes an engine being built is gone.
 2. **Run the old page tests once.** Status: Planned.

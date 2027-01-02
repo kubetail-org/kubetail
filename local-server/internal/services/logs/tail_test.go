@@ -2888,6 +2888,7 @@ func TestALiveTailExcludesAContainerWaitingToStartBeforeTheCacheShowsIt(t *testi
 	svc.set.timing.Retry = time.Millisecond
 	tl, _ := tailOf(t, svc, TailRequest{Scope: webScope, Since: timeAt(0)})
 	takeRecords(t, tl.Frames, 4)
+	require.Eventually(t, func() bool { return s.FollowsOpened("prod/web-1/app") > 0 }, testutil.Timeout, time.Millisecond, "web-1's follow")
 
 	// The follow's connection closes, and its next try is answered waiting to start.
 	s.SetRefusal("prod/web-1/app", waitingToStart)
