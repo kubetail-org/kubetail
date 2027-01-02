@@ -47,10 +47,10 @@ export const LogMetadataProvider = ({ kubeContext }: LogMetadataProviderProps) =
   const isEnabled = isClusterAPIEnabled && kubeContext !== null;
   const kubeContextStr = kubeContext || '';
 
-  const readyWait = useSubscription(CLUSTER_API_READY_WAIT, {
-    skip: !isEnabled,
-    variables: { kubeContext: kubeContextStr },
-  });
+  const readyWait = useSubscription(
+    CLUSTER_API_READY_WAIT,
+    isEnabled ? { variables: { kubeContext: kubeContextStr } } : skipToken,
+  );
 
   const isReady = readyWait.data?.clusterAPIReadyWait ?? false;
 

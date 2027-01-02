@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import type { TypedDocumentNode } from '@apollo/client';
-import { useSubscription } from '@apollo/client/react';
+import { skipToken, useSubscription } from '@apollo/client/react';
 import { useSetAtom } from 'jotai';
 import { useEffect } from 'react';
 
@@ -126,10 +126,10 @@ type WorkloadDataFetcherProps = {
 const WorkloadDataFetcher = ({ kind, kubeContext }: WorkloadDataFetcherProps) => {
   const setAtom = useSetAtom(workloadQueryAtomFamilies[kind](kubeContext));
 
-  const readyWait = useSubscription(KUBERNETES_API_READY_WAIT, {
-    skip: kubeContext === null,
-    variables: { kubeContext },
-  });
+  const readyWait = useSubscription(
+    KUBERNETES_API_READY_WAIT,
+    kubeContext === null ? skipToken : { variables: { kubeContext } },
+  );
 
   const isReady = readyWait.data?.kubernetesAPIReadyWait ?? false;
 

@@ -306,7 +306,7 @@ jobs:
           overwrite: true
 
       - name: Sign Windows Binaries
-        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
         with:
           api-token: "${{ secrets.SIGNPATH_API_TOKEN }}"
           organization-id: "${{ vars.SIGNPATH_ORGANIZATION_ID }}"
@@ -549,7 +549,7 @@ jobs:
           cat assets/SHA256SUMS assets/SHA512SUMS
 
       - name: Create release
-        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
+        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
         if: ${{ needs.config.outputs.dry_run == 'false' }}
         with:
           tag_name: cli/v${{ needs.config.outputs.version }}

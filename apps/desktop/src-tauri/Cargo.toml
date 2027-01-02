@@ -54,7 +54,7 @@ tauri-runtime = "2"
 # Holds the update manifest fixtures to their JSON Schemas
 # (`src/updater/schemas/`). No HTTP or file resolution: the tests register
 # each schema themselves.
-jsonschema = { version = "0.66", default-features = false }
+jsonschema = { version = "0.67", default-features = false }
 
 [features]
 # Compiles the webview inspector (devtools) into an otherwise-release build so
@@ -265,7 +265,7 @@ libc = "0.2"
 # `app.rs`), GTK's own file chooser, modal over the app's GTK window. Tauri
 # already links it at this version.
 [target.'cfg(target_os = "linux")'.dependencies]
-zbus = { version = "6.10", default-features = false, features = ["tokio", "proxy"] }
+zbus = { version = "6.12", default-features = false, features = ["tokio", "proxy"] }
 gtk = "0.18"
 
 # Windows-only: force-terminate Local-Server by pid via TerminateProcess once

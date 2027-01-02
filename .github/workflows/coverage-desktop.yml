@@ -81,7 +81,7 @@ jobs:
       # make builds no Local-Server over the stub.
       - uses: ./.github/actions/stub-server
       - name: Install cargo-llvm-cov
-        uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
+        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: cargo-llvm-cov@0.9.1
       - name: Measure coverage
