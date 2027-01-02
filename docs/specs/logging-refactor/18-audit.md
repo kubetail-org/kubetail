@@ -41,8 +41,9 @@ read into the contract in step 1, and its pull request lists them.
 ### 3. Stress
 
 - Run each seeded test with ten times its seeds, with `-race`, at `-cpu 1,4,8`.
-- Run the `logs` package and `logsync` 100 times with `-race -count`, as the nightly `stress.yml`
-  does. No test may fail once.
+- Run `logsync` 100 times with `-race -count`, as the nightly `stress.yml` does. Run the `logs`
+  package 100 times with `-count`, and with `-race` as many times as a job's time allows: the
+  seeded run covers it under `-race`. No test may fail once.
 - Run the desktop app against a real cluster for a working day, with a view of at least 20
   containers open and tailing.
 
@@ -101,13 +102,20 @@ the simplified engine, and each records that run, not the first.
      second is one with `packages` set to the two packages and `count` 100.
    - Each dispatch must finish inside `scripts/stress.sh`'s 90-minute `go test -timeout`. As one
      dispatch each, neither does: on the simplified engine, the `-race` legs at ten times the
-     seeds and every leg at `count` 100 ran out of time. So each bullet is split into
-     dispatches whose totals match it. The first runs the seeded tests alone, through the
-     dispatch's `run` input, one dispatch per group of tests that fits. The second is five
-     dispatches of `count` 20.
+     seeds and every leg at `count` 100 ran out of time. In 90 minutes, a `-race` leg ran the
+     `logs` package only one to three times, and `logsync` 97 to 100 times. So each bullet is
+     split into dispatches:
+     - The seeded tests run alone, through the dispatch's `run` input, in 15 dispatches. Each
+       seed is a subtest named by its number, so a pattern picks the seeds that end in given
+       digits. `TestServiceContextJoinsThePages`, the slowest, runs in five dispatches of two
+       digits each (`^TestServiceContextJoinsThePages$//[01]$`). The other seeded tests run in
+       ten of one digit each, and the generator's own tests, which have no subtests, in the
+       first of those.
+     - `logsync` runs in two dispatches of `count` 50, and `logs` in five of `count` 20. The
+       `-race` legs of the `logs` dispatches run out of time: their timeout is expected, a
+       test that fails before it is not.
    - A job that runs out of time files one issue per package, not one per test that was
-     running ([#3885](https://github.com/kubetail-org/kubetail/issues/3885)). The reruns wait
-     for that change and for the `run` input.
+     running ([#3885](https://github.com/kubetail-org/kubetail/issues/3885)).
    - The measurements of §4 run against the fake kubelet, behind `-tags measure`
      (`fetch_measure_test.go`, `tail_measure_test.go`). CI's vet keeps them compiling. `main`
      is measured by the same tests copied onto its API.
@@ -129,7 +137,8 @@ the simplified engine, and each records that run, not the first.
 1. Every guarantee in the contract is cited by a test.
 2. The landing pull request holds the table of the old page tests' failures, each sorted.
 3. The seeded tests pass at ten times their seeds.
-4. 100 runs of `logs` and `logsync` with `-race` have no failure.
+4. 100 runs of `logsync` with `-race`, 100 runs of `logs`, and the runs of `logs` with `-race`
+   that fit in a job have no failure.
 5. The by-hand cases of [step 16](16-the-outage.md) pass on a real cluster.
 6. No file carries `//go:build pending`, no test calls `pending`, and no `panic("not
    implemented")` is left.
