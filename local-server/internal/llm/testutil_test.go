@@ -16,6 +16,7 @@ package llm
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -67,9 +68,15 @@ func (r *recorded) take(t *testing.T, req *http.Request) {
 }
 
 // newServer runs handler until the test ends and answers its base URL.
+//
+// Each request's context ends with the test, before srv.Close waits on its
+// handler: the server cancels it when the client leaves only once it reads the
+// connection again, which for a body the handler never read it may never do.
 func newServer(t *testing.T, handler http.HandlerFunc) string {
 	t.Helper()
-	srv := httptest.NewServer(handler)
+	srv := httptest.NewUnstartedServer(handler)
+	srv.Config.BaseContext = func(net.Listener) context.Context { return t.Context() }
+	srv.Start()
 	t.Cleanup(srv.Close)
 	return srv.URL
 }
