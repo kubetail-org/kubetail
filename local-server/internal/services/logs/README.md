@@ -1446,6 +1446,7 @@ the message gets its rest as a line at that part's time, as G49 says of a rest s
 | A clock went backward inside one instance | Nothing (G17) |
 | A pod was deleted | Nothing. Its lines leave the view (G20) |
 | The cluster cache lags the cluster | Nothing. A deleted pod is read, and a new pod is not, until the cache shows the change |
+| A pod's node passed a tail's node filter again, and the cluster cache lost its nodes before the tail resolved the view | Nothing. The tail reads the pod once the cache holds nodes again, from the line after the last one it sent. If the pod is deleted first, the tail sends nothing more of it (G39) |
 | A container restarted, and the cluster cache lagged it or the restart fell within one second | Nothing. A later page corrects it under G25's conditions. An open tail is not corrected (G45) |
 | A container restarted, the cluster cache lagged it, and nothing the node serves proved the restart | Nothing. A page or tail that goes on from a page read before the cache showed the restart can miss every line of the previous instance. A new first page with no `Seen` gives them, read once the cache shows the restart and the instance's finish time, while the cluster serves its log, and if the request does not exclude it (G25) |
 | A pod was deleted and another created under its name, and the cluster cache lagged it | Nothing. The new pod's lines can be delivered under the old pod's instance, until a later page under G25's conditions |

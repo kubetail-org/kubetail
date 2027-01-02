@@ -1620,6 +1620,65 @@ func TestATailWaitingToResolveEndsOnceItsSourceIsGone(t *testing.T) {
 	assert.NoError(t, tl.Frames.Err())
 }
 
+// Under a filter on eu-1a, node-a leaves the zone, comes back, and the mirror loses its
+// nodes before the tail resolves the view. web-1 writes 10:00:21 meanwhile. The tail
+// reads web-1 once the nodes are back, past the last line it sent; deleted first, web-1
+// sends nothing more (G39).
+func TestAPodThatComesBackWhileTheMirrorHoldsNoNodesIsReadOnceTheyAreBack(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		deleted bool
+		want    []int
+	}{
+		{"back", false, []int{0, 5, 21}},
+		{"deleted meanwhile", true, []int{0, 5}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s := webServer()
+			f := webMirror(t)
+			tl, ctx := reconcilingTail(t, f, s, TailRequest{Scope: zoneScope, Since: timeAt(0)})
+			require.NoError(t, tl.reconcile(ctx, nil))
+			takeFollows(t, ctx, tl, 1)
+			web1 := tailReaderOf(t, tl, web1A)
+			awaitSaved(t, web1.r, 5)
+			out := make(chan TailFrame, 8)
+			require.NoError(t, tl.takeTurn(ctx, out, web1))
+			f.store.Apply(t, node("node-a", "eu", "eu-1c", "linux", "amd64"))
+			require.NoError(t, tl.reconcile(ctx, out))
+			require.Equal(t, readerLeft, web1.state)
+
+			f.store.Apply(t, node("node-a", "eu", "eu-1a", "linux", "amd64"))
+			for _, n := range webNodes() {
+				f.store.Delete(t, n)
+			}
+			require.NoError(t, tl.reconcile(ctx, out))
+			require.NotNil(t, tl.retry, "the resolve retries for want of nodes")
+			require.Equal(t, readerLeft, web1.state)
+			writeWeb(s, "web-1", 21)
+			if tc.deleted {
+				f.store.Delete(t, webPod("web-1", "node-a", container{name: "app"}, container{name: "istio-proxy"}))
+			}
+			for _, n := range webNodes() {
+				f.store.Apply(t, n)
+			}
+			require.NoError(t, tl.reconcile(ctx, out))
+			if tc.deleted {
+				assert.NotContains(t, tl.byKey, web1A)
+				assert.Zero(t, tl.joins, "a retired reader asks for no follow")
+			} else {
+				takeFollows(t, ctx, tl, 1)
+				awaitSaved(t, web1.r, 21)
+				require.NoError(t, tl.takeTurn(ctx, out, web1))
+			}
+
+			close(out)
+			assert.Equal(t, tc.want, secondsOf(frameRecords(t, framesIn(out))))
+		})
+	}
+}
+
 // A tail whose cluster now answers as another server ends as revoked.
 func TestATailWhoseClusterIdentityMovesEndsAsRevoked(t *testing.T) {
 	t.Parallel()

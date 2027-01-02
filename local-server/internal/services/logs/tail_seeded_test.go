@@ -551,6 +551,10 @@ func (c *viewScript) rejoin(p *scriptPod) {
 	c.step("%s rejoins the view", p.name)
 	p.out, p.left = false, nil
 	c.moveNode(p)
+	// The tail reads p again only once a resolve reads it back. A mirror that loses its
+	// nodes before then keeps p out until they are back, and a deletion meanwhile ends
+	// it with no more sent (G39).
+	c.awaitResolve("after " + p.name + " rejoined")
 	if p.pending {
 		p.pending, p.excluded[i] = false, refusal.CodeDenied
 		c.awaitExcluded(p, i)
