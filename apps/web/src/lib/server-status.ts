@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { useSubscription } from '@apollo/client/react';
+import { skipToken, useSubscription } from '@apollo/client/react';
 import { useEffect, useMemo, useState } from 'react';
 
 import { dashboardWSClient } from '@/apollo-client';
@@ -119,10 +119,10 @@ export function useKubernetesAPIServerStatus(kubeContext: string) {
 }
 
 export function useClusterAPIServerStatus(kubeContext: string) {
-  const { data, error } = useSubscription(dashboardOps.SERVER_STATUS_CLUSTER_API_HEALTHZ_WATCH, {
-    skip: !appConfig.clusterAPIEnabled,
-    variables: { kubeContext },
-  });
+  const { data, error } = useSubscription(
+    dashboardOps.SERVER_STATUS_CLUSTER_API_HEALTHZ_WATCH,
+    appConfig.clusterAPIEnabled ? { variables: { kubeContext } } : skipToken,
+  );
 
   const isNotAvailable = error?.message === 'not available';
 
