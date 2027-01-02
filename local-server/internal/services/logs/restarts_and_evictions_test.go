@@ -69,6 +69,47 @@ func TestAFirstPageAfterALaggedRestartGivesEachLineUnderItsInstance(t *testing.T
 	}
 }
 
+// The runtime lost A's container, so the node serves B's log as the current one and no
+// previous one, as a kubelet that finds none of the container's instances does. A page
+// under the lagging mirror saves B's line as A's. While B waits to start, the mirror shows
+// the restart as ContainerStatusUnknown, with no container and no times; once B runs, it
+// shows no last state. The file cannot trim A, but neither page reads A, which the mirror
+// no longer names: the first gives nothing, the second B's line once, under B (G20, G25).
+func TestAPageAfterTheRuntimeLostAnInstanceGivesNoneOfItsSavedLines(t *testing.T) {
+	t.Parallel()
+	const key = "prod/web-1/app"
+	s := newLogServer()
+	s.Add(key, stampedLines(6)...)
+	f := webMirror(t)
+	f.store.Apply(t, web1Started([]int{3}))
+	svc, _ := serviceOver(t, f, s)
+	req := FetchRequest{Scope: web1Scope, PageFrom: PageFromFirst}
+	lagged, err := svc.Fetch(t.Context(), "7", req)
+	require.NoError(t, err)
+	require.Equal(t, []int{6}, secondsOf(lagged.Records))
+	require.Equal(t, []string{containerID("uid-web-1", "app", 0)}, instancesOf(lagged.Records))
+
+	body := waiting(web1Started([]int{3}))
+	app := appStatus(body)
+	app["restartCount"] = int64(1)
+	app["lastState"] = map[string]any{"terminated": map[string]any{"reason": "ContainerStatusUnknown", "exitCode": int64(137)}}
+	f.store.Apply(t, body)
+	waited, err := svc.Fetch(t.Context(), "7", req)
+	require.NoError(t, err)
+	assert.Empty(t, waited.Records)
+
+	body = web1Started([]int{3, 6})
+	app = appStatus(body)
+	app["restartCount"] = int64(0)
+	app["lastState"] = map[string]any{}
+	f.store.Apply(t, body)
+	running, err := svc.Fetch(t.Context(), "7", req)
+	require.NoError(t, err)
+
+	assert.Equal(t, []int{6}, secondsOf(running.Records))
+	assert.Equal(t, []string{containerID("uid-web-1", "app", 1)}, instancesOf(running.Records))
+}
+
 // A started in an earlier second than its line, so a page under the lagging mirror finds
 // the restart and hands on its cursor. Once the mirror catches up, the pages from the
 // cursor miss no line of A or of B (G20).
