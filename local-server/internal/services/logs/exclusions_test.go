@@ -37,6 +37,15 @@ func exclusionOf(st stream) Exclusion {
 	return Exclusion{Stream: st.key, Instance: st.gen.instance, Reason: refusal.CodeReadFailed}
 }
 
+// viewReadFailed is the read-failed refusal of a view whose every instance is
+// excluded, naming containers.
+func viewReadFailed(containers ...string) refusal.Refusal {
+	return refusal.New(refusal.CodeReadFailed, "no container of this view could be read: "+strings.Join(containers, ", "))
+}
+
+// viewDenied is the refusal of a view whose every instance is excluded as denied.
+var viewDenied = refusal.New(refusal.CodeUnauthorized, "the cluster refused to show any log of this view")
+
 // An exclusion decodes from its string to itself but for its message and its stream's
 // Previous, which a token does not carry, whatever its reason. (G31)
 func TestAnExclusionDecodesToItsInstanceAndReason(t *testing.T) {
@@ -154,6 +163,24 @@ func TestAnExclusionOfAnInstanceTheViewNoLongerReadsIsDropped(t *testing.T) {
 	assert.Equal(t, []Exclusion{web1, web2}, exclusionsIn([]Exclusion{web1, web2}, []stream{web2Stream, webStream}))
 	assert.Equal(t, []Exclusion{web2}, exclusionsIn([]Exclusion{web1, web2}, []stream{web2Stream}))
 	assert.Nil(t, exclusionsIn([]Exclusion{web1}, nil))
+}
+
+// A view whose every instance is excluded is refused as unauthorized where the cluster
+// denied each, else as read-failed, which names each container once, in G11's order,
+// whichever order its exclusions came in. (G35, G42)
+func TestAnExcludedViewIsRefusedNamingEachContainerOnce(t *testing.T) {
+	t.Parallel()
+	deny := func(e Exclusion) Exclusion {
+		e.Reason = refusal.CodeDenied
+		return e
+	}
+	web1, web2 := exclusionOf(webStream), exclusionOf(web2Stream)
+	web1Next := web1
+	web1Next.Instance = containerID("uid-web-1", "app", 1)
+
+	assert.Equal(t, viewDenied, excludedRefusal([]Exclusion{deny(web1), deny(web2)}))
+	assert.Equal(t, viewReadFailed("prod/web-1/app", "prod/web-2/app"), excludedRefusal([]Exclusion{web2, deny(web1)}))
+	assert.Equal(t, viewReadFailed("prod/web-1/app", "prod/web-2/app"), excludedRefusal([]Exclusion{web1Next, web2, web1}))
 }
 
 // A cursor holds the exclusion of an instance one of its streams reads, and no other.

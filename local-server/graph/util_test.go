@@ -164,10 +164,13 @@ func TestAFailureThatIsNoRefusalStaysOpaque(t *testing.T) {
 }
 
 // A logs refusal is a validation error whose rule is the refusal's code, bare or
-// inside the mirror's refusals, so a client can act on it without reading words.
+// inside the mirror's refusals, so a client can act on it without reading words,
+// and whose message is the refusal's reason whole: a read-failed page names each
+// container in it (G35).
 func TestLogsErrCarriesTheRefusalsCode(t *testing.T) {
 	for _, err := range []error{
 		logs.ErrTooMany,
+		refusal.New(refusal.CodeReadFailed, "no container of this view could be read: prod/web-1/app, prod/web-2/app"),
 		refusal.Unmirrored{Code: refusal.CodeNotMirrored, Reason: "no pods", Source: 1},
 		refusal.NoNodes{Code: refusal.CodeNoNodes, Reason: "no nodes"},
 	} {

@@ -118,13 +118,12 @@ func (r Refusal) Error() string { return r.Reason }
 // built here, so none is made without a code.
 func New(code Code, reason string) Refusal { return Refusal{Code: code, Reason: reason} }
 
-// As is the Refusal err is, bare or inside Unmirrored, NoNodes or ReadFailed: the
-// one way a caller reads a refusal's Code.
+// As is the Refusal err is, bare or inside Unmirrored or NoNodes: the one way a
+// caller reads a refusal's Code.
 func As(err error) (Refusal, bool) {
 	var refusal Refusal
 	var unmirrored Unmirrored
 	var noNodes NoNodes
-	var readFailed ReadFailed
 	switch {
 	case errors.As(err, &refusal):
 		return refusal, true
@@ -132,8 +131,6 @@ func As(err error) (Refusal, bool) {
 		return unmirrored.Refusal, true
 	case errors.As(err, &noNodes):
 		return noNodes.Refusal, true
-	case errors.As(err, &readFailed):
-		return readFailed.Refusal, true
 	}
 	return Refusal{}, false
 }
@@ -147,9 +144,3 @@ type Unmirrored struct {
 
 // NoNodes is a filter on a node label over a mirror with no nodes.
 type NoNodes struct{ Refusal }
-
-// ReadFailed is a page none of whose containers could be read. Streams names each.
-type ReadFailed struct {
-	Refusal
-	Streams []Stream
-}

@@ -41,6 +41,8 @@ func TestAServiceRefusalKeepsItsCodeAndReason(t *testing.T) {
 	assert.Equal(t, `{"error":"no-nodes","message":"no nodes"}`,
 		Refusal(refusal.NoNodes{Refusal: refusal.New(refusal.CodeNoNodes, "no nodes")}))
 	assert.Equal(t, `{"error":"syncing","message":"`+logs.ErrSyncing.Error()+`"}`, Refusal(logs.ErrSyncing))
+	assert.Equal(t, `{"error":"read-failed","message":"no container of this view could be read: prod/web-1/app, prod/web-2/app"}`,
+		Refusal(refusal.New(refusal.CodeReadFailed, "no container of this view could be read: prod/web-1/app, prod/web-2/app")))
 }
 
 // The cluster package's own errors, which Resolve answers reading the cache

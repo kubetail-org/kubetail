@@ -18,6 +18,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"slices"
+	"strings"
 
 	"k8s.io/apimachinery/pkg/util/validation"
 
@@ -181,6 +182,22 @@ func exclusionsIn(excluded []Exclusion, streams []stream) []Exclusion {
 		}
 	}
 	return out
+}
+
+// excludedRefusal is the refusal of a view whose every instance is excluded, by
+// excluded: unauthorized where the cluster denied each, else read-failed, naming each
+// container once, in G11's order, as a stream filter spells it. A page's error and a
+// tail's ending are the same refusal (G35, G42).
+func excludedRefusal(excluded []Exclusion) refusal.Refusal {
+	failed := func(e Exclusion) bool { return e.Reason != refusal.CodeDenied }
+	if !slices.ContainsFunc(excluded, failed) {
+		return refusal.New(refusal.CodeUnauthorized, "the cluster refused to show any log of this view")
+	}
+	var names []string
+	for _, e := range slices.SortedFunc(slices.Values(excluded), func(a, b Exclusion) int { return compareInstances(a.Key(), b.Key()) }) {
+		names = append(names, e.Stream.Namespace+"/"+e.Stream.PodName+"/"+e.Stream.ContainerName)
+	}
+	return refusal.New(refusal.CodeReadFailed, "no container of this view could be read: "+strings.Join(slices.Compact(names), ", "))
 }
 
 // exclusion is the exclusion rr's stop makes of its instance, false for none: a
