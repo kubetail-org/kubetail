@@ -97,11 +97,11 @@ jobs:
 
   # One leg per platform, on Linux: the Windows runners run tests alone, so
   # this job is the one place the _windows.go files are vetted. The server
-  # splits by GOARCH on Linux (seccomp_linux_<arch>.go) and by the debug and
-  # live-check tags, so each leg vets each set of tags. darwin has a job of its
-  # own, on macOS. The linux/amd64 leg also runs staticcheck, over every build
-  # at once. Each leg saves a Go cache of its own, so each starts warm: the
-  # linux/amd64 leg's holds every platform staticcheck compiles.
+  # splits by GOARCH on Linux (seccomp_linux_<arch>.go) and by the debug,
+  # live-check and measure tags, so each leg vets each set of tags. darwin has
+  # a job of its own, on macOS. The linux/amd64 leg also runs staticcheck, over
+  # every build at once. Each leg saves a Go cache of its own, so each starts
+  # warm: the linux/amd64 leg's holds every platform staticcheck compiles.
   local-server-vet:
     name: Vet (${{ matrix.goos }}, ${{ matrix.goarch }})
     needs: plan

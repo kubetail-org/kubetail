@@ -28,6 +28,12 @@ on:
       cpu:
         description: GOMAXPROCS values to run each test under (-cpu), as a JSON array
         default: "[1,4]"
+      packages:
+        description: Packages to run, as ./ patterns relative to local-server/ separated by whitespace; empty runs every one
+        default: ""
+      seed-factor:
+        description: What each seeded test's seeds are multiplied by, at most 1000; empty is 1
+        default: ""
 
 env:
   COUNT: ${{ inputs.count || '3' }}
@@ -110,6 +116,10 @@ jobs:
       CPU: ${{ matrix.cpu }}
       RACE: ${{ matrix.race }}
       STRESS_ID: local-server-${{ matrix.runner }}-${{ matrix.race && 'race' || 'norace' }}-cpu${{ matrix.cpu }}
+      # Empty in the nightly run, which has neither input. scripts/stress.sh
+      # checks both before any test runs.
+      PKG: ${{ inputs.packages }}
+      KUBETAIL_SEED_FACTOR: ${{ inputs.seed-factor }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

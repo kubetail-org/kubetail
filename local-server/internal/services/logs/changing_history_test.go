@@ -278,7 +278,7 @@ func TestTheChangingHistoryCheckFindsALossOrARepeat(t *testing.T) {
 func TestTheGeneratorRotatesLogs(t *testing.T) {
 	t.Parallel()
 	made := map[string]bool{}
-	for seed := range 200 {
+	for seed := range generatorSeeds(200) {
 		c := newGen(uint64(seed), everything).changingCase()
 		assert.False(t, newGen(uint64(seed), features{}).changingCase().rotated(), "seed %d: a rotation with none built", seed)
 		made["between pages"] = made["between pages"] || len(c.rotations) > 0
