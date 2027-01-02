@@ -22,6 +22,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/safe"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/refusal"
 )
 
@@ -66,6 +67,22 @@ func TestAMessageOverItsCapIsCutAtACharacter(t *testing.T) {
 			assert.Equal(t, len(tc.message)-len(tc.kept), got.TruncatedBytes)
 		})
 	}
+}
+
+// A message the file cut at 16 KiB ends with its ellipsis, and fits the service's own
+// cap whole. Under a smaller cap, the record counts the bytes of that cut alone: none
+// of the file's (G8).
+func TestAMessageTheFileCutCountsNoByteOfThatCut(t *testing.T) {
+	t.Parallel()
+	rec := webLines(0)[0]
+	rec.Message = logline.KeepColor(strings.Repeat("a", 2*logline.MaxMessage))
+	require.True(t, strings.HasSuffix(rec.Message, "…"))
+
+	assert.Equal(t, rec, capMessage(rec, MaxMessageBytesCap, false))
+
+	cut := capMessage(rec, 6, false)
+	assert.Equal(t, "aaaaaa", cut.Message)
+	assert.Equal(t, len(rec.Message)-6, cut.TruncatedBytes)
 }
 
 // With ForModel, a secret that straddles the cap is redacted whole before the cut, so

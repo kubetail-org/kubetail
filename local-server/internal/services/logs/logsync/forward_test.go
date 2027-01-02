@@ -31,6 +31,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/kubetail-org/kubetail/local-server/internal/lib/testutil"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/kubelet"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
@@ -337,7 +338,7 @@ func TestADemandFailsWhenTheFileFailsAWrite(t *testing.T) {
 				}
 				return web1Log, true, nil
 			}
-			reg := NewRegistry(file, locate, nil, DefaultTiming)
+			reg := NewRegistry(file, locate, servesBy(locate), nil, DefaultTiming)
 			t.Cleanup(func() { _ = reg.Close() })
 
 			_, err := handleOn(t, reg, row, web1Backend()).Cover(t.Context(), Demand{At: from(10), Want: 10, Keep: keepAll})
@@ -634,11 +635,7 @@ func TestADemandWhoseNextChunkWentWhileItWaitedKeepsItsFarBound(t *testing.T) {
 // of the log in one span that begins the log.
 func TestRandomDemandsOverSavedSpansLeaveOneSpan(t *testing.T) {
 	t.Parallel()
-	seeds := 40
-	if testing.Short() {
-		seeds = 8
-	}
-	for seed := range seeds {
+	for seed := range testutil.Seeds(40, 8) {
 		t.Run(fmt.Sprint(seed), func(t *testing.T) {
 			t.Parallel()
 			rng := rand.New(rand.NewPCG(uint64(seed), 0))
@@ -1087,7 +1084,7 @@ func restartedFile(t *testing.T) (*logstore.Store, int64) {
 func TestADemandWhoseWriteTheFileRefusesForARestartEndsReplaced(t *testing.T) {
 	t.Parallel()
 	file, row := restartedFile(t)
-	reg := NewRegistry(file, servesWeb1, nil, DefaultTiming)
+	reg := NewRegistry(file, servesWeb1, servesBy(servesWeb1), nil, DefaultTiming)
 	t.Cleanup(func() { _ = reg.Close() })
 
 	o, err := handleOn(t, reg, row, web1Backend()).Cover(t.Context(), Demand{At: from(10), Want: 100, Keep: keepAll})
@@ -1691,7 +1688,7 @@ func TestAReplacementThatCannotReadOrWriteFails(t *testing.T) {
 			}
 			return servesWeb1(ctx, inst)
 		}
-		reg := NewRegistry(file, locate, nil, DefaultTiming)
+		reg := NewRegistry(file, locate, servesBy(locate), nil, DefaultTiming)
 		t.Cleanup(func() { _ = reg.Close() })
 
 		b := logstest.NewBackend(stamped(time.Second, "y"))

@@ -350,7 +350,7 @@ func TestAnInstanceReadToItsEndLetsGoOfItsRow(t *testing.T) {
 	rest.Prev, rest.AtEnd = &prev, true
 	_, err := file.Write(t.Context(), []logstore.Fill{rest})
 	require.NoError(t, err)
-	reg := logsync.NewRegistry(file, nil, nil, logsync.DefaultTiming)
+	reg := logsync.NewRegistry(file, nil, nil, nil, logsync.DefaultTiming)
 	t.Cleanup(func() { _ = reg.Close() })
 	sa, _ := web1Restarted()
 	h, err := reg.Handle(a, sa.syncerInstance(), logsync.Caller{})
@@ -530,7 +530,7 @@ func TestACancelledTailEndsClean(t *testing.T) {
 // The file evicted the lines past a live tail's place and the node rotated them away.
 // The demand saves what the kubelet still holds below a lost gap, as a read that
 // cannot join does, and the tail sends it, the first line with the hole (step 13,
-// cases 28 and 30).
+// cases 28 and 30, G21, G46).
 func TestALiveTailMarksTheHoleOnTheFirstLinePastALoss(t *testing.T) {
 	t.Parallel()
 	file, row := readerFile(t)
@@ -676,7 +676,7 @@ func TestTwoTailsOfOneContainerShareItsFollow(t *testing.T) {
 }
 
 // One tail's caller stops taking frames. A second tail of web-1 gets every line, and
-// the follow keeps saving (step 13, case 27).
+// the follow keeps saving (step 13, case 27, G46).
 func TestATailWhoseCallerStopsHoldsUpNoOther(t *testing.T) {
 	t.Parallel()
 	s := webServer()
@@ -1154,7 +1154,7 @@ func TestALiveTailExcludesAReaderWhoseReadIsSlowToReturn(t *testing.T) {
 			liveReader(file, web1, web1Stream(), held, logstore.Oldest),
 			liveReader(file, web2, web2Running(), liveEnd, posAt(3*time.Second).Prev()))
 		tl.s = &Service{set: settings{settle: time.Second}}
-		tl.reg = logsync.NewRegistry(file, nil, nil, logsync.DefaultTiming)
+		tl.reg = logsync.NewRegistry(file, nil, nil, nil, logsync.DefaultTiming)
 		t.Cleanup(func() { _ = tl.reg.Close() })
 		// web-1's demands hold an outage's clock, which runs out with the next in flight:
 		// time in the bubble moves only once the loop waits.

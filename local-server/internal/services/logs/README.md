@@ -4,9 +4,6 @@ This document is the contract of Local-Server's log service. It says what a call
 `Service.Fetch` and `Service.TailFromCursor` can observe, and what is promised about it. How the
 engine works is in `CLAUDE.md`.
 
-On `wip/logging-refactor` it describes the engine being built. The spec in
-`docs/specs/logging-refactor/` says which steps are done.
-
 ## What you can rely on
 
 - Every page is in timestamp order.
@@ -549,7 +546,7 @@ guarantees.** Limit.
 
 It is not detected or reported. The engine assumes that one instance's timestamps never go backward
 in its own log. When they do, a page shows that instance's lines by timestamp, and a page or a tail
-can miss a line stamped before a place already read. A new first page shows it.
+can miss a line stamped before a place already read, in silence.
 
 Example: `web-1` writes 10:00:05. Its node's clock is set back, and it writes 10:00:02. A page
 that reads newer lines from 10:00:04 may never show 10:00:02.
@@ -840,7 +837,7 @@ an error, which excludes none (G35).
 | What happened | What the view does |
 | --- | --- |
 | The pod is gone | Reads on without it. Nothing is said |
-| The container has not started | Reads on. Its lines come when it starts |
+| The container has not started, and the cluster cache shows it waiting | Reads on. Its lines come when it starts |
 | The user may not read the log (403) | Excludes the instance at once, reason `denied` |
 | The server had a problem (5xx, 408, 429, a dropped connection, no answer) | Tries again, then excludes, reason `read-failed` |
 | The server says to wait longer than the read has left | Excludes at once, reason `read-failed` |
@@ -1131,7 +1128,8 @@ sends none of them.
 - A pod that leaves the view and comes back is read from the line after the last one it sent.
 - Live, an instance first seen after the tail has sent a line of a later instance is read too.
 - A view with no container yet is not refused. The tail waits, and reads each container from
-  the tail's start when it appears. The same holds for a container that has not started.
+  the tail's start when it appears. The same holds for a container that has not started, once
+  the cluster cache shows it waiting.
 - Under a node filter, a pod's lines stop when its node no longer passes the filter, and start
   when it does.
 - A deleted pod leaves the view once the lines the log file holds of it are sent, a hole
@@ -1377,7 +1375,9 @@ the follow skipped. A page still gives those the log file was given by an earlie
 It needs a rotation the follow sees late: before it has read to the end of the file and begun
 to watch it, or twice before it reopens the log. A busy container makes that likelier, but a
 quiet one rotated at the wrong moment is enough. This comes from the kubelet's source; it has
-not been seen on a cluster.
+not been seen on a cluster. Its row of the kubelet table (`logstest/testdata/kubelet.json`) is
+checked by hand: kind cannot time a rotation against the kubelet's watch of the file. A fake
+follow that reads a file twice pins what the tail says of it: nothing.
 
 **A kubelet before Kubernetes 1.29 can stay on the old file at a rotation.** It watches the file,
 not its folder, so it can miss the new one start. Its follow then gives no line written after
@@ -1434,6 +1434,7 @@ the message gets its rest as a line at that part's time, as G49 says of a rest s
 | The cluster cache lags the cluster | Nothing. A deleted pod is read, and a new pod is not, until the cache shows the change |
 | A container restarted, and the cluster cache lagged it or the restart fell within one second | Nothing. A later page corrects it under G25's conditions. An open tail is not corrected (G45) |
 | A container restarted, the cluster cache lagged it, and nothing the node serves proved the restart | Nothing. A page or tail that goes on from a page read before the cache showed the restart can miss every line of the previous instance. A new first page with no `Seen` gives them, read once the cache shows the restart and the instance's finish time, while the cluster serves its log, and if the request does not exclude it (G25) |
+| The cluster cache lagged a restart, and the log file held no line of the old instance | A page can fail with an error (`errNoProgress`) until the cache shows the restart. The caller asks again (G25) |
 | A pod was deleted and another created under its name, and the cluster cache lagged it | Nothing. The new pod's lines can be delivered under the old pod's instance, until a later page under G25's conditions |
 | A late line was dropped, or its pod deleted, before the next page | Nothing (G12) |
 | A workload bound to a UID was deleted under a tail | A `source-deleted` notice. The tail reads the pods it leaves and does not end (G42) |
@@ -1446,5 +1447,6 @@ the message gets its rest as a line at that part's time, as G49 says of a rest s
 | A tail opened on an instance before the follow of another tail had saved up to its edge | Nothing when the rest is sent live, stamped before lines already sent (G37). A `stream-skipped` notice for the stretch up to the edge when the tail can never send it, as when the pod is deleted first (G21) |
 | A tail opened with the current time as `Since`, on an instance whose node's clock disagrees with the user's machine's | Nothing. Its lines are compared with `Since` by their own timestamps: a clock behind leaves out new lines until it reaches `Since`, and a clock ahead adds lines written before the tail opened (G13, G36) |
 | A line was written, or an instance changed, between the read of a range and of its padding counted in lines | Nothing. They are not one snapshot (G3) |
+| A tail's follow was answered 400, waiting to start, before the cluster cache showed the container waiting | A `stream-excluded` notice, `read-failed`. The tail does not wait for the container to start. A request without the exclusion reads the instance (G27, G39) |
 | A container sends lines slowly | Nothing. The page takes as long as the container keeps sending (G24) |
 | A page reached an instance as a tail's follow of it connected, before the cluster sent the follow its backlog | Nothing. The page reads that instance up to the last line the follow received. On a live window the next poll shows the rest. A closed window's traversal can end without them (G18) |

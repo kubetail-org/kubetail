@@ -47,7 +47,7 @@ func TestARegistrysContextEndsWithItsClose(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			file, _ := testFile(t, noJanitor)
-			reg := NewRegistry(file, nil, nil, Timing{})
+			reg := NewRegistry(file, nil, nil, nil, Timing{})
 			require.NoError(t, reg.Context().Err())
 
 			require.NoError(t, tc.close(reg))
@@ -63,7 +63,7 @@ func TestARegistrysContextEndsWithItsClose(t *testing.T) {
 func TestARegistrysContextEndsWithItsFile(t *testing.T) {
 	t.Parallel()
 	file, _ := testFile(t, noJanitor)
-	reg := NewRegistry(file, nil, nil, Timing{})
+	reg := NewRegistry(file, nil, nil, nil, Timing{})
 	t.Cleanup(func() { _ = reg.Close() })
 	require.NoError(t, reg.Context().Err())
 
@@ -71,7 +71,7 @@ func TestARegistrysContextEndsWithItsFile(t *testing.T) {
 
 	assert.Error(t, reg.Context().Err())
 	assert.Equal(t, errFileClosed, reg.Cause())
-	assert.Equal(t, errFileClosed, NewRegistry(file, nil, nil, Timing{}).Cause())
+	assert.Equal(t, errFileClosed, NewRegistry(file, nil, nil, nil, Timing{}).Cause())
 }
 
 // fileClosedRegistry is a registry whose file has closed under it: its context ended
@@ -105,7 +105,7 @@ func TestADemandCutByTheRegistrysEndGetsItsCause(t *testing.T) {
 	t.Parallel()
 	boom := errors.New("boom")
 	file, _ := testFile(t, noJanitor)
-	closed := NewRegistry(file, nil, nil, Timing{})
+	closed := NewRegistry(file, nil, nil, nil, Timing{})
 	require.NoError(t, closed.CloseWith(boom))
 	moved := fmt.Errorf("reading: %w", cluster.ErrIdentityMismatch)
 	unauthorized := refusal.New(refusal.CodeUnauthorized, "the cluster refused to show this log")

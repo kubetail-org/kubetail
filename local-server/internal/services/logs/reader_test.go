@@ -435,17 +435,32 @@ func TestAReaderDemandsItsFarBoundPastItsGap(t *testing.T) {
 
 // A demand that ends Covered and leaves the reader in its gap is sent once more, since
 // a restart can drop a span another read filled. A second that leaves it there too
-// fails the reader, which would otherwise demand it for ever.
+// fails the reader, which would otherwise demand it for ever. A finished instance's
+// reader in the gap past its trim fails too: under a cluster cache that lags a
+// restart, each read gives only the next instance's lines, which the trim drops.
 func TestAReaderFailsWhenACoveredDemandMovesItNowhere(t *testing.T) {
 	t.Parallel()
-	file, row := readerFile(t)
-	s := &scriptedSyncer{cover: func(logsync.Demand) (logsync.Outcome, error) {
-		return logsync.Outcome{Ending: logsync.Covered}, nil
-	}}
+	for _, tc := range []struct {
+		name       string
+		finishedAt int64
+	}{
+		{name: "a running instance"},
+		{name: "a finished instance, at its trim", finishedAt: at(0).UnixNano()},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			file, row := readerFile(t)
+			s := &scriptedSyncer{cover: func(logsync.Demand) (logsync.Outcome, error) {
+				return logsync.Outcome{Ending: logsync.Covered}, nil
+			}}
+			r := web1Reader(file, row, s, fromStart)
+			r.st.finishedAt = tc.finishedAt
 
-	_, err := web1Reader(file, row, s, fromStart).next(t.Context(), 10)
-	assert.ErrorIs(t, err, errNoProgress)
-	assert.Len(t, s.demands, 2)
+			_, err := r.next(t.Context(), 10)
+			assert.ErrorIs(t, err, errNoProgress)
+			assert.Len(t, s.demands, 2)
+		})
+	}
 }
 
 // A covered demand whose span a restart dropped before the walk meets the gap again,
@@ -1652,7 +1667,7 @@ func web1Syncer(t *testing.T, file *logstore.Store, row int64, located func()) (
 		located()
 		return kubelet.Log{Key: web1Stream().key, Instance: id}, true, nil
 	}
-	reg := logsync.NewRegistry(file, locate, nil, logsync.DefaultTiming)
+	reg := logsync.NewRegistry(file, locate, servesBy(locate), nil, logsync.DefaultTiming)
 	t.Cleanup(func() { _ = reg.Close() })
 	inst := logsync.Instance{Namespace: "prod", PodName: "web-1", PodUID: "uid-web-1", ContainerName: "app", ContainerID: id}
 	h, err := reg.Handle(row, inst, logsync.Caller{Backend: kubelet.New(b.Get)})
@@ -1662,7 +1677,7 @@ func web1Syncer(t *testing.T, file *logstore.Store, row int64, located func()) (
 }
 
 // A reader that starts below a chunk at the log's beginning crosses the lost gap
-// before it with no demand, and hands out the chunk's lines with no hole.
+// before it with no demand, and hands out the chunk's lines with no hole (G21).
 func TestAReaderCrossesTheLostGapBeforeTheLogsBeginning(t *testing.T) {
 	t.Parallel()
 	file, row := readerFile(t)
@@ -2299,7 +2314,7 @@ func TestAWalkWhoseSpanAtTheFollowARestartDropsReadsOn(t *testing.T) {
 	}
 	timing := logsync.DefaultTiming
 	timing.Grace = 0
-	reg := logsync.NewRegistry(file, locate, open, timing)
+	reg := logsync.NewRegistry(file, locate, servesBy(locate), open, timing)
 	t.Cleanup(func() { _ = reg.Close() })
 	inst := logsync.Instance{Namespace: "prod", PodName: "web-1", PodUID: "uid-web-1", ContainerName: "app", ContainerID: first}
 	h, err := reg.Handle(row, inst, logsync.Caller{Backend: backend, Tries: logsync.PageTries})

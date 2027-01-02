@@ -1856,7 +1856,7 @@ func TestARejoiningReaderFoundUnservedLooksBelowItsStartAgain(t *testing.T) {
 			t.Parallel()
 			file, row := readerFile(t)
 			tl := liveTailOf(liveReader(file, row, web1Stream(), liveEnd, posAt(3*time.Second)))
-			tl.reg = logsync.NewRegistry(file, nil, nil, logsync.DefaultTiming)
+			tl.reg = logsync.NewRegistry(file, nil, nil, nil, logsync.DefaultTiming)
 			t.Cleanup(func() { _ = tl.reg.Close() })
 			tr := tailReaderOf(t, tl, web1A)
 			tr.r.looked, tr.r.lookFrom = tc.looked, tc.lookFrom

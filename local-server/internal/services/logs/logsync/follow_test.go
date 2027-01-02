@@ -79,7 +79,7 @@ func followRegistry(t *testing.T, file *logstore.Store, b *logstest.Backend, loc
 		c.taken.Add(1)
 		return FollowClaim{Backend: kubelet.New(b.Get), Release: func() { c.out.Add(-1) }}, nil
 	}
-	reg := NewRegistry(file, locate, open, timing)
+	reg := NewRegistry(file, locate, servesBy(locate), open, timing)
 	t.Cleanup(func() { _ = reg.Close() })
 	return reg, c
 }
@@ -357,7 +357,7 @@ func retiredRegistry(t *testing.T, file *logstore.Store, b *logstest.Backend, li
 	open := func(context.Context) (FollowClaim, error) {
 		return FollowClaim{Backend: kubelet.New(get), Release: func() {}}, nil
 	}
-	reg := NewRegistry(file, servesWeb1, open, noGrace)
+	reg := NewRegistry(file, servesWeb1, servesBy(servesWeb1), open, noGrace)
 	t.Cleanup(func() { _ = reg.Close() })
 	return reg
 }
@@ -646,7 +646,7 @@ func TestAFollowWhoseClaimMetAnotherServerEndsThoughItsGETFailedAnotherWay(t *te
 			return FollowClaim{Backend: kubelet.New(get), Move: &move, Release: func() {}}, nil
 		}
 		file, row := testFile(t, noJanitor)
-		reg := NewRegistry(file, servesWeb1, open, noGrace)
+		reg := NewRegistry(file, servesWeb1, servesBy(servesWeb1), open, noGrace)
 		t.Cleanup(func() { _ = reg.Close() })
 
 		hf := followOn(t, handleOn(t, reg, row, backendUpTo(-1)), nil)
@@ -908,7 +908,7 @@ func TestAFollowWhoseLookMetAnotherServerTellsItsHolderBeforeItsGETCloses(t *tes
 			return FollowClaim{Backend: kubelet.New(get), Move: &move, Release: func() {}}, nil
 		}
 		file, row := testFile(t, noJanitor)
-		reg := NewRegistry(file, locate, open, noGrace)
+		reg := NewRegistry(file, locate, servesBy(locate), open, noGrace)
 		t.Cleanup(func() { _ = reg.Close() })
 		letClose := sync.OnceFunc(func() { close(closing) })
 		t.Cleanup(letClose)
@@ -1536,7 +1536,7 @@ func TestAClosedRegistryStartsNoFollow(t *testing.T) {
 			reg.mu.Unlock()
 			return FollowClaim{Backend: kubelet.New(b.Get), Release: func() { out.Add(-1) }}, nil
 		}
-		reg = NewRegistry(file, servesWeb1, open, noGrace)
+		reg = NewRegistry(file, servesWeb1, servesBy(servesWeb1), open, noGrace)
 		t.Cleanup(func() { _ = reg.Close() })
 		h, err := reg.Handle(row, web1, Caller{Backend: kubelet.New(b.Get)})
 		require.NoError(t, err)
@@ -1561,7 +1561,7 @@ func TestAFollowThatCannotStartFails(t *testing.T) {
 		open := func(context.Context) (FollowClaim, error) {
 			return FollowClaim{}, kubelet.ErrRevoked
 		}
-		reg := NewRegistry(file, servesWeb1, open, noGrace)
+		reg := NewRegistry(file, servesWeb1, servesBy(servesWeb1), open, noGrace)
 		t.Cleanup(func() { _ = reg.Close() })
 
 		_, err := handleOn(t, reg, row, b).Follow(t.Context(), nil)
@@ -1823,7 +1823,7 @@ func TestAFollowGivesItsClaimBackBeforeItIsDone(t *testing.T) {
 				givenBack.Store(true)
 			}}, nil
 		}
-		reg := NewRegistry(file, servesWeb1, open, noGrace)
+		reg := NewRegistry(file, servesWeb1, servesBy(servesWeb1), open, noGrace)
 		t.Cleanup(func() { _ = reg.Close() })
 		h, err := reg.Handle(row, web1, Caller{Backend: kubelet.New(b.Get)})
 		require.NoError(t, err)
@@ -1981,7 +1981,7 @@ func TestAFollowStartsOnceTheFillBeforeItHasEnded(t *testing.T) {
 		claimed()
 		return FollowClaim{Backend: kubelet.New(b.Get), Release: func() { out.Add(-1) }}, nil
 	}
-	reg := NewRegistry(file, servesWeb1, open, noGrace)
+	reg := NewRegistry(file, servesWeb1, servesBy(servesWeb1), open, noGrace)
 	t.Cleanup(func() { _ = reg.Close() })
 	h := handleOn(t, reg, row, b)
 	fill := covering(t.Context(), h, Demand{At: logstore.Oldest, Want: 100, Keep: keepAll})
@@ -2151,7 +2151,7 @@ func TestAStartWhoseCallerGaveUpPublishesNoFollow(t *testing.T) {
 		cancel()
 		return FollowClaim{Backend: kubelet.New(b.Get), Release: func() { out.Add(-1) }}, nil
 	}
-	reg := NewRegistry(file, servesWeb1, open, noGrace)
+	reg := NewRegistry(file, servesWeb1, servesBy(servesWeb1), open, noGrace)
 	t.Cleanup(func() { _ = reg.Close() })
 	h := handleOn(t, reg, row, b)
 
@@ -2418,7 +2418,7 @@ func TestACallerThatComesWhileAFollowStartsJoinsIt(t *testing.T) {
 			<-claimed
 			return FollowClaim{Backend: kubelet.New(b.Get), Release: func() { out.Add(-1) }}, nil
 		}
-		reg := NewRegistry(file, servesWeb1, open, noGrace)
+		reg := NewRegistry(file, servesWeb1, servesBy(servesWeb1), open, noGrace)
 		t.Cleanup(func() { _ = reg.Close() })
 		h1, h2 := handleOn(t, reg, row, b), handleOn(t, reg, row, b)
 
@@ -2464,7 +2464,7 @@ func TestACallerThatComesWhileAFollowStopsStartsAnotherAfterTheStop(t *testing.T
 				out.Add(-1)
 			}}, nil
 		}
-		reg := NewRegistry(file, servesWeb1, open, noGrace)
+		reg := NewRegistry(file, servesWeb1, servesBy(servesWeb1), open, noGrace)
 		t.Cleanup(func() { _ = reg.Close() })
 		h := handleOn(t, reg, row, b)
 		old, err := h.Follow(t.Context(), nil)
@@ -2593,7 +2593,7 @@ func TestAFollowInItsGraceThatFallsBehindIsNotJoinedAsItEnds(t *testing.T) {
 		open := func(context.Context) (FollowClaim, error) {
 			return FollowClaim{Backend: kubelet.New(get), Release: func() {}}, nil
 		}
-		reg := NewRegistry(file, servesWeb1, open, DefaultTiming)
+		reg := NewRegistry(file, servesWeb1, servesBy(servesWeb1), open, DefaultTiming)
 		t.Cleanup(func() { _ = reg.Close() })
 		letClose := sync.OnceFunc(func() { close(closing) })
 		t.Cleanup(letClose)
@@ -2651,7 +2651,7 @@ func TestAFollowWhoseInstanceMovesIsNotJoinedAsItsGETCloses(t *testing.T) {
 		open := func(context.Context) (FollowClaim, error) {
 			return FollowClaim{Backend: kubelet.New(get), Release: func() {}}, nil
 		}
-		reg := NewRegistry(file, locate, open, noGrace)
+		reg := NewRegistry(file, locate, servesBy(locate), open, noGrace)
 		t.Cleanup(func() { _ = reg.Close() })
 		letClose := sync.OnceFunc(func() { close(closing) })
 		t.Cleanup(letClose)
@@ -2706,7 +2706,7 @@ func TestAFollowWhoseHandOverFailsFatallyIsNotJoinedAsItsGETCloses(t *testing.T)
 		open := func(context.Context) (FollowClaim, error) {
 			return FollowClaim{Backend: kubelet.New(get), Release: func() {}}, nil
 		}
-		reg := NewRegistry(file, locate, open, noGrace)
+		reg := NewRegistry(file, locate, servesBy(locate), open, noGrace)
 		t.Cleanup(func() { _ = reg.Close() })
 		letClose := sync.OnceFunc(func() { close(closing) })
 		t.Cleanup(letClose)

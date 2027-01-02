@@ -142,12 +142,23 @@ var noJanitor = func() logstore.Retention {
 // servesWeb1 is a Locate that finds web1 where web1Log says.
 func servesWeb1(context.Context, Instance) (kubelet.Log, bool, error) { return web1Log, true, nil }
 
+// servesBy is a Serves that checks a write by locate's answer.
+func servesBy(locate Locate) Serves {
+	return func(ctx context.Context, inst Instance, read kubelet.Log) (int64, bool, error) {
+		log, ok, err := locate(ctx, inst)
+		if !ok || log.Key != read.Key || log.Previous != read.Previous {
+			return 0, false, err
+		}
+		return log.FinishedAt, true, err
+	}
+}
+
 // testRegistry is a registry over a fresh file kept to ret, which finds instances by
 // locate, and web1's row. It is closed when the test ends.
 func testRegistry(t *testing.T, ret logstore.Retention, locate Locate) (*Registry, int64) {
 	t.Helper()
 	file, row := testFile(t, ret)
-	reg := NewRegistry(file, locate, nil, DefaultTiming)
+	reg := NewRegistry(file, locate, servesBy(locate), nil, DefaultTiming)
 	t.Cleanup(func() { _ = reg.Close() })
 	return reg, row
 }

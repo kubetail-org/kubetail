@@ -192,13 +192,15 @@ Each of the nine is a call to a function that panics.
 
 ### 6. The mirror check is a function
 
-The syncer does not read the cluster mirror. Its registry carries one function, `Locate`, which
-`logs` supplies from `resolve.go` (`Service.locate`). It answers how the kubelet serves an
-instance now: its log, or that no request serves it.
+The syncer does not read the cluster mirror. Its registry carries two functions, which `logs`
+supplies from `resolve.go`. `Locate` (`Service.locate`) answers how the kubelet serves an
+instance now: its log, or that no request serves it. `Serves` (`Service.serves`) answers
+whether `Locate` would still find the instance where a read asked for it, in one statement.
 
-- **The syncer locates before each GET**, so it asks for the log the instance has now.
-- **It locates again before each write.** The kubelet names no instance. A read whose log moved
-  between the two writes nothing, and its demand ends `Replaced`.
+- **The syncer locates where a read starts**, so it asks for the log the instance has now.
+- **It asks `Serves` before each write**, and a backward read before each GET. The kubelet
+  names no instance. A read whose log moved since its locate writes nothing, and its demand
+  ends `Replaced`.
 
 ### 7. A panic in the running app
 

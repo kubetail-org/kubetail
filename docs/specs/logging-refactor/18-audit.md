@@ -54,7 +54,7 @@ Compare with the old engine on `main`, on one machine:
 | --- | --- |
 | The `logs` package's test time | `go test` wall time, three runs each |
 | A first page of 100 containers on an empty file | The time to the answer, and the GETs sent |
-| The same page again | The GETs sent, which must be none |
+| The same page again | The GETs sent, which must be no more than the old engine's: a running instance's newest second up to `Until` is read again, since the file cannot record that it is empty |
 | A tail of 100 containers, each writing 10 lines a second | The delay from a line's write to its frame |
 
 A result that is worse than the old engine's by more than a quarter is looked into before the
@@ -68,18 +68,43 @@ Tasks 1 to 3 first ran on the engine before
 [#3051](https://github.com/kubetail-org/kubetail/issues/3051) simplified it. Each runs again on
 the simplified engine, and each records that run, not the first.
 
-1. **Check each guarantee has its test.** Status: Planned.
-   - The first run left no guarantee without a test. Its tests and contract edits stand.
-   - Check again just before the landing, since #3051 edited the contract.
+1. **Check each guarantee has its test.** Status: Done, to check again just before the
+   landing, since #3051 edited the contract.
+   - Every guarantee from G1 to G51 is cited by a test, G32 by the desktop's log viewer
+     tests, but for G16 and G41, which are withdrawn. G10, G44 and G46 were cited by none:
+     each is now cited where a test already pinned it. G45 gets a test of its own: a tail
+     sends the next instance's line under the old one while the mirror lags, with no notice.
+   - Every row of *What is not promised* has a test of what the caller is told. New ones
+     pin a late line whose pod is deleted before the poll (G12), a line written behind a
+     traversal toward older lines (G12), a line stamped behind its instance's last (G17),
+     a message the file cut, whose record counts no byte of that cut (G8), and a follow
+     that reads a file twice, whose lines the tail sends again with no hole or notice
+     (G50). Kind cannot time that rotation, so G50's row of the kubelet table is checked
+     by hand, and the test's follow is a fake's.
+   - G17 no longer says a new first page shows a line stamped behind its instance's last:
+     it is missed in silence.
+   - A new row of *What is not promised*: a tail's follow answered 400, waiting to start,
+     before the cluster cache shows the container waiting, excludes the instance as
+     `read-failed`. G27 and G39 say a view waits once the cache shows it. A test answers a
+     real follow so, the cache showing the container running.
+   - The contract's paragraph that said it describes an engine being built is gone.
 2. **Run the old page tests once.** Status: Planned.
    - The first run's table is of the engine before #3051, which changed the padding, the
      window sizes and several endings. Run again on the simplified engine.
    - Check each row the first run added to *What is not promised* against the rows #3051
      added. None may contradict another.
 3. **Stress and measure.** Status: Planned.
-   - The first run's tools stand: the stress run's seed factor and package inputs, and the
-     measurements behind `-tags measure`.
-   - Its results do not. Stress and measure again on the simplified engine.
+   - A dispatch of `stress-local-server.yml` takes a `packages` input and a `seed-factor`
+     input, which `scripts/stress.sh` reads as `PKG` and `KUBETAIL_SEED_FACTOR`. Every seeded
+     test counts its seeds through `testutil.Seeds`, which multiplies them by the factor. The
+     first bullet of §3 is a dispatch with `seed-factor` 10, `count` 1 and `cpu` `[1,4,8]`. The
+     second is one with `packages` set to the two packages and `count` 100.
+   - The measurements of §4 run against the fake kubelet, behind `-tags measure`
+     (`fetch_measure_test.go`, `tail_measure_test.go`). CI's vet keeps them compiling. `main`
+     is measured by the same tests copied onto its API.
+   - The first run's results are of the engine before #3051. Stress and measure again on the
+     simplified engine. The table of results goes in the landing pull request.
+   - The working day on a real cluster, and the by-hand cases of step 16, remain open.
 4. **Check each write against the mirror in one statement.** Status: Planned.
    - The first measurement found a first page of 100 containers 21% to 36% slower than
      `main`'s, and a tail using 1.8 times its CPU. The cause was not the serialized reads of
@@ -87,6 +112,12 @@ the simplified engine, and each records that run, not the first.
    - This task replaces that resolve with one statement. It merges only if task 3's second
      measurement still finds a result more than a quarter worse than `main`'s. Otherwise it is
      dropped.
+   - A write, a backward window and a follow's hand-over ask `logsync.Serves`
+     (`Service.serves`), one statement that answers as comparing a locate's log did, with
+     the instance's finish time. Only a miss, a pod or container the statement does not
+     find, pays for a whole locate, so a mirror that holds no pods still fails the try,
+     which retries. A server move the statement meets is noted on the caller's claim, as
+     a locate's is.
 5. **Land.** The pull request from `wip/logging-refactor` into `main`, with everything the
    [README](README.md#when-it-lands) lists. Status: Planned.
 

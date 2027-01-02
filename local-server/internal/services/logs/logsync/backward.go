@@ -29,7 +29,8 @@ import (
 // one GET over a stretch of the log, newest window first, its lines oldest first. e is
 // the saved lines at the gap's edges, and l the demand's limits. Off the log's end,
 // with no line above, the first window reads with tailLines; under a line or a bound,
-// it is a window of time ending there. The read locates the instance before every GET.
+// it is a window of time ending there. The read locates the instance, then checks it
+// before every GET.
 //
 //   - A window is written when it completes, and links up to the window newer than it,
 //     or to the line the demand goes on from where the file holds it. An empty window
@@ -61,7 +62,7 @@ import (
 //     tried judges: its edge is the oldest line written, or the start of the empty
 //     windows that completed below it, which it proves, and the next try links up
 //     over them.
-//   - A read whose instance moved, at the locate before a GET or before a window's
+//   - A read whose instance moved, at the check before a GET or before a window's
 //     write, stops there: the windows written stay, and it ends Replaced at the oldest
 //     line written (backwardRead.replaced).
 //   - A window that does not join a saved line stops the read (notJoined). One that
@@ -117,7 +118,7 @@ func (s *syncer) backward(ctx context.Context, h *Handle, d Demand, e edges, l *
 				return fmt.Errorf("%w: %w", errCheck, err)
 			}
 			// A window cut part way is read again without asking More. The demand is looked
-			// at after the locate, which may outlast it.
+			// at after the check, which may outlast it.
 			return ctx.Err()
 		},
 	}
@@ -425,6 +426,6 @@ func (b *backwardRead) write(ctx context.Context, f logstore.Fill) error {
 	return nil
 }
 
-// errCheck is a read the check before one of its GETs ended, which could not locate
-// the instance: it wraps why.
-var errCheck = errors.New("logsync: locating the instance before a GET")
+// errCheck is a read ended by the check before one of its GETs, which the mirror
+// could not answer: it wraps why.
+var errCheck = errors.New("logsync: checking the instance before a GET")

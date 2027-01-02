@@ -595,7 +595,7 @@ func TestAProbeCutByTheRegistrysEndGetsItsCause(t *testing.T) {
 	t.Parallel()
 	boom := errors.New("boom")
 	file, row := testFile(t, noJanitor)
-	reg := NewRegistry(file, servesWeb1, nil, DefaultTiming)
+	reg := NewRegistry(file, servesWeb1, servesBy(servesWeb1), nil, DefaultTiming)
 	t.Cleanup(func() { _ = reg.Close() })
 	h, err := reg.Handle(row, web1, Caller{})
 	require.NoError(t, err)
