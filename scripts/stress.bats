@@ -2,17 +2,19 @@
 
 # stress.sh runs from a copy in a temporary tree, so its stress/ lands there,
 # with go and jq stubbed: go logs each call with its directory and
-# SSH_AUTH_SOCK, and its test exits with $GO_TEST_STATUS.
+# SSH_AUTH_SOCK, its test exits with $GO_TEST_STATUS and stress.go's -check
+# with $GO_CHECK_STATUS.
 setup() {
   tree="$BATS_TEST_TMPDIR/tree"
   bin="$BATS_TEST_TMPDIR/bin"
   mkdir -p "$tree/scripts" "$bin"
   cp "$BATS_TEST_DIRNAME/stress.sh" "$tree/scripts/"
-  export GO_LOG="$BATS_TEST_TMPDIR/go.log" GO_TEST_STATUS=0
+  export GO_LOG="$BATS_TEST_TMPDIR/go.log" GO_TEST_STATUS=0 GO_CHECK_STATUS=0
   cat >"$bin/go" <<'EOF'
 #!/bin/sh
 echo "go $* (in ${PWD##*/tree}, SSH_AUTH_SOCK=${SSH_AUTH_SOCK-unset})" >>"$GO_LOG"
 case "$*" in
+*" -check "*) exit "$GO_CHECK_STATUS" ;;
 *" test "* | test*)
   echo '{"Action":"pass"}'
   exit "$GO_TEST_STATUS"
@@ -24,7 +26,7 @@ EOF
   PATH="$bin:$PATH"
   export CPU=4 COUNT=3 RACE=true STRESS_ID=cli-ubuntu-24.04-race-cpu4
   export SSH_AUTH_SOCK=/agent.sock
-  unset KUBETAIL_REQUIRE_SANDBOX KUBETAIL_SEED_FACTOR PKG
+  unset KUBETAIL_REQUIRE_SANDBOX KUBETAIL_SEED_FACTOR PKG RUN
 }
 
 @test "an unknown area fails" {
@@ -102,6 +104,35 @@ EOF
   [ "$status" -eq 0 ]
   [ "${lines[0]}" = "CPU=4 COUNT=3 RACE=true STRESS_ID=cli-ubuntu-24.04-race-cpu4 KUBETAIL_SEED_FACTOR=10 bash scripts/stress.sh local-server" ]
   grep -qF -- '-env SSH_AUTH_SOCK= KUBETAIL_SEED_FACTOR=10 stress/stress.json' "$GO_LOG"
+}
+
+@test "RUN picks the tests to run, and the replay and the report's commands carry it" {
+  RUN='^TestSeeded|Fuzz$' run bash "$tree/scripts/stress.sh" local-server
+  [ "$status" -eq 0 ]
+  grep -qF -- "go -C local-server test -race -cpu 4 -shuffle=on -count=3 -run ^TestSeeded|Fuzz$ -timeout 90m -json ./... (in " "$GO_LOG"
+  grep -qF -- 'go run ./scripts/stress.go -check -run ^TestSeeded|Fuzz$ (in ' "$GO_LOG"
+  grep -qF -- '-race=true -run ^TestSeeded|Fuzz$ -runner ' "$GO_LOG"
+  [ "${lines[0]}" = 'CPU=4 COUNT=3 RACE=true STRESS_ID=cli-ubuntu-24.04-race-cpu4 RUN=\^TestSeeded\|Fuzz\$ bash scripts/stress.sh local-server' ]
+}
+
+@test "a RUN with a space runs, as go test reads a space as _" {
+  RUN='^TestA$/^hello world$' run bash "$tree/scripts/stress.sh" local-server
+  [ "$status" -eq 0 ]
+  grep -qF -- "-count=3 -run ^TestA$/^hello world$ -timeout 90m " "$GO_LOG"
+}
+
+@test "a RUN stress.go's check rejects fails before any test runs" {
+  GO_CHECK_STATUS=2 RUN='^Test[' run bash "$tree/scripts/stress.sh" local-server
+  [ "$status" -eq 2 ]
+  [ "$(wc -l <"$GO_LOG")" -eq 1 ]
+  grep -qF -- 'go run ./scripts/stress.go -check -run ^Test[ (in ' "$GO_LOG"
+}
+
+@test "no RUN runs no check" {
+  run bash "$tree/scripts/stress.sh" cli
+  [ "$status" -eq 0 ]
+  run grep -q -- '-check' "$GO_LOG"
+  [ "$status" -eq 1 ]
 }
 
 @test "a CPU that is not a positive number with no leading zero fails before any test runs" {

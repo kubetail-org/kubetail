@@ -34,6 +34,9 @@ on:
       seed-factor:
         description: What each seeded test's seeds are multiplied by, at most 1000; empty is 1
         default: ""
+      run:
+        description: Tests to run, as a go test -run pattern; empty runs every one
+        default: ""
 
 env:
   COUNT: ${{ inputs.count || '3' }}
@@ -116,10 +119,11 @@ jobs:
       CPU: ${{ matrix.cpu }}
       RACE: ${{ matrix.race }}
       STRESS_ID: local-server-${{ matrix.runner }}-${{ matrix.race && 'race' || 'norace' }}-cpu${{ matrix.cpu }}
-      # Empty in the nightly run, which has neither input. scripts/stress.sh
-      # checks both before any test runs.
+      # Empty in the nightly run, which has none of these inputs.
+      # scripts/stress.sh checks each before any test runs.
       PKG: ${{ inputs.packages }}
       KUBETAIL_SEED_FACTOR: ${{ inputs.seed-factor }}
+      RUN: ${{ inputs.run }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

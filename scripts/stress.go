@@ -20,20 +20,25 @@
 //	go run ../scripts/stress.go -cpu 4 -count 3 -race=true -runner ubuntu-24.04-race-cpu4 stress/stress.json
 //
 // It also prints them to the log and to $GITHUB_STEP_SUMMARY. It exits 0
-// whatever it finds: the workflow fails on go test's own status.
+// whatever it finds: the workflow fails on go test's own status. With -check,
+// it reads no file and only checks the -run pattern, before go test runs.
 package main
 
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"unicode"
 )
 
 const workspacePath = "github.com/kubetail-org/kubetail"
@@ -62,12 +67,23 @@ type event struct {
 
 // One test failing in this job.
 type failure struct {
-	Package  string `json:"package"`
-	Test     string `json:"test"`
-	CPU      int    `json:"cpu"`
-	Seed     string `json:"seed"`
-	TimedOut bool   `json:"timedOut"`
-	Command  string `json:"command"`
+	Package string `json:"package"`
+	Test    string `json:"test"`
+	CPU     int    `json:"cpu"`
+	Seed    string `json:"seed"`
+	Command string `json:"command"`
+}
+
+// A package whose test binary's -timeout alarm fired in this job. It is kept
+// apart from the package's failures, so a test that failed in one round and
+// was running in the round the alarm caught is reported both ways.
+type timeout struct {
+	Package string `json:"package"`
+	CPU     int    `json:"cpu"`
+	Seed    string `json:"seed"`
+	// The top-level tests running when the alarm fired.
+	Running []string `json:"running"`
+	Command string   `json:"command"`
 }
 
 // A package failing in this job with no test to blame: a build failure, a
@@ -89,6 +105,7 @@ type outside struct {
 type report struct {
 	Runner   string    `json:"runner"`
 	Failures []failure `json:"failures"`
+	Timeouts []timeout `json:"timeouts"`
 	Outside  []outside `json:"outside"`
 }
 
@@ -131,27 +148,36 @@ func main() {
 	cpu := flag.Int("cpu", 1, "the -cpu go test ran with")
 	count := flag.Int("count", 1, "the -count go test ran with")
 	race := flag.Bool("race", true, "whether go test ran with -race")
+	runPattern := flag.String("run", "", "the -run pattern go test ran with, if any")
 	runner := flag.String("runner", "", "the job's name in the report")
 	env := flag.String("env", "", "the variables go test ran under, as shell assignments already quoted, which each command sets")
+	check := flag.Bool("check", false, "only check the -run pattern, and read no file")
 	flag.Parse()
+	if *check {
+		if err := checkRun(*runPattern); err != nil {
+			fmt.Fprintln(os.Stderr, "stress.go: -run:", err)
+			os.Exit(2)
+		}
+		return
+	}
 	if flag.NArg() != 1 {
 		fmt.Fprintln(os.Stderr, "usage: go run ../scripts/stress.go [flags] stress.json")
 		os.Exit(2)
 	}
 
-	if err := run(flag.Arg(0), *runner, *env, *cpu, *count, *race); err != nil {
+	if err := run(flag.Arg(0), *runner, *env, *cpu, *count, *race, *runPattern); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func run(path, runner, env string, cpu, count int, race bool) error {
+func run(path, runner, env string, cpu, count int, race bool, runPattern string) error {
 	in, err := os.Open(path)
 	if err != nil {
 		return err
 	}
 	defer in.Close()
-	r, err := read(in, env, cpu, count, race)
+	r, err := read(in, env, cpu, count, race, runPattern)
 	if err != nil {
 		return err
 	}
@@ -181,7 +207,7 @@ func run(path, runner, env string, cpu, count int, race bool) error {
 }
 
 // read folds the event stream into failures.
-func read(in io.Reader, env string, cpu, count int, race bool) (report, error) {
+func read(in io.Reader, env string, cpu, count int, race bool, runPattern string) (report, error) {
 	pkgs := map[string]*pkgState{}
 	builds := map[string]*buffer{}
 	seq := 0
@@ -213,6 +239,10 @@ func read(in io.Reader, env string, cpu, count int, race bool) (report, error) {
 			order = append(order, e.Package)
 		}
 
+		// The alarm prints under the test that printed last, or under none.
+		if e.Action == "output" && strings.HasPrefix(e.Output, "panic: test timed out after ") {
+			p.timedOut = true
+		}
 		if e.Test == "" {
 			switch e.Action {
 			case "output":
@@ -243,9 +273,6 @@ func read(in io.Reader, env string, cpu, count int, race bool) (report, error) {
 		case "pass", "fail", "skip":
 			delete(p.open, e.Test)
 		}
-		if e.Action == "output" && strings.HasPrefix(e.Output, "panic: test timed out after ") {
-			p.timedOut = true
-		}
 		// A subtest's failure fails its parent too, and the issue is the parent's.
 		if strings.Contains(e.Test, "/") {
 			continue
@@ -261,7 +288,7 @@ func read(in io.Reader, env string, cpu, count int, race bool) (report, error) {
 		}
 	}
 
-	r := report{Failures: []failure{}, Outside: []outside{}}
+	r := report{Failures: []failure{}, Timeouts: []timeout{}, Outside: []outside{}}
 	for _, name := range order {
 		p := pkgs[name]
 		if !p.failed {
@@ -270,11 +297,11 @@ func read(in io.Reader, env string, cpu, count int, race bool) (report, error) {
 		// The alarm names the tests running when it fired, and test2json
 		// closes none of them.
 		if p.timedOut {
-			for test := range p.running {
-				p.failures = addFailure(p.failures, failure{Package: name, Test: test, CPU: cpu, TimedOut: true})
-			}
-		}
-		if len(p.failures) == 0 {
+			t := timeout{Package: name, CPU: cpu, Seed: p.seed, Running: slices.AppendSeq([]string{}, maps.Keys(p.running))}
+			slices.Sort(t.Running)
+			t.Command = command(env, name, cpu, p.seed, count, race, runPattern)
+			r.Timeouts = append(r.Timeouts, t)
+		} else if len(p.failures) == 0 {
 			o := outside{Package: name, CPU: cpu, Seed: p.seed, Running: slices.AppendSeq([]string{}, maps.Keys(p.open))}
 			slices.Sort(o.Running)
 			bufs := []*buffer{&p.out}
@@ -285,13 +312,13 @@ func read(in io.Reader, env string, cpu, count int, race bool) (report, error) {
 				bufs = append(bufs, b)
 			}
 			o.Output, o.Omitted = excerpt(bufs)
-			o.Command = command(env, name, cpu, p.seed, count, race)
+			o.Command = command(env, name, cpu, p.seed, count, race, runPattern)
 			r.Outside = append(r.Outside, o)
 			continue
 		}
 		for _, f := range p.failures {
 			f.Seed = p.seed
-			f.Command = command(env, f.Package, f.CPU, f.Seed, count, race)
+			f.Command = command(env, f.Package, f.CPU, f.Seed, count, race, runPattern)
 			r.Failures = append(r.Failures, f)
 		}
 	}
@@ -300,9 +327,8 @@ func read(in io.Reader, env string, cpu, count int, race bool) (report, error) {
 
 // addFailure keeps one entry per test, however many rounds failed it.
 func addFailure(fs []failure, f failure) []failure {
-	for i, g := range fs {
+	for _, g := range fs {
 		if g.Test == f.Test {
-			fs[i].TimedOut = g.TimedOut || f.TimedOut
 			return fs
 		}
 	}
@@ -361,11 +387,11 @@ func excerpt(bufs []*buffer) (string, int) {
 	return sb.String(), omitted + len(all) - n
 }
 
-// command reproduces a failure from the repo root. The seed orders the whole
-// package, so it runs the whole package. A package that failed before its
-// tests started printed no seed. env, when set, goes in front, so a test
-// that reads it runs as it did in the job.
-func command(env, pkg string, cpu int, seed string, count int, race bool) string {
+// command reproduces a failure from the repo root. The seed orders every test
+// the job ran, so it runs the whole package with the job's -run pattern. A
+// package that failed before its tests started printed no seed. env, when
+// set, goes in front, so a test that reads it runs as it did in the job.
+func command(env, pkg string, cpu int, seed string, count int, race bool, runPattern string) string {
 	rel := strings.TrimPrefix(pkg, workspacePath+"/")
 	var b strings.Builder
 	if env != "" {
@@ -387,13 +413,84 @@ func command(env, pkg string, cpu int, seed string, count int, race bool) string
 	if race {
 		b.WriteString(" -race")
 	}
-	fmt.Fprintf(&b, " -cpu %d -shuffle=%s -count=%d %s", cpu, seed, count, dir)
+	fmt.Fprintf(&b, " -cpu %d -shuffle=%s -count=%d", cpu, seed, count)
+	if runPattern != "" {
+		fmt.Fprintf(&b, " -run %s", shellQuote(runPattern))
+	}
+	fmt.Fprintf(&b, " %s", dir)
 	return b.String()
 }
 
-// fence returns a code fence longer than any run of backticks in s, so the
-// text cannot close it.
-func fence(s string) string {
+// checkRun checks a -run pattern as each test binary does: it splits the
+// pattern at each / and | outside brackets and parentheses, rewrites each
+// element as a test name is, and compiles it. Every package's binary rejects
+// a pattern one rejects, and each such package would fail outside a test, an
+// issue apiece. It also rejects a line break, which go test reads as _: each
+// command holding the pattern is one line of the report's Markdown.
+func checkRun(pattern string) error {
+	if strings.ContainsAny(pattern, "\r\n") {
+		return errors.New("a pattern must be one line")
+	}
+	var elems []string
+	brackets, parens, start := 0, 0, 0
+	for i := 0; i < len(pattern); i++ {
+		switch pattern[i] {
+		case '[':
+			brackets++
+		case ']':
+			brackets = max(brackets-1, 0) // an unmatched ] is legal
+		case '(':
+			if brackets == 0 {
+				parens++
+			}
+		case ')':
+			if brackets == 0 {
+				parens--
+			}
+		case '\\':
+			i++
+		case '/', '|':
+			if brackets == 0 && parens == 0 {
+				elems = append(elems, pattern[start:i])
+				start = i + 1
+			}
+		}
+	}
+	elems = append(elems, pattern[start:])
+	for _, e := range elems {
+		if _, err := regexp.Compile(rewrite(e)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// rewrite writes s as the testing package writes a test's name, and an
+// element of -run: each space as _, each unprintable rune as its Go escape.
+func rewrite(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		switch {
+		case unicode.IsSpace(r):
+			b.WriteByte('_')
+		case !strconv.IsPrint(r):
+			q := strconv.QuoteRune(r)
+			b.WriteString(q[1 : len(q)-1])
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// shellQuote quotes s as one word for a POSIX shell: a dispatch input sets
+// the pattern.
+func shellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+// longestBackticks returns the length of the longest run of backticks in s.
+func longestBackticks(s string) int {
 	longest, run := 0, 0
 	for _, c := range s {
 		if c == '`' {
@@ -403,30 +500,49 @@ func fence(s string) string {
 			run = 0
 		}
 	}
-	return strings.Repeat("`", max(3, longest+1))
+	return longest
+}
+
+// fence returns a code fence longer than any run of backticks in s, so the
+// text cannot close it.
+func fence(s string) string {
+	return strings.Repeat("`", max(3, longestBackticks(s)+1))
+}
+
+// code returns s as a code span that no run of backticks in s can close. The
+// spaces inside its delimiters, which Markdown strips, keep a backtick at
+// either end of s apart from them.
+func code(s string) string {
+	d := strings.Repeat("`", longestBackticks(s)+1)
+	return d + " " + s + " " + d
 }
 
 func markdown(r report) string {
-	if len(r.Failures) == 0 && len(r.Outside) == 0 {
+	if len(r.Failures) == 0 && len(r.Timeouts) == 0 && len(r.Outside) == 0 {
 		return "No test failed.\n"
 	}
 	var b strings.Builder
 	if len(r.Failures) > 0 {
 		b.WriteString("| Package | Test | -cpu | Seed | Reproduce |\n|---|---|---|---|---|\n")
 		for _, f := range r.Failures {
-			test := f.Test
-			if f.TimedOut {
-				test += " (timed out)"
-			}
-			fmt.Fprintf(&b, "| %s | %s | %d | %s | `%s` |\n", f.Package, test, f.CPU, f.Seed, f.Command)
+			// A | in a -run pattern would end the cell, even in a code span.
+			cmd := strings.ReplaceAll(code(f.Command), "|", `\|`)
+			fmt.Fprintf(&b, "| %s | %s | %d | %s | %s |\n", f.Package, f.Test, f.CPU, f.Seed, cmd)
 		}
+	}
+	for _, t := range r.Timeouts {
+		fmt.Fprintf(&b, "\n%s timed out", t.Package)
+		if len(t.Running) > 0 {
+			fmt.Fprintf(&b, " while %s ran", strings.Join(t.Running, ", "))
+		}
+		fmt.Fprintf(&b, ". Reproduce with %s.\n", code(t.Command))
 	}
 	for _, o := range r.Outside {
 		fmt.Fprintf(&b, "\n%s failed outside a test", o.Package)
 		if len(o.Running) > 0 {
 			fmt.Fprintf(&b, " while %s ran", strings.Join(o.Running, ", "))
 		}
-		fmt.Fprintf(&b, ". Reproduce with `%s`.\n\n", o.Command)
+		fmt.Fprintf(&b, ". Reproduce with %s.\n\n", code(o.Command))
 		f := fence(o.Output)
 		fmt.Fprintf(&b, "%stext\n%s%s\n", f, o.Output, f)
 		if o.Omitted > 0 {
