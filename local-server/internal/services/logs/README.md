@@ -638,7 +638,8 @@ may be reported more than once.** Guarantee, any history.
 A hole says that lines may be missing between two timestamps. It does not say that any are.
 
 - `Record.Gap` covers every hole between the record and the line of its instance before it that
-  the caller was given.
+  the caller was given. One exception: a line of a padding counted in lines does not carry a hole
+  the range's page names in a notice ([What is not promised](#what-is-not-promised)).
 - A hole between two lines goes to the later one, whichever way the pages read.
 - A hole before a line the grep rejects is carried by the next line of that instance that
   passes.
@@ -1425,6 +1426,7 @@ the message gets its rest as a line at that part's time, as G49 says of a rest s
 | The cluster dropped lines after Kubetail saved an older line of that instance | A hole on the next record of that instance (G21) |
 | The cluster dropped lines before Kubetail saved any line of that instance | Nothing (G21) |
 | A hole was found after the later line was delivered | A `stream-skipped` notice from the page that reaches the window's end (G21) |
+| A hole lies just before the last line of a range, the grep rejects that line, and a padding counted in lines follows the range | A `stream-skipped` notice. The padding's first line of that instance does not carry the hole (G3, G21) |
 | A first page from the end with `Seen`, on a live window | Nothing. Its `Follow` gives the lines after each entry, which the caller may hold, unless the newest line held is sent as `Seen` beside it (G33) |
 | A hole lies just before a `Seen` line the grep rejects, or below a line an earlier page gave | The hole may be reported again, on another record or in a notice (G21) |
 | A traversal toward older lines, and a line written after it began | Nothing. A forward read or a new first page shows it (G12) |

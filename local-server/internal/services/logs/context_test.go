@@ -31,6 +31,7 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/kubelet"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstest"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstore"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/refusal"
 )
 
@@ -553,6 +554,81 @@ func TestTheSidesNoticesAreJoined(t *testing.T) {
 	want.Dir = logline.Newer
 	want.Message = "reading the lines after the range failed for this container, so it is left out of the lines after and before the range; the range's next pages read it again: forbidden"
 	assert.Equal(t, want, resp.Notices[3])
+}
+
+// Over web-1's "a odd" at 10:00:06, a lost gap, "b even" at 10:00:07 and "c odd" at
+// 10:00:07.5, the range 10:00:06 to 10:00:07 with the grep "odd" and a line after it
+// gives "a odd" and "c odd". The grep rejects "b even", the range's last line, so the
+// range's page names the hole before it in a stream-skipped notice. "c odd" is padding
+// and does not carry the hole, whichever end the page reads from (G3, G21).
+func TestAHoleBeforeARangesRejectedLastLineIsNamedWithLinesAfterTheRange(t *testing.T) {
+	t.Parallel()
+	for _, from := range []PageFrom{PageFromFirst, PageFromLast} {
+		t.Run(string(from), func(t *testing.T) {
+			t.Parallel()
+			s := newLogServer()
+			// The node serves nothing before 10:00:20, so a read finds the gap between the
+			// fills lost.
+			addLine(s, "web-1", 20*time.Second, "d odd")
+			svc, f := serviceOver(t, sharedMirror(t), s)
+			seed(t, svc, f, rowOf("web-1", "app"),
+				logstore.Fill{Lines: []logstore.Line{{Pos: posAt(6 * time.Second), Message: "a odd"}}},
+				logstore.Fill{Lines: []logstore.Line{
+					{Pos: posAt(7 * time.Second), Message: "b even"},
+					{Pos: posAt(7500 * time.Millisecond), Message: "c odd"},
+				}},
+			)
+
+			resp := fetched(t, svc, FetchRequest{
+				Sources: web1Scope.Sources, Grep: "odd", PageFrom: from, PageSize: 10,
+				Since: timeAt(6 * time.Second), Until: timeAt(7 * time.Second), After: Padding{Lines: 1},
+			})
+
+			assert.Equal(t, []string{"a odd", "c odd"}, messagesOf(resp.Records))
+			assert.Equal(t, []*logline.Gap{nil, nil}, holesOf(resp.Records))
+			skipped := slices.DeleteFunc(slices.Clone(resp.Notices), func(n Notice) bool { return n.Code != refusal.CodeStreamSkipped })
+			assert.Equal(t, []Notice{holeNotice(web1Stream().lineKey(), *holeFrom(6, 7))}, skipped)
+		})
+	}
+}
+
+// Over web-1's "a even" at 10:00:05 and "b even" at 10:00:06, a lost gap, "c odd" at
+// 10:00:07 and "d even" at 10:00:08.5, the range 10:00:06 to 10:00:08 with the grep
+// "odd" and a line before it gives "a even" and "c odd". The grep rejects "b even", the
+// range's first line, so "c odd", the range's next line, carries the hole after it and
+// no notice names it, whichever end the page reads from (G3, G21).
+func TestAHoleAfterARangesRejectedFirstLineIsCarriedWithLinesBeforeTheRange(t *testing.T) {
+	t.Parallel()
+	for _, from := range []PageFrom{PageFromFirst, PageFromLast} {
+		t.Run(string(from), func(t *testing.T) {
+			t.Parallel()
+			s := newLogServer()
+			// The node serves nothing before 10:00:20, so a read finds the gap between the
+			// fills lost.
+			addLine(s, "web-1", 20*time.Second, "e odd")
+			svc, f := serviceOver(t, sharedMirror(t), s)
+			seed(t, svc, f, rowOf("web-1", "app"),
+				logstore.Fill{Lines: []logstore.Line{
+					{Pos: posAt(5 * time.Second), Message: "a even"},
+					{Pos: posAt(6 * time.Second), Message: "b even"},
+				}},
+				logstore.Fill{Lines: []logstore.Line{
+					{Pos: posAt(7 * time.Second), Message: "c odd"},
+					{Pos: posAt(8500 * time.Millisecond), Message: "d even"},
+				}},
+			)
+
+			resp := fetched(t, svc, FetchRequest{
+				Sources: web1Scope.Sources, Grep: "odd", PageFrom: from, PageSize: 10,
+				Since: timeAt(6 * time.Second), Until: timeAt(8 * time.Second), Before: Padding{Lines: 1},
+			})
+
+			assert.Equal(t, []string{"a even", "c odd"}, messagesOf(resp.Records))
+			assert.Equal(t, []*logline.Gap{nil, holeFrom(6, 7)}, holesOf(resp.Records))
+			skipped := slices.DeleteFunc(slices.Clone(resp.Notices), func(n Notice) bool { return n.Code != refusal.CodeStreamSkipped })
+			assert.Empty(t, skipped)
+		})
+	}
 }
 
 // An instance the caller excludes that was out of the view as the range resolved, and so
