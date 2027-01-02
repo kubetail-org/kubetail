@@ -413,7 +413,7 @@ func (t *tail) readLive(ctx context.Context, tr *tailReader) error {
 			}
 		}
 		if a.unserved == nil && a.err == nil {
-			a.following, a.err = h.Follow(joinCtx, edge)
+			a.following, a.err = t.follow(joinCtx, h, edge)
 		}
 		f := a.following
 		select {

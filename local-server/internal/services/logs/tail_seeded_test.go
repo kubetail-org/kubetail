@@ -31,7 +31,9 @@ import (
 
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/testutil"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstest"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstore"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logsync"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/refusal"
 )
@@ -55,19 +57,26 @@ var twoPodsScope = Scope{
 // scriptPod is what the script did to one pod of the view.
 type scriptPod struct {
 	name, uid string
-	// wrote is the seconds each instance wrote, in restart order, and starts the second
-	// each started in. Only web-1 restarts.
+	// wrote is the seconds each instance wrote that the node still serves, in restart
+	// order, and starts the second each started in. Only web-1 restarts.
 	wrote  [][]int
 	starts []int
-	// out is a pod whose node the script moved out of the view's zones.
-	out bool
+	// out is a pod whose node the script moved out of the view's zones, and left the
+	// lines each instance had written once the tail let go of it: the tail sends no
+	// more of them until the pod is back.
+	out  bool
+	left map[int]int
+	// holeAt is the second of the line of each instance, by its index, that follows the
+	// lines a rotation dropped while the pod was out: the line carries their hole.
+	holeAt map[int]int
 	// deleted is a deleted pod, and trimmed one whose deletion the mirror forgot since.
+	// saved is how many lines of each instance, by its index, the file held as the pod
+	// was deleted: the tail sends them all.
 	deleted, trimmed bool
+	saved            map[int]int
 	// excluded is the reason of each instance the tail must have excluded, by its
-	// index, and maybe each it may have: a 403 its pod left the view with, which the
-	// tail meets only if a read of it was out.
+	// index.
 	excluded map[int]refusal.Code
-	maybe    map[int]bool
 	// pending is a 403 the pod left the view with, which its rejoin meets.
 	pending bool
 }
@@ -114,7 +123,7 @@ func (p *scriptPod) node() map[string]any {
 // them.
 func (p *scriptPod) owed(i int) bool {
 	_, excluded := p.excluded[i]
-	return !p.deleted && !p.out && !p.pending && !excluded && !p.maybe[i] && i >= p.current()-1
+	return !p.deleted && !p.out && !p.pending && !excluded && i >= p.current()-1
 }
 
 // spent is whether nothing more can come of p: it is deleted, and the mirror still
@@ -130,6 +139,8 @@ type viewScript struct {
 	rng *rand.Rand
 	f   *fakeService
 	s   *logstest.Server
+	// file is the tail's log file, for the script to read what it holds.
+	file *logstore.Store
 	// resolves fires as each of the tail's resolves reads the mirror.
 	resolves *testutil.Probe[struct{}]
 	pods     []*scriptPod
@@ -143,22 +154,39 @@ type viewScript struct {
 	// cancel cancels the tail, and done closes once it has ended.
 	cancel func()
 	done   <-chan struct{}
-	// news pings as a frame comes or the tail ends.
-	news  chan struct{}
-	steps []string
+	// news pings as a frame comes or the tail ends, and parked as a refused answer
+	// waits at its gate.
+	news, parked chan struct{}
+	steps        []string
+	// found is what the script found wrong as it ran.
+	found problems
 
 	// mu guards what the fake and the tail's goroutines write below.
 	mu sync.Mutex
-	// late is the delay of each refused answer, by key.
-	late map[string]time.Duration
+	// late is the delay of each refused answer, by key, gates what holds each until the
+	// tail lets go of its pod, and refusals how many the node answered.
+	late      map[string]time.Duration
+	gates     map[string]*refusalGate
+	refusals  map[string]int
+	gateStuck bool
 	// frames is what the tail sent, in order, and closed whether it ended, with err its
 	// error.
 	frames []TailFrame
 	closed bool
 	err    error
-	// taken is each handle the tail took, and released how often it gave back each.
-	taken    map[*logsync.Handle]bool
-	released map[*logsync.Handle]int
+	// taken is the row of each handle the tail took, and released how often it gave
+	// back each. follows and followsReleased are the same of its follows.
+	taken           map[*logsync.Handle]int64
+	released        map[*logsync.Handle]int
+	follows         map[*logsync.Following]int64
+	followsReleased map[*logsync.Following]int
+}
+
+// refusalGate holds the refused answers of a pod until the tail gives back the follow
+// of its running instance.
+type refusalGate struct {
+	rows map[int64]bool
+	open chan struct{}
 }
 
 // step records what the script did, for a failure to show.
@@ -202,6 +230,101 @@ func (c *viewScript) tell(ch chan<- cluster.ClusterCachedDataObjectCollectionWat
 	case <-time.After(testutil.Timeout): // coverage:ignore the failsafe arm: reaching it waits out Timeout
 		c.t.Fatalf("no watch took the frame\n%s", c)
 	}
+}
+
+// awaitResolve waits for the tail's next resolve to read the mirror, unless the tail
+// has ended.
+func (c *viewScript) awaitResolve(what string) {
+	c.t.Helper()
+	select {
+	case <-c.resolves.Chan():
+	case <-c.done:
+	case <-time.After(testutil.Timeout): // coverage:ignore the failsafe arm: reaching it waits out Timeout
+		c.t.Fatalf("the tail never resolved its view %s\n%s", what, c)
+	}
+}
+
+// ServeHTTP serves the log server's answer to r, holding a refused one as the script
+// asks (answerRefused).
+func (c *viewScript) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/"), "/")
+	key := ""
+	if len(parts) == 7 && r.URL.Query().Get("previous") != "true" {
+		key = parts[3] + "/" + parts[5] + "/" + r.URL.Query().Get("container")
+	}
+	c.s.ServeHTTP(refusedAnswer{ResponseWriter: w, c: c, key: key}, r)
+}
+
+// refusedAnswer is a response whose refusal the script holds before it goes.
+type refusedAnswer struct {
+	http.ResponseWriter
+	c   *viewScript
+	key string
+}
+
+func (a refusedAnswer) WriteHeader(code int) {
+	if code >= http.StatusBadRequest {
+		a.c.answerRefused(a.key)
+	}
+	a.ResponseWriter.WriteHeader(code)
+}
+
+func (a refusedAnswer) Flush() { a.ResponseWriter.(http.Flusher).Flush() }
+
+// answerRefused holds a refused answer of key: at its gate until the gate opens, then
+// for its delay. The node has decided the refusal by then, so a lift that comes while
+// the answer waits does not turn it into a success.
+func (c *viewScript) answerRefused(key string) {
+	c.mu.Lock()
+	gate, late := c.gates[key], c.late[key]
+	c.mu.Unlock()
+	if gate != nil {
+		select {
+		case c.parked <- struct{}{}:
+		default:
+		}
+		select {
+		case <-gate.open:
+		case <-time.After(testutil.Timeout): // coverage:ignore the failsafe arm: reaching it waits out Timeout
+			c.mu.Lock()
+			c.gateStuck = true
+			c.mu.Unlock()
+		}
+	}
+	// Latency injected into the fake to make a race determinate: a refused answer comes
+	// late, so the tail meets it after what the script does next.
+	time.Sleep(late)
+	c.mu.Lock()
+	c.refusals[key]++
+	c.mu.Unlock()
+}
+
+// refused is how many refusals the node answered for p.
+func (c *viewScript) refused(p *scriptPod) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.refusals[p.key()]
+}
+
+// rowsOf is the file's row of each of p's instances, by its runtime id.
+func (c *viewScript) rowsOf(p *scriptPod) map[string]int64 {
+	return rowsOf(c.t, c.f, "prod", p.name)
+}
+
+// saved is how many lines of p's instance i the file holds.
+func (c *viewScript) saved(p *scriptPod, i int) int {
+	row, ok := c.rowsOf(p)[p.instance(i).ContainerID]
+	if !ok {
+		return 0
+	}
+	n := 0
+	require.NoError(c.t, c.file.Read(c.t.Context(), func(rd logstore.Reader) error {
+		return rd.Lines(row, logstore.Newest, logstore.Oldest, func(logstore.Line) bool {
+			n++
+			return true
+		})
+	}))
+	return n
 }
 
 // write has p's running instance write up to most lines, one a second, and at times
@@ -272,24 +395,44 @@ func (c *viewScript) restart(p *scriptPod) {
 // refuse has the node refuse p's running instance with status, its answers delayed or
 // not, and ends the follow that reads it, whose next try meets the refusal. A 403
 // excludes the instance at once; a 5xx does once the tail's outage limit runs out,
-// unless the script lifts it first; a 401 ends the tail. Now and then p leaves the
-// view with its 403 in flight: the tail meets it late, or at the rejoin.
+// unless the script lifts it after two refusals; a 401 ends the tail. Now and then p
+// leaves the view with its 403 in flight, held until the tail lets go of p: its rejoin
+// meets it.
 func (c *viewScript) refuse(p *scriptPod, status int) {
-	if c.rng.IntN(2) == 0 {
+	// Only an instance that reads on a follow leaves with its 403: a join's follow would
+	// wait at the gate for its own answer.
+	pending := status == http.StatusForbidden && c.rng.IntN(3) == 0 && len(p.wrote[p.current()]) > 0
+	if pending {
+		c.awaitOwed("the lines before " + p.name + "'s 403")
+	}
+	if !pending && c.rng.IntN(2) == 0 {
 		c.mu.Lock()
 		c.late[p.key()] = time.Duration(1+c.rng.IntN(3)) * 10 * time.Millisecond
 		c.mu.Unlock()
 	}
+	if pending {
+		// Only the running instance's: a follow of the one before given back meanwhile
+		// would let a join's late 403 exclude the instance that left (excludeLeft).
+		rows := map[int64]bool{c.rowsOf(p)[p.instance(p.current()).ContainerID]: true}
+		c.mu.Lock()
+		c.gates[p.key()] = &refusalGate{rows: rows, open: make(chan struct{})}
+		c.mu.Unlock()
+	}
 	c.step("the node refuses %s's instance %d with a %d", p.name, p.current(), status)
 	c.s.SetRefusal(p.key(), &logstest.Denial{Code: status, Message: http.StatusText(status)})
-	tried := len(c.s.RequestsOf(p.key()))
+	refused := c.refused(p)
 	c.s.End(p.key())
 	i := p.current()
 	switch {
 	case status == http.StatusUnauthorized:
 		return
-	case status == http.StatusForbidden && c.rng.IntN(3) == 0 && c.othersRead(p):
-		p.pending, p.maybe[i] = true, true
+	case pending:
+		select {
+		case <-c.parked:
+		case <-time.After(testutil.Timeout): // coverage:ignore the failsafe arm: reaching it waits out Timeout
+			c.t.Fatalf("%s's follow never met its refusal\n%s", p.name, c)
+		}
+		p.pending = true
 		c.leave(p)
 		return
 	case status == http.StatusForbidden:
@@ -297,22 +440,13 @@ func (c *viewScript) refuse(p *scriptPod, status int) {
 	case !c.recovers:
 		p.excluded[i] = refusal.CodeReadFailed
 	default:
-		require.Eventually(c.t, func() bool { return len(c.s.RequestsOf(p.key())) >= tried+2 }, testutil.Timeout, time.Millisecond, "%s's follow failing\n%s", p.name, c)
+		require.Eventually(c.t, func() bool { return c.refused(p) >= refused+2 }, testutil.Timeout, time.Millisecond, "%s's follow failing\n%s", p.name, c)
 		c.step("the node serves %s again", p.name)
 		c.lift(p)
 		return
 	}
 	c.awaitExcluded(p, i)
 	c.lift(p)
-}
-
-// othersRead is whether every pod but p stands, with its running instance read: the
-// view goes on whether or not the tail meets a 403 p leaves with.
-func (c *viewScript) othersRead(p *scriptPod) bool {
-	return !slices.ContainsFunc(c.pods, func(o *scriptPod) bool {
-		_, excluded := o.excluded[o.current()]
-		return o != p && (o.deleted || excluded)
-	})
 }
 
 // lift has the node serve p again, at once.
@@ -335,23 +469,69 @@ func (c *viewScript) awaitExcluded(p *scriptPod, i int) {
 	})
 }
 
-// leave moves p's node out of the view's zones.
+// leave moves p's node out of the view's zones once the tail has every line it owes,
+// and waits for the tail to let go of p: it has given back every handle it took on
+// p's rows. What p wrote by then is all the tail may send of it until it is back.
 func (c *viewScript) leave(p *scriptPod) {
+	c.awaitOwed("the lines before " + p.name + " leaves")
 	c.step("%s leaves the view", p.name)
 	p.out = true
 	c.moveNode(p)
+	rows := map[int64]bool{}
+	for _, row := range c.rowsOf(p) {
+		rows[row] = true
+	}
+	require.Eventually(c.t, func() bool {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		for h, row := range c.taken {
+			if rows[row] && c.released[h] == 0 {
+				return false
+			}
+		}
+		return true
+	}, testutil.Timeout, time.Millisecond, "the tail letting go of %s\n%s", p.name, c)
+	p.left = map[int]int{}
+	for i, wrote := range p.wrote {
+		p.left[i] = len(wrote)
+	}
 }
 
-// rejoin moves p's node back into the view's zones. A 403 p left with excludes its
-// instance now, if no read met it before.
+// checkLeft notes each line of p, which is out of the view, the tail sent past those
+// p had written as the tail let go of it.
+func (c *viewScript) checkLeft(p *scriptPod, frames []TailFrame) {
+	records := recordsOfFrames(frames)
+	for i, n := range p.left {
+		if got := secondsOfInstance(records, p.instance(i)); len(got) > n {
+			c.found.add("the tail sent %v of %s's instance %d while it was out of the view, past its first %d\n%s", got, p.name, i, n, c)
+		}
+	}
+}
+
+// rejoin moves p's node back into the view's zones. Now and then the node rotates away
+// what p wrote while it was out first: the tail cannot send those lines, and the line
+// after them carries their hole. A 403 p left with excludes its instance now.
 func (c *viewScript) rejoin(p *scriptPod) {
+	frames, _, _ := c.snapshot()
+	c.checkLeft(p, frames)
+	i := p.current()
+	_, excluded := p.excluded[i]
+	_, rotated := p.holeAt[i]
+	sent := len(secondsOfInstance(recordsOfFrames(frames), p.instance(i)))
+	if n := p.left[i]; !p.pending && !excluded && !rotated && n > 0 && sent == n && len(p.wrote[i]) > n && c.rng.IntN(2) == 0 {
+		lost := slices.Clone(p.wrote[i][n:])
+		after := c.next(p, 1)[0]
+		c.s.Add(p.key(), stampedLines(after)...)
+		c.step("the node rotates away %s's lines before %d", p.name, after)
+		c.s.Rotate(p.key(), time.Duration(after)*time.Second)
+		p.wrote[i] = slices.DeleteFunc(p.wrote[i], func(s int) bool { return slices.Contains(lost, s) })
+		p.holeAt[i] = after
+	}
 	c.step("%s rejoins the view", p.name)
-	p.out = false
+	p.out, p.left = false, nil
 	c.moveNode(p)
 	if p.pending {
-		i := p.current()
 		p.pending, p.excluded[i] = false, refusal.CodeDenied
-		delete(p.maybe, i)
 		c.awaitExcluded(p, i)
 		c.lift(p)
 	}
@@ -365,13 +545,61 @@ func (c *viewScript) moveNode(p *scriptPod) {
 	c.tell(c.f.nodes, nodeFrame(cluster.CollectionWatchFrameModified, body))
 }
 
-// delete deletes p, whose lines the tail has not saved go with it.
+// delete deletes p. The tail sends every line the file held of an instance it read:
+// at once, or while the view has no nodes, at the retry that finds them. Now and then
+// the script waits for the file to hold every line first.
 func (c *viewScript) delete(p *scriptPod) {
-	c.step("%s is deleted", p.name)
-	p.deleted = true
+	if p.out {
+		frames, _, _ := c.snapshot()
+		c.checkLeft(p, frames)
+	}
+	var reading []int
+	for i := range p.wrote {
+		if p.owed(i) {
+			reading = append(reading, i)
+		}
+	}
+	if len(reading) > 0 && c.rng.IntN(2) == 0 {
+		require.Eventually(c.t, func() bool {
+			return !slices.ContainsFunc(reading, func(i int) bool { return c.saved(p, i) < len(p.wrote[i]) })
+		}, testutil.Timeout, time.Millisecond, "the file holding what %s wrote\n%s", p.name, c)
+	}
+	p.saved = map[int]int{}
+	for _, i := range reading {
+		p.saved[i] = c.saved(p, i)
+	}
+	c.step("%s is deleted, the file holding %v of its lines by instance", p.name, p.saved)
+	p.deleted, p.left = true, nil
 	c.f.betweenReadings(func() { c.f.store.Delete(c.t, p.body()) })
+	c.resolves.Drain()
 	c.tell(c.f.pods, bookmark)
 	c.tell(c.f.pods, uidFrame(cluster.CollectionWatchFrameDeleted, p.name, p.uid))
+	// A trim before any resolve read the deletion would leave a pod the mirror lacks,
+	// not a deleted one.
+	c.awaitResolve("after the deletion")
+	c.awaitDrained()
+}
+
+// drained is whether frames hold every line the file held of each deleted pod.
+func (c *viewScript) drained(frames []TailFrame) bool {
+	records := recordsOfFrames(frames)
+	for _, p := range c.pods {
+		for i, n := range p.saved {
+			if len(secondsOfInstance(records, p.instance(i))) < n {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// awaitDrained waits for the tail to send every line the file held of each deleted pod,
+// unless the view has no nodes.
+func (c *viewScript) awaitDrained() {
+	c.t.Helper()
+	if !c.noNodes {
+		c.until("the lines the file held of the deleted pods", c.drained)
+	}
 }
 
 // trim has the mirror forget p's deletion, and waits for the tail to resolve its view
@@ -385,17 +613,14 @@ func (c *viewScript) trim(p *scriptPod) {
 	c.resolves.Drain()
 	c.tell(c.f.pods, bookmark)
 	c.tell(c.f.pods, podFrame(cluster.CollectionWatchFrameModified, p.name))
-	select {
-	case <-c.resolves.Chan():
-	case <-c.done:
-	case <-time.After(testutil.Timeout): // coverage:ignore the failsafe arm: reaching it waits out Timeout
-		c.t.Fatalf("the tail never resolved its view after the trim\n%s", c)
-	}
+	c.awaitResolve("after the trim")
 }
 
-// dropNodes takes every node from the mirror: the tail's resolves retry for want of
+// dropNodes takes every node from the mirror, once every instance the view shows is
+// read, and waits for a resolve that finds none: the tail's resolves retry for want of
 // them.
 func (c *viewScript) dropNodes() {
+	c.awaitOwed("the lines before the nodes go")
 	c.step("the mirror holds no nodes")
 	c.noNodes = true
 	c.f.betweenReadings(func() {
@@ -403,18 +628,26 @@ func (c *viewScript) dropNodes() {
 			c.f.store.Delete(c.t, p.node())
 		}
 	})
+	c.resolves.Drain()
 	c.tell(c.f.nodes, bookmark)
+	c.awaitResolve("without nodes")
 }
 
-// restoreNodes gives the mirror its nodes back, which a retry finds.
+// restoreNodes gives the mirror its nodes back, telling no watch, and waits for the
+// retry that finds them.
 func (c *viewScript) restoreNodes() {
 	c.step("the mirror holds its nodes again")
 	c.noNodes = false
+	// Drained with no resolve reading: the retry that finds the nodes is the last, and
+	// one that fired before the drain would be lost.
 	c.f.betweenReadings(func() {
 		for _, p := range c.pods {
 			c.f.store.Apply(c.t, p.node())
 		}
+		c.resolves.Drain()
 	})
+	c.awaitResolve("in a retry")
+	c.awaitDrained()
 }
 
 // spent is whether the view can give nothing more (G42). A resolve that finds no nodes
@@ -472,7 +705,7 @@ func (c *viewScript) pick(pods []*scriptPod) *scriptPod {
 // act takes one step the script's state allows, and answers whether it took one.
 func (c *viewScript) act() bool {
 	living, owing := c.living()
-	maybe := slices.ContainsFunc(living, func(p *scriptPod) bool { return p.pending })
+	pending := slices.ContainsFunc(living, func(p *scriptPod) bool { return p.pending })
 	switch c.rng.IntN(8) {
 	case 0, 1:
 		if p := c.pick(living); p != nil {
@@ -483,14 +716,13 @@ func (c *viewScript) act() bool {
 		// A restart while the view has no nodes, or web-1 is out of it, would drop lines
 		// the tail cannot have sent yet.
 		p := c.pods[0]
-		if !p.deleted && !p.out && !p.pending && !c.noNodes && len(p.starts) < 3 {
+		if !p.deleted && !p.out && !c.noNodes && len(p.starts) < 3 {
 			c.restart(p)
 			return true
 		}
 	case 3:
-		// A refusal that could end the view waits for a pod that may be excluded to
-		// settle, so the script knows the ending.
-		if p := c.pick(owing); p != nil && !c.noNodes && !maybe {
+		// One pod at a time leaves with a 403.
+		if p := c.pick(owing); p != nil && !c.noNodes && !pending {
 			c.refuse(p, []int{http.StatusForbidden, http.StatusServiceUnavailable, http.StatusInternalServerError}[c.rng.IntN(3)])
 			return true
 		}
@@ -504,7 +736,7 @@ func (c *viewScript) act() bool {
 			return true
 		}
 	case 5:
-		if p := c.pick(living); p != nil && (!maybe || p.pending) {
+		if p := c.pick(living); p != nil {
 			c.delete(p)
 			return true
 		}
@@ -541,7 +773,6 @@ func (c *viewScript) end() refusal.Code {
 	}
 	living, owing := c.living()
 	trimmed := slices.ContainsFunc(c.pods, func(p *scriptPod) bool { return p.trimmed })
-	maybe := slices.ContainsFunc(living, func(p *scriptPod) bool { return p.pending })
 	switch c.rng.IntN(3) {
 	case 0:
 		// A pod whose deletion the mirror forgot is not gone: the view never spends.
@@ -552,7 +783,7 @@ func (c *viewScript) end() refusal.Code {
 			return c.spentEnding()
 		}
 	case 1:
-		if p := c.pick(owing); p != nil && !maybe {
+		if p := c.pick(owing); p != nil {
 			c.refuse(p, http.StatusUnauthorized)
 			return refusal.CodeUnauthorized
 		}
@@ -575,6 +806,9 @@ func (c *viewScript) String() string {
 		case f.Record != nil:
 			rec := f.Record
 			fmt.Fprintf(&b, " %s/%s@%d", rec.Stream.PodName, rec.ContainerID[len(rec.ContainerID)-1:], int(rec.Timestamp.Sub(at(0))/time.Second))
+			if rec.Gap != nil {
+				fmt.Fprintf(&b, "(hole %s-%s)", rec.Gap.After.Format(time.TimeOnly), rec.Gap.Before.Format(time.TimeOnly))
+			}
 		case f.Notice != nil && f.Notice.Exclusion != nil:
 			e := f.Notice.Exclusion
 			fmt.Fprintf(&b, " [%s/%s excluded, %s: %s]", e.Stream.PodName, e.Instance[len(e.Instance)-1:], e.Reason, e.Message)
@@ -586,8 +820,8 @@ func (c *viewScript) String() string {
 	return b.String()
 }
 
-// check is what is wrong with what the tail sent and gave back, once it has ended with
-// want, the code of its Ended frame, "" for none.
+// check is what is wrong with what the tail sent, once it has ended with want, the
+// code of its Ended frame, "" for none.
 func (c *viewScript) check(want refusal.Code) (found problems) {
 	frames, _, err := c.snapshot()
 	if err != nil {
@@ -604,12 +838,19 @@ func (c *viewScript) check(want refusal.Code) (found problems) {
 	case ended >= 0 && ended != len(frames)-1:
 		found.add("the tail sent a frame after its Ended frame\n%s", c)
 	}
-	// noticed is the index of each instance's stream-excluded notice, by its runtime id.
-	noticed := map[string]int{}
+	for _, p := range c.pods {
+		if p.out && !p.deleted {
+			c.checkLeft(p, frames)
+		}
+	}
+	if !c.drained(frames) {
+		found.add("the tail never sent every line the file held of a deleted pod\n%s", c)
+	}
+	// noticed is the index of each instance's stream-excluded notice, by its runtime id,
+	// and holes of each stream-skipped notice, by its pod.
+	noticed, holes := map[string]int{}, map[string][]int{}
 	for n, f := range frames {
 		switch {
-		case f.Record != nil && f.Record.Gap != nil:
-			found.add("the line at %s carries a hole, %v\n%s", f.Record.Timestamp, f.Record.Gap, c)
 		case f.Record != nil:
 			if at, ok := noticed[f.Record.ContainerID]; ok {
 				found.add("a line of %s came after its exclusion's notice, at %d\n%s", f.Record.ContainerID, at, c)
@@ -620,12 +861,15 @@ func (c *viewScript) check(want refusal.Code) (found problems) {
 				found.add("the tail excluded %s twice\n%s", id, c)
 			}
 			noticed[id] = n
+		case f.Notice != nil && f.Notice.Code == refusal.CodeStreamSkipped && f.Notice.Stream != nil:
+			holes[f.Notice.Stream.PodName] = append(holes[f.Notice.Stream.PodName], n)
 		case f.Notice != nil:
 			found.add("an unexpected notice: %s\n%s", describeFrame(f), c)
 		}
 	}
 	records, checked := recordsOfFrames(frames), 0
 	for _, p := range c.pods {
+		paid := 0
 		for i, want := range p.wrote {
 			got := secondsOfInstance(records, p.instance(i))
 			checked += len(got)
@@ -635,6 +879,7 @@ func (c *viewScript) check(want refusal.Code) (found problems) {
 			if len(got) > len(want) || !slices.Equal(got, want[:len(got)]) {
 				found.add("the tail sent %v of %s's instance %d, want %v\n%s", got, p.name, i, want, c)
 			}
+			paid += c.checkHoles(&found, p, i, records)
 			id := p.instance(i).ContainerID
 			at, excluded := noticed[id]
 			delete(noticed, id)
@@ -642,11 +887,23 @@ func (c *viewScript) check(want refusal.Code) (found problems) {
 			switch {
 			case must && !excluded:
 				found.add("the tail never excluded %s's instance %d\n%s", p.name, i, c)
-			case excluded && !must && !p.maybe[i]:
+			case excluded && !must:
 				found.add("the tail excluded %s's instance %d\n%s", p.name, i, c)
 			case must && frames[at].Notice.Exclusion.Reason != reason:
 				found.add("the tail excluded %s's instance %d as %s, want %s\n%s", p.name, i, frames[at].Notice.Exclusion.Reason, reason, c)
 			}
+			// A hole the reader owes goes in a notice right before its exclusion's.
+			for _, h := range holes[p.name] {
+				if excluded && h < at && h != at-1 && !slices.ContainsFunc(frames[h+1:at], func(f TailFrame) bool {
+					return f.Record != nil && f.Record.ContainerID == id
+				}) {
+					found.add("the hole at %d of %s's instance %d is not right before its exclusion at %d\n%s", h, p.name, i, at, c)
+				}
+			}
+		}
+		// A notice pays a hole no line carried, which only a rotation makes.
+		if n := len(holes[p.name]); n > len(p.holeAt)-paid {
+			found.add("the tail sent %d notices of holes in %s, which owes %d\n%s", n, p.name, len(p.holeAt)-paid, c)
 		}
 	}
 	if checked != len(records) {
@@ -658,8 +915,29 @@ func (c *viewScript) check(want refusal.Code) (found problems) {
 	return found
 }
 
+// checkHoles notes in found a hole on any line of p's instance i but the one after a
+// rotation, and that one carrying none, and answers how many holes its lines paid.
+func (c *viewScript) checkHoles(found *problems, p *scriptPod, i int, records []logline.Record) (paid int) {
+	after, rotated := p.holeAt[i]
+	for _, rec := range records {
+		if rec.ContainerID != p.instance(i).ContainerID {
+			continue
+		}
+		second := int(rec.Timestamp.Sub(at(0)) / time.Second)
+		switch {
+		case rotated && second == after && rec.Gap == nil:
+			found.add("the line of %s at %d after a rotation carries no hole\n%s", p.name, second, c)
+		case rotated && second == after:
+			paid++
+		case rec.Gap != nil:
+			found.add("the line of %s at %d carries a hole, %v\n%s", p.name, second, rec.Gap, c)
+		}
+	}
+	return paid
+}
+
 // checkGivenBack is what the ended tail did not give back: a follow still open, or a
-// handle given back other than once.
+// handle or follow given back other than once.
 func (c *viewScript) checkGivenBack() (found problems) {
 	c.s.Mu.Lock()
 	keys := slices.Collect(maps.Keys(c.s.Opened))
@@ -675,18 +953,30 @@ func (c *viewScript) checkGivenBack() (found problems) {
 	// Copied, since a problem's text reads the frames under mu.
 	c.mu.Lock()
 	taken, released := maps.Clone(c.taken), maps.Clone(c.released)
+	follows, followsReleased := maps.Clone(c.follows), maps.Clone(c.followsReleased)
+	stuck := c.gateStuck
 	c.mu.Unlock()
-	for h := range taken {
-		if n := released[h]; n != 1 {
-			found.add("the tail gave back a handle %d times\n%s", n, c)
-		}
+	if stuck {
+		found.add("a refused answer waited at its gate for the failsafe's time\n%s", c)
 	}
-	for h := range released {
-		if !taken[h] {
-			found.add("the tail gave back a handle it never took\n%s", c)
-		}
-	}
+	givenBackOnce(&found, "handle", taken, released, c)
+	givenBackOnce(&found, "follow", follows, followsReleased, c)
 	return found
+}
+
+// givenBackOnce notes in found each of taken given back other than once, and each
+// given back that was never taken.
+func givenBackOnce[T comparable](found *problems, what string, taken map[T]int64, released map[T]int, c *viewScript) {
+	for x := range taken {
+		if n := released[x]; n != 1 {
+			found.add("the tail gave back a %s %d times\n%s", what, n, c)
+		}
+	}
+	for x := range released {
+		if _, ok := taken[x]; !ok {
+			found.add("the tail gave back a %s it never took\n%s", what, c)
+		}
+	}
 }
 
 // runViewScript runs the script of seed: web-1 and web-2 write, fail, leave and rejoin
@@ -697,17 +987,20 @@ func runViewScript(t *testing.T, seed uint64) problems {
 	s := newLogServer()
 	f := webMirror(t)
 	f.store.Apply(t, web1Started([]int{0}))
-	svc, resolves := movingService(t, f, s)
-	// A follow tries again at once, and a resolve that found no nodes soon.
-	svc.set.timing.Retry, svc.set.timing.RetryCap, svc.set.retry = time.Millisecond, time.Millisecond, 5*time.Millisecond
 	c := &viewScript{
-		t: t, rng: rng, f: f, s: s, resolves: resolves, late: map[string]time.Duration{}, news: make(chan struct{}, 1),
-		taken: map[*logsync.Handle]bool{}, released: map[*logsync.Handle]int{},
+		t: t, rng: rng, f: f, s: s, news: make(chan struct{}, 1), parked: make(chan struct{}, 1),
+		late: map[string]time.Duration{}, gates: map[string]*refusalGate{}, refusals: map[string]int{},
+		taken: map[*logsync.Handle]int64{}, released: map[*logsync.Handle]int{},
+		follows: map[*logsync.Following]int64{}, followsReleased: map[*logsync.Following]int{},
 		pods: []*scriptPod{
-			{name: "web-1", uid: "uid-web-1", wrote: [][]int{nil}, starts: []int{0}, excluded: map[int]refusal.Code{}, maybe: map[int]bool{}},
-			{name: "web-2", uid: "uid-web-2", wrote: [][]int{nil}, starts: []int{0}, excluded: map[int]refusal.Code{}, maybe: map[int]bool{}},
+			{name: "web-1", uid: "uid-web-1", wrote: [][]int{nil}, starts: []int{0}, excluded: map[int]refusal.Code{}, holeAt: map[int]int{}},
+			{name: "web-2", uid: "uid-web-2", wrote: [][]int{nil}, starts: []int{0}, excluded: map[int]refusal.Code{}, holeAt: map[int]int{}},
 		},
 	}
+	svc, resolves := movingService(t, f, c)
+	c.resolves, c.file = resolves, fileOf(t, svc, f)
+	// A follow tries again at once, and a resolve that found no nodes soon.
+	svc.set.timing.Retry, svc.set.timing.RetryCap, svc.set.retry = time.Millisecond, time.Millisecond, 5*time.Millisecond
 	// The outage limit is drawn from a stream of its own, so a seed runs one script
 	// whatever the limit, but for how its 5xx ends.
 	c.recovers = rand.New(rand.NewPCG(seed, 9)).IntN(2) == 0
@@ -717,21 +1010,10 @@ func runViewScript(t *testing.T, seed uint64) problems {
 	if c.recovers {
 		svc.set.outageLimit = time.Hour
 	}
-	// Latency injected into the fake to make a race determinate: a refused answer comes
-	// late, so the tail meets it after what the script does next.
-	s.OnRequest = func(n int) {
-		s.Mu.Lock()
-		key := s.Keys[n]
-		s.Mu.Unlock()
-		c.mu.Lock()
-		late := c.late[key]
-		c.mu.Unlock()
-		time.Sleep(late)
-	}
-	svc.covering = func(_ int64, cov coverer) coverer {
+	svc.covering = func(row int64, cov coverer) coverer {
 		if h, ok := cov.(*logsync.Handle); ok {
 			c.mu.Lock()
-			c.taken[h] = true
+			c.taken[h] = row
 			c.mu.Unlock()
 		}
 		return cov
@@ -741,6 +1023,28 @@ func runViewScript(t *testing.T, seed uint64) problems {
 		c.mu.Lock()
 		c.released[h]++
 		c.mu.Unlock()
+	}
+	svc.follow = func(ctx context.Context, h *logsync.Handle, from *logsync.Edge) (*logsync.Following, error) {
+		following, err := h.Follow(ctx, from)
+		if following != nil {
+			c.mu.Lock()
+			c.follows[following] = c.taken[h]
+			c.mu.Unlock()
+		}
+		return following, err
+	}
+	svc.releaseFollowing = func(following *logsync.Following) {
+		c.mu.Lock()
+		c.followsReleased[following]++
+		// The tail has let go of the pod: the refusals it left with may go.
+		for key, gate := range c.gates {
+			if gate.rows[c.follows[following]] {
+				close(gate.open)
+				delete(c.gates, key)
+			}
+		}
+		c.mu.Unlock()
+		following.Release()
 	}
 
 	for _, p := range c.pods {
@@ -791,12 +1095,14 @@ func runViewScript(t *testing.T, seed uint64) problems {
 		_, closed, _ := c.snapshot()
 		return closed
 	})
-	found := c.check(want)
+	found := append(c.found, c.check(want)...)
 	return append(found, c.checkGivenBack()...)
 }
 
 // Whatever the order of what happens to its pods, a live tail sends each instance's
-// lines once, in order, and loses none a healthy node still serves; sends no line of an
+// lines once, in order, and loses none a healthy node still serves; sends none of a pod
+// out of the view, and every line the file holds of a deleted one; carries each hole
+// once, on the line after it or in a notice before its exclusion's; sends no line of an
 // instance past its exclusion's notice, and names each exclusion once with the failure
 // that excluded it; ends as its view calls for; and gives back each follow and handle it
 // took (G21, G29, G38 to G40, G42).
