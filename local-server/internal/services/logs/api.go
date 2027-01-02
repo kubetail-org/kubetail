@@ -98,8 +98,8 @@ type Notice struct {
 // are read on every page.
 // ForModel, read on every page too, passes each message through logline.ForModel
 // before the cut, so the cut falls on the redacted text. ServerUID, read on every
-// page, is the one server the page may read, "" for whichever the cluster reaches:
-// a page resolved against another's cache is cluster.ErrIdentityMismatch.
+// page, is the one server the page may read, "" for the one the cluster cache was
+// taken from: a page that finds the cluster on another is cluster.ErrIdentityMismatch.
 // Excluded, with a cursor or without, is the exclusions the caller holds for the
 // view, each an Exclusion's Encode: merged with the cursor's, an instance in either
 // is read no more.
